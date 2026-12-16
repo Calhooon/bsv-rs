@@ -218,6 +218,69 @@ mod tests {
     }
 
     // ------------------------------------------------------------------------
+    // Base58 length bound (max_base58_len / from_base58_at_most /
+    // from_base58_check_at_most)
+    // ------------------------------------------------------------------------
+
+    #[test]
+    fn max_base58_len_covers_the_longest_encoding_of_every_decoded_length() {
+        // The all-0xFF value of a given byte length is the longest Base58 any
+        // value of that length encodes to: a leading zero byte becomes one '1'
+        // but drops the magnitude by more than one character, so no value of
+        // `d` bytes encodes to more characters than the all-0xFF one. The bound
+        // must cover it, so a reader accepting at most `d` decoded bytes refuses
+        // no value it would accept by first refusing a longer string.
+        for d in 0usize..=1024 {
+            let longest = to_base58(&vec![0xFF; d]);
+            assert!(
+                longest.len() <= max_base58_len(d),
+                "max_base58_len({d}) = {} is shorter than the {}-char all-0xFF encoding",
+                max_base58_len(d),
+                longest.len(),
+            );
+        }
+    }
+
+    #[cfg(any(feature = "compat", feature = "storage"))]
+    #[test]
+    fn from_base58_at_most_accepts_the_longest_value_and_refuses_a_longer_string() {
+        // The longest string a 25-byte value can take decodes as before; a
+        // string one character longer is refused as too long, without decoding.
+        let longest = to_base58(&[0xFF; 25]);
+        assert_eq!(longest.len(), max_base58_len(25));
+        assert_eq!(
+            from_base58_at_most(&longest, 25).unwrap(),
+            from_base58(&longest).unwrap(),
+        );
+        let over = format!("z{longest}");
+        assert!(over.len() > max_base58_len(25));
+        assert_eq!(
+            from_base58_at_most(&over, 25),
+            Err(Error::InvalidBase58(
+                "string too long for a 25-byte value".to_string()
+            )),
+        );
+    }
+
+    #[test]
+    fn from_base58_check_at_most_accepts_a_real_value_and_refuses_a_longer_string() {
+        // A real 25-byte Base58Check value decodes as before; a string longer
+        // than any 25-byte value can take is refused as too long.
+        let encoded = to_base58_check(&[7u8; 20], &[0x00]);
+        assert_eq!(
+            from_base58_check_at_most(&encoded, 1, 25).unwrap(),
+            from_base58_check(&encoded).unwrap(),
+        );
+        let over = "z".repeat(max_base58_len(25) + 1);
+        assert_eq!(
+            from_base58_check_at_most(&over, 1, 25),
+            Err(Error::InvalidBase58(
+                "string too long for a 25-byte value".to_string()
+            )),
+        );
+    }
+
+    // ------------------------------------------------------------------------
     // Base64 tests
     // ------------------------------------------------------------------------
 

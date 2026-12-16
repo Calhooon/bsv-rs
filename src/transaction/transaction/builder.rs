@@ -66,14 +66,17 @@ impl Transaction {
     /// # Errors
     ///
     /// `Error::InvalidBase58` or `Error::InvalidChecksum` when `address` is not
-    /// Base58Check text; `Error::TransactionError` for a version prefix other
-    /// than one byte `0x00` or `0x6f`, or a payload that is not 20 bytes.
+    /// Base58Check text or is too long to be a P2PKH address;
+    /// `Error::TransactionError` for a version prefix other than one byte `0x00`
+    /// or `0x6f`, or a payload that is not 20 bytes.
     pub fn add_p2pkh_output(&mut self, address: &str, satoshis: Option<u64>) -> Result<()> {
-        use crate::primitives::from_base58_check;
+        use crate::primitives::encoding::from_base58_check_at_most;
         use crate::script::Script;
 
-        // Decode the address to get the pubkey hash
-        let (version, pubkey_hash) = from_base58_check(address)?;
+        // Decode the address to get the pubkey hash. A P2PKH address decodes to
+        // a one-byte version, a 20-byte hash and a four-byte checksum; a longer
+        // Base58 string cannot be one.
+        let (version, pubkey_hash) = from_base58_check_at_most(address, 1, 1 + 20 + 4)?;
 
         // Verify it's a P2PKH address (version 0x00 for mainnet)
         if !matches!(version.as_slice(), [0x00 | 0x6f]) {

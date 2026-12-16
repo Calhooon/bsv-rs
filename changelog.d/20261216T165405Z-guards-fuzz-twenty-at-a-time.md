@@ -1,6 +1,0 @@
-### CI: the speed guards' fuzz matrix runs twenty jobs at a time (#1183)
-
-- **What changed.** The fuzz job of `.github/workflows/speed-guards.yml` carries `max-parallel: 20` where it carried six. Six was the literal of every heavy matrix that does not read the nightly's plan, written when the account had twenty hosted slots; it has had sixty since 2026-12-02, and twenty is the figure a heavy run takes outside its own window, so twenty are still left to pull requests. A guards run of fifty-one targets, about fourteen minutes a job, took 126 to 127 minutes in nine waves of six (runs 49354468369, 49640328901, 49652427277), the account's other slots free; at twenty the same targets end in three waves.
-- **Nothing is weaker.** Every selected target still runs its full time, `fail-fast` is as it was, and the verdict reads the same cells.
-- **Pinned by.** `the_guards_fuzz_targets_run_twenty_at_a_time_1183` (`tests/arch_nightly_cap.rs`): the matrix is held to its named figure exactly, refused with the cap removed, above twenty, at the six of before, as an expression, with a second cap beside it, and when the job is renamed; section 8 of `docs/ARCH-RULES.md` states the figure, held to the same constant.
-- **Migration.** None: no public item and no behaviour of the library changes. Parity: none, no wire form, verdict, derivation or error text moves.

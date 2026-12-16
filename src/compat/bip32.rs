@@ -36,7 +36,7 @@
 use super::bip39;
 use crate::error::{Error, Result};
 use crate::primitives::ec::{PrivateKey, PublicKey};
-use crate::primitives::encoding::{fixed_bytes, from_base58, to_base58};
+use crate::primitives::encoding::{fixed_bytes, from_base58_at_most, to_base58};
 use crate::primitives::hash::{hash160, sha256d, sha512_hmac};
 use k256::elliptic_curve::PrimeField;
 use k256::{FieldBytes, Scalar};
@@ -261,7 +261,9 @@ impl ExtendedKey {
     /// assert!(key.is_private());
     /// ```
     pub fn from_string(s: &str) -> Result<Self> {
-        let decoded = from_base58(s)?;
+        // An extended key decodes to 78 serialized bytes and a four-byte
+        // checksum; a longer Base58 string cannot be one.
+        let decoded = from_base58_at_most(s, SERIALIZED_KEY_LEN + 4)?;
 
         // Should be 78 bytes (serialized) + 4 bytes (checksum), split below
         let Ok(decoded) = <[u8; SERIALIZED_KEY_LEN + 4]>::try_from(decoded.as_slice()) else {

@@ -252,6 +252,43 @@ pub fn from_base58(s: &str) -> Result<Vec<u8>> {
         .map_err(|e| Error::InvalidBase58(e.to_string()))
 }
 
+/// The greatest length a Base58 string may have and still decode to at most
+/// `max_decoded_len` bytes.
+///
+/// A value of at most `max_decoded_len` bytes encodes to at most this many
+/// Base58 characters (the all-`0xFF` value of that length is the longest), so a
+/// reader that accepts at most `max_decoded_len` decoded bytes refuses no value
+/// it would accept by first refusing any longer string. The multiplier is an
+/// over-estimate of `log(256) / log(58)`, pinned by a test against
+/// [`to_base58`] of the all-`0xFF` value for every length a reader uses.
+#[must_use]
+pub(crate) fn max_base58_len(max_decoded_len: usize) -> usize {
+    max_decoded_len.saturating_mul(13657).div_ceil(10_000)
+}
+
+/// Refuses a Base58 string too long to decode to `max_decoded_len` bytes, in
+/// the kind [`from_base58`] uses for a string it will not decode.
+fn within_base58_len(s: &str, max_decoded_len: usize) -> Result<()> {
+    if s.len() > max_base58_len(max_decoded_len) {
+        return Err(Error::InvalidBase58(format!(
+            "string too long for a {max_decoded_len}-byte value"
+        )));
+    }
+    Ok(())
+}
+
+/// [`from_base58`] for a reader that accepts at most `max_decoded_len` decoded
+/// bytes.
+///
+/// Decodes the same values as [`from_base58`] and refuses a string longer than
+/// any that could decode to `max_decoded_len` bytes, so a reader with a fixed
+/// decoded size need not decode a longer string to find it is the wrong size.
+#[cfg(any(feature = "compat", feature = "storage"))]
+pub(crate) fn from_base58_at_most(s: &str, max_decoded_len: usize) -> Result<Vec<u8>> {
+    within_base58_len(s, max_decoded_len)?;
+    from_base58(s)
+}
+
 // ============================================================================
 // Base58Check Encoding (with version byte and checksum)
 // ============================================================================
@@ -395,6 +432,22 @@ pub fn from_base58_check_with_prefix_length(
     }
 
     Ok((version, payload))
+}
+
+/// [`from_base58_check_with_prefix_length`] for a reader that accepts at most
+/// `max_decoded_len` decoded bytes (the prefix, payload and 4-byte checksum).
+///
+/// Decodes the same values as [`from_base58_check_with_prefix_length`] and
+/// refuses a string longer than any that could decode to `max_decoded_len`
+/// bytes, so a reader with a fixed decoded size need not decode a longer string
+/// to find it is the wrong size.
+pub(crate) fn from_base58_check_at_most(
+    s: &str,
+    prefix_length: usize,
+    max_decoded_len: usize,
+) -> Result<(Vec<u8>, Vec<u8>)> {
+    within_base58_len(s, max_decoded_len)?;
+    from_base58_check_with_prefix_length(s, prefix_length)
 }
 
 // ============================================================================
