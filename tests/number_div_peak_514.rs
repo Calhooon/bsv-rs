@@ -83,7 +83,7 @@ const READINGS: usize = 5;
 const LIMB: usize = std::mem::size_of::<usize>();
 
 /// The recursive divide's threshold, in limbs of this target.
-const RECURSIVE: usize = 40 * 8 / LIMB;
+const RECURSIVE: usize = 72 * 8 / LIMB;
 
 /// Under the flag, the bound a divide below Newton's threshold holds: the
 /// engine's rungs read at most 2.31 times the operands (2.01 in a step under
@@ -220,8 +220,14 @@ fn a_divide_step_under_the_floor_holds_at_most_step_peak_div_514() {
         }
     }
     // past the threshold: the recursion by the divisor's top alone, a block
-    // of the divisor's length, one limb either side of it
-    for (m, n) in [(t, 2 * t), (t, 6 * t), (2 * t - 1, 2 * t), (2 * t, 2 * t)] {
+    // of the divisor's length, one limb either side of it. The divisor's top
+    // is read at four blocks, not six: at t = 72 limbs of 8 bytes (144 of
+    // 4 on 32 bits), (t, 6t) is 13t limbs of operands, 7,488 bytes, which
+    // `STEP_PEAK_DIV` of 12 (its figure off the flag and on 32 bits) puts
+    // at 89,856, past the floor's 65,536, so `judge` refuses it as "of the
+    // other reading"; (t, 4t) is 9t limbs, 5,184 bytes, 62,208, under it.
+    // The longer divisors are the next test's (`(RECURSIVE, 8 * kib)`).
+    for (m, n) in [(t, 2 * t), (t, 4 * t), (2 * t - 1, 2 * t), (2 * t, 2 * t)] {
         classes.push((m, n));
     }
     classes.push((2 * t + 1, 2 * t));

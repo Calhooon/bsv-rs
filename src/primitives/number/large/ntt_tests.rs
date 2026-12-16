@@ -10,7 +10,7 @@
 #![cfg(test)]
 use super::super::mul::mag_mul;
 use super::super::{to_bigint, with_engine_ceiling, with_engine_grants, Large, Limb};
-use super::field::PRIMES;
+use super::field::{powmod, PRIMES};
 use super::*;
 use crate::util::growth_tests::least_time_ratio;
 use num_bigint::BigInt;
@@ -648,8 +648,8 @@ fn mul_past_the_threshold_takes_the_transform_514() {
         let b = limbs(&mut rng, lb, Kind::Random);
         for (na, nb) in [(false, false), (true, false), (true, true)] {
             let p = mul(
-                Large::from_parts(na, a.clone()),
-                Large::from_parts(nb, b.clone()),
+                &Large::from_parts(na, a.clone()),
+                &Large::from_parts(nb, b.clone()),
             )
             .unwrap();
             assert_eq!(
@@ -659,8 +659,8 @@ fn mul_past_the_threshold_takes_the_transform_514() {
             );
         }
         let s = mul(
-            Large::from_parts(true, a.clone()),
-            Large::from_parts(true, a.clone()),
+            &Large::from_parts(true, a.clone()),
+            &Large::from_parts(true, a.clone()),
         )
         .unwrap();
         assert_eq!(to_bigint(&s).unwrap(), big(&a) * big(&a));

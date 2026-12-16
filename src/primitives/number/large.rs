@@ -246,7 +246,14 @@ impl Large {
 
     /// A copy, its buffer reserved first.
     pub(super) fn try_clone(&self) -> Result<Self, TryReserveError> {
-        let mut mag = with_room(self.mag.len())?;
+        self.try_clone_with_room(0)
+    }
+
+    /// A copy whose buffer holds `spare` limbs more than its value, reserved
+    /// first.
+    pub(super) fn try_clone_with_room(&self, spare: usize) -> Result<Self, TryReserveError> {
+        let len = self.mag.len().checked_add(spare).ok_or_else(too_large)?;
+        let mut mag = with_room(len)?;
         mag.extend_from_slice(&self.mag);
         Ok(Self {
             mag,
@@ -408,19 +415,24 @@ pub(super) fn cmp(a: &Large, b: &Large) -> Ordering {
 // Add and subtract, in place on the owned operand
 // ----------------------------------------------------------------------------
 
-/// `x + y + carry`, the carry out written back.
+/// `x + y + carry`, the carry out written back. The two carries are joined
+/// by `|`, not `||`: the compiler reads the pair of overflowing adds joined
+/// so as one add with carry (`adc` on `x86_64`, `adcs` on `aarch64`), where the
+/// short-circuit form is built as flags saved and joined, about twice the
+/// instructions a limb on `x86_64`.
 fn add_carry(x: Limb, y: Limb, carry: &mut bool) -> Limb {
     let (s1, c1) = x.overflowing_add(y);
     let (s2, c2) = s1.overflowing_add(Limb::from(*carry));
-    *carry = c1 || c2;
+    *carry = c1 | c2;
     s2
 }
 
-/// `x - y - borrow`, the borrow out written back.
+/// `x - y - borrow`, the borrow out written back; the borrows joined by `|`
+/// as in [`add_carry`] (`sbb` on `x86_64`, `sbcs` on `aarch64`).
 fn sub_borrow(x: Limb, y: Limb, borrow: &mut bool) -> Limb {
     let (d1, b1) = x.overflowing_sub(y);
     let (d2, b2) = d1.overflowing_sub(Limb::from(*borrow));
-    *borrow = b1 || b2;
+    *borrow = b1 | b2;
     d2
 }
 
@@ -432,14 +444,13 @@ fn each_limb(a: &mut [Limb], b: &[Limb], mut step: impl FnMut(Limb, Limb) -> Lim
     }
 }
 
-/// `a += b` on magnitudes, `a`'s buffer grown first.
+/// `a += b` on magnitudes, `a`'s buffer grown first to one limb past the
+/// longer length.
 fn mag_add_in_place(a: &mut Vec<Limb>, b: &[Limb]) -> Result<(), TryReserveError> {
     let width = a.len().max(b.len());
     reserve(a, width + 1 - a.len())?;
     a.resize(width, 0);
-    let mut carry = false;
-    each_limb(a, b, |x, y| add_carry(x, y, &mut carry));
-    if carry {
+    if mul::add_at(a, b) {
         a.push(1);
     }
     Ok(())
@@ -447,8 +458,7 @@ fn mag_add_in_place(a: &mut Vec<Limb>, b: &[Limb]) -> Result<(), TryReserveError
 
 /// `a -= b` on magnitudes, `a >= b`.
 fn mag_sub_in_place(a: &mut Vec<Limb>, b: &[Limb]) {
-    let mut borrow = false;
-    each_limb(a, b, |x, y| sub_borrow(x, y, &mut borrow));
+    mul::sub_at(a, b);
     trim(a);
 }
 
@@ -489,6 +499,43 @@ pub(super) fn add(mut a: Large, b: &Large, subtract: bool) -> Result<Large, TryR
             Ok(Large::from_parts(b_negative, a.mag))
         }
     }
+}
+
+/// `a + b`, or `a - b` where `subtract`, both borrowed: the result written
+/// into one buffer of the longer magnitude's length (the larger's, where the
+/// signs differ), filled with that magnitude and the other added into it or
+/// taken from it, grown by one limb only where a carry leaves the top.
+pub(super) fn sum_ref(a: &Large, b: &Large, subtract: bool) -> Result<Large, TryReserveError> {
+    let b_negative = b.negative != subtract;
+    if a.negative == b_negative {
+        let (long, short) = if a.mag.len() >= b.mag.len() {
+            (&a.mag, &b.mag)
+        } else {
+            (&b.mag, &a.mag)
+        };
+        let mut mag = with_room(long.len())?;
+        mag.extend_from_slice(long);
+        if mul::add_at(&mut mag, short) {
+            reserve(&mut mag, 1)?;
+            mag.push(1);
+        }
+        // no zero limb on top: the longer's top limb is not zero, and its sum
+        // with the rest is either no less than it or carries a limb above;
+        // the sum of two zeros is empty, and zero is never negative
+        return Ok(Large {
+            mag,
+            negative: a.negative && !long.is_empty(),
+        });
+    }
+    let (larger, smaller, negative) = match mag_cmp(&a.mag, &b.mag) {
+        Ordering::Equal => return Ok(Large::default()),
+        Ordering::Greater => (&a.mag, &b.mag, a.negative),
+        Ordering::Less => (&b.mag, &a.mag, b_negative),
+    };
+    let mut mag = with_room(larger.len())?;
+    mag.extend_from_slice(larger);
+    mul::sub_at(&mut mag, smaller);
+    Ok(Large::from_parts(negative, mag))
 }
 
 // ----------------------------------------------------------------------------

@@ -101,16 +101,16 @@ fn a_digits_estimate_takes_two_steps_down_and_no_more_514() {
 }
 
 /// The depth bound sits a few levels past the halvings from Newton's
-/// threshold down to the recursive one (seven, on either limb width), so a
+/// threshold down to the recursive one (six, on either limb width), so a
 /// walk of the recursion costs at most two to the bound whatever lengths it
 /// is given; the reciprocal's own bound, one call a level, is the longer.
 #[test]
 fn the_recursions_depth_bound_is_a_few_levels_past_its_halvings_514() {
     let halvings = (DIV_NEWTON_THRESHOLD / DIV_DC_THRESHOLD).ilog2() + 1;
-    assert_eq!((halvings, DIV_DEPTH_LIMIT), (7, 12));
+    assert_eq!((halvings, DIV_DEPTH_LIMIT), (6, 12));
     // the deepest block the recursion splits: one limb under Newton's
     // threshold, halved at each level, is under the recursive threshold at
-    // the seventh and not before
+    // the sixth and not before
     let mut block = DIV_NEWTON_THRESHOLD - 1;
     for level in 1..=halvings {
         assert!(block >= DIV_DC_THRESHOLD, "level {level}: {block} limbs");
@@ -130,7 +130,7 @@ fn the_recursions_depth_bound_is_a_few_levels_past_its_halvings_514() {
     divide_blocks(&mut q, &mut rest, &b, &mut vec![0; need]).unwrap();
     assert_eq!((&q, &rest), (&want, &left));
     // every level's two halves took a step by the divisor's top: one at the
-    // top, then two a level for seven levels
+    // top, then two a level for six levels
     assert_eq!(rungs()[1], (1 << (halvings + 1)) - 1);
 }
 

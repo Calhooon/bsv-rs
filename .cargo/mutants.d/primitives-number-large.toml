@@ -2,48 +2,58 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/primitives/number/large.rs:267:32, `<` to `<=` in `from_i128` (#514, step L1). The rule:
+  # src/primitives/number/large.rs:274:32, `<` to `<=` in `from_i128` (#514, step L1). The rule:
   # the two differ only where `value` is 0, whose magnitude pushes no limb, and
   # `Large::from_parts` makes an empty magnitude non-negative, so the value is 0 either way.
-  '^src/primitives/number/large\.rs:267:32: replace < with <= in from_i128$',
-  # src/primitives/number/large.rs:335:54, `|` to `^` in `to_i128` (#514, step L1). The rule:
+  '^src/primitives/number/large\.rs:274:32: replace < with <= in from_i128$',
+  # src/primitives/number/large.rs:342:54, `|` to `^` in `to_i128` (#514, step L1). The rule:
   # `acc << LIMB_BITS` has its low LIMB_BITS bits zero and a limb has no bit above them, so
   # the two operands share no set bit and `|` and `^` give the same value.
-  '^src/primitives/number/large\.rs:335:54: replace \| with \^ in to_i128$',
-  # src/primitives/number/large.rs:518:37, `|` to `^` in `shl` (#514, step L1). The rule: for
+  '^src/primitives/number/large\.rs:342:54: replace \| with \^ in to_i128$',
+  # src/primitives/number/large.rs:565:37, `|` to `^` in `shl` (#514, step L1). The rule: for
   # `part` in 1 to LIMB_BITS - 1, `limb << part` has its low `part` bits zero, and `carry` is
   # the limb before it shifted right by LIMB_BITS - part, so only its low `part` bits can be
   # set (it is 0 before the first limb). The two operands share no set bit, and on such
   # operands `|` and `^` give the same value, so every limb written is the same either way.
-  '^src/primitives/number/large\.rs:518:37: replace \| with \^ in shl$',
-  # src/primitives/number/large.rs:539:37, `|` to `^` in `shr_toward_zero` (#514, step L1). The
+  '^src/primitives/number/large\.rs:565:37: replace \| with \^ in shl$',
+  # src/primitives/number/large.rs:586:37, `|` to `^` in `shr_toward_zero` (#514, step L1). The
   # rule: for `part` in 1 to LIMB_BITS - 1, `limb >> part` has its top `part` bits zero and
   # `above << (LIMB_BITS - part)` only those bits set: no shared set bit, the same value.
-  '^src/primitives/number/large\.rs:539:37: replace \| with \^ in shr_toward_zero$',
-  # src/primitives/number/large.rs:280:17, :281:12, :281:19 and :283:24, the opposite-sign arms
+  '^src/primitives/number/large\.rs:586:37: replace \| with \^ in shr_toward_zero$',
+  # src/primitives/number/large.rs:287:17, :288:12, :288:19 and :290:24, the opposite-sign arms
   # of `small_sum` (#514). The rule: `small_sum`'s one caller (`Number::try_add_signed`,
   # `src/primitives/number/mod.rs`) calls it only where the sum or the difference of two values
   # of the small range, `[-(2^127 - 1), 2^127 - 1]`, left that range; two operands of opposite
   # effective signs give a result no larger in magnitude than the larger operand, inside the
   # range, so those arms are never reached and their mutants change no answer and no count.
   # Three independent reads accept the eight as equivalent.
-  '^src/primitives/number/large\.rs:280:17: replace >= with < in small_sum$',
-  '^src/primitives/number/large\.rs:281:12: replace < with == in small_sum$',
-  '^src/primitives/number/large\.rs:281:12: replace < with > in small_sum$',
-  '^src/primitives/number/large\.rs:281:12: replace < with <= in small_sum$',
-  '^src/primitives/number/large\.rs:281:19: replace - with \+ in small_sum$',
-  '^src/primitives/number/large\.rs:281:19: replace - with / in small_sum$',
-  '^src/primitives/number/large\.rs:283:24: replace - with \+ in small_sum$',
-  '^src/primitives/number/large\.rs:283:24: replace - with / in small_sum$',
-  # src/primitives/number/large.rs:276:25, :278:39 and :279:12, `<` to `<=` in `small_sum`, and
-  # :300:19 and :300:30, `<` to `<=` in `small_product` (#514). The rule: each mutant differs
+  '^src/primitives/number/large\.rs:287:17: replace >= with < in small_sum$',
+  '^src/primitives/number/large\.rs:288:12: replace < with == in small_sum$',
+  '^src/primitives/number/large\.rs:288:12: replace < with > in small_sum$',
+  '^src/primitives/number/large\.rs:288:12: replace < with <= in small_sum$',
+  '^src/primitives/number/large\.rs:288:19: replace - with \+ in small_sum$',
+  '^src/primitives/number/large\.rs:288:19: replace - with / in small_sum$',
+  '^src/primitives/number/large\.rs:290:24: replace - with \+ in small_sum$',
+  '^src/primitives/number/large\.rs:290:24: replace - with / in small_sum$',
+  # src/primitives/number/large.rs:283:25, :285:39 and :286:12, `<` to `<=` in `small_sum`, and
+  # :307:19 and :307:30, `<` to `<=` in `small_product` (#514). The rule: each mutant differs
   # only where its operand is 0, and neither function is called with a zero operand: a value
   # of the small range plus, minus or times 0 stays inside the range, so the caller's own
   # arithmetic answers it (`Number::try_add_signed` and `Number::try_mul`). Three independent
   # reads accept the five as equivalent.
-  '^src/primitives/number/large\.rs:276:25: replace < with <= in small_sum$',
-  '^src/primitives/number/large\.rs:278:39: replace < with <= in small_sum$',
-  '^src/primitives/number/large\.rs:279:12: replace < with <= in small_sum$',
-  '^src/primitives/number/large\.rs:300:19: replace < with <= in small_product$',
-  '^src/primitives/number/large\.rs:300:30: replace < with <= in small_product$',
+  '^src/primitives/number/large\.rs:283:25: replace < with <= in small_sum$',
+  '^src/primitives/number/large\.rs:285:39: replace < with <= in small_sum$',
+  '^src/primitives/number/large\.rs:286:12: replace < with <= in small_sum$',
+  '^src/primitives/number/large\.rs:307:19: replace < with <= in small_product$',
+  '^src/primitives/number/large\.rs:307:30: replace < with <= in small_product$',
+  # src/primitives/number/large.rs:426:17, `|` to `^` in `add_carry` (#514). The rule: `x + y`
+  # and then `+ carry` cannot both overflow (where the first does, its wrapped sum is at most
+  # B - 2 for limbs below B, and a carry of 1 does not pass B - 1), so `c1` and `c2` are never
+  # both true, and on such operands `|` and `^` give the same value.
+  '^src/primitives/number/large\.rs:426:17: replace \| with \^ in add_carry$',
+  # src/primitives/number/large.rs:435:18, `|` to `^` in `sub_borrow` (#514). The rule: `x - y`
+  # and then `- borrow` cannot both borrow (where the first does, its difference is at least
+  # 1, and a borrow of 1 does not pass below 0), so `b1` and `b2` are never both true, the same
+  # value either way.
+  '^src/primitives/number/large\.rs:435:18: replace \| with \^ in sub_borrow$',
 ]

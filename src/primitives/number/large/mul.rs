@@ -135,12 +135,14 @@ const _: () = assert!(
 /// `a * b`, the sign the product of the signs: this file's rungs below
 /// [`MUL_NTT_THRESHOLD`] ([`SQR_NTT_THRESHOLD`] for a square), the transform
 /// at and above it. Two equal magnitudes take the square (a comparison of the
-/// limbs, stopping at a limb that differs).
-pub(in crate::primitives::number) fn mul(a: Large, b: Large) -> Result<Large, TryReserveError> {
+/// limbs, stopping at a limb that differs). The operands are borrowed: no
+/// copy of either is made.
+pub(in crate::primitives::number) fn mul(a: &Large, b: &Large) -> Result<Large, TryReserveError> {
     if a.mag.is_empty() || b.mag.is_empty() {
         return Ok(Large::default());
     }
-    let square = a.mag == b.mag;
+    // read from the top limb, where two values most often differ
+    let square = a.mag.len() == b.mag.len() && a.mag.iter().rev().eq(b.mag.iter().rev());
     let threshold = if square {
         SQR_NTT_THRESHOLD
     } else {
@@ -155,21 +157,23 @@ pub(in crate::primitives::number) fn mul(a: Large, b: Large) -> Result<Large, Tr
     } else {
         mag_mul(&a.mag, &b.mag)?
     };
-    drop((a, b));
     Ok(Large::from_parts(negative, product))
 }
 
 /// A product whose shorter operand reaches [`MUL_NTT_THRESHOLD`]: the
 /// target's transform, its longest length the form's.
-fn above_threshold(a: Large, b: Large) -> Result<Large, TryReserveError> {
+fn above_threshold(a: &Large, b: &Large) -> Result<Large, TryReserveError> {
     let negative = a.negative != b.negative;
     let product = super::transform::mag_mul_ntt(&a.mag, &b.mag, super::transform::NTT_MAX_LOG)?;
-    drop((a, b));
     Ok(Large::from_parts(negative, product))
 }
 
 /// The product of two magnitudes, its buffer and its scratch reserved before it is computed.
 pub(super) fn mag_mul(a: &[Limb], b: &[Limb]) -> Result<Vec<Limb>, TryReserveError> {
+    let (long, short) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+    if short.len() < MUL_KARATSUBA_THRESHOLD {
+        return mag_mul_basecase(long, short);
+    }
     let len = a.len().checked_add(b.len()).ok_or_else(too_large)?;
     let need = mul_scratch(a.len(), b.len(), 0).ok_or_else(too_large)?;
     let mut out = zeroed(len)?;
@@ -178,8 +182,49 @@ pub(super) fn mag_mul(a: &[Limb], b: &[Limb]) -> Result<Vec<Limb>, TryReserveErr
     Ok(out)
 }
 
+/// The basecase's product of two magnitudes (`a` the longer, `b` below
+/// Karatsuba's threshold), its one buffer reserved and then written in
+/// order: the opening row pushed, then each later row added onto the limbs
+/// the rows before it wrote and its top limb pushed, so no limb is cleared
+/// first and no scratch is asked for.
+fn mag_mul_basecase(a: &[Limb], b: &[Limb]) -> Result<Vec<Limb>, TryReserveError> {
+    let (mut out, len) = product_room(a, b)?;
+    let Some((&b0, rest)) = b.split_first() else {
+        out.resize(len, 0);
+        return Ok(out);
+    };
+    let wide_b0 = Wide::from(b0);
+    let mut carry: Limb = 0;
+    out.extend(a.iter().map(|&x| {
+        // at most (B - 1)^2 + (B - 1) < B^2
+        let t = Wide::from(x) * wide_b0 + Wide::from(carry);
+        carry = high(t);
+        low(t)
+    }));
+    out.push(carry);
+    for (j, &bj) in rest.iter().enumerate() {
+        // row `j + 1` over the limbs from `j + 1`: exactly `a.len()` of them
+        let top = match out.get_mut(j + 1..) {
+            Some(row) => mul_add_row(row, a, bj),
+            None => 0,
+        };
+        out.push(top);
+    }
+    Ok(out)
+}
+
+/// An empty buffer with room for the product of `a` and `b`, and that
+/// length.
+pub(super) fn product_room(a: &[Limb], b: &[Limb]) -> Result<(Vec<Limb>, usize), TryReserveError> {
+    let len = a.len().checked_add(b.len()).ok_or_else(too_large)?;
+    Ok((with_room(len)?, len))
+}
+
 /// The square of a magnitude, its buffer and its scratch reserved before it is computed.
 pub(super) fn mag_sqr(a: &[Limb]) -> Result<Vec<Limb>, TryReserveError> {
+    if a.len() < SQR_KARATSUBA_THRESHOLD {
+        return mag_sqr_basecase(a);
+    }
     let len = a.len().checked_mul(2).ok_or_else(too_large)?;
     let need = sqr_scratch(a.len(), 0).ok_or_else(too_large)?;
     let mut out = zeroed(len)?;
@@ -277,16 +322,22 @@ pub(super) fn mul_slices(
     mul_karatsuba(scratch, depth, a, b, out)
 }
 
-/// `out = a * b` by rows (Algorithm M): `out` exactly `a.len() + b.len()`.
+/// `out = a * b` by rows (Algorithm M): `out` exactly `a.len() + b.len()`,
+/// its old limbs overwritten. The opening row is written and each later
+/// row added onto what the rows before it wrote, so no limb is cleared
+/// first; each row's top limb is written, as no earlier row reached it.
 fn mul_basecase(out: &mut [Limb], a: &[Limb], b: &[Limb]) {
-    out.fill(0);
+    if b.is_empty() {
+        out.fill(0);
+        return;
+    }
     for (j, &bj) in b.iter().enumerate() {
-        if bj == 0 {
-            continue;
-        }
         if let Some(row) = out.get_mut(j..) {
-            let carry = mul_add_row(row, a, bj);
-            // row `j`'s top limb: no earlier row reached it
+            let carry = if j == 0 {
+                mul_row(row, a, bj)
+            } else {
+                mul_add_row(row, a, bj)
+            };
             if let Some(top) = row.get_mut(a.len()) {
                 *top = carry;
             }
@@ -294,13 +345,25 @@ fn mul_basecase(out: &mut [Limb], a: &[Limb], b: &[Limb]) {
     }
 }
 
+/// `row[..a.len()] = a * m`, the carry out returned.
+fn mul_row(row: &mut [Limb], a: &[Limb], m: Limb) -> Limb {
+    row_times::<false>(row, a, m)
+}
+
 /// `row[..a.len()] += a * m`, the carry out returned.
 fn mul_add_row(row: &mut [Limb], a: &[Limb], m: Limb) -> Limb {
+    row_times::<true>(row, a, m)
+}
+
+/// `row[..a.len()] = a * m`, plus the row's own limbs where `ADD`; the
+/// carry out returned.
+fn row_times<const ADD: bool>(row: &mut [Limb], a: &[Limb], m: Limb) -> Limb {
     let mut carry: Limb = 0;
     let wide_m = Wide::from(m);
     for (r, &x) in row.iter_mut().zip(a) {
         // at most (B - 1)^2 + 2 (B - 1) = B^2 - 1
-        let t = Wide::from(x) * wide_m + Wide::from(*r) + Wide::from(carry);
+        let below = if ADD { Wide::from(*r) } else { 0 };
+        let t = Wide::from(x) * wide_m + below + Wide::from(carry);
         *r = low(t);
         carry = high(t);
     }
@@ -317,33 +380,60 @@ pub(super) fn high(t: Wide) -> Limb {
     Limb::try_from(t >> Limb::BITS).unwrap_or(0)
 }
 
-/// `dst = dst op src` limb by limb (`op` an add with its carry or a
-/// subtract with its borrow), the carry run up `dst`; the carry past its
-/// end returned (none where the answer is known to fit).
-fn run_at(dst: &mut [Limb], src: &[Limb], op: fn(Limb, Limb, &mut bool) -> Limb) -> bool {
+/// `dst = dst ± src` limb by limb (a subtract with its borrow when `SUB`,
+/// an add with its carry otherwise), the carry run up `dst`; the carry past
+/// its end returned (none where the answer is known to fit).
+fn run_at<const SUB: bool>(dst: &mut [Limb], src: &[Limb]) -> bool {
+    // the step named by a constant rather than passed as a function: passed,
+    // LLVM builds the loop before it sees the step and keeps the carry in a
+    // register, about half again the instructions a limb on x86_64
+    let step = |x, y, carry: &mut bool| {
+        if SUB {
+            sub_borrow(x, y, carry)
+        } else {
+            add_carry(x, y, carry)
+        }
+    };
     let mut carry = false;
-    let mut rest = dst.iter_mut();
-    // `src` drawn ahead of `dst`, so its end takes no limb of `dst`
-    for (&s, d) in src.iter().zip(rest.by_ref()) {
-        *d = op(*d, s, &mut carry);
+    // both runs cut to one length first, so the loop checks one bound and
+    // its carry stays in the flags from limb to limb
+    let n = src.len().min(dst.len());
+    let (low, rest) = dst.split_at_mut(n);
+    let (src, _) = src.split_at(n);
+    // four limbs a trip, written out as statements, so the carry is kept in
+    // the flags along the trip and saved once (an inner loop of four, or a
+    // trip of eight, rebuilds the trip's first carry from the saved one:
+    // about a third more instructions a limb on x86_64)
+    let (low4, low) = low.as_chunks_mut::<4>();
+    let (src4, src) = src.as_chunks::<4>();
+    for (d, s) in low4.iter_mut().zip(src4) {
+        let [d0, d1, d2, d3] = d;
+        let [s0, s1, s2, s3] = *s;
+        *d0 = step(*d0, s0, &mut carry);
+        *d1 = step(*d1, s1, &mut carry);
+        *d2 = step(*d2, s2, &mut carry);
+        *d3 = step(*d3, s3, &mut carry);
+    }
+    for (d, &s) in low.iter_mut().zip(src) {
+        *d = step(*d, s, &mut carry);
     }
     for d in rest {
         if !carry {
             break;
         }
-        *d = op(*d, 0, &mut carry);
+        *d = step(*d, 0, &mut carry);
     }
     carry
 }
 
 /// `dst += src`, the carry run up `dst`.
 pub(super) fn add_at(dst: &mut [Limb], src: &[Limb]) -> bool {
-    run_at(dst, src, add_carry)
+    run_at::<false>(dst, src)
 }
 
 /// `dst -= src`, the borrow run up `dst`.
 pub(super) fn sub_at(dst: &mut [Limb], src: &[Limb]) -> bool {
-    run_at(dst, src, sub_borrow)
+    run_at::<true>(dst, src)
 }
 
 /// Karatsuba's last step, for a product and a square alike: the middle,
@@ -383,17 +473,26 @@ fn cmp_padded(x: &[Limb], y: &[Limb]) -> Ordering {
 }
 
 /// `dst = |x - y|` (`dst` and `x` of one length, `y` no longer), and whether
-/// `x < y`.
+/// `x < y`. The order is read first, so each run is one subtraction with
+/// its borrow: `y - x` over `y`'s length where `x` is the less (its limbs
+/// above `y`'s are zero, and so are `dst`'s there), else `x - y` with the
+/// borrow run up `x`'s upper limbs.
 fn abs_diff(dst: &mut [Limb], x: &[Limb], y: &[Limb]) -> bool {
     let less = cmp_padded(x, y) == Ordering::Less;
+    let n = y.len().min(x.len()).min(dst.len());
+    let (low, high) = dst.split_at_mut(n);
+    let (x_low, x_high) = x.split_at(n);
+    let (big, small) = if less { (y, x_low) } else { (x_low, y) };
     let mut borrow = false;
-    let padded = y.iter().chain(std::iter::repeat(&0));
-    for ((d, &xi), &yi) in dst.iter_mut().zip(x).zip(padded) {
-        *d = if less {
-            sub_borrow(yi, xi, &mut borrow)
-        } else {
-            sub_borrow(xi, yi, &mut borrow)
-        };
+    for ((d, &b), &s) in low.iter_mut().zip(big).zip(small) {
+        *d = sub_borrow(b, s, &mut borrow);
+    }
+    if less {
+        high.fill(0);
+    } else {
+        for (d, &xi) in high.iter_mut().zip(x_high) {
+            *d = sub_borrow(xi, 0, &mut borrow);
+        }
     }
     less
 }
@@ -478,6 +577,43 @@ fn sqr_slices(
     fold_middle(out, middle, z1, m, true)
 }
 
+/// The basecase's square of a magnitude below Karatsuba's threshold, its
+/// one buffer reserved and then written in order as [`mag_mul_basecase`]
+/// writes a product: the cross products' opening row pushed after a zero
+/// limb, each later row (row `i` from limb `2i + 1`) added onto the limbs
+/// before it and its top limb pushed, the rest pushed as zeros; then
+/// doubled and the squares added, as [`sqr_basecase`] does.
+fn mag_sqr_basecase(a: &[Limb]) -> Result<Vec<Limb>, TryReserveError> {
+    let len = a.len().checked_mul(2).ok_or_else(too_large)?;
+    let mut out = with_room(len)?;
+    out.push(0);
+    if let Some((&a0, above)) = a.split_first() {
+        let wide_a0 = Wide::from(a0);
+        let mut carry: Limb = 0;
+        out.extend(above.iter().map(|&x| {
+            let t = Wide::from(x) * wide_a0 + Wide::from(carry);
+            carry = high(t);
+            low(t)
+        }));
+        out.push(carry);
+    }
+    for (i, &ai) in a.iter().enumerate().skip(1) {
+        let Some(above) = a.get(i + 1..).filter(|above| !above.is_empty()) else {
+            break;
+        };
+        // before row `i` the buffer holds `n + i` limbs, so the row's
+        // `n - i - 1` limbs from `2i + 1` are there and its top is pushed
+        let top = match out.get_mut(2 * i + 1..) {
+            Some(row) => mul_add_row(row, above, ai),
+            None => 0,
+        };
+        out.push(top);
+    }
+    out.resize(len, 0);
+    double_and_add_squares(&mut out, a);
+    Ok(out)
+}
+
 /// `out = a^2` by the basecase square: each cross product `a_i a_j`
 /// (`i < j`) once, the sum doubled, the squares `a_i^2` added on the
 /// diagonal. `out` exactly `2 a.len()` limbs.
@@ -496,6 +632,12 @@ fn sqr_basecase(out: &mut [Limb], a: &[Limb]) {
             *top = carry;
         }
     }
+    double_and_add_squares(out, a);
+}
+
+/// `out = 2 out + sum of a_i^2 B^(2i)`: the cross products' sum doubled and
+/// the squares added on the diagonal (`out` exactly `2 a.len()` limbs).
+fn double_and_add_squares(out: &mut [Limb], a: &[Limb]) {
     // doubled: the cross products' sum is below B^(2n) / 2
     let mut high_bit: Limb = 0;
     for limb in out.iter_mut() {

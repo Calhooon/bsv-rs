@@ -187,7 +187,7 @@ pub fn number_engine_mul_agree_for_test(input: &[u8]) -> Result<(), String> {
         Form::DivideExact => {
             return divide_agrees(op, la, lb, &full_dividend(&x, &y, false)?, &y);
         }
-        Form::Ladder => mul(x.clone(), y.clone()),
+        Form::Ladder => mul(&x, &y),
         Form::Transform(max_log) => transform(&x, &y, max_log),
         Form::Transform32(max_log) => transform_32(&x, &y, max_log),
     }

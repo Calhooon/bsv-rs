@@ -2,11 +2,12 @@
 //! forward table and of the inverse one, to the tables' cap, is the entry a
 //! division gives (each power of the level's root by `mulmod`, each quotient
 //! by `shoup`), for each of the three primes; the roots and the scales the
-//! compiler tabulates are the ones `powmod` and `invmod` give at each length.
+//! compiler tabulates are the ones `powmod` and `invmod` give at each length;
+//! a leaf's level over every block is each block's butterflies.
 #![cfg(test)]
 
 use super::*;
-use field::{powmod, NTT_MAX_LOG};
+use field::{invmod, powmod, NTT_MAX_LOG};
 
 /// The table of a direction as the division builds it: at each level `h`,
 /// the powers of the root of order `2h` (its inverse going back).
@@ -103,4 +104,54 @@ fn a_root_past_the_compilers_table_has_the_order_its_log_names_514() {
         assert_eq!(powmod(root, 1 << (log - 1), pr.p), pr.p - 1, "{log}");
         assert_eq!(mulmod(root, inv, pr.p), 1, "{log}");
     }
+}
+
+/// A leaf's level over every block at once gives the words the butterflies
+/// of each block alone give, bit for bit: every level of a leaf, both
+/// directions, each prime, the words anywhere in the bound each direction
+/// takes (below `2p` going forward, `4p` coming back) with both ends among
+/// them, a level of one block and of many; and with no table, where each
+/// block makes its twiddles as it goes.
+#[test]
+fn a_leaf_level_over_every_block_is_each_blocks_butterflies_514() {
+    let mut x = 0x514b_10c4_u64;
+    let mut word = |i: usize, bound: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        match i % 7 {
+            0 => bound - 1,
+            1 => 0,
+            _ => x % bound,
+        }
+    };
+    ensure_tables(LEAF / 2).unwrap();
+    let mut levels = 0;
+    TABLES.with(|t| {
+        let t = t.borrow();
+        for (pr, tab) in P.iter().zip(&t.primes) {
+            let directions = [
+                (Direction::Forward, &tab.forward, 2 * pr.p),
+                (Direction::Inverse, &tab.inverse, 4 * pr.p),
+            ];
+            for (dir, table, bound) in directions {
+                let mut h = 1;
+                while h <= LEAF / 2 {
+                    for (len, table) in [(2 * h, &table[..]), (LEAF, table), (4 * h, &[][..])] {
+                        let words: Vec<u64> = (0..len.min(LEAF)).map(|i| word(i, bound)).collect();
+                        let mut by_level = words.clone();
+                        every_block(&mut by_level, h, pr, table, dir);
+                        let mut by_block = words;
+                        for block in by_block.chunks_exact_mut(2 * h) {
+                            butterflies(block, pr, table, dir);
+                        }
+                        assert!(by_level == by_block, "{} h {h} len {len}", pr.p);
+                        levels += 1;
+                    }
+                    h *= 2;
+                }
+            }
+        }
+    });
+    assert_eq!(levels, 3 * 2 * 10 * 3);
 }

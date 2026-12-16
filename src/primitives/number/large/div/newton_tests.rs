@@ -578,7 +578,7 @@ fn the_long_script_numbers_seeds_reach_the_recursion_and_the_top_rung_514() {
             .collect();
         from_le_magnitude(&bytes).unwrap()
     };
-    for (la, lb, top) in [(1000, 400, false), (76 * 1024, 36 * 1024, true)] {
+    for (la, lb, top) in [(1500, 600, false), (76 * 1024, 36 * 1024, true)] {
         let (a, b) = (number(la, 0), number(lb, pattern.len() / 2));
         rungs();
         let q = div(a.clone(), b.clone()).unwrap();
