@@ -61,3 +61,55 @@ power-of-two step section 1.1's items 1 and 2 remove only near a power of two. T
 (a truncated transform) is the measured remedy for that step and is not built by this step. The
 product of `4n` by `n` (the block form) wins from 256 limbs on both attempts; it takes the
 products' threshold.
+
+## Read again by instructions
+
+The hosted counts judge a speed change by instructions retired, each row's routine counted once
+in a process of its own (`docs/SPEED-LOOP.md`, "The rule"). Run 49586971211 of
+`speed-stage1.yml` read the engine behind its flag against `num-bigint` on one tree (a record,
+no entry's verdict): the product of two 4 KiB operands, 512 limbs and so at the threshold above,
+2,603,315 against 1,065,345, and of two 16 KiB operands 10,303,738 against 8,522,409. Two causes:
+the routine's one call built the twiddle tables, each entry by two 128-bit divisions and each
+level's root by a power, and at 512 limbs the transform reads more instructions than the rungs
+even with its tables built.
+
+The tables are now built with no division an entry: each power by Shoup's product with the
+level's root, each quotient by Barrett's estimate (`shoup_quick` in
+`src/primitives/number/large/ntt/field.rs`), the inverse table read from the forward one
+(`w^-j = p - w^(h - j)`, its quotient the complement), and each prime's roots and inverse scales
+tabulated by the compiler; every entry is the one the division gave
+(`src/primitives/number/large/ntt_tables_tests.rs`).
+
+Then the thresholds were read again by instructions: an Apple M1 Max, `aarch64-apple-darwin`,
+rustc 1.100.1, the crate built with one codegen unit and linked by a program outside the tree
+that counts instructions retired (`proc_pid_rusage`, `ri_instructions`) around one call of
+`BigNumber`'s multiply, on a thread of its own in a warm process, so the call builds the tables
+as the hosted count's does; operands as the bench rows build them (`benches/support/number_operands.rs`).
+Each cell is the least of three such calls in a process (their spread under one percent). The
+rungs' column is a build whose transform thresholds were lifted out of reach; the transform's is
+the build with the threshold above, so its squares under 640 limbs are the rungs'.
+
+| shorter `n` limbs | product, `num-bigint` | product, rungs | product, transform | square, `num-bigint` | square, rungs | square, transform |
+|---|---|---|---|---|---|---|
+| 512 | 1,340,454 | 1,258,758 | 1,689,649 | 1,341,252 | 887,629 | (rungs) |
+| 640 | 1,862,772 | 1,773,144 | 1,868,863 | 1,862,197 | 1,260,779 | 1,369,896 |
+| 768 | 2,372,521 | 2,374,423 | 3,837,155 | 2,383,619 | 1,696,173 | 2,404,198 |
+| 896 | 2,928,816 | 3,061,266 | 3,460,331 | 2,927,155 | 2,213,286 | 2,458,630 |
+| 1024 | 3,584,598 | 3,837,229 | 3,535,062 | 3,595,717 | 2,709,594 | 2,513,011 |
+| 1280 | 5,322,861 | 5,390,717 | 3,766,932 | 5,369,731 | 3,842,859 | 2,696,624 |
+| 1536 | 6,912,818 | 7,209,866 | 8,027,830 | 6,945,239 | 5,162,037 | 5,014,154 |
+| 1792 | 8,531,261 | 9,285,697 | 7,233,886 | 8,618,846 | 6,725,489 | 5,123,018 |
+| 2048 | 10,622,528 | 11,618,148 | 7,369,620 | 10,645,085 | 8,230,821 | 5,231,836 |
+
+So on 64-bit pointers `MUL_NTT_THRESHOLD` and `SQR_NTT_THRESHOLD` are **1024** limbs: the least
+length from which the transform reads fewer instructions than the rungs at every length swept but
+the product at 1536, whose two operands pass 2048 coefficients by more than packing and the peel
+fold in (the power-of-two step above; there both forms read above `num-bigint`). A length
+of 640 to 1023 limbs now takes the rungs. The 32-bit thresholds are unchanged: their sweep is
+step L4's, and no hosted count reads a 32-bit build.
+
+The instruction counts of this host are of another instruction set than the hosted runners'
+(`x86_64`), the same question: the hosted counts decide. A threshold is a choice of speed, never
+of an answer: the tests of `mul_tests.rs`, `mul_threshold_tests.rs`, `div_tests.rs`,
+`powers_tests.rs` and `differential_tests.rs` run the rungs and the transform at the thresholds
+and one limb either side whatever value they take.

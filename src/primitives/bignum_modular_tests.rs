@@ -136,8 +136,23 @@ mod tests {
     /// `a * inv = 1 (mod m)`; `None` where none does or the modulus is negative;
     /// the power equal to the number library's `modpow` taken to the residue in
     /// `[0, |m|)`.
+    /// A product of two values of the small form that leaves it is the
+    /// number library's, read before any inverse is taken: Euclid's loop
+    /// shrinks its remainder only by exact products, so a wrong one fails here
+    /// and never runs that loop without end.
+    fn products_past_the_small_form_are_exact() {
+        let edge = [i128::MAX, -(1 << 126), (1 << 64) + 3, -(1 << 100) - 7, 3];
+        for x in edge {
+            for y in edge {
+                let (bx, by) = (from_lib(&BigInt::from(x)), from_lib(&BigInt::from(y)));
+                assert_eq!(lib(&bx.mul(&by)), BigInt::from(x) * y, "{x} * {y}");
+            }
+        }
+    }
+
     #[test]
     fn modular_inverse_and_power_hold_for_every_sign_over_seeded_magnitudes() {
+        products_past_the_small_form_are_exact();
         let mut g = Gen(0x6d6f_645f_7369_676e);
         for round in 0..600 {
             let a_mag = g.magnitude(40);

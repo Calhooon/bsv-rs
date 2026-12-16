@@ -42,3 +42,41 @@ fn a_square_leaves_the_rungs_at_its_own_threshold_514() {
     case(&at, &at);
     assert!(reservations(|| drop(mul(at.clone(), at.clone()))) > 3);
 }
+
+/// The transform's thresholds as the instruction counts set them, one limb
+/// under, at and past each, for every operation that reads them: the
+/// product and the square (each operand all ones, random, and one of each),
+/// and the divide and the remainder whose divisor and quotient sit there
+/// (a dividend of twice the length), each against `num-bigint`; a product of
+/// the bench's 4 KiB stays on the rungs (the product and the scratch alone).
+#[test]
+fn the_transforms_counted_thresholds_answer_as_num_bigint_on_every_side_514() {
+    use crate::primitives::number::large::{div, rem};
+    let mut rng = Rng(0x5140_1024_0000_0001);
+    let mut cases = 0;
+    for t in [MUL_NTT_THRESHOLD, SQR_NTT_THRESHOLD] {
+        for n in [t - 1, t, t + 1] {
+            for kind in KINDS {
+                let a = value(rng.next() & 1 == 1, &limbs(&mut rng, n, kind));
+                let b = value(rng.next() & 1 == 1, &limbs(&mut rng, n, Kind::Random));
+                case(&a, &b);
+                square_case(&a);
+                let long = value(rng.next() & 1 == 1, &limbs(&mut rng, 2 * n, kind));
+                let want = to_bigint(&long).unwrap();
+                let by = to_bigint(&a).unwrap();
+                let q = div(long.clone(), a.clone()).unwrap();
+                assert_eq!(to_bigint(&q).unwrap(), &want / &by, "{n} limbs");
+                let r = rem(long, a).unwrap();
+                assert_eq!(to_bigint(&r).unwrap(), &want % &by, "{n} limbs");
+                cases += 4;
+            }
+        }
+    }
+    assert_eq!(cases, 2 * 3 * KINDS.len() * 4);
+    #[cfg(target_pointer_width = "64")]
+    {
+        let a = value(false, &limbs(&mut rng, 512, Kind::Random));
+        let b = value(false, &limbs(&mut rng, 512, Kind::Random));
+        assert_eq!(reservations(|| drop(mul(a.clone(), b.clone()))), 2);
+    }
+}

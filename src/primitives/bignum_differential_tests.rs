@@ -483,8 +483,28 @@ fn every_binary_operation_answers_as_the_first_engine_on_the_boundary_matrix_514
     assert!(reach.large_from_small > 4_000, "{reach:?}");
 }
 
+/// The products of the small form's edges that leave it answer as the first
+/// engine's, before the generated values: the inverse and the gcd loop until
+/// a remainder shrinks, which only an exact product makes it do, so a wrong
+/// product fails here first.
+fn the_small_forms_edge_products_answer_first() {
+    let edges = [
+        "7fffffffffffffffffffffffffffffff",
+        "-40000000000000000000000000000000",
+        "10000000000000003",
+        "3",
+    ];
+    for x in edges.map(pair) {
+        for y in edges.map(pair) {
+            let what = format!("{} * {}", x.text, y.text);
+            same(&what, &x.new.mul(&y.new), &x.old.mul(&y.old));
+        }
+    }
+}
+
 #[test]
 fn every_operation_answers_as_the_first_engine_on_generated_values_514() {
+    the_small_forms_edge_products_answer_first();
     let mut g = Gen(0x0514_b16a_0000_0003);
     let mut reach = Reach::default();
     for _ in 0..6_000 {
@@ -724,9 +744,11 @@ fn an_operation_on_small_operands_is_computed_in_the_small_form_at_every_width_5
         for (name, op) in ops {
             let (result, built) = large_built_by(|| op(&a, &three));
             let stays_small = small(&a) && small(&result);
+            // two small operands are never widened, the result's own form
+            // built at once where it leaves the small range
             assert_eq!(
                 built == 0,
-                stays_small,
+                small(&a),
                 "{name} of {} and 3 built {built} large values",
                 a.to_hex()
             );

@@ -505,7 +505,7 @@ mod cases {
         // (under the threshold, at it, past it, 1.3 times it, the square's
         // threshold) in bytes
         #[cfg(target_pointer_width = "64")]
-        const AT: (usize, usize, usize, usize, usize) = (4088, 4096, 4104, 5325, 5120);
+        const AT: (usize, usize, usize, usize, usize) = (8184, 8192, 8200, 10650, 8192);
         #[cfg(target_pointer_width = "32")]
         const AT: (usize, usize, usize, usize, usize) = (2044, 2048, 2052, 2663, 2048);
         #[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]

@@ -267,6 +267,57 @@ pub(super) fn from_i128(value: i128) -> Result<Large, TryReserveError> {
     Ok(Large::from_parts(value < 0, mag))
 }
 
+/// The sum (or the difference, where `subtract`) of two values of the small
+/// range whose own arithmetic left that range, in the engine's form with one
+/// reservation: the operands are never widened into buffers of their own
+/// first. Each operand is above `-2^127`, so each magnitude is below `2^127`
+/// and the sum of two below `2^128`.
+pub(super) fn small_sum(a: i128, b: i128, subtract: bool) -> Result<Large, TryReserveError> {
+    let b_negative = (b < 0) != subtract;
+    let (x, y) = (a.unsigned_abs(), b.unsigned_abs());
+    let (negative, magnitude) = if (a < 0) == b_negative {
+        (a < 0, x.wrapping_add(y))
+    } else if x >= y {
+        (a < 0, x - y)
+    } else {
+        (b_negative, y - x)
+    };
+    from_words(negative, [magnitude, 0])
+}
+
+/// The product of two values of the small range whose own product left that
+/// range, in the engine's form with one reservation (as [`small_sum`]).
+pub(super) fn small_product(a: i128, b: i128) -> Result<Large, TryReserveError> {
+    let (x, y) = (a.unsigned_abs(), b.unsigned_abs());
+    let half = u128::from(u64::MAX);
+    let (x0, x1, y0, y1) = (x & half, x >> 64, y & half, y >> 64);
+    // each magnitude is below 2^127, so `x1` and `y1` are below 2^63, each
+    // cross product below 2^127 and their sum below 2^128
+    let middle = x0 * y1 + x1 * y0;
+    let low = (x0 * y0).wrapping_add(middle << 64);
+    let carry = u128::from(low < middle << 64);
+    let high = x1 * y1 + (middle >> 64) + carry;
+    from_words((a < 0) != (b < 0), [low, high])
+}
+
+/// A magnitude of two 128-bit words, low first, its exact limbs reserved.
+fn from_words(negative: bool, words: [u128; 2]) -> Result<Large, TryReserveError> {
+    let [low, high] = words;
+    let bits = if high == 0 {
+        128 - low.leading_zeros()
+    } else {
+        256 - high.leading_zeros()
+    };
+    let len = bits.div_ceil(LIMB_BITS) as usize;
+    let mut mag = with_room(len)?;
+    let per_word = 128 / LIMB_BITS;
+    let limbs = words
+        .into_iter()
+        .flat_map(|word| (0..per_word).map(move |i| low_limb(word >> (i * LIMB_BITS))));
+    mag.extend(limbs.take(len));
+    Ok(Large::from_parts(negative, mag))
+}
+
 /// The low limb of a `u128`.
 fn low_limb(value: u128) -> Limb {
     Limb::try_from(value & u128::from(Limb::MAX)).unwrap_or(Limb::MAX)
