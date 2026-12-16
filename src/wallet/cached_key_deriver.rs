@@ -45,7 +45,65 @@ use crate::error::Result;
 use crate::primitives::{PrivateKey, PublicKey, SharedSecret, SymmetricKey};
 
 use super::key_deriver::{KeyDeriver, KeyDeriverApi};
-use super::types::{Counterparty, Protocol};
+use super::types::{check_protocol_name, Counterparty, Protocol};
+
+#[cfg(test)]
+#[path = "cached_key_deriver_key_tests.rs"]
+mod key_tests;
+
+/// Room for any cache key a request validation admits: each part at its
+/// longest, with the separators: the longest method (`priv`), a level and its
+/// `-`, a 430-byte protocol name (one that opens with
+/// `specific linkage revelation `), an 800-byte key ID, a key's 66 hex digits
+/// and `false` (#92). That is 1,311 bytes, one more than the longest key
+/// admitted (1,310, `pub` with `false`): `priv` is written with no `for_self`,
+/// so no request joins the two.
+const KEY_ROOM: usize =
+    "priv:".len() + "0-".len() + 430 + "-".len() + 800 + ":".len() + 66 + ":".len() + "false".len();
+
+/// A cache key written on the stack, so a hit asks nothing of the heap (#92):
+/// [`KEY_ROOM`] bytes and how many of them are written.
+struct KeyText {
+    bytes: [u8; KEY_ROOM],
+    len: usize,
+}
+
+impl KeyText {
+    fn new() -> Self {
+        Self {
+            bytes: [0; KEY_ROOM],
+            len: 0,
+        }
+    }
+
+    /// Appends `part`; `None`, and nothing written, when it does not fit.
+    fn push(&mut self, part: &[u8]) -> Option<()> {
+        let end = self.len.checked_add(part.len())?;
+        self.bytes.get_mut(self.len..end)?.copy_from_slice(part);
+        self.len = end;
+        Some(())
+    }
+
+    /// Appends the counterparty's part: `self`, `anyone` or the key's
+    /// compressed form in lowercase hex, the text `to_hex` writes.
+    fn push_counterparty(&mut self, counterparty: &Counterparty) -> Option<()> {
+        match counterparty {
+            Counterparty::Self_ => self.push(b"self"),
+            Counterparty::Anyone => self.push(b"anyone"),
+            Counterparty::Other(pk) => {
+                for byte in pk.to_compressed() {
+                    self.push(&crate::primitives::encoding::hex_pair(byte))?;
+                }
+                Some(())
+            }
+        }
+    }
+
+    /// The text written; `None` were it not UTF-8, which every part pushed is.
+    fn as_str(&self) -> Option<&str> {
+        std::str::from_utf8(self.bytes.get(..self.len)?).ok()
+    }
+}
 
 /// Configuration for the cached key deriver.
 ///
@@ -140,15 +198,17 @@ impl<T: Clone> LruCache<T> {
     /// The value filed under `key`, else the one `derive` gives, filed under
     /// it. The lock is held for the look and for the filing, never while
     /// deriving; a refusal of `derive` is returned and nothing is filed.
+    /// The key is borrowed and copied only to file a miss: a hit allocates
+    /// nothing (#92).
     fn get_or_derive(
         cache: &Mutex<Self>,
-        key: String,
+        key: &str,
         derive: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
         // Check cache first
         {
             let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(cached) = cache.get(&key) {
+            if let Some(cached) = cache.get(key) {
                 return Ok(cached);
             }
         }
@@ -157,7 +217,7 @@ impl<T: Clone> LruCache<T> {
         let derived = derive()?;
         {
             let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
-            cache.put(key, derived.clone());
+            cache.put(key.to_owned(), derived.clone());
         }
 
         Ok(derived)
@@ -262,6 +322,90 @@ impl CachedKeyDeriver {
         Ok(format!("{method}:{invoice_number}:{cp_str}:{for_self_str}"))
     }
 
+    /// Answers `use_key` on the cache key of a request: the text
+    /// [`Self::cache_key`] writes, byte for byte, and the refusal it gives,
+    /// as the same `Error`. A request whose protocol name is ASCII is judged
+    /// and written on the stack with no heap block ([`Self::stack_cache_key`]);
+    /// one whose name holds a byte past ASCII (Unicode trimming and case
+    /// folding, the Kelvin sign that folds to `k`), or whose key would pass
+    /// [`KEY_ROOM`] bytes, takes [`Self::cache_key`] whole (#92).
+    fn with_cache_key<R>(
+        method: &str,
+        protocol: &Protocol,
+        key_id: &str,
+        counterparty: &Counterparty,
+        for_self: Option<bool>,
+        use_key: impl FnOnce(&str) -> Result<R>,
+    ) -> Result<R> {
+        let stack = Self::stack_cache_key(method, protocol, key_id, counterparty, for_self)?;
+        if let Some(text) = stack.as_ref().and_then(KeyText::as_str) {
+            return use_key(text);
+        }
+        use_key(&Self::cache_key(
+            method,
+            protocol,
+            key_id,
+            counterparty,
+            for_self,
+        )?)
+    }
+
+    /// [`Self::cache_key`]'s text written on the stack, its checks run in its
+    /// order with its refusals: the level, the key ID (both by
+    /// [`KeyDeriver::check_level_and_key_id`]), then the protocol name,
+    /// trimmed and lower-cased in place as `validate_protocol_name` does an
+    /// ASCII name and judged by its own checks. `Ok(None)`, before any check,
+    /// for a name holding a byte past ASCII, and for a key that would pass
+    /// [`KEY_ROOM`] (only a name longer than any admitted is that long, and
+    /// [`Self::cache_key`] then refuses it with the same checks).
+    fn stack_cache_key(
+        method: &str,
+        protocol: &Protocol,
+        key_id: &str,
+        counterparty: &Counterparty,
+        for_self: Option<bool>,
+    ) -> Result<Option<KeyText>> {
+        if !protocol.protocol_name.is_ascii() {
+            return Ok(None);
+        }
+        let level = KeyDeriver::check_level_and_key_id(protocol, key_id)?;
+        let mut key = KeyText::new();
+        let written = (|| {
+            key.push(method.as_bytes())?;
+            key.push(b":")?;
+            key.push(&[*b"012".get(usize::from(level))?, b'-'])?;
+            let name_at = key.len;
+            key.push(protocol.protocol_name.trim().as_bytes())?;
+            let name = key.bytes.get_mut(name_at..key.len)?;
+            name.make_ascii_lowercase();
+            Some(name_at)
+        })();
+        let Some(name_at) = written else {
+            return Ok(None);
+        };
+        let name = key
+            .bytes
+            .get(name_at..key.len)
+            .and_then(|name| std::str::from_utf8(name).ok());
+        let Some(name) = name else {
+            return Ok(None);
+        };
+        check_protocol_name(name)?;
+        let written = (|| {
+            key.push(b"-")?;
+            key.push(key_id.as_bytes())?;
+            key.push(b":")?;
+            key.push_counterparty(counterparty)?;
+            key.push(b":")?;
+            match for_self {
+                Some(true) => key.push(b"true"),
+                Some(false) => key.push(b"false"),
+                None => Some(()),
+            }
+        })();
+        Ok(written.map(|()| key))
+    }
+
     /// The counterparty's part of a cache key: `self`, `anyone` or the key's hex.
     fn counterparty_key(counterparty: &Counterparty) -> String {
         match counterparty {
@@ -269,6 +413,38 @@ impl CachedKeyDeriver {
             Counterparty::Anyone => "anyone".to_string(),
             Counterparty::Other(pk) => pk.to_hex(),
         }
+    }
+
+    /// Answers `use_key` on the raw derivation's cache key, the text
+    /// [`Self::raw_cache_key`] writes: on the stack when it fits in
+    /// [`KEY_ROOM`] bytes (an invoice number of up to 1,235), else that
+    /// function's text on the heap (#92).
+    fn with_raw_cache_key<R>(
+        invoice_number: &str,
+        counterparty: &Counterparty,
+        use_key: impl FnOnce(&str) -> Result<R>,
+    ) -> Result<R> {
+        let mut key = KeyText::new();
+        let written = (|| {
+            key.push(b"priv_raw:")?;
+            key.push(invoice_number.as_bytes())?;
+            key.push(b":")?;
+            key.push_counterparty(counterparty)
+        })();
+        if let Some(text) = written.and_then(|()| key.as_str()) {
+            return use_key(text);
+        }
+        use_key(&Self::raw_cache_key(invoice_number, counterparty))
+    }
+
+    /// The raw derivation's cache key on the heap: `priv_raw:`, the invoice
+    /// number, `:` and the counterparty's part.
+    fn raw_cache_key(invoice_number: &str, counterparty: &Counterparty) -> String {
+        format!(
+            "priv_raw:{}:{}",
+            invoice_number,
+            Self::counterparty_key(counterparty)
+        )
     }
 
     /// Returns the inner `KeyDeriver` for operations that don't benefit from caching.
@@ -294,11 +470,19 @@ impl KeyDeriverApi for CachedKeyDeriver {
         counterparty: &Counterparty,
         for_self: bool,
     ) -> Result<PublicKey> {
-        let cache_key = Self::cache_key("pub", protocol, key_id, counterparty, Some(for_self))?;
-        LruCache::get_or_derive(&self.public_key_cache, cache_key, || {
-            self.inner
-                .derive_public_key(protocol, key_id, counterparty, for_self)
-        })
+        Self::with_cache_key(
+            "pub",
+            protocol,
+            key_id,
+            counterparty,
+            Some(for_self),
+            |cache_key| {
+                LruCache::get_or_derive(&self.public_key_cache, cache_key, || {
+                    self.inner
+                        .derive_public_key(protocol, key_id, counterparty, for_self)
+                })
+            },
+        )
     }
 
     fn derive_private_key(
@@ -307,10 +491,11 @@ impl KeyDeriverApi for CachedKeyDeriver {
         key_id: &str,
         counterparty: &Counterparty,
     ) -> Result<PrivateKey> {
-        let cache_key = Self::cache_key("priv", protocol, key_id, counterparty, None)?;
-        LruCache::get_or_derive(&self.private_key_cache, cache_key, || {
-            self.inner
-                .derive_private_key(protocol, key_id, counterparty)
+        Self::with_cache_key("priv", protocol, key_id, counterparty, None, |cache_key| {
+            LruCache::get_or_derive(&self.private_key_cache, cache_key, || {
+                self.inner
+                    .derive_private_key(protocol, key_id, counterparty)
+            })
         })
     }
 
@@ -320,15 +505,11 @@ impl KeyDeriverApi for CachedKeyDeriver {
         counterparty: &Counterparty,
     ) -> Result<PrivateKey> {
         // For raw derivation, we use invoice_number as the cache key component
-        // We create a synthetic protocol just for caching purposes
-        let cache_key = format!(
-            "priv_raw:{}:{}",
-            invoice_number,
-            Self::counterparty_key(counterparty)
-        );
-        LruCache::get_or_derive(&self.private_key_cache, cache_key, || {
-            self.inner
-                .derive_private_key_raw(invoice_number, counterparty)
+        Self::with_raw_cache_key(invoice_number, counterparty, |cache_key| {
+            LruCache::get_or_derive(&self.private_key_cache, cache_key, || {
+                self.inner
+                    .derive_private_key_raw(invoice_number, counterparty)
+            })
         })
     }
 
@@ -338,10 +519,11 @@ impl KeyDeriverApi for CachedKeyDeriver {
         key_id: &str,
         counterparty: &Counterparty,
     ) -> Result<SymmetricKey> {
-        let cache_key = Self::cache_key("sym", protocol, key_id, counterparty, None)?;
-        LruCache::get_or_derive(&self.symmetric_key_cache, cache_key, || {
-            self.inner
-                .derive_symmetric_key(protocol, key_id, counterparty)
+        Self::with_cache_key("sym", protocol, key_id, counterparty, None, |cache_key| {
+            LruCache::get_or_derive(&self.symmetric_key_cache, cache_key, || {
+                self.inner
+                    .derive_symmetric_key(protocol, key_id, counterparty)
+            })
         })
     }
 
@@ -371,296 +553,5 @@ impl std::fmt::Debug for CachedKeyDeriver {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::wallet::SecurityLevel;
-
-    #[test]
-    fn test_cached_key_deriver_creation() {
-        let key = PrivateKey::random();
-        let deriver = CachedKeyDeriver::new(Some(key.clone()), None);
-        assert_eq!(deriver.identity_key(), key.public_key());
-    }
-
-    #[test]
-    fn test_cached_key_deriver_with_config() {
-        let config = CacheConfig { max_size: 100 };
-        let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), Some(config));
-        assert_ne!(deriver.identity_key().to_hex(), "");
-    }
-
-    #[test]
-    fn test_public_key_caching() {
-        let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), None);
-        let protocol = Protocol::new(SecurityLevel::App, "test application");
-        let key_id = "test-key";
-
-        // First call should derive
-        let key1 = deriver
-            .derive_public_key(&protocol, key_id, &Counterparty::Self_, true)
-            .unwrap();
-
-        // Second call should hit cache and return same value
-        let key2 = deriver
-            .derive_public_key(&protocol, key_id, &Counterparty::Self_, true)
-            .unwrap();
-
-        assert_eq!(key1.to_compressed(), key2.to_compressed());
-    }
-
-    #[test]
-    fn test_private_key_caching() {
-        let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), None);
-        let protocol = Protocol::new(SecurityLevel::App, "test application");
-        let key_id = "test-key";
-
-        let key1 = deriver
-            .derive_private_key(&protocol, key_id, &Counterparty::Self_)
-            .unwrap();
-        let key2 = deriver
-            .derive_private_key(&protocol, key_id, &Counterparty::Self_)
-            .unwrap();
-
-        assert_eq!(key1.to_bytes(), key2.to_bytes());
-    }
-
-    #[test]
-    fn test_symmetric_key_caching() {
-        let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), None);
-        let protocol = Protocol::new(SecurityLevel::App, "test application");
-        let key_id = "test-key";
-
-        let key1 = deriver
-            .derive_symmetric_key(&protocol, key_id, &Counterparty::Self_)
-            .unwrap();
-        let key2 = deriver
-            .derive_symmetric_key(&protocol, key_id, &Counterparty::Self_)
-            .unwrap();
-
-        assert_eq!(key1.as_bytes(), key2.as_bytes());
-    }
-
-    #[test]
-    fn test_different_parameters_produce_different_cache_entries() {
-        let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), None);
-        let protocol = Protocol::new(SecurityLevel::App, "test application");
-
-        let key1 = deriver
-            .derive_public_key(&protocol, "key-1", &Counterparty::Self_, true)
-            .unwrap();
-        let key2 = deriver
-            .derive_public_key(&protocol, "key-2", &Counterparty::Self_, true)
-            .unwrap();
-
-        assert_ne!(key1.to_compressed(), key2.to_compressed());
-    }
-
-    #[test]
-    fn test_for_self_flag_produces_different_cache_entries() {
-        let alice = CachedKeyDeriver::new(Some(PrivateKey::random()), None);
-        let bob = PrivateKey::random();
-        let protocol = Protocol::new(SecurityLevel::App, "test application");
-        let key_id = "test-key";
-        let bob_counterparty = Counterparty::Other(bob.public_key());
-
-        let key_for_self = alice
-            .derive_public_key(&protocol, key_id, &bob_counterparty, true)
-            .unwrap();
-        let key_for_other = alice
-            .derive_public_key(&protocol, key_id, &bob_counterparty, false)
-            .unwrap();
-
-        assert_ne!(key_for_self.to_compressed(), key_for_other.to_compressed());
-    }
-
-    #[test]
-    fn test_lru_cache_eviction() {
-        // Create a cache with very small size
-        let config = CacheConfig { max_size: 2 };
-        let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), Some(config));
-        let protocol = Protocol::new(SecurityLevel::App, "test application");
-
-        // Fill the cache
-        let _key1 = deriver
-            .derive_public_key(&protocol, "key-1", &Counterparty::Self_, true)
-            .unwrap();
-        let _key2 = deriver
-            .derive_public_key(&protocol, "key-2", &Counterparty::Self_, true)
-            .unwrap();
-
-        // This should evict key-1 (LRU)
-        let _key3 = deriver
-            .derive_public_key(&protocol, "key-3", &Counterparty::Self_, true)
-            .unwrap();
-
-        // All keys should still derive correctly (just not from cache for key-1)
-        let key1_again = deriver
-            .derive_public_key(&protocol, "key-1", &Counterparty::Self_, true)
-            .unwrap();
-        assert_ne!(key1_again.to_hex(), "");
-    }
-
-    #[test]
-    fn test_cached_deriver_implements_api_trait() {
-        fn use_deriver<D: KeyDeriverApi>(deriver: &D) -> PublicKey {
-            let protocol = Protocol::new(SecurityLevel::App, "trait test");
-            deriver
-                .derive_public_key(&protocol, "key-1", &Counterparty::Self_, true)
-                .unwrap()
-        }
-
-        let cached = CachedKeyDeriver::new(Some(PrivateKey::random()), None);
-        let key = use_deriver(&cached);
-        assert_ne!(key.to_hex(), "");
-    }
-
-    /// #1328: each of the four derivations answers what the inner deriver
-    /// answers, the first time and from its cache, and files its answer
-    /// under the key text that names its method, its protocol, its key ID,
-    /// its counterparty (`self`, `anyone` or the key's hex) and `for_self`.
-    #[test]
-    fn each_derivation_answers_as_the_inner_deriver_and_files_under_its_key_1328() {
-        let deriver = CachedKeyDeriver::new(Some(PrivateKey::from_bytes(&[7; 32]).unwrap()), None);
-        let inner = deriver.inner();
-        let protocol = Protocol::new(SecurityLevel::Counterparty, "cache tests");
-        let other = PrivateKey::from_bytes(&[9; 32]).unwrap().public_key();
-        for counterparty in [
-            Counterparty::Self_,
-            Counterparty::Anyone,
-            Counterparty::Other(other),
-        ] {
-            let name = match &counterparty {
-                Counterparty::Self_ => "self".to_string(),
-                Counterparty::Anyone => "anyone".to_string(),
-                Counterparty::Other(key) => key.to_hex(),
-            };
-            for _ in 0..2 {
-                let public = deriver
-                    .derive_public_key(&protocol, "k1", &counterparty, false)
-                    .unwrap();
-                assert_eq!(
-                    public,
-                    inner
-                        .derive_public_key(&protocol, "k1", &counterparty, false)
-                        .unwrap()
-                );
-                let private = deriver
-                    .derive_private_key(&protocol, "k1", &counterparty)
-                    .unwrap();
-                assert_eq!(
-                    private.to_bytes(),
-                    inner
-                        .derive_private_key(&protocol, "k1", &counterparty)
-                        .unwrap()
-                        .to_bytes()
-                );
-                let raw = deriver
-                    .derive_private_key_raw("2-cache tests-k1", &counterparty)
-                    .unwrap();
-                assert_eq!(
-                    raw.to_bytes(),
-                    inner
-                        .derive_private_key_raw("2-cache tests-k1", &counterparty)
-                        .unwrap()
-                        .to_bytes()
-                );
-                let symmetric = deriver
-                    .derive_symmetric_key(&protocol, "k1", &counterparty)
-                    .unwrap();
-                assert_eq!(
-                    symmetric.as_bytes(),
-                    inner
-                        .derive_symmetric_key(&protocol, "k1", &counterparty)
-                        .unwrap()
-                        .as_bytes()
-                );
-            }
-            let mut public = deriver.public_key_cache.lock().unwrap();
-            assert!(
-                public
-                    .get(&format!("pub:2-cache tests-k1:{name}:false"))
-                    .is_some(),
-                "{name}"
-            );
-            let mut private = deriver.private_key_cache.lock().unwrap();
-            assert!(
-                private
-                    .get(&format!("priv:2-cache tests-k1:{name}:"))
-                    .is_some(),
-                "{name}"
-            );
-            assert!(
-                private
-                    .get(&format!("priv_raw:2-cache tests-k1:{name}"))
-                    .is_some(),
-                "{name}"
-            );
-            let mut symmetric = deriver.symmetric_key_cache.lock().unwrap();
-            assert!(
-                symmetric
-                    .get(&format!("sym:2-cache tests-k1:{name}:"))
-                    .is_some(),
-                "{name}"
-            );
-        }
-        assert_eq!(deriver.public_key_cache.lock().unwrap().len(), 3);
-        assert_eq!(deriver.private_key_cache.lock().unwrap().len(), 6);
-        assert_eq!(deriver.symmetric_key_cache.lock().unwrap().len(), 3);
-    }
-
-    /// A derivation request whose protocol name, level or key ID the inner
-    /// deriver would refuse is refused here too, before the cache is read, and
-    /// is never answered from a valid entry whose derivation happens to name
-    /// the same text once the fields are joined.
-    #[test]
-    fn a_malformed_request_is_refused_before_the_cache_is_read_1636() {
-        let deriver = CachedKeyDeriver::new(Some(PrivateKey::from_bytes(&[7; 32]).unwrap()), None);
-        // A valid request caches a symmetric key; its derivation names the
-        // protocol "payments" and the key ID "a:b".
-        let valid = Protocol::new(SecurityLevel::App, "payments");
-        deriver
-            .derive_symmetric_key(&valid, "a:b", &Counterparty::Self_)
-            .unwrap();
-        // A request whose protocol name carries a ':' is malformed: the inner
-        // deriver refuses it.
-        let malformed = Protocol::new(SecurityLevel::App, "payments:a");
-        let inner = KeyDeriver::new(Some(PrivateKey::from_bytes(&[7; 32]).unwrap()));
-        assert!(inner
-            .derive_symmetric_key(&malformed, "b", &Counterparty::Self_)
-            .is_err());
-        // So the cached deriver must refuse it too, rather than answer from the
-        // valid entry above.
-        assert!(
-            deriver
-                .derive_symmetric_key(&malformed, "b", &Counterparty::Self_)
-                .is_err(),
-            "a malformed protocol must be refused, not read from a valid cache entry"
-        );
-        // The private-key and public-key caches refuse it the same way, each
-        // after a valid request of its own has filled that cache.
-        deriver
-            .derive_private_key(&valid, "a:b", &Counterparty::Self_)
-            .unwrap();
-        assert!(deriver
-            .derive_private_key(&malformed, "b", &Counterparty::Self_)
-            .is_err());
-        deriver
-            .derive_public_key(&valid, "a:b", &Counterparty::Self_, true)
-            .unwrap();
-        assert!(deriver
-            .derive_public_key(&malformed, "b", &Counterparty::Self_, true)
-            .is_err());
-    }
-
-    #[test]
-    fn test_inner_access() {
-        let root_key = PrivateKey::random();
-        let deriver = CachedKeyDeriver::new(Some(root_key.clone()), None);
-
-        // Can access inner deriver
-        assert_eq!(
-            deriver.inner().identity_key().to_compressed(),
-            root_key.public_key().to_compressed()
-        );
-    }
-}
+#[path = "cached_key_deriver_tests.rs"]
+mod tests;

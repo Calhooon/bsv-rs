@@ -405,6 +405,18 @@ impl KeyDeriver {
     /// normalised protocol name and the key ID this derivation uses, checked
     /// the way the derivation checks them.
     pub(crate) fn compute_invoice_number(protocol: &Protocol, key_id: &str) -> Result<String> {
+        let level = Self::check_level_and_key_id(protocol, key_id)?;
+
+        // Validate and normalize protocol name
+        let protocol_name = validate_protocol_name(&protocol.protocol_name)?;
+
+        Ok(format!("{level}-{protocol_name}-{key_id}"))
+    }
+
+    /// The opening checks of [`Self::compute_invoice_number`], in its order:
+    /// the security level, then the key ID; the level is answered. The cached
+    /// deriver's cache key runs them before it judges the protocol name (#92).
+    pub(crate) fn check_level_and_key_id(protocol: &Protocol, key_id: &str) -> Result<u8> {
         // Validate security level
         let level = protocol.security_level.as_u8();
         if level > 2 {
@@ -415,11 +427,7 @@ impl KeyDeriver {
 
         // Validate key ID
         validate_key_id(key_id)?;
-
-        // Validate and normalize protocol name
-        let protocol_name = validate_protocol_name(&protocol.protocol_name)?;
-
-        Ok(format!("{level}-{protocol_name}-{key_id}"))
+        Ok(level)
     }
 }
 

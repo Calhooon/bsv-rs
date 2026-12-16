@@ -100,15 +100,21 @@ use crate::primitives::hash::sha256d;
 pub fn to_hex(data: &[u8]) -> String {
     let mut text = String::with_capacity(data.len().saturating_mul(2));
     for &byte in data {
-        // Every `u8` indexes a 256-row table, so the default is never taken.
-        let [high, low] = DIGIT_PAIRS
-            .get(usize::from(byte))
-            .copied()
-            .unwrap_or_default();
+        let [high, low] = hex_pair(byte);
         text.push(char::from(high));
         text.push(char::from(low));
     }
     text
+}
+
+/// A byte's two lowercase hex digits, high nibble first: the pair [`to_hex`]
+/// writes for it, for a writer that holds no `String`.
+pub(crate) fn hex_pair(byte: u8) -> [u8; 2] {
+    // Every `u8` indexes a 256-row table, so the default is never taken.
+    DIGIT_PAIRS
+        .get(usize::from(byte))
+        .copied()
+        .unwrap_or_default()
 }
 
 /// Each byte's two lowercase hex digits, high nibble first, one row a byte:

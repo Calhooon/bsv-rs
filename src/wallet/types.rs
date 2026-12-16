@@ -405,6 +405,7 @@ pub use chain::{
     GetVersionResult,
 };
 mod validate;
+pub(crate) use validate::check_protocol_name;
 pub use validate::{
     validate_description, validate_key_id, validate_protocol_name, validate_satoshis,
 };
