@@ -39,8 +39,10 @@ WRITERS = {
     ],
     # the saved answers' folder, which `notices --apply` rewrites; before and after the subcommand
     ".github/scripts/front_pages.py": [["--offline=-x", "notes"], ["notes", "--offline=-x"]],
-    # `--config`: the entries beside it are rewritten by `--fix`
-    ".github/scripts/mutants_entries.py": [["--assemble=-x"], ["--config=-x", "--fix"]],
+    # `--config`: the entries beside it are rewritten by `--fix`; `--rekey` and `--positions`
+    # rewrite each file they are given
+    ".github/scripts/mutants_entries.py": [["--assemble=-x"], ["--config=-x", "--fix"],
+                                           ["--rekey=-x"], ["--positions=-x"]],
     ".github/scripts/mutants_record.py": [
         ["fetch", "--dest=-x"],
         ["floors", "--record=-x"],

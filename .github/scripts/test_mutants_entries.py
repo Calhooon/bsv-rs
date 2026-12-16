@@ -433,5 +433,331 @@ class OneFileASource(unittest.TestCase):
             self.assertTrue(out.getvalue().startswith("FAIL mutants-entries: "), out.getvalue())
 
 
+# The key form: a source, its listing and the key of each entry, built by the script's own
+# `line_sha` so a fixture cannot drift from the key it plants.
+SOURCE = """\
+fn f(x: u8) -> bool {
+    x < 76
+}
+fn g(a: u8, b: u8) -> u8 {
+    a | b
+}
+fn h(a: u8, b: u8) -> u8 {
+    a | b
+}
+"""
+K = mutants_entries.line_sha
+
+
+def key(text, line, nth=None, of=None):
+    """One `[[entry]]` of a key-form file, its comment block above it."""
+    lines = [f"# the rule of {text} (the comment stays)", "[[entry]]",
+             f"text = {mutants_entries.toml_string(text)}", f"line_sha = '{K(line)}'"]
+    if nth is not None:
+        lines += [f"nth = {nth}", f"of = {of}"]
+    return "\n".join(lines) + "\n\n"
+
+
+A_KEYS = ("# The entries of src/a.rs, by key.\n\n" + key("replace < with <= in f", "x < 76")
+          + key("replace | with ^ in g", "a | b"))
+A_LISTING = ["src/a.rs:2:7: replace < with <= in f", "src/a.rs:2:7: replace < with > in f",
+             "src/a.rs:5:7: replace | with ^ in g", "src/a.rs:8:7: replace | with ^ in h"]
+A_PATTERNS = ["^src/a\\.rs:2:7: replace < with <= in f$", "^src/a\\.rs:5:7: replace \\| with \\^ in g$"]
+
+
+def run_keyed(files, listing, source, *flags):
+    """The check on a fixture folder whose src/a.rs is `source`: (status, printed text, the
+    folder's files after)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "mutants.toml"
+        path.write_text(SETTINGS)
+        folder = Path(tmp) / "mutants.d"
+        folder.mkdir()
+        for name, text in files.items():
+            (folder / name).write_text(text)
+        out = io.StringIO()
+        status = mutants_entries.main(
+            ["--config", str(path), *flags], listing_of=lambda f: listing.get(f, []),
+            source_of=lambda f: {"src/a.rs": source}.get(f, FOLDER_SOURCES.get(f, "")), out=out)
+        after = {p.name: p.read_text() for p in sorted(folder.iterdir())}
+        return status, out.getvalue(), after
+
+
+FOLDER_SOURCES = {"src/b.rs": "\n" * 19 + "  x | y\n  x | z\n"}
+
+
+class KeyForm(unittest.TestCase):
+    """An entry named by what it is (its text, its line's text and which of how many), so a
+    landing that only moves lines leaves its file as it was, and a changed line is refused."""
+
+    def test_a_key_resolves_and_assembles_to_one_exact_pattern(self):
+        status, out, _ = run_keyed({"a.toml": A_KEYS}, {"src/a.rs": A_LISTING}, SOURCE)
+        self.assertEqual(status, 0, out)
+        self.assertIn("PASS mutants-entries: 2 entries", out)
+        text = mutants_entries.assembled(SETTINGS, {"a.toml": A_KEYS}, keyed=lambda n, t:
+                                         mutants_entries.key_patterns(
+                                             n, t, lambda f: A_LISTING, lambda f: SOURCE))
+        self.assertEqual(mutants_entries.tomllib.loads(text)["exclude_re"], A_PATTERNS)
+        # Each pattern the tool is given matches its one listed mutant and no other line.
+        for pattern in A_PATTERNS:
+            self.assertEqual(len([m for m in A_LISTING if mutants_entries.re.search(pattern, m)]), 1)
+
+    def test_a_key_resolves_when_lines_are_added_above_it(self):
+        moved = "// one\n// two\n// three\n" + SOURCE
+        listing = [m.replace(":2:", ":5:").replace(":5:7: replace |", ":8:7: replace |")
+                   .replace(":8:7: replace | with ^ in h", ":11:7: replace | with ^ in h")
+                   for m in A_LISTING]
+        self.assertIn("src/a.rs:8:7: replace | with ^ in g", listing)
+        status, out, after = run_keyed({"a.toml": A_KEYS}, {"src/a.rs": listing}, moved)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(after, {"a.toml": A_KEYS}, "a shift changes no key")
+        text = mutants_entries.assembled(SETTINGS, {"a.toml": A_KEYS}, keyed=lambda n, t:
+                                         mutants_entries.key_patterns(
+                                             n, t, lambda f: listing, lambda f: moved))
+        self.assertEqual(mutants_entries.tomllib.loads(text)["exclude_re"],
+                         ["^src/a\\.rs:5:7: replace < with <= in f$",
+                          "^src/a\\.rs:8:7: replace \\| with \\^ in g$"])
+
+    def test_a_changed_line_with_its_position_kept_passes_by_position_and_is_refused_by_key(self):
+        edited = SOURCE.replace("x < 76", "x < 77")
+        positions = ("exclude_re = [\n  '^src/a\\.rs:2:7: replace < with <= in f$',\n"
+                     "  '^src/a\\.rs:5:7: replace \\| with \\^ in g$',\n]\n")
+        status, out, _ = run_keyed({"a.toml": positions}, {"src/a.rs": A_LISTING}, edited)
+        self.assertEqual(status, 0, "the position holds, so today's form passes: " + out)
+        status, out, _ = run_keyed({"a.toml": A_KEYS}, {"src/a.rs": A_LISTING}, edited)
+        self.assertEqual(status, 1, out)
+        self.assertIn("UNRESOLVED key in ", out)
+        self.assertIn("a.toml: text = 'replace < with <= in f', line_sha = " + K("x < 76"), out)
+        self.assertIn(f"  candidate: src/a.rs:2:7: replace < with <= in f (line_sha {K('x < 77')}: "
+                      "x < 77)", out)
+        self.assertIn("FAIL mutants-entries: 1 of 2 entries", out)
+
+    def test_a_second_site_of_the_same_text_and_line_is_refused_by_the_count(self):
+        twice = SOURCE.replace("    a | b\n}\nfn h", "    a | b\n    a | b\n}\nfn h")
+        listing = A_LISTING[:3] + ["src/a.rs:6:7: replace | with ^ in g",
+                                   "src/a.rs:9:7: replace | with ^ in h"]
+        status, out, _ = run_keyed({"a.toml": A_KEYS}, {"src/a.rs": listing}, twice)
+        self.assertEqual(status, 1, out)
+        self.assertIn("AMBIGUOUS key in ", out)
+        self.assertIn("2 listed mutants have this text on lines of this text: name one with "
+                      "`nth` and `of = 2`", out)
+        # Named one of two, then a third site: `of` is no longer the count found.
+        keys = A_KEYS.replace(key("replace | with ^ in g", "a | b"),
+                              key("replace | with ^ in g", "a | b", 1, 2))
+        status, out, _ = run_keyed({"a.toml": keys}, {"src/a.rs": listing}, twice)
+        self.assertEqual(status, 0, out)
+        thrice = twice.replace("    a | b\n    a | b\n", "    a | b\n    a | b\n    a | b\n")
+        listing3 = listing[:4] + ["src/a.rs:7:7: replace | with ^ in g",
+                                  "src/a.rs:10:7: replace | with ^ in h"]
+        status, out, _ = run_keyed({"a.toml": keys}, {"src/a.rs": listing3}, thrice)
+        self.assertEqual(status, 1, out)
+        self.assertIn("COUNT of key in ", out)
+        self.assertIn("`of = 2` but 3 listed mutants have this text", out)
+
+    def test_nth_chooses_in_the_order_of_line_and_column_whatever_the_listing_order(self):
+        source = "fn g(a: u8, b: u8, c: u8) -> u8 {\n    a | b | c\n}\n"
+        listing = ["src/a.rs:2:11: replace | with ^ in g", "src/a.rs:2:7: replace | with ^ in g"]
+        for nth, col in ((1, 7), (2, 11)):
+            keys = key("replace | with ^ in g", "a | b | c", nth, 2)
+            patterns = mutants_entries.key_patterns("a.toml", keys, lambda f: listing,
+                                                    lambda f: source)
+            self.assertEqual(patterns, [f"^src/a\\.rs:2:{col}: replace \\| with \\^ in g$"])
+
+    def test_two_candidates_and_no_nth_are_refused(self):
+        source = "fn g(a: u8, b: u8, c: u8) -> u8 {\n    a | b | c\n}\n"
+        listing = ["src/a.rs:2:7: replace | with ^ in g", "src/a.rs:2:11: replace | with ^ in g"]
+        status, out, _ = run_keyed({"a.toml": key("replace | with ^ in g", "a | b | c")},
+                                   {"src/a.rs": listing}, source)
+        self.assertEqual(status, 1, out)
+        self.assertIn("AMBIGUOUS key in ", out)
+        self.assertIn("  candidate: src/a.rs:2:7: replace | with ^ in g", out)
+        self.assertIn("  candidate: src/a.rs:2:11: replace | with ^ in g", out)
+        # An `of` of a key with one candidate is not the count found either.
+        status, out, _ = run_keyed({"a.toml": key("replace < with <= in f", "x < 76", 1, 2)},
+                                   {"src/a.rs": A_LISTING}, SOURCE)
+        self.assertEqual(status, 1, out)
+        self.assertIn("`of = 2` but 1 listed mutants have this text", out)
+
+    def test_a_renamed_function_is_refused(self):
+        renamed = SOURCE.replace("fn f(", "fn f2(")
+        listing = [m.replace(" in f", " in f2") for m in A_LISTING]
+        status, out, _ = run_keyed({"a.toml": A_KEYS}, {"src/a.rs": listing}, renamed)
+        self.assertEqual(status, 1, out)
+        self.assertIn("UNRESOLVED key in ", out)
+        self.assertIn("text = 'replace < with <= in f', line_sha", out)
+        self.assertIn("(the line changed, or the mutant is gone)", out)
+
+    def test_a_file_mixing_the_two_forms_is_refused(self):
+        mixed = ("exclude_re = [\n  '^src/a\\.rs:2:7: replace < with > in f$',\n]\n\n"
+                 + key("replace < with <= in f", "x < 76"))
+        status, out, _ = run_keyed({"a.toml": mixed}, {"src/a.rs": A_LISTING}, SOURCE)
+        self.assertEqual(status, 1, out)
+        self.assertIn("MIXED forms in ", out)
+        self.assertIn("a.toml: `exclude_re` patterns and `[[entry]]` keys", out)
+        with self.assertRaises(ValueError) as fault:
+            mutants_entries.assembled(SETTINGS, {"a.toml": mixed}, keyed=lambda n, t: [])
+        self.assertIn("mixes `exclude_re` patterns and `[[entry]]` keys", str(fault.exception))
+        # Two files, one in each form, are a tree in passage and pass.
+        status, out, _ = run_keyed({"a.toml": A_KEYS, "b.toml": B_FILE},
+                                   {**LISTING, "src/a.rs": A_LISTING}, SOURCE)
+        self.assertEqual(status, 0, out)
+        self.assertIn("PASS mutants-entries: 4 entries", out)
+
+    def test_a_key_in_the_settings_file_beside_the_folder_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mutants.toml"
+            path.write_text(SETTINGS + "\n" + key("replace < with <= in f", "x < 76"))
+            (Path(tmp) / "mutants.d").mkdir()
+            (Path(tmp) / "mutants.d" / "a.toml").write_text(A_KEYS)
+            out = io.StringIO()
+            status = mutants_entries.main(["--config", str(path)], listing_of=lambda f: A_LISTING,
+                                          source_of=lambda f: SOURCE, out=out)
+        self.assertEqual(status, 1, out.getvalue())
+        self.assertIn("ENTRIES in ", out.getvalue())
+
+    def test_a_key_in_another_sources_file_is_refused(self):
+        # src/b.rs's key in src/a.rs's file: a key's file is its entries file's source.
+        b_key = key("replace | with ^ in g", "x | y")
+        status, out, _ = run_keyed({"a.toml": A_KEYS + b_key, "b.toml": B_FILE},
+                                   {**LISTING, "src/a.rs": A_LISTING}, SOURCE)
+        self.assertEqual(status, 1, out)
+        self.assertIn("UNRESOLVED key in ", out)
+        self.assertIn(f"a.toml: text = 'replace | with ^ in g', line_sha = {K('x | y')}", out)
+        self.assertIn("no listed mutant of src/a.rs has this text", out)
+
+    def test_two_keys_of_one_mutant_are_refused(self):
+        twice = A_KEYS + key("replace < with <= in f", "x < 76")
+        status, out, _ = run_keyed({"a.toml": twice}, {"src/a.rs": A_LISTING}, SOURCE)
+        self.assertEqual(status, 1, out)
+        self.assertIn("DUPLICATE key in ", out)
+        self.assertIn("names src/a.rs:2:7: replace < with <= in f, as another key does", out)
+
+    def test_a_line_listed_twice_is_one_mutant_for_its_key(self):
+        status, out, _ = run_keyed({"a.toml": A_KEYS}, {"src/a.rs": A_LISTING * 2}, SOURCE)
+        self.assertEqual(status, 0, out)
+
+    def test_a_key_that_cannot_be_read_is_status_2_naming_its_file(self):
+        good = "[[entry]]\ntext = 'replace < with <= in f'\nline_sha = '" + K("x < 76") + "'\n"
+        for bad, words in (
+                (good.replace(K("x < 76"), K("x < 76")[:15]), "sixteen lowercase hex digits"),
+                (good.replace(K("x < 76"), K("x < 76").upper()), "sixteen lowercase hex digits"),
+                (good + "nth = 1\n", "`nth` and `of` are given together"),
+                (good + "nth = 1\nof = 1\n", "is no one of two or more"),
+                (good + "nth = 3\nof = 2\n", "is no one of two or more"),
+                (good + "nth = true\nof = 2\n", "is no one of two or more"),
+                (good + "line = 2\n", "holds line: a key is"),
+                (good.replace("text = 'replace < with <= in f'\n", ""), "`text` is no mutant's text"),
+                ("entry = 1\n", "no array of tables")):
+            status, out, _ = run_keyed({"a.toml": bad}, {"src/a.rs": A_LISTING}, SOURCE)
+            self.assertEqual(status, 2, bad)
+            self.assertIn("FAIL mutants-entries: ", out)
+            self.assertIn("a.toml", out)
+            self.assertIn(words, out)
+
+    def test_a_tree_read_from_git_cannot_assemble_a_key_file(self):
+        with self.assertRaises(ValueError) as fault:
+            mutants_entries.assembled(SETTINGS, {"a.toml": A_KEYS})
+        self.assertIn("names its entries by key: assembling it needs its source's listing",
+                      str(fault.exception))
+        # And a key that names no mutant is never assembled: no file reaches the tool.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mutants.toml"
+            path.write_text(SETTINGS)
+            (Path(tmp) / "mutants.d").mkdir()
+            (Path(tmp) / "mutants.d" / "a.toml").write_text(A_KEYS)
+            out = io.StringIO()
+            status = mutants_entries.main(
+                ["--config", str(path), "--assemble", str(Path(tmp) / "out.toml")],
+                listing_of=lambda f: A_LISTING, source_of=lambda f: SOURCE.replace("76", "77"),
+                out=out)
+            self.assertEqual(status, 2, out.getvalue())
+            self.assertIn("a key of a.toml names no one listed mutant", out.getvalue())
+            self.assertFalse((Path(tmp) / "out.toml").exists())
+
+    def test_a_text_holding_every_operator_assembles_to_a_pattern_of_its_one_line(self):
+        text = r"replace a.b^c$d|e?f*g+h(i)[j]{k}\l with x in W<'a>::h"
+        listed = f"src/a.rs:1:1: {text}"
+        pattern = mutants_entries.pattern_of(mutants_entries.Listed(listed))
+        self.assertTrue(mutants_entries.re.fullmatch(pattern, listed))
+        self.assertFalse(mutants_entries.re.search(pattern, listed.replace(".b", "xb")))
+        written = key(text, "the line")
+        self.assertEqual(mutants_entries.keys_of(written, "a.toml")[0].text, text)
+
+
+class Rekey(unittest.TestCase):
+    """`--rekey` writes a position-form file by key and `--positions` writes it back; each
+    names the same mutants entry for entry, or writes nothing."""
+
+    POSITIONS = """\
+# The entries of src/a.rs.
+exclude_re = [
+  # the rule of f (the comment stays)
+  '^src/a\\.rs:2:7: replace < with <= in f$',
+  # the rule of g and h, two of one comment
+  '^src/a\\.rs:5:7: replace \\| with \\^ in g$',
+  '^src/a\\.rs:8:7: replace \\| with \\^ in h$',
+]
+"""
+
+    def convert(self, files, flag, listing=None, source=SOURCE):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for name, text in files.items():
+                paths.append(Path(tmp) / name)
+                paths[-1].write_text(text)
+            out = io.StringIO()
+            status = mutants_entries.main(
+                [flag, *map(str, paths)], listing_of=lambda f: (listing or {"src/a.rs": A_LISTING})[f],
+                source_of=lambda f: {**FOLDER_SOURCES, "src/a.rs": source}[f], out=out)
+            return status, out.getvalue(), {p.name: p.read_text() for p in paths}
+
+    def test_rekey_then_positions_is_the_file_it_was(self):
+        status, out, keyed = self.convert({"a.toml": self.POSITIONS}, "--rekey")
+        self.assertEqual(status, 0, out)
+        self.assertEqual(keyed["a.toml"], (
+            "# The entries of src/a.rs.\n\n# the rule of f (the comment stays)\n[[entry]]\n"
+            "text = 'replace < with <= in f'\nline_sha = '" + K("x < 76") + "'\n\n"
+            "# the rule of g and h, two of one comment\n[[entry]]\ntext = 'replace | with ^ in g'\n"
+            "line_sha = '" + K("a | b") + "'\n\n[[entry]]\ntext = 'replace | with ^ in h'\n"
+            "line_sha = '" + K("a | b") + "'\n"))
+        status, out, back = self.convert(keyed, "--positions")
+        self.assertEqual(status, 0, out)
+        self.assertEqual(back, {"a.toml": self.POSITIONS})
+
+    def test_rekey_names_which_of_how_many_only_where_the_text_and_line_repeat(self):
+        source = "fn g(a: u8, b: u8, c: u8) -> u8 {\n    a | b | c\n}\n"
+        listing = {"src/a.rs": ["src/a.rs:2:11: replace | with ^ in g",
+                                "src/a.rs:2:7: replace | with ^ in g"]}
+        positions = "exclude_re = [\n  '^src/a\\.rs:2:11: replace \\| with \\^ in g$',\n]\n"
+        status, out, keyed = self.convert({"a.toml": positions}, "--rekey", listing, source)
+        self.assertEqual(status, 0, out)
+        self.assertIn("nth = 2\nof = 2\n", keyed["a.toml"])
+        status, out, back = self.convert(keyed, "--positions", listing, source)
+        self.assertEqual(back["a.toml"], positions)
+
+    def test_a_stale_entry_or_a_file_of_the_other_form_is_not_converted_and_nothing_is_written(self):
+        stale = self.POSITIONS.replace("a\\.rs:2:7:", "a\\.rs:3:7:")
+        files = {"b.toml": B_FILE, "a.toml": stale}
+        listing = {**LISTING, "src/a.rs": A_LISTING}
+        status, out, after = self.convert(files, "--rekey", listing)
+        self.assertEqual(status, 1, out)
+        self.assertIn("FAIL mutants-entries: nothing written: ", out)
+        self.assertIn("names 0 listed mutants: only an entry the check passes is rekeyed", out)
+        self.assertEqual(after, files, "no file is written when one cannot be")
+        status, out, _ = self.convert({"a.toml": self.POSITIONS}, "--rekey", source="fn f() {}\n")
+        self.assertEqual((status, "names a line past the end of src/a.rs" in out), (1, True), out)
+        status, out, _ = self.convert({"a.toml": A_KEYS}, "--rekey")
+        self.assertEqual((status, "is no file of `exclude_re` patterns alone" in out), (1, True))
+        status, out, _ = self.convert({"a.toml": self.POSITIONS}, "--positions")
+        self.assertEqual((status, "is no file of `[[entry]]` keys alone" in out), (1, True))
+        status, out, _ = self.convert({"a.toml": A_KEYS}, "--positions",
+                                      source=SOURCE.replace("76", "77"))
+        self.assertEqual((status, "a key names no one listed mutant" in out), (1, True))
+        moved = self.POSITIONS.replace("exclude_re = [\n", "exclude_re = [\n  '^src/b\\.rs:20:9: "
+                                       "replace \\| with \\^ in g$',\n")
+        status, out, _ = self.convert({"a.toml": moved}, "--rekey", listing)
+        self.assertEqual((status, "names another source than src/a.rs" in out), (1, True), out)
+
+
 if __name__ == "__main__":
     unittest.main()
