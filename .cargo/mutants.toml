@@ -21,7 +21,7 @@
 # the reference's operation) and after three independent reads accept it (the three-reads rule). A
 # mutant that moves no answer and only the cost of one enters the same way where no count a test
 # reads reaches that cost, the cost stated in its entry (else it is killed by a count, as
-# merkle_path_walk.rs:85:13 is). A line shift makes the entry stop matching and the mutant
+# merkle_path_walk.rs:143:13 is). A line shift makes the entry stop matching and the mutant
 # reappear as a survivor, which is the safe failure.
 # A mutant killed only by an ignored test (one run by hand for the memory it needs) enters the
 # list too, its reason naming the test, the memory it needs and the date and host of the run that

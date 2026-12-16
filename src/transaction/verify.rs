@@ -10,7 +10,7 @@ use crate::script::Spend;
 use crate::{Error, Result};
 
 use super::amount::{add_amount, require_satoshi_amount};
-use super::merkle_path_verify::TipRead;
+use super::merkle_path_verify::ProofRead;
 use super::proof_ambiguity::is_ambiguous_merkle_leaf;
 use super::source_link::source_named_otherwise;
 use super::spending::{judge_input, sighash_of, InputRules};
@@ -186,8 +186,9 @@ pub(super) async fn verify(
     work: WorkBudget,
     chain: Option<&ChainParams>,
 ) -> Result<bool> {
-    // One reading of the tracker's tip for the whole walk (#817).
-    let tip = TipRead::default();
+    // One reading of the tracker's tip for the whole walk (#817), and of the
+    // pairs its proofs hash and the roots it answers valid (#93).
+    let mut read = ProofRead::default();
     let evaluation = Evaluation {
         chain,
         tip_height: if chain.is_some() {
@@ -222,7 +223,7 @@ pub(super) async fn verify(
             continue;
         };
         refuse_no_transaction(tx, &txid)?;
-        if proven(tx, &txid, tracker, &tip).await? {
+        if proven(tx, &txid, tracker, &mut read).await? {
             continue;
         }
         if !evaluation.unproven(tx, &by_txid, &verified, &mut queue)? {
@@ -263,7 +264,7 @@ async fn proven(
     tx: &Transaction,
     txid: &str,
     tracker: &dyn ChainTracker,
-    tip: &TipRead,
+    read: &mut ProofRead,
 ) -> Result<bool> {
     let Some(path) = &tx.merkle_path else {
         return Ok(false);
@@ -283,7 +284,7 @@ async fn proven(
     }
     // The reference's `MerklePath.verify` (`MerklePath.ts:476-500`, #734): an
     // offset-0 proof under 100 blocks deep is not proven.
-    if path.verify_at(tx.txid(), tracker, tip).await? {
+    if path.verify_at(tx.txid(), tracker, read).await? {
         Ok(true)
     } else {
         Err(Error::TransactionError(format!(

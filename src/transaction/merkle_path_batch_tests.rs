@@ -12,12 +12,12 @@ use super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
 use super::merkle_path_walk::hash_pair;
 use crate::util::growth_tests::least_time_ratio;
 
-fn random_hash(rng: &mut StdRng) -> MerkleHash {
+pub(super) fn random_hash(rng: &mut StdRng) -> MerkleHash {
     MerkleHash::from_wire_bytes(rng.random())
 }
 
 /// A full block tree of `n` leaves, level 0 to the root.
-fn block_tree(rng: &mut StdRng, n: usize) -> Vec<Vec<MerkleHash>> {
+pub(super) fn block_tree(rng: &mut StdRng, n: usize) -> Vec<Vec<MerkleHash>> {
     let mut levels: Vec<Vec<MerkleHash>> = vec![(0..n).map(|_| random_hash(rng)).collect()];
     while levels.last().unwrap().len() > 1 {
         let below = levels.last().unwrap().clone();
@@ -35,7 +35,7 @@ fn block_tree(rng: &mut StdRng, n: usize) -> Vec<Vec<MerkleHash>> {
 }
 
 /// The single-txid path proving the leaf at offset `o` of the block.
-fn single_block_path(levels: &[Vec<MerkleHash>], o: u64) -> MerklePath {
+pub(super) fn single_block_path(levels: &[Vec<MerkleHash>], o: u64) -> MerklePath {
     let height = levels.len() - 1;
     let mut path = vec![Vec::new(); height];
     path[0].push(MerklePathLeaf::new_txid(o, levels[0][o as usize].as_txid()));
@@ -51,7 +51,7 @@ fn single_block_path(levels: &[Vec<MerkleHash>], o: u64) -> MerklePath {
 
 /// The compound of folding `combine` over the paths one at a time (the merge
 /// each builder did before `combine_many`).
-fn fold_compound(paths: &[MerklePath]) -> MerklePath {
+pub(super) fn fold_compound(paths: &[MerklePath]) -> MerklePath {
     let mut compound = paths[0].clone();
     for p in &paths[1..] {
         compound.combine(p).expect("same block, same root");

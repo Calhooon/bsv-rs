@@ -6,7 +6,8 @@
 use std::sync::OnceLock;
 
 use super::chain_tracker::ChainTrackerError;
-use super::merkle_path::MerklePath;
+use super::merkle_path::{MerkleHash, MerklePath};
+use super::merkle_path_walk::PairMemo;
 use super::{ChainTracker, Txid};
 use crate::Result;
 
@@ -20,7 +21,7 @@ use crate::Result;
 /// (`MerklePath.ts:488-496` at `ts-stack@edf6e03`): the verdict is the same
 /// for a tracker whose tip does not move inside one verification.
 #[derive(Default)]
-pub(super) struct TipRead(OnceLock<u32>);
+struct TipRead(OnceLock<u32>);
 
 impl TipRead {
     async fn height(
@@ -33,6 +34,31 @@ impl TipRead {
         let height = tracker.current_height().await?;
         Ok(*self.0.get_or_init(|| height))
     }
+}
+
+/// The roots answered valid that one verification keeps: the last 16.
+const VALID_ROOTS: usize = 16;
+
+/// What one verification learns of its proofs and keeps for its later ones
+/// (#93): the tip read (#817), the last pair of nodes its walks hashed at each
+/// level, and the last 16 `(block_height, root)` its tracker answered valid.
+/// `Transaction::verify` holds one for its whole walk, so the proofs of one
+/// block hash the nodes they share once (in offset order) and ask the tracker
+/// once per root; a root answered invalid ends the verification, and a
+/// tracker's error is the verification's error and nothing is kept. Every
+/// proof still computes its own root from its own nodes (a held pair is taken
+/// only where both its nodes are the proof's own), so a proof whose nodes
+/// differ asks its own root. It holds no heap: about 3.7 KB, whatever the
+/// input. The reference's `Transaction.verify` asks the tracker at each proven
+/// transaction (`ts-stack@57c5f130` `Transaction.ts:1311`); go-sdk@2ca481c
+/// asks once per `(root, height)` in one verification
+/// (`spv/memo_tracker.go:10-51`): the verdict is the same for a tracker whose
+/// answers do not change inside one verification.
+#[derive(Default)]
+pub(super) struct ProofRead {
+    tip: TipRead,
+    pairs: PairMemo,
+    valid_roots: [Option<(u32, MerkleHash)>; VALID_ROOTS],
 }
 
 impl MerklePath {
@@ -56,26 +82,40 @@ impl MerklePath {
     /// `Error::TransactionError`).
     pub async fn verify(&self, txid: Txid, tracker: &dyn ChainTracker) -> Result<bool> {
         // A reading of its own: a proof verified alone asks at each call.
-        self.verify_at(txid, tracker, &TipRead::default()).await
+        self.verify_at(txid, tracker, &mut ProofRead::default())
+            .await
     }
 
-    /// [`verify`](Self::verify) under a tip reading the caller shares
-    /// across proofs (`Transaction::verify`'s walk, #817).
+    /// [`verify`](Self::verify) under a reading the caller shares across
+    /// proofs (`Transaction::verify`'s walk: the tip since #817, the pairs
+    /// hashed and the roots answered valid since #93).
     pub(super) async fn verify_at(
         &self,
         txid: Txid,
         tracker: &dyn ChainTracker,
-        tip: &TipRead,
+        read: &mut ProofRead,
     ) -> Result<bool> {
-        let root = self.compute_root(Some(txid))?;
+        let root = self.compute_root_in(Some(txid), Some(&mut read.pairs))?;
         if self.index_of(txid)? == 0 {
-            let height = tip.height(tracker).await?;
+            let height = read.tip.height(tracker).await?;
             if u64::from(self.block_height) + 100 > u64::from(height) {
                 return Ok(false);
             }
         }
-        Ok(tracker
+        let asked = Some((self.block_height, root));
+        if read.valid_roots.contains(&asked) {
+            return Ok(true);
+        }
+        let valid = tracker
             .is_valid_root_for_height(&root.to_string(), self.block_height)
-            .await?)
+            .await?;
+        if valid {
+            // The newest first; the oldest of a full list is let go.
+            read.valid_roots.rotate_right(1);
+            if let Some(first) = read.valid_roots.first_mut() {
+                *first = asked;
+            }
+        }
+        Ok(valid)
     }
 }

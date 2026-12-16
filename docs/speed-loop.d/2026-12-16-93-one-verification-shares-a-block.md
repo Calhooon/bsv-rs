@@ -1,0 +1,3 @@
+| Date | Change | Rows claimed | A | B | Figures | Verdict | Raw runs |
+|---|---|---|---|---|---|---|---|
+| 2026-12-16 | #93's steps R2 and R3: one `Transaction::verify` keeps the last pair of nodes hashed at each level with its parent and the last 16 roots its tracker answered valid, so the proofs of one block in offset order hash each node they share once and ask each root once, with no heap | `merkle_verify_block/own_paths_10000` of `benches/merkle_verify_block.rs`; read beside it `merkle_verify_block/one_bump_256`, `merkle_path/verify_depth20_10000` and `transaction_sign_verify` | not measured | not measured | not measured | `OPEN` | not measured |

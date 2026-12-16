@@ -37,6 +37,46 @@ pub(super) struct RootWalker<'a> {
     root: Option<MerkleHash>,
     /// Whether walks meet: false for a single `compute_root`.
     shared: bool,
+    /// The pairs hashed by the earlier walks of one verification, or none.
+    pairs: Option<&'a mut PairMemo>,
+}
+
+/// The levels [`PairMemo`] holds a pair for: a block of up to 2^32
+/// transactions. A pair hashed above them is hashed every time.
+const MEMO_LEVELS: usize = 32;
+
+/// A pair of nodes and their parent.
+type Pair = (MerkleHash, MerkleHash, MerkleHash);
+
+/// The last pair of nodes hashed at each level in one verification (#93),
+/// with its parent: a walk that meets the same two nodes at that level, in
+/// this proof or the next, takes the parent and does not hash again. A parent
+/// is a function of its two nodes alone and both are compared, so a proof
+/// walked with the memo computes the root, the refusal and the step reading
+/// it computes alone; no node is trusted for its place, and a proof whose
+/// nodes differ from the last one's hashes its own. Proofs of one block in
+/// offset order share every node above the level where their offsets part,
+/// so each such node is hashed once. It holds one pair a level and no heap:
+/// 32 levels of 96 bytes, whatever the input.
+#[derive(Default)]
+pub(super) struct PairMemo([Option<Pair>; MEMO_LEVELS]);
+
+impl PairMemo {
+    /// The parent of `left` and `right`, two nodes at `level`: the held one
+    /// where the level's last pair is these two nodes, else hashed and held.
+    fn parent(&mut self, level: usize, left: MerkleHash, right: MerkleHash) -> MerkleHash {
+        let Some(slot) = self.0.get_mut(level) else {
+            return hash_pair(left, right);
+        };
+        if let Some((l, r, parent)) = slot {
+            if *l == left && *r == right {
+                return *parent;
+            }
+        }
+        let parent = hash_pair(left, right);
+        *slot = Some((left, right, parent));
+        parent
+    }
 }
 
 impl<'a> RootWalker<'a> {
@@ -75,6 +115,24 @@ impl<'a> RootWalker<'a> {
             walked: SeededHashMap::default(),
             root: None,
             shared: false,
+            pairs: None,
+        }
+    }
+
+    /// A walker that hashes through `pairs`, the memo of one verification.
+    pub(super) fn with_pairs(path: &'a [Vec<MerklePathLeaf>], pairs: &'a mut PairMemo) -> Self {
+        Self {
+            pairs: Some(pairs),
+            ..Self::new(path)
+        }
+    }
+
+    /// The parent of two nodes at `level`: through the memo when the walker
+    /// holds one.
+    fn parent(&mut self, level: usize, left: MerkleHash, right: MerkleHash) -> MerkleHash {
+        match self.pairs.as_deref_mut() {
+            Some(pairs) => pairs.parent(level, left, right),
+            None => hash_pair(left, right),
         }
     }
 
@@ -146,7 +204,7 @@ impl<'a> RootWalker<'a> {
 
             let (left, right) = step_pair(self.sibling(height, node)?, node.1 ^ 1, working_hash);
             check_step(check_steps, left, right)?;
-            working_hash = hash_pair(left, right);
+            working_hash = self.parent(height, left, right);
         }
 
         // Only a finished walk that agrees with the first marks its nodes.
@@ -211,7 +269,7 @@ impl<'a> RootWalker<'a> {
         // The right child at offset l+1 (odd), or the left one again where it
         // is a duplicate.
         let right = self.find_or_compute(h, l + 1)?.unwrap_or(left);
-        Ok(Some(hash_pair(left, right)))
+        Ok(Some(self.parent(h, left, right)))
     }
 }
 

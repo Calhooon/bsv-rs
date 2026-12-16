@@ -10,7 +10,7 @@ use super::*;
 /// offsets, missing siblings, bad roots, heights 1 to 64 and offsets up to
 /// 2^40. Same answers, same errors.
 #[cfg(test)]
-mod linear_root_equivalence_tests {
+pub(in crate::transaction) mod linear_root_equivalence_tests {
     use super::*;
     use rand::rngs::StdRng;
     use rand::seq::SliceRandom;
@@ -288,7 +288,7 @@ mod linear_root_equivalence_tests {
 
     /// Damages a path: a lost leaf, a changed hash, a stray leaf, a duplicate
     /// offset, a level-0 hash repeated at another offset, a flipped flag.
-    fn damage(rng: &mut StdRng, path: &mut [Vec<MerklePathLeaf>]) {
+    pub(in crate::transaction) fn damage(rng: &mut StdRng, path: &mut [Vec<MerklePathLeaf>]) {
         let h = rng.random_range(0..path.len());
         if path[h].is_empty() {
             path[h].push(MerklePathLeaf::new(
@@ -346,7 +346,7 @@ mod linear_root_equivalence_tests {
     }
 
     /// A random path of one of the shapes, damaged or not.
-    fn random_path(rng: &mut StdRng) -> Vec<Vec<MerklePathLeaf>> {
+    pub(in crate::transaction) fn random_path(rng: &mut StdRng) -> Vec<Vec<MerklePathLeaf>> {
         let mut path = match rng.random_range(0..5) {
             0 => {
                 let height = rng.random_range(1..=64);
