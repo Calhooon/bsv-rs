@@ -163,7 +163,9 @@ counted has no verdict.
    complete, every mutant of the diff judged and none left alive by its
    confirmations (a probe of a diff is red on a missed mutant,
    `docs/NIGHTLY.md`); the run is linked from `guards.json` and read before
-   the `KEEP`. The differential is the change's own test.
+   the `KEEP`. The probe's shards of the number files run their tests at
+   opt-level 1, which moves their seconds and no verdict (`docs/NIGHTLY.md`,
+   "The number surface's tests run at opt-level 1"). The differential is the change's own test.
 
 | Verdict | When |
 |---|---|

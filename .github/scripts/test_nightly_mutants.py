@@ -184,6 +184,33 @@ class ScoreTests(unittest.TestCase):
         self.assertTrue(any("inconsistent mutation or test command" in e
                             for e in self.collect()["errors"]))
 
+    def test_1183_one_surface_s_shards_at_two_opt_levels_are_not_a_score(self):
+        self.fixture(["CaughtMutant"], surface="numbers", shard="0/2")
+        path = self.fixture(["CaughtMutant"], surface="numbers", shard="1/2")
+        self.change(path, "candidates.json", lambda d: d[0].update(name="other"))
+        self.change(path, "outcomes.json",
+                    lambda d: d["outcomes"][1]["scenario"]["Mutant"].update(name="other"))
+        self.assertEqual(self.collect()["errors"], [])
+        self.assertEqual(self.collect()["test_opt_levels"], {"numbers": "0"})
+        # The level in either field of the record; a record that names none ran at "0".
+        for edit in (lambda d: d.update(test_opt_level="1"),
+                     lambda d: d.update(build_environment={
+                         nightly.TEST_OPT_LEVEL_VARIABLE: "1"})):
+            with self.subTest(edit=edit):
+                self.change(path, "run.json", lambda d: (d.pop("test_opt_level", None),
+                                                         d.pop("build_environment", None)))
+                self.change(path, "run.json", edit)
+                result = self.collect()
+                self.assertFalse(result["passed"])
+                # The surface is held incomplete too: no file of it is scored whole.
+                self.assertEqual({row["scope_complete"] for row in result["files"]}, {False})
+                self.assertIn("('numbers', '1/2'): its tests ran at opt-level 1, another shard "
+                              "of numbers at 0: one score joins no two levels", result["errors"])
+        # Two surfaces at two levels, each whole, are one score.
+        self.change(path, "run.json", lambda d: d.update(surface="beef"))
+        self.assertEqual(self.collect()["test_opt_levels"], {"beef": "1", "numbers": "0"})
+        self.assertNotIn("one score joins no two levels", " ".join(self.collect()["errors"]))
+
     def test_mixed_commits_are_not_a_score(self):
         self.fixture(["CaughtMutant"], shard="0/2")
         self.fixture(["CaughtMutant"], shard="1/2", commit="def456")
@@ -724,9 +751,10 @@ class TimeoutReRun781(unittest.TestCase):
                               + ("is missing" if text is None else "does not read whole"),
                               printed.getvalue())
 
-    def run_shard(self, pass_code=3, rerun_code=3):
+    def run_shard(self, pass_code=3, rerun_code=3, surface="wire"):
         """`run` on one shard whose pass times one mutant out, cargo and git faked: the
-        mark read from `run.json` when the pass starts, every command, the status."""
+        mark read from `run.json` when the pass starts (and the environment of each cargo
+        command, `seen["environments"]`), every command, the status."""
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.temp.name)
         source = Path("src.rs")
@@ -734,8 +762,9 @@ class TimeoutReRun781(unittest.TestCase):
         hung = self.mutant(f"{source}:2:5: replace f -> usize with 1", file=str(source))
         output, seen, calls = Path(self.temp.name) / "run", {}, []
 
-        def cargo(command, stdout=None, **_):
+        def cargo(command, stdout=None, env=None, **_):
             calls.append(command)
+            seen.setdefault("environments", []).append(env)
             if "--list" in command:
                 stdout.write(json.dumps([hung]))
                 return subprocess.CompletedProcess(command, 0)
@@ -754,9 +783,28 @@ class TimeoutReRun781(unittest.TestCase):
                 patch("sys.stdout", new=io.StringIO()):
             # The one-pass path (#705 keeps it for `--stages 1`): #781's re-run on its pass.
             status = nightly.run(argparse.Namespace(
-                output=output, file=[str(source)], plan=None, surface="wire", shard="0/1",
+                output=output, file=[str(source)], plan=None, surface=surface, shard="0/1",
                 commit=None, stages=1))
         return status, seen, calls, json.loads((output / "run.json").read_text())
+
+    def test_1183_a_number_shard_s_cargo_runs_its_tests_at_opt_level_one_and_says_so(self):
+        variable = nightly.TEST_OPT_LEVEL_VARIABLE
+        for job, surface, level in ((None, "numbers", "1"), ("2", "numbers", "1"),
+                                    (None, "wire", None), ("2", "wire", "2")):
+            with self.subTest(job=job, surface=surface):
+                shutil.rmtree(Path(self.temp.name) / "run", ignore_errors=True)
+                held = {k: v for k, v in os.environ.items() if k != variable}
+                with patch.dict(os.environ, {**held, **({variable: job} if job else {})},
+                                clear=True):
+                    _, seen, calls, metadata = self.run_shard(surface=surface)
+                # Every command of the shard (its listing, its pass, its lone re-run) has
+                # the surface's level, the job's where the surface sets none.
+                self.assertEqual(len(seen["environments"]), len(calls))
+                self.assertEqual({(env or {}).get(variable) for env in seen["environments"]},
+                                 {level})
+                self.assertEqual(metadata["test_opt_level"], level or "0")
+                self.assertEqual(metadata["build_environment"][variable], level)
+                self.assertEqual(nightly.test_opt_level(metadata), level or "0")
 
     def test_781_strength_run_writes_the_mark_before_the_pass(self):
         status, seen, calls, metadata = self.run_shard()
@@ -2679,8 +2727,11 @@ class TwoStageConfirmation705(unittest.TestCase):
                                                  "surface_tests": {"wire": self.WHOLE},
                                                  "stage_one": {self.A: ["t_a"], self.B: []}})
         output, calls = Path(self.temp.name) / "run", []
+        # The environment each cargo command was given (#1183), one a call.
+        self.environments = []
 
-        def cargo(command, stdout=None, timeout=None, **_):
+        def cargo(command, stdout=None, timeout=None, env=None, **_):
+            self.environments.append(env)
             calls.append(command)
             if "--list" in command:
                 stdout.write(json.dumps(list(self.mutants.values())) if listing is None
@@ -2731,6 +2782,7 @@ class TwoStageConfirmation705(unittest.TestCase):
         class Pass:
             def __init__(self, command, env=None, start_new_session=False):
                 self.command, self.pid, self.signals = command, 4242, []
+                self.env = env
                 self.result = None
                 test.popens.append({"command": command, "session": start_new_session,
                                     "timeouts": [], "signals": self.signals})
@@ -2739,7 +2791,7 @@ class TwoStageConfirmation705(unittest.TestCase):
                 test.popens[-1]["timeouts"].append(timeout)
                 if self.signals:
                     return -2
-                self.result = cargo(self.command, timeout=timeout)
+                self.result = cargo(self.command, timeout=timeout, env=self.env)
                 return self.result.returncode
 
             def send_signal(self, number):
@@ -2759,6 +2811,30 @@ class TwoStageConfirmation705(unittest.TestCase):
                 commit=None, deadline_minutes=deadline))
         self.printed = printed.getvalue()  # what the shard printed, for a test that reads it
         return status, calls, json.loads((output / "run.json").read_text())
+
+    def test_1183_every_staged_pass_and_rerun_gets_the_surface_s_level(self):
+        # A probe's shard runs the staged path: its listing, stage one, stage two and a
+        # timeout's lone re-run each get the surface's opt-level over the job's own, with or
+        # without a deadline (each pass its own process then), and the record says it.
+        variable = nightly.TEST_OPT_LEVEL_VARIABLE
+        held = {k: v for k, v in os.environ.items() if k != variable}
+        for deadline in (None, 50):
+            with self.subTest(deadline=deadline):
+                shutil.rmtree(Path(self.temp.name) / "run", ignore_errors=True)
+                with patch.dict(nightly.SURFACE_BUILD_ENVIRONMENT, {"wire": {variable: "1"}}), \
+                        patch.dict(os.environ, {**held, variable: "2"}, clear=True):
+                    _, calls, metadata = self.run_night(deadline=deadline)
+                self.assertEqual(len(self.environments), len(calls))
+                stages = {"/stage/1/": 0, "/stage/2/": 0, "/rerun/": 0}
+                for command in calls:
+                    for part in stages:
+                        stages[part] += any(part in word for word in command)
+                self.assertEqual(stages, {"/stage/1/": 2, "/stage/2/": 1, "/rerun/": 1})
+                self.assertEqual({(env or {}).get(variable) for env in self.environments},
+                                 {"1"})
+                self.assertEqual(metadata["confirmation"], nightly.CONFIRMATION_STAGES)
+                self.assertEqual(metadata["test_opt_level"], "1")
+                self.assertEqual(metadata["build_environment"][variable], "1")
 
     def packaged(self):
         """The witness's shard run, packaged as the score job reads it."""
@@ -3508,12 +3584,47 @@ class ProbeShardsByMutantCount1183(unittest.TestCase):
         for mutants, shards in ((9, 1), (10, 2), (126, 14)):
             self.assertEqual(nightly.probe_count("script", slots(mutants, 2)), shards, mutants)
         self.assertEqual(nightly.probe_count("beef", slots(126, 2)), 7)
+        # The number surface's row measured at opt-level 1 (61 s a stage-one mutant, 201 s a
+        # baseline, 131 s a timeout) holds 126 of its mutants in seven shards, as the row
+        # measured at opt-level 0 did; the row of figures set before the measure held them in 13.
         self.assertEqual(nightly.probe_count("numbers", slots(126, 1)), 7)
         # A dropped duplicate is held by no shard; one the tool lists twice runs in a pass of
         # its own.
         self.assertEqual(nightly.shard_load([((), False), None, ((), True)], 0, 1), (2, 2))
         self.assertEqual(nightly.probe_count("rest", [None, None]), 0)
         self.assertEqual(nightly.shard_sizes(126, 14), [9] * 14)
+
+    def test_1183_the_number_surface_s_row_is_no_charge_of_a_surface_run_at_another_level(self):
+        # The number surface runs its tests at opt-level 1 (SURFACE_BUILD_ENVIRONMENT): a
+        # surface with no figure of its own takes the dearest recorded at its own level, so
+        # every charge of every other surface is what it is with the number row out of the
+        # table, and the plan of any other surface moves with no figure of it.
+        fates = sorted({fate for row in nightly.PROBE_RECORDED_SECONDS.values() for fate in row})
+        others = sorted(set(nightly.SURFACES) - {"numbers"}) + [nightly.PROBE_REST]
+        held = {(surface, fate, capped): nightly.probe_seconds(surface, fate, capped)
+                for surface in others for fate in fates for capped in (False, True)}
+        counts = {surface: nightly.probe_count(surface, nightly.uniform_slots(126, 1))
+                  for surface in others}
+        without = {k: v for k, v in nightly.PROBE_RECORDED_SECONDS.items() if k != "numbers"}
+        with patch.dict(nightly.PROBE_RECORDED_SECONDS, clear=True, values=without):
+            self.assertEqual({(surface, fate, capped): nightly.probe_seconds(surface, fate,
+                                                                              capped)
+                              for surface, fate, capped in held}, held)
+            self.assertEqual({surface: nightly.probe_count(surface,
+                                                           nightly.uniform_slots(126, 1))
+                              for surface in others}, counts)
+        self.assertEqual(nightly.surface_test_opt_level("numbers"), "1")
+        self.assertEqual({nightly.surface_test_opt_level(s) for s in others}, {"0"})
+        # The number surface is charged its own figures, measured at its level; a figure no
+        # surface of its level records is the dearest of every level.
+        self.assertEqual(nightly.probe_seconds("numbers", "timeout"),
+                         nightly.PROBE_RECORDED_SECONDS["numbers"]["timeout"])
+        mine = {k: v for k, v in nightly.PROBE_RECORDED_SECONDS["numbers"].items()
+                if k != "timeout"}
+        with patch.dict(nightly.PROBE_RECORDED_SECONDS, {"numbers": mine}):
+            self.assertEqual(nightly.probe_seconds("numbers", "timeout"),
+                             max(row["timeout"] for row in
+                                 nightly.PROBE_RECORDED_SECONDS.values() if "timeout" in row))
 
     def test_the_matrix_of_a_probe_by_its_counts_1183(self):
         files = {"beef": ["src/transaction/beef.rs"], "wire": ["src/wallet/wire/reader.rs"],
@@ -6770,15 +6881,23 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
                                          (None, REPLAYED_WHOLE_SET_RERUN, False),
                                          (RAISED_BOUND, REPLAYED_RAISED_WHOLE_SET_RERUN, False)):
             with self.subTest(bound=bound, own_set=own_set):
-                figures = {run: self.replay(run, bound, own_set) for run in self.RUNS}
-                self.assertEqual(
-                    {run: (len(f["shards"]), max(math.ceil(s["job"] / 60) for s in f["shards"]),
-                           f["judged"], f["left_out"], f["dropped"],
-                           sum(s["fit"] for s in f["shards"]),
-                           sum(s["not_fit"] for s in f["shards"]), f["timeouts_not_rerun"])
-                     for run, f in figures.items()}, expected)
-                self.assertEqual(sum(f["judged"] + f["left_out"] + f["dropped"]
-                                     for f in figures.values()), 835)
+                figures, read = {}, {}
+                for run in self.RUNS:
+                    try:
+                        figures[run] = f = self.replay(run, bound, own_set)
+                    except SystemExit as refused:
+                        read[run] = str(refused)
+                        continue
+                    read[run] = (len(f["shards"]),
+                                 max(math.ceil(s["job"] / 60) for s in f["shards"]),
+                                 f["judged"], f["left_out"], f["dropped"],
+                                 sum(s["fit"] for s in f["shards"]),
+                                 sum(s["not_fit"] for s in f["shards"]),
+                                 f["timeouts_not_rerun"])
+                self.assertEqual(read, expected)
+                if len(figures) == len(self.RUNS):
+                    self.assertEqual(sum(f["judged"] + f["left_out"] + f["dropped"]
+                                         for f in figures.values()), 835)
 
     def test_a_probe_shard_stops_itself_inside_its_job_1183(self):
         self.assertEqual(nightly.PROBE_SHARD_DEADLINE_MINUTES,
@@ -6854,22 +6973,25 @@ class ProbeReplayOfThreeRuns1183(unittest.TestCase):
 # bound and dropped as a duplicate, the confirmations that fit and that did not, and of these
 # the timeouts not re-run (TIMEOUT, NOT RE-RUN): with a stage-one timeout re-run in its own set,
 # taken to cost its whole bound (`rerun_bound`).
-# The second run's diff is the number surface's and `rest`'s: under the default bound the
-# number surface, a money group, keeps every shard and `rest` the hours left (168 judged and
-# 99 left out; 120 and 147 while the cut was shared between the two).
+# The second run's diff is the number surface's and `rest`'s. Under the number surface's row
+# measured at opt-level 1 (#1183, run 49717096033) the number surface, a money group funded
+# whole, keeps every shard and `rest` the hours left: 12 shards, 161 judged and 106 of `rest`
+# left out (168 and 99 at the row measured at opt-level 0, which gave the number surface one
+# shard fewer). Under the raised bound it runs 28 shards where it ran 27; every other figure of
+# the three runs is as it was.
 REPLAYED = {"48262521729": (7, 47, 126, 0, 0, 5, 0, 0),
-            "48262526165": (12, 24, 168, 99, 64, 2, 0, 0),
+            "48262526165": (12, 24, 161, 106, 64, 2, 0, 0),
             "48262530615": (12, 51, 108, 270, 0, 11, 13, 0)}
 RAISED_BOUND = 48 * 60
 REPLAYED_RAISED = {"48262521729": (7, 47, 126, 0, 0, 5, 0, 0),
-                   "48262526165": (27, 54, 267, 0, 64, 11, 0, 0),
+                   "48262526165": (28, 54, 267, 0, 64, 11, 0, 0),
                    "48262530615": (44, 52, 378, 0, 0, 43, 67, 0)}
 # The same runs under the shape before, every timeout re-run on the shard's whole set.
 REPLAYED_WHOLE_SET_RERUN = {"48262521729": (7, 31, 126, 0, 0, 0, 5, 5),
-                            "48262526165": (12, 24, 168, 99, 64, 2, 0, 0),
+                            "48262526165": (12, 24, 161, 106, 64, 2, 0, 0),
                             "48262530615": (12, 51, 108, 270, 0, 11, 13, 0)}
 REPLAYED_RAISED_WHOLE_SET_RERUN = {"48262521729": (7, 31, 126, 0, 0, 0, 5, 5),
-                                   "48262526165": (27, 54, 267, 0, 64, 5, 6, 6),
+                                   "48262526165": (28, 54, 267, 0, 64, 5, 6, 6),
                                    "48262530615": (44, 52, 378, 0, 0, 42, 68, 1)}
 # How long before the shard's stop the replay's latest stage one ends, at least.
 STAGE_ONE_MARGIN = 15 * 60
@@ -6906,9 +7028,10 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
     """A probe's runner bound charges a shard the minutes shards of its surface measured, not
     its job's limit. Run 48392796420 (a diff of 265 mutants, 17 shards planned) was charged
     60 minutes a shard, kept 12 and left 73 mutants out; its twelve jobs took 5 to 26 minutes.
-    By the measures kept beside the script its 17 shards fit the default bound; a surface no
-    run measured is still charged its job's limit, and a diff that does not fit is still cut,
-    each mutant it leaves out named, and red."""
+    By the measures kept beside the script its shards fit the default bound (18 since the
+    number surface's row measured at opt-level 1, #1183, cut its mutants in 12 shards, not 11);
+    a surface no run measured is still charged its job's limit, and a diff that does not fit is
+    still cut, each mutant it leaves out named, and red."""
 
     FIXTURE = (Path(__file__).resolve().parent / "fixtures" / "nightly_mutants"
                / "probe_budget_replay.json")
@@ -6946,7 +7069,8 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
                          ["run-48392796420.json", "run-48407994849.json", "run-48575963067.json",
                           "run-48585205881.json", "run-48587684220.json", "run-48589583365.json",
                           "run-48621752871.json", "run-48729042673.json", "run-48742885680.json",
-                          "run-48743024809.json", "run-48744282387.json"])
+                          "run-48743024809.json", "run-48744282387.json",
+                          "run-49717096033.json"])
         for file in files:
             data = json.loads(file.read_text())
             self.assertEqual((data["schema"], f"run-{data['run_id']}.json"),
@@ -6964,8 +7088,10 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
                          "runs": ["48585205881", "48589583365"]},
             "merkle": {"fixed": 7.32, "per_mutant": 0.541, "shards": 4, "mutants": 27,
                        "runs": ["48729042673", "48742885680"]},
-            "numbers": {"fixed": 7.64, "per_mutant": 0.887, "shards": 45, "mutants": 881,
-                        "runs": ["48392796420", "48407994849", "48621752871", "48744282387"]},
+            # #1183: the number surface's shards run their tests at opt-level 1, and one run
+            # measured them there; its four runs at opt-level 0 are not read (below).
+            "numbers": {"fixed": 4.68, "per_mutant": 0.662, "shards": 11, "mutants": 105,
+                        "runs": ["49717096033"]},
             "rest": {"fixed": 10.85, "per_mutant": 1.221, "shards": 75, "mutants": 335,
                      "runs": ["48575963067", "48587684220", "48589583365", "48729042673",
                               "48742885680", "48743024809", "48744282387"]},
@@ -6975,6 +7101,19 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
                            "runs": ["48587684220"]},
             "wire": {"fixed": 8.35, "per_mutant": 0.694, "shards": 2, "mutants": 16,
                      "runs": ["48587684220"]}})
+        self.assertEqual(nightly.probe_measures_left_out(), {"numbers": [
+            {"run": run, "test_opt_level": "0"}
+            for run in ("48392796420", "48407994849", "48621752871", "48744282387")]})
+        # Run 49717096033's eleven shards, each at opt-level 1, 7 to 14 minutes a job: the
+        # plan's charge of a shard of its size, half again over the means, holds each one.
+        level_one = self.measure_rows("49717096033")
+        self.assertEqual({row["test_opt_level"] for row in level_one}, {"1"})
+        self.assertEqual((len(level_one), int(min(r["job_minutes"] for r in level_one)),
+                          int(max(r["job_minutes"] for r in level_one))), (11, 7, 14))
+        for row in level_one:
+            self.assertGreaterEqual(
+                nightly.probe_budget_minutes("numbers", row["mutants"], self.measured),
+                row["job_minutes"], row["shard"])
         # The measures are read beside the script, which a probed head never replaces.
         self.assertEqual(nightly.PROBE_MEASURES_DIR,
                          Path(nightly.__file__).resolve().parent / "probe_minutes")
@@ -7011,6 +7150,58 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
                 "wire": {"fixed": 6.0, "per_mutant": 1.5, "shards": 3, "mutants": 40,
                          "runs": ["1", "2"]}})
 
+    def test_1183_a_measure_of_another_opt_level_is_not_read_and_is_named(self):
+        # The number surface's shards run their tests at opt-level 1: a measure of them at 0
+        # (a row with no level is 0, as the score reads it) is no figure of today's shard, so
+        # it is not averaged in; it is named with its run where the plan prints its measures.
+        def row(surface, fixed, minutes, mutants, level=None):
+            return {"surface": surface, "shard": "0/1", "ended": "complete",
+                    "fixed_minutes": fixed, "mutant_minutes": minutes, "mutants": mutants,
+                    **({} if level is None else {"test_opt_level": level})}
+
+        schema = nightly.PROBE_MEASURE_SCHEMA
+        self.assertEqual(nightly.surface_test_opt_level("numbers"), "1")
+        self.assertEqual(nightly.surface_test_opt_level("wire"), "0")
+        with tempfile.TemporaryDirectory() as temp:
+            where = Path(temp)
+            nightly.write_json(where / "run-1.json", {"schema": schema, "run_id": "1", "shards": [
+                row("numbers", 10, 40, 10, "1"), row("wire", 4, 10, 10)]})
+            alone = nightly.probe_measures(where)
+            # The planted record of the other level: once with no level, once at 0, and
+            # once a run whose rows of the surface ran at both (no level of its own).
+            for name, planted in (("none", [row("numbers", 2, 5, 10), row("wire", 6, 30, 10)]),
+                                  ("zero", [row("numbers", 2, 5, 10, "0"),
+                                            row("wire", 6, 30, 10, "0")]),
+                                  ("mixed", [row("numbers", 2, 5, 10, "0"),
+                                             row("numbers", 2, 5, 10, "1"),
+                                             row("wire", 6, 30, 10)])):
+                with self.subTest(planted=name):
+                    nightly.write_json(where / "run-0.json",
+                                       {"schema": schema, "run_id": "0", "shards": planted})
+                    read = nightly.probe_measures(where)
+                    self.assertEqual(read["numbers"], alone["numbers"])
+                    self.assertEqual(read["numbers"], {"fixed": 10.0, "per_mutant": 4.0,
+                                                       "shards": 1, "mutants": 10,
+                                                       "runs": ["1"]})
+                    # A surface at the test profile's own level reads both runs.
+                    self.assertEqual(read["wire"]["runs"], ["0", "1"])
+                    self.assertEqual(nightly.probe_measures_left_out(where), {"numbers": [
+                        {"run": "0", "test_opt_level": "0" if name != "mixed" else "mixed"}]})
+            # With the level-1 run gone the surface has no measure: its job's limit.
+            (where / "run-1.json").unlink()
+            self.assertNotIn("numbers", nightly.probe_measures(where))
+            self.assertEqual(nightly.probe_budget_minutes("numbers", 10,
+                                                          nightly.probe_measures(where)),
+                             nightly.PROBE_JOB_TIMEOUT_MINUTES)
+        # The plan prints each run left out, with its level and the surface's.
+        cost = {"bound": 720, "bound_reason": "the default, 12 runner-hours", "shards": 1,
+                "planned_shards": 1, "planned_budget": 60, "budgeted": 60, "at_most": 60,
+                "job_minutes": 60, "deadline_minutes": 50, "margin": [3, 2], "measured": {},
+                "unmeasured": ["numbers"],
+                "other_level": {"numbers": [{"run": "0", "test_opt_level": "0"}]}}
+        self.assertIn("numbers's run 0 at opt-level 0 not read (its shards run their tests at "
+                      "opt-level 1)", nightly.runner_minutes_text(cost, stop=False))
+
     def test_a_file_of_another_schema_is_no_measure_and_stops_the_plan(self):
         rows = [{"surface": "wire", "shard": "0/1", "ended": "complete", "fixed_minutes": 4,
                  "mutant_minutes": 10, "mutants": 10}]
@@ -7044,33 +7235,35 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
     def test_run_48392796420_replayed_is_planned_whole_under_the_default_bound(self):
         matrix, names = self.planned(self.measured)
         recorded = self.recorded["recorded"]
-        # The shards are the run's own: six of script and eleven of numbers, each holding
-        # what the run's plan gave it. How many mutants a shard holds is unchanged.
+        # Six shards of script, the run's own, each holding what the run's plan gave it. The
+        # number surface's row measured at opt-level 1 (#1183, run 49717096033) cuts its 214
+        # mutants in 12 shards where the run's plan, at the row measured at opt-level 0, cut 11.
         self.assertEqual(Counter(row["surface"] for row in matrix),
-                         {"script": 6, "numbers": 11})
-        for surface, held in recorded.items():
-            mine = [[row["shard"], row["mutants"], row["estimated_minutes"]]
-                    for row in matrix if row["surface"] == surface]
-            self.assertEqual(mine[:len(held["kept"])], held["kept"], surface)
-        # By the measured minutes the seventeen fit the default bound: none is left out.
+                         {"script": 6, "numbers": 12})
+        self.assertEqual([[row["shard"], row["mutants"], row["estimated_minutes"]]
+                          for row in matrix if row["surface"] == "script"][:4],
+                         recorded["script"]["kept"])
+        self.assertEqual(sum(row["mutants"] for row in matrix if row["surface"] == "numbers"),
+                         self.recorded["mutants"]["numbers"])
+        # By the measured minutes the 18 fit the default bound: none is left out.
         bound = nightly.PROBE_RUNNER_MINUTES
         self.assertEqual(nightly.probe_cut(matrix, names, bound), (matrix, {}))
         budget = Counter()
         for row in matrix:
             budget[row["surface"]] += row["budget_minutes"]
         self.assertEqual((budget, sum(budget.values()), bound),
-                         ({"script": 144, "numbers": 417}, 561, 720))
-        self.assertEqual(len(matrix) * nightly.PROBE_JOB_TIMEOUT_MINUTES, 1020)
-        # What the plan promises of the twelve shards the run ran, against what they took.
-        took = {(row["surface"], row["shard"]): row["job_minutes"]
-                for row in self.measure_rows(self.RUN)}
-        ran = [row for row in matrix if (row["surface"], row["shard"]) in took]
+                         ({"script": 144, "numbers": 298}, 442, 720))
+        self.assertEqual(len(matrix) * nightly.PROBE_JOB_TIMEOUT_MINUTES, 1080)
+        # What the plan promises of the four script shards the run ran, against what they took.
+        # Its eight number shards ran their tests at opt-level 0: no figure of today's number
+        # shard, at opt-level 1, is held against them (`probe_measures`).
+        took = {shard: row_minutes for (surface, shard), row_minutes in
+                {(row["surface"], row["shard"]): row["job_minutes"]
+                 for row in self.measure_rows(self.RUN)}.items() if surface == "script"}
+        ran = [row for row in matrix if row["surface"] == "script" and row["shard"] in took]
         self.assertEqual((len(ran), sum(row["budget_minutes"] for row in ran),
-                          round(sum(took.values()))), (12, 404, 190))
-        for surface in recorded:
-            self.assertGreaterEqual(
-                sum(row["budget_minutes"] for row in ran if row["surface"] == surface),
-                sum(minutes for (s, _), minutes in took.items() if s == surface), surface)
+                          round(sum(took.values()))), (4, 98, 60))
+        self.assertGreaterEqual(sum(row["budget_minutes"] for row in ran), sum(took.values()))
 
     def rows(self, shards, measured):
         """A plan's matrix from each surface's shards' mutants, charged by `measured`."""
@@ -7089,7 +7282,8 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
                 if file.name < "run-48729042673.json":
                     shutil.copy(file, temp)
             before = nightly.probe_measures(Path(temp))
-        self.assertEqual(sorted(set(self.measured) - set(before)), ["beef", "merkle"])
+        # The number surface too: its one measure at its shards' level is a later run's.
+        self.assertEqual(sorted(set(self.measured) - set(before)), ["beef", "merkle", "numbers"])
         took_by = {}
         for run, shards, charged, hours, budget in (
                 ("48729042673", {"beef": [9, 9] + [8] * 9, "merkle": [7, 7], "rest": [4] * 3},
@@ -7140,11 +7334,14 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
 
     def test_one_run_s_measures_alone_hold_the_minutes_the_other_run_took(self):
         # The replay above budgets a run by means its own shards are part of. Here each run
-        # is budgeted by the other's shards alone: the sum promised holds the sum taken.
+        # is budgeted by the other's shards alone: the sum promised holds the sum taken. Both
+        # ran the number surface's tests at opt-level 0, so each is read at the level it ran
+        # at (#1183: a measure is read at the level of the shards it is held against).
         runs = ("48392796420", "48407994849")
         figures = []
         for mine, other in (runs, runs[::-1]):
-            with tempfile.TemporaryDirectory() as temp:
+            with tempfile.TemporaryDirectory() as temp, \
+                    patch.dict(nightly.SURFACE_BUILD_ENVIRONMENT, clear=True):
                 shutil.copy(nightly.PROBE_MEASURES_DIR / f"run-{mine}.json", temp)
                 alone = nightly.probe_measures(Path(temp))
             self.assertEqual({measure["runs"] == [mine] for measure in alone.values()}, {True})
@@ -7159,7 +7356,9 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
     def test_the_same_diff_charged_its_job_limits_is_refused_with_the_hours_it_needs(self):
         # The plan before the measures: sixty minutes a shard. The run kept twelve shards and
         # left 57 and 16 mutants of the number and script surfaces out; both are money groups,
-        # so the same charge is now refused, the hours that hold the seventeen named.
+        # so the same charge is now refused, the hours that hold the plan's shards named (18
+        # since the number surface's row measured at opt-level 1, #1183; 17 at the row
+        # measured at opt-level 0).
         self.assertEqual(sum(held["left_out"]["mutants"]
                              for held in self.recorded["recorded"].values()), 57 + 16)
         for measured in ({}, None):
@@ -7170,11 +7369,11 @@ class ProbeBudgetByMeasuredMinutes(unittest.TestCase):
                 nightly.probe_cut(matrix, names, nightly.PROBE_RUNNER_MINUTES)
             self.assertEqual(str(refused.exception),
                              "a probe funds its money groups whole and cuts none of their "
-                             "shards: script 6 shards, numbers 11 shards are budgeted 1020 "
-                             "minutes, past the bound of 720 (17 runner-hours hold them); "
-                             "dispatch it with probe_runner_hours=17, or its shards in parts "
+                             "shards: script 6 shards, numbers 12 shards are budgeted 1080 "
+                             "minutes, past the bound of 720 (18 runner-hours hold them); "
+                             "dispatch it with probe_runner_hours=18, or its shards in parts "
                              "with probe_shards")
-            self.assertEqual(nightly.probe_cut(matrix, names, 17 * 60), (matrix, {}))
+            self.assertEqual(nightly.probe_cut(matrix, names, 18 * 60), (matrix, {}))
 
     def test_a_diff_that_does_not_fit_funds_the_money_groups_whole_and_names_what_it_cuts(self):
         # The run's number surface and a BEEF diff beside 400 mutants of the files no surface
@@ -7795,8 +7994,9 @@ class ProbeOfNamedShardsAndItsJoin(unittest.TestCase):
         self.w = self.shard.w
         self.caught = dict(self.w.PLAN, b1=("CaughtMutant", None, None))
 
-    def run_as(self, shard, plan=None):
-        """The witness's shard run again as `shard` of two and packaged."""
+    def run_as(self, shard, plan=None, level=None):
+        """The witness's shard run again as `shard` of two and packaged; `level` the opt-level
+        its record says its tests ran at, where given."""
         where = Path(self.w.temp.name)
         for old in ("run", "artifact"):
             shutil.rmtree(where / old, ignore_errors=True)
@@ -7804,17 +8004,19 @@ class ProbeOfNamedShardsAndItsJoin(unittest.TestCase):
         manifest = artifact / "run" / "run.json"
         metadata = json.loads(manifest.read_text())
         metadata["shard"] = shard
+        if level is not None:
+            metadata["test_opt_level"] = level
         nightly.write_json(manifest, metadata)
         return artifact
 
-    def scores(self, second_plan=None):
+    def scores(self, second_plan=None, second_level=None):
         """The earlier run's score (shard 0/2, shard 1/2 left out by its bound) and the later
         run's (the dispatch of shard 1/2 alone), with their summaries' paths."""
         where, found = Path(self.w.temp.name), []
-        for run, shard, extra, plan in (("11", "0/2", {"probe_left_out": self.LEFT}, None),
-                                        ("12", "1/2", {"probe_only_shards": self.ONLY},
-                                         second_plan)):
-            artifact = self.run_as(shard, plan)
+        for run, shard, extra, plan, level in (
+                ("11", "0/2", {"probe_left_out": self.LEFT}, None, None),
+                ("12", "1/2", {"probe_only_shards": self.ONLY}, second_plan, second_level)):
+            artifact = self.run_as(shard, plan, level)
             status, summary, markdown = self.shard.report(
                 artifact, matrix=[{"surface": "wire", "shard": shard,
                                    "mutants": 4 if shard == "0/2" else 3}],
@@ -7895,6 +8097,30 @@ class ProbeOfNamedShardsAndItsJoin(unittest.TestCase):
                       + " -f probe_shards=wire-1-2`.", printed)
         self.assertIn("- 3 mutants NOT JUDGED: in no run's shards", printed)
         self.assertIn("not judged 3.", printed)
+
+    def test_1183_the_join_refuses_two_runs_whose_tests_ran_at_two_opt_levels(self):
+        (_, first, _, one), (_, second, _, two) = self.scores(second_level="1")
+        # Each score says the level its surface's shards ran at, read from their records.
+        self.assertEqual((first["test_opt_levels"], second["test_opt_levels"]),
+                         ({"wire": "0"}, {"wire": "1"}))
+        with self.assertRaises(SystemExit) as refused:
+            self.joined([one, two])
+        self.assertEqual(str(refused.exception),
+                         "these scores are not one probe's: `wire` ran its tests at opt-levels "
+                         "0, 1 in the runs: one score joins no two levels")
+        # A score written before the level was recorded ran at the profile's own: it joins a
+        # run at that level, and refuses one at another.
+        for level, joins in (("0", True), ("1", False)):
+            with self.subTest(level=level):
+                (_, _, _, one), (_, _, _, two) = self.scores(second_level=level)
+                old = json.loads(one.read_text())
+                del old["test_opt_levels"]
+                nightly.write_json(one, old)
+                if joins:
+                    self.assertEqual(self.joined([one, two])[0], 0)
+                else:
+                    with self.assertRaises(SystemExit):
+                        self.joined([one, two])
 
     def test_the_join_is_red_on_a_mutant_the_second_run_missed(self):
         (_, _, _, one), (status, second, _, two) = self.scores(second_plan=dict(self.w.PLAN))
@@ -8416,7 +8642,7 @@ class OneReaderOfAPassSRecord1639(unittest.TestCase):
         "reach": (1, "the test sources"),
         "measured_sources": (4, "the measurements of shards in the tree"),
         "timing": (6, "the jobs' file, a shard's `run.json` and `candidates.json`"),
-        "probe_measures": (2, "a probe's measure in the tree"),
+        "probe_measure_rows": (2, "a probe's measure in the tree"),
         "probe_entries": (1, "the tool's listing, from its standard output"),
         "probe_diff_step": (2, "the step's output and summary files, written"),
         "plan": (3, "the base's record; the step's output file, written"),
