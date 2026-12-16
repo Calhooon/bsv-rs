@@ -397,7 +397,7 @@ reason = "runs the tests a change reaches on i686 in three shards on hosted runn
 
 [[left-to-ci]]
 check = "fuzz corpus replay"
-reason = "builds the reached fuzz targets with the nightly's toolchain, sanitizers and cargo-fuzz, which a contributor's machine need not hold"
+reason = "builds the reached fuzz targets in three shards on hosted runners with the nightly's toolchain, sanitizers and cargo-fuzz, which a contributor's machine need not hold"
 
 [[left-to-ci]]
 check = "sibling-judge"

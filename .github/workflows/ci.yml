@@ -1037,16 +1037,25 @@ jobs:
   # their `plan`), each built as the nightly builds it (its toolchain, cargo-fuzz's version, the
   # target's sanitizer and features, read from nightly.yml). A change that reaches no target (a
   # document, a test, a workflow) ends green after the plan, building nothing. A push to main
-  # and the scheduled run on main replay every target and save the two caches a pull request
-  # restores: cargo-fuzz's binary and the targets' build. A seed is public text already, so its
-  # failure's log is printed whole
-  fuzz-corpus:
-    name: fuzz corpus replay
+  # and the scheduled run on main replay every target and save the caches a pull request
+  # restores: cargo-fuzz's binary and each shard's build. A seed is public text already, so its
+  # failure's log is printed whole. The library is built once for each sanitizer and feature
+  # set, and that build was most of the job's minutes when one runner built the six sets in
+  # turn (#1183), so three shards share them: `speed_guards.py reach --shard` deals the sets,
+  # each whole to one shard, and `fuzz corpus replay` below is the one context of the three
+  fuzz-corpus-shards:
+    name: fuzz corpus replay (shard ${{ matrix.shard }} of 3)
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read # the checkout
+    strategy:
+      fail-fast: false
+      # the three shards side by side, under the fleet's cap of six
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3]
     env:
       # the fuzz crate's build is judged by the nightly's; this job judges the targets' verdicts
       RUSTFLAGS: ""
@@ -1064,6 +1073,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
           every=()
@@ -1078,7 +1088,7 @@ jobs:
           fi
           echo "reach=$RUNNER_TEMP/fuzz-reach.json" >> "$GITHUB_OUTPUT"
           python3 -B .github/scripts/speed_guards.py reach --base "$base" --head "$head" \
-            --output "$RUNNER_TEMP/fuzz-reach.json" "${every[@]}" | tee -a "$GITHUB_OUTPUT"
+            --output "$RUNNER_TEMP/fuzz-reach.json" "${every[@]}" --shard "$SHARD" --shards 3 | tee -a "$GITHUB_OUTPUT"
 
       - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.fuzz_count != '0'
@@ -1088,7 +1098,7 @@ jobs:
 
       # cargo-fuzz's binary, keyed by nightly.yml, which pins its version and the toolchain it
       # is built with: restored on every event, saved by a push to main and the scheduled run
-      # on main below
+      # on main below, from shard 1, which replays a set on every such run
       - name: Restore cargo-fuzz
         id: cargo-fuzz
         if: steps.plan.outputs.fuzz_count != '0'
@@ -1107,16 +1117,17 @@ jobs:
         if: steps.plan.outputs.fuzz_count != '0'
         run: test -f fuzz/Cargo.lock || cargo generate-lockfile --manifest-path fuzz/Cargo.toml
 
-      # The targets' build under fuzz/target, keyed by nightly.yml (the toolchain's pin and every
-      # target's sanitizer and features, the same on every event), rustc's version, the job's
-      # CARGO*/RUST* environment and the fuzz crate's manifest and lockfile; saved by a push to
-      # main and the scheduled run on main, which build every set
+      # The targets' build under fuzz/target, keyed by the shard (its sets are the same on every
+      # change), nightly.yml (the toolchain's pin and every target's sanitizer and features, the
+      # same on every event), rustc's version, the job's CARGO*/RUST* environment and the fuzz
+      # crate's manifest and lockfile; saved by a push to main and the scheduled run on main,
+      # which build every set of the shard, and never by a pull request, so no fork writes it
       - name: Cache the fuzz targets' build
         if: steps.plan.outputs.fuzz_count != '0'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           prefix-key: v1-rust
-          shared-key: fuzz-corpus-${{ hashFiles('.github/workflows/nightly.yml') }}
+          shared-key: fuzz-corpus-${{ hashFiles('.github/workflows/nightly.yml') }}-shard-${{ matrix.shard }}
           workspaces: fuzz -> target
           cache-bin: "false"
           save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' }}
@@ -1162,7 +1173,7 @@ jobs:
           fi
 
       - name: Save cargo-fuzz
-        if: steps.plan.outputs.fuzz_count != '0' && steps.cargo-fuzz.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
+        if: steps.plan.outputs.fuzz_count != '0' && steps.cargo-fuzz.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && matrix.shard == 1
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tools
@@ -1170,7 +1181,27 @@ jobs:
 
       - name: Nothing to replay
         if: steps.plan.outputs.fuzz_count == '0'
-        run: echo "the change reaches no fuzz target, so no corpus is replayed"
+        run: echo "the change reaches no fuzz target of this shard, so it replays no corpus"
+
+  # The one context of the corpus replay: green only when every shard above ended green (a red,
+  # cancelled or skipped shard fails it), so a protection can name one check for the three
+  fuzz-corpus:
+    name: fuzz corpus replay
+    needs: [fuzz-corpus-shards]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.fuzz-corpus-shards.result }}
+        run: |
+          echo "the three shards: $SHARDS"
+          if [ "$SHARDS" != success ]; then
+            echo "::error::a shard of the corpus replay did not pass: $SHARDS"
+            exit 1
+          fi
 
   lint:
     name: lint
