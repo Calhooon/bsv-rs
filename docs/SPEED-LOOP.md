@@ -144,9 +144,13 @@ counted has no verdict.
    (#1344; the ids separated by semicolons, as an id holds spaces and
    commas): the conformance corpus and the node's fixtures (the `vectors`
    step of each commit's own `ci.yml`) and the node oracle's harness at each
-   commit's own pin, on A and on B; the fuzz targets the diff from A to B
-   reaches, ten minutes each on B (the first red target cancels the others); and the nightly's probe of the diff from A
-   to B, dispatched and waited for. Its artifact `guards` holds
+   commit's own pin, on A and on B; the fuzz targets whose library the
+   compiler builds differently on A and on B (the files it reads for each
+   sanitizer and feature set, listed on both; a target left out is named
+   with its reason, and a list that cannot be made runs every target), ten
+   minutes each on B (the first red target cancels the others); and the
+   nightly's probe of the diff from A to B, dispatched and waited for, a red
+   probe cancelling the run's jobs still running. Its artifact `guards` holds
    `guards.json`, every guard with its verdict (B's; A's outcome beside it),
    and the run is red when a guard is, naming it. The plan reads the fuzz
    targets from B's tree, and a guard run on both commits is red when A's and

@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from typing import Any
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -47,15 +49,43 @@ def a_tree(folder: str, edits: dict[str, tuple[str, str]] | None = None) -> str:
     return folder
 
 
-def run_plan(paths: str, base_tree: str | None = None) -> tuple[dict, dict]:
-    """`plan` over `paths` with B this tree and A `base_tree` (this tree's pins when none): the
-    printed outputs and plan.json."""
+SETTINGS = speed_guards.fuzz_settings(NIGHTLY)
+TARGETS = SETTINGS["targets"]
+NUMBER_TARGETS = ["fuzz_bignumber_readers", "fuzz_number_engine", "fuzz_script_numbers", "fuzz_script_numbers_long"]
+NUMBER_FILES = ["src/primitives/number/mod.rs", "src/primitives/number/large.rs", "src/primitives/number/large/mul.rs"]
+
+
+def lists_of_a_tree() -> dict[str, list[str]]:
+    """Planted lists of one tree, one a build set of the nightly, shaped as the compiler's are:
+    every set reads the crate root and the primitives; the `numbers` sets the engine's files
+    beside them, the `a8` sets the in-place reader."""
+    out: dict[str, list[str]] = {}
+    for sanitizer, features in speed_guards.build_sets(SETTINGS):
+        files = ["src/lib.rs", "src/primitives/mod.rs", "src/totp/core.rs", "src/compat/bip39/wordlists/english.txt",
+                 "env:CARGO_PKG_VERSION=0.9.11"]
+        if features == "numbers":
+            files += NUMBER_FILES
+        if features == "a8":
+            files += ["src/script/read_in_place.rs"]
+        out[speed_guards.set_key(sanitizer, features)] = sorted(files)
+    return out
+
+
+def same_lists() -> dict[str, Any]:
+    return {"base": lists_of_a_tree(), "head": lists_of_a_tree()}
+
+
+def run_plan(paths: str, base_tree: str | None = None, lists: dict | None = None) -> tuple[dict, dict]:
+    """`plan` over `paths` with B this tree and A `base_tree` (this tree's pins when none), the
+    compiler's lists given (`same_lists` when none): the printed outputs and plan.json."""
     with tempfile.TemporaryDirectory() as out, tempfile.TemporaryDirectory() as same:
+        lists_file = Path(same) / "lists.json"
+        lists_file.write_text(json.dumps(lists if lists is not None else same_lists()), encoding="utf-8")
         stdout = io.StringIO()
-        with redirect_stdout(stdout):
+        with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
             code = speed_guards.main(
                 ["plan", "--base", A, "--head", B, "--output", out, "--paths", paths,
-                 "--base-tree", base_tree or a_tree(same)]
+                 "--base-tree", base_tree or a_tree(str(Path(same) / "a")), "--lists", str(lists_file)]
             )
         assert code == 0
         outputs = dict(line.split("=", 1) for line in stdout.getvalue().splitlines())
@@ -146,33 +176,39 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
             speed_guards.fuzz_settings(planted)
 
     def test_the_plan_writes_the_matrix_and_its_count(self) -> None:
-        outputs, plan = run_plan("src/totp/core.rs,README.md")
+        outputs, plan = run_plan("src/primitives/number/large.rs,README.md")
         matrix = json.loads(outputs["fuzz_matrix"])
-        self.assertEqual([e["target"] for e in matrix["include"]], ["fuzz_totp_validate"])
-        self.assertEqual(outputs["fuzz_count"], "1")
+        self.assertEqual(sorted(e["target"] for e in matrix["include"]), NUMBER_TARGETS)
+        self.assertEqual(outputs["fuzz_count"], "4")
+        self.assertEqual(len(plan["fuzz_left_out"]), len(TARGETS) - 4)
         self.assertEqual(plan["base"], A)
-        self.assertEqual(plan["paths"], ["src/totp/core.rs", "README.md"])
+        self.assertEqual(plan["paths"], ["src/primitives/number/large.rs", "README.md"])
         self.assertEqual(plan["pins_differ"], {"conformance": [], "node-oracle": []})
 
     def test_the_plans_sanitizer_and_features_are_the_nightlys(self) -> None:
-        outputs, plan = run_plan("fuzz/fuzz_targets/fuzz_script_read_in_place.rs")
+        outputs, plan = run_plan("fuzz/corpus/fuzz_script_read_in_place/seed")
         entry = plan["fuzz"][0]
         self.assertEqual((entry["target"], entry["sanitizer"], entry["features"]), ("fuzz_script_read_in_place", "none", "a8"))
-        self.assertEqual(json.loads(outputs["fuzz_matrix"])["include"], [{"target": "fuzz_script_read_in_place", "sanitizer": "none", "features": "a8"}])
+        shard = speed_guards.fuzz_shards(SETTINGS, speed_guards.REPLAY_SHARDS)[("none", "a8")]
+        self.assertEqual(json.loads(outputs["fuzz_matrix"])["include"], [{"target": "fuzz_script_read_in_place", "sanitizer": "none", "features": "a8", "shard": shard}])
         # a target the nightly names in no include: its defaults
-        _, plan = run_plan("fuzz/fuzz_targets/fuzz_base58.rs")
+        _, plan = run_plan("fuzz/corpus/fuzz_base58/seed")
         entry = plan["fuzz"][0]
         self.assertEqual((entry["target"], entry["sanitizer"], entry["features"]), ("fuzz_base58", "address", "shipped"))
-        _, plan = run_plan("fuzz/fuzz_targets/fuzz_script_spend_default.rs")
+        _, plan = run_plan("fuzz/corpus/fuzz_script_spend_default/seed")
         self.assertEqual((plan["fuzz"][0]["sanitizer"], plan["fuzz"][0]["features"]), ("none", "shipped"))
 
     def test_the_paths_that_reach_a_target_are_listed_five_at_most(self) -> None:
-        _, plan = run_plan("src/lib.rs,src/error.rs,fuzz/fuzz_targets/fuzz_base58.rs")
+        _, plan = run_plan("src/lib.rs,src/error.rs,fuzz/corpus/fuzz_base58/seed")
         entry = next(e for e in plan["fuzz"] if e["target"] == "fuzz_base58")
-        self.assertEqual(entry["reached_by"], ["src/lib.rs", "src/error.rs", "fuzz/fuzz_targets/fuzz_base58.rs"])
-        many = ",".join(f"src/util/f{i}.rs" for i in range(7))
-        _, plan = run_plan(many)
-        self.assertEqual(plan["fuzz"][0]["reached_by"], [f"src/util/f{i}.rs" for i in range(5)])
+        self.assertEqual(entry["reached_by"], ["fuzz/corpus/fuzz_base58/seed is its own corpus", "src/lib.rs is in the list of address/shipped"])
+        many = [f"src/util/f{i}.rs" for i in range(7)]
+        lists = same_lists()
+        for side in lists.values():
+            for files in side.values():
+                files += many
+        _, plan = run_plan(",".join(many), lists=lists)
+        self.assertEqual(plan["fuzz"][0]["reached_by"], [f"{p} is in the list of {speed_guards.set_key(plan['fuzz'][0]['sanitizer'], plan['fuzz'][0]['features'])}" for p in many[:5]])
 
     def test_an_empty_diff_plans_no_target(self) -> None:
         outputs, _ = run_plan("")
@@ -202,10 +238,208 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
             git("commit", "-q", "-m", "b")
             newer = git("rev-parse", "HEAD")
             self.assertEqual(speed_guards.changed_paths(older, newer, Path(folder)), ["new.rs", "old.rs"])
+            (Path(folder) / "wörd list.txt").write_text("a\n", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-q", "-m", "c")
+            self.assertEqual(speed_guards.changed_paths(newer, git("rev-parse", "HEAD"), Path(folder)), ["wörd list.txt"])
+
+
+def select(paths: list[str], lists: dict | None = None) -> tuple[list[str], list[dict], list[dict]]:
+    run, left = speed_guards.select_by_lists(paths, SETTINGS, lists if lists is not None else same_lists())
+    return [e["target"] for e in run], run, left
+
+
+GUARDS_YML = (ROOT / ".github" / "workflows" / "speed-guards.yml").read_text(encoding="utf-8")
+
+
+class TheCompilersLists(unittest.TestCase):
+    """A fuzz target is left out only when the compiler builds the same library for it on A and
+    on B (`select_by_lists`)."""
+
+    def test_the_number_engines_pair_runs_the_four_targets_of_its_flag(self) -> None:
+        # the paths of #1695's pair: the engine's files, test files and documents
+        paths = [".cargo/mutants.d/primitives-number-large.toml", "changelog.d/x.md", "src/primitives/number/large.rs",
+                 "src/primitives/number/large/mul.rs", "src/primitives/number/number_tests.rs",
+                 "src/primitives/bignum_differential_tests.rs", "tests/number_mul_peak_514.rs"]
+        names, run, left = select(paths)
+        self.assertEqual(sorted(names), NUMBER_TARGETS)
+        self.assertEqual(len(left), len(TARGETS) - 4)
+        self.assertTrue(all("the library is the same on A and B for this set" in e["reason"] for e in left))
+        self.assertIn("src/primitives/number/large.rs is in the list of address/numbers", next(e for e in run if e["target"] == "fuzz_script_numbers")["reached_by"])
+
+    def test_test_files_alone_run_no_target(self) -> None:
+        names, _, left = select(["src/primitives/number/number_tests.rs", "src/transaction/merkle_path_603_tests.rs", "tests/x.rs", "docs/a.md"])
+        self.assertEqual(names, [])
+        self.assertEqual(sorted(e["target"] for e in left), sorted(TARGETS))
+
+    def test_the_switch_runs_every_target(self) -> None:
+        # the flag's cfg gone from src/primitives/mod.rs: that file is in every list, and the
+        # shipped sets' lists on B gain the engine's files
+        lists = same_lists()
+        for key, files in lists["head"].items():
+            if not key.endswith("/numbers"):
+                files += NUMBER_FILES
+        names, run, _ = select(["src/primitives/mod.rs"], lists)
+        self.assertEqual(sorted(names), sorted(TARGETS))
+        base58 = next(e for e in run if e["target"] == "fuzz_base58")["reached_by"]
+        self.assertTrue(any(r.startswith("the list of address/shipped differs between A and B") for r in base58), base58)
+        self.assertIn("src/primitives/mod.rs is in the list of address/shipped", base58)
+
+    def test_a_list_that_differs_between_a_and_b_runs_its_set(self) -> None:
+        lists = same_lists()
+        lists["base"]["address/a8"] = [f for f in lists["base"]["address/a8"] if f != "src/script/read_in_place.rs"]
+        names, _, _ = select(["docs/a.md"], lists)
+        self.assertEqual(sorted(names), sorted(t for t in TARGETS if speed_guards.target_set(SETTINGS, t) == ("address", "a8")))
+
+    def test_an_included_file_in_a_list_runs_its_sets(self) -> None:
+        names, _, _ = select(["src/compat/bip39/wordlists/english.txt"])
+        self.assertEqual(sorted(names), sorted(TARGETS))
+
+    def test_a_file_outside_the_tree_in_a_list_runs_its_set(self) -> None:
+        lists = same_lists()
+        lists["head"]["none/numbers"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
+        lists["base"]["none/numbers"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
+        names, _, _ = select(["docs/a.md"], lists)
+        self.assertEqual(names, ["fuzz_number_engine"])
+
+    def test_a_path_that_reaches_every_build_runs_every_target(self) -> None:
+        for path in ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain", "rust-toolchain.toml", ".cargo/config",
+                     ".cargo/config.toml", ".github/workflows/nightly.yml", "fuzz/Cargo.toml",
+                     "fuzz/fuzz_targets/fuzz_base58.rs", "fuzz/corpus/no_such_target/seed"):
+            names, run, _ = select([path])
+            self.assertEqual(sorted(names), sorted(TARGETS), path)
+            self.assertEqual(run[0]["reached_by"][0], f"{path} reaches the build of every target")
+
+    def test_a_changed_file_put_into_a_left_out_sets_list_runs_its_targets(self) -> None:
+        names, _, _ = select(["src/script/new_door.rs"])
+        self.assertEqual(names, [])
+        lists = same_lists()
+        lists["head"]["none/a8"].append("src/script/new_door.rs")
+        names, _, _ = select(["src/script/new_door.rs"], lists)
+        self.assertEqual(names, ["fuzz_script_read_in_place"])
+
+    def test_a_list_that_could_not_be_made_runs_every_target(self) -> None:
+        for side in ("base", "head"):
+            lists = same_lists()
+            lists[side]["address/numbers"] = "cargo +nightly rustc exited 101: error[E0432]"
+            names, run, left = select(["docs/a.md"], lists)
+            self.assertEqual(sorted(names), sorted(TARGETS), side)
+            self.assertEqual(left, [])
+            self.assertIn("the list of address/numbers could not be made", run[0]["reached_by"][0])
+
+    def test_a_target_whose_set_has_no_list_runs_every_target(self) -> None:
+        for side in ("base", "head"):
+            lists = same_lists()
+            del lists[side]["none/shipped"]
+            names, run, _ = select(["docs/a.md"], lists)
+            self.assertEqual(sorted(names), sorted(TARGETS), side)
+            self.assertIn("has no list", run[0]["reached_by"][0])
+
+    def test_dep_info_is_read_as_rustc_writes_it(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder)
+            text = (
+                f"{folder}/out.d: src/lib.rs src/a\\ b.rs\n\n"
+                "src/lib.rs:\n"
+                "src/a\\ b.rs:\n"
+                f"{folder}/src/wordlist.txt:\n"
+                "/elsewhere/out/generated.rs:\n"
+                "src/../src/c.rs:\n\n"
+                "# env-dep:CARGO_PKG_VERSION=0.9.11\n"
+            )
+            self.assertEqual(
+                speed_guards.parse_dep_info(text, tree),
+                ["/elsewhere/out/generated.rs", "env:CARGO_PKG_VERSION=0.9.11", "src/a b.rs", "src/c.rs", "src/lib.rs", "src/wordlist.txt"],
+            )
+
+    def test_what_the_build_script_hands_the_compiler_is_in_the_list(self) -> None:
+        def message(**fields: object) -> str:
+            base: dict[str, object] = {"reason": "build-script-executed", "package_id": "path+file:///w/b#bsv-rs@0.9.11",
+                    "cfgs": [], "env": [], "linked_libs": [], "linked_paths": []}
+            base.update(fields)
+            return json.dumps(base)
+        other = json.dumps({"reason": "build-script-executed", "package_id": "registry+https://x#ring@0.17.8",
+                            "cfgs": ["x"], "env": [], "linked_libs": ["static=ring"], "linked_paths": []})
+        self.assertIsNone(speed_guards.build_script_entries(other + "\nnot json\n"))
+        self.assertEqual(speed_guards.build_script_entries(other + "\n" + message()), [])
+        self.assertEqual(
+            speed_guards.build_script_entries(message(cfgs=["engine"], env=[["K", "v"]])),
+            ["build-script:cfg=engine", "build-script:env=K=v"],
+        )
+        self.assertEqual(speed_guards.build_script_entries(message(linked_libs=["static=c"])), ["/build-script/links native code"])
+        self.assertEqual(speed_guards.build_script_entries("bsv-rs 0.9.11 (path+file:///w/b)"), None)
+        old_form = json.dumps({"reason": "build-script-executed", "package_id": "bsv-rs 0.9.11 (path+file:///w/b)",
+                               "cfgs": ["c"], "env": [], "linked_libs": [], "linked_paths": []})
+        self.assertEqual(speed_guards.build_script_entries(old_form), ["build-script:cfg=c"])
+
+    @unittest.skipUnless(shutil.which("cargo"), "no cargo")
+    def test_a_tree_cargo_cannot_read_gives_a_reason_not_a_list(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            got = speed_guards.library_list(Path(folder), "stable", "address", "shipped", Path(folder) / "t", Path(folder) / "s")
+            self.assertIsInstance(got, str)
+
+    def test_the_lists_are_made_with_the_fuzz_builds_cfg(self) -> None:
+        # the fuzz job builds with `-O` and no `-a` (debug assertions off) and no RUSTFLAGS of its
+        # own, which is what `cfg_flags` gives the compiler
+        self.assertIn('cargo fuzz build -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "$TARGET"', GUARDS_YML)
+        self.assertNotRegex(GUARDS_YML, r"cargo fuzz (build|run) [^\n]*(-a\b|--debug-assertions)")
+        fuzz_job = speed_guards.job_text(GUARDS_YML, "fuzz")
+        self.assertIn('      RUSTFLAGS: ""\n', fuzz_job)
+        self.assertEqual(speed_guards.cfg_flags("none"), ["--cfg", "fuzzing", "-C", "debug-assertions=off"])
+        self.assertEqual(speed_guards.cfg_flags("address")[-1], "-Zsanitizer=address")
+
+    def test_the_lists_are_asked_with_the_library_features_and_the_fuzz_flags(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+            calls.append(cmd)
+            if cmd[2] == "tree":
+                return subprocess.CompletedProcess(cmd, 0, stdout="bsv-rs v0.9.11 (/w)|full,a8-numbers\n", stderr="")
+            dep = next(a for a in cmd if a.startswith("--emit=dep-info="))[len("--emit=dep-info="):]
+            Path(dep).write_text("out: src/lib.rs\n\nsrc/lib.rs:\n", encoding="utf-8")
+            msg = json.dumps({"reason": "build-script-executed", "package_id": "path+file:///w#bsv-rs@0.9.11",
+                              "cfgs": [], "env": [], "linked_libs": [], "linked_paths": []})
+            return subprocess.CompletedProcess(cmd, 0, stdout=msg + "\n", stderr="")
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(speed_guards.subprocess, "run", fake_run):
+            got = speed_guards.library_list(Path(folder), "nightly-x", "address", "numbers", Path(folder) / "t", Path(folder) / "s")
+        self.assertEqual(got, ["src/lib.rs"])
+        self.assertEqual(calls[0][:7], ["cargo", "+nightly-x", "tree", "--manifest-path", "fuzz/Cargo.toml", "--features", "numbers"])
+        rustc = calls[1]
+        self.assertEqual(rustc[:8], ["cargo", "+nightly-x", "rustc", "--lib", "--profile", "check", "--message-format=json",
+                                     "--no-default-features"])
+        self.assertEqual(rustc[8:10], ["--features", "full,a8-numbers"])
+        self.assertEqual(rustc[-5:], ["--cfg", "fuzzing", "-C", "debug-assertions=off", "-Zsanitizer=address"])
+
+    def test_the_cache_shards_are_the_replays(self) -> None:
+        self.assertIn(f"--shard \"$SHARD\" --shards {speed_guards.REPLAY_SHARDS} ", CI)
+        fuzz_job = speed_guards.job_text(GUARDS_YML, "fuzz")
+        self.assertIn("shard-${{ matrix.shard }}", fuzz_job)
+        self.assertIn("save-if: false", fuzz_job)
+        self.assertNotIn("actions/cache/save", GUARDS_YML)
+
+    def test_a_red_probe_cancels_the_run_after_its_cell_is_uploaded(self) -> None:
+        probe = speed_guards.job_text(GUARDS_YML, "mutation-probe")
+        upload = probe.index("name: guard-mutation-probe")
+        stop = probe.index("- name: Stop the run on a red probe")
+        self.assertLess(upload, stop)
+        self.assertIn('if: failure()\n        env:\n          GH_TOKEN: ${{ github.token }}\n        run: gh run cancel "$GITHUB_RUN_ID"', probe[stop:])
+        guards = speed_guards.job_text(GUARDS_YML, "guards")
+        self.assertIn("if: ${{ always() && needs.plan.result == 'success' }}", guards)
+
+    def test_the_verdict_names_each_target_left_out(self) -> None:
+        the_plan = plan(["fuzz_script_numbers"])
+        the_plan["fuzz_left_out"] = [{"target": "fuzz_base58", "sanitizer": "address", "features": "shipped",
+                                      "reason": "the library is the same on A and B for this set (address/shipped) and no changed file is in its list"}]
+        code, result, out = run_verdict(the_plan, green_cells(["fuzz_script_numbers"]))
+        self.assertEqual(code, 0)
+        self.assertIn("fuzz: left out fuzz_base58: the library is the same on A and B for this set", out)
+        fuzz = next(g for g in result["guards"] if g["guard"] == "fuzz")
+        self.assertEqual(fuzz["left_out"][0]["target"], "fuzz_base58")
 
 
 class TheCorpusReplaysReach(unittest.TestCase):
-    """`reach`, read by ci.yml's `fuzz corpus replay`: the plan's selection, with no pins."""
+    """`reach`, read by ci.yml's `fuzz corpus replay`: the selection by paths, with no pins."""
 
     def run_reach(self, paths: str) -> tuple[dict, dict]:
         with tempfile.TemporaryDirectory() as out:
@@ -216,12 +450,14 @@ class TheCorpusReplaysReach(unittest.TestCase):
             outputs = dict(line.split("=", 1) for line in stdout.getvalue().splitlines())
             return outputs, json.loads((Path(out) / "reach.json").read_text(encoding="utf-8"))
 
-    def test_reach_selects_as_the_plan_selects(self) -> None:
+    def test_reach_selects_by_the_paths(self) -> None:
         for paths in ("src/totp/core.rs,README.md", "fuzz/fuzz_targets/fuzz_script_read_in_place.rs", "src/lib.rs", ""):
             outputs, reach = self.run_reach(paths)
-            plan_outputs, plan = run_plan(paths)
-            self.assertEqual(reach["fuzz"], plan["fuzz"], paths)
-            self.assertEqual(outputs["fuzz_count"], plan_outputs["fuzz_count"], paths)
+            plan_outputs, _ = run_plan(paths)
+            by_paths = chosen([p for p in paths.split(",") if p])
+            self.assertEqual([e["target"] for e in reach["fuzz"]], list(by_paths), paths)
+            self.assertEqual([e["reached_by"] for e in reach["fuzz"]], [r[:5] for r in by_paths.values()], paths)
+            self.assertEqual(outputs["fuzz_count"], str(len(by_paths)), paths)
             self.assertEqual(outputs["fuzz_toolchain"], plan_outputs["fuzz_toolchain"])
             self.assertEqual(outputs["cargo_fuzz"], plan_outputs["cargo_fuzz"])
 
