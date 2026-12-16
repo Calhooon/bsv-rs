@@ -72,6 +72,10 @@ fn pin_refusals(pin: &str, column: &str) -> Vec<String> {
 }
 
 /// The workflows by file name.
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "the names that end in `.yml` or `.yaml` as written; a case-blind or `Path::extension` reading is another set"
+)]
 fn workflows() -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = fs::read_dir(root().join(".github/workflows"))
         .expect("the workflows")
@@ -527,7 +531,7 @@ fn no_workflow_names_pull_request_target_or_a_sibling_judge_job_97() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     let base =
         "name: x\non:\n  pull_request:\njobs:\n  a:\n    name: a\n    runs-on: ubuntu-latest\n";
-    assert!(workflow_refusals("x.yml", base).is_empty());
+    assert_eq!(workflow_refusals("x.yml", base), Vec::<String>::new());
     let target = base.replace("  pull_request:\n", "  pull_request_target:\n");
     assert_eq!(
         workflow_refusals("x.yml", &target),
@@ -545,7 +549,10 @@ fn no_workflow_names_pull_request_target_or_a_sibling_judge_job_97() {
     );
     // the workflow's own name, at the top, is no job's
     let workflow_name = base.replace("name: x\n", "name: sibling-judge\n");
-    assert!(workflow_refusals("x.yml", &workflow_name).is_empty());
+    assert_eq!(
+        workflow_refusals("x.yml", &workflow_name),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -615,11 +622,13 @@ fn no_include_under_src_or_in_build_rs_names_a_file_of_class_n_97() {
         assert_eq!(errors.len(), 1, "{planted:?}: {errors:?}");
         assert!(errors[0].starts_with("src/x.rs:1: include"), "{errors:?}");
     }
-    assert!(include_refusals(
-        "src/x.rs",
-        "const V: &str = include_str!(\"../tests/vectors/a.json\");\n"
-    )
-    .is_empty());
+    assert_eq!(
+        include_refusals(
+            "src/x.rs",
+            "const V: &str = include_str!(\"../tests/vectors/a.json\");\n"
+        ),
+        Vec::<String>::new()
+    );
     // a path that holds a folder's name less its slash, or as a part of another name, is no file of
     // the class
     for kept in [
@@ -634,7 +643,7 @@ fn no_include_under_src_or_in_build_rs_names_a_file_of_class_n_97() {
 #[test]
 fn the_trees_required_set_on_main_cannot_name_the_apps_check_97() {
     let text = read("tests/arch_ci_pr_runs_the_required_set.rs");
-    assert!(main_refusals(&text).is_empty());
+    assert_eq!(main_refusals(&text), Vec::<String>::new());
     let planted = text.replacen(
         "const REQUIRED_ON_MAIN: &[&str] = &[\n",
         "const REQUIRED_ON_MAIN: &[&str] = &[\n    \"sibling-judge\",\n",
@@ -654,7 +663,7 @@ fn the_trees_required_set_on_main_cannot_name_the_apps_check_97() {
 
 /// The file `.github/workflows/sibling-run.yml`, byte for byte: a change to it is a change to this
 /// test in the same diff (both are class J, so the judge holds them together).
-const SIBLING_RUN: &str = r##"name: sibling-run
+const SIBLING_RUN: &str = r#"name: sibling-run
 run-name: sibling-run ${{ github.event.pull_request.head.sha || github.sha }}
 
 # The node oracle's judge, stage R (#97; tests/sibling/CLAUDE.md, "The judge"; RELEASING.md step
@@ -811,11 +820,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           overwrite: true
-"##;
+"#;
 
 /// The file `.github/workflows/sibling-judge.yml` (the trampoline main takes by pick), byte for
 /// byte.
-const SIBLING_JUDGE: &str = r##"name: sibling-judge
+const SIBLING_JUDGE: &str = r#"name: sibling-judge
 run-name: sibling-judge ${{ github.event.workflow_run.head_sha || format('of run {0}', inputs.run_id) }}
 
 # The node oracle's judge, stage J (#97; tests/sibling/CLAUDE.md, "The judge"; RELEASING.md step
@@ -973,7 +982,7 @@ jobs:
           python3 -I -B judge/.github/scripts/sibling_judge.py report --run-id "$RUN_ID" "${attempt[@]}" \
             --repository "$GITHUB_REPOSITORY" --repository-id "$REPOSITORY_ID" --app-id "$APP_ID" \
             --judge-result "$JUDGE_RESULT" --details-url "$DETAILS_URL"
-"##;
+"#;
 
 /// The first difference of `found` from `pinned`, or `None` when they are equal byte for byte:
 /// the file's line, the pinned line and the line found, each quoted so a space or a tab shows.
@@ -1738,11 +1747,11 @@ fn stage_r_holds_its_named_rules_97() {
         ("into beta alone", "  pull_request:\n    branches: [main]\n", "  pull_request:\n    branches: [beta]\n".into(), "its triggers are not"),
         ("into beta beside main", "  pull_request:\n    branches: [main]\n", "  pull_request:\n    branches: [beta, main]\n".into(), "its triggers are not"),
         ("into a second branch", "  pull_request:\n    branches: [main]\n", "  pull_request:\n    branches: [main, other]\n".into(), "its triggers are not"),
-        ("no merge group", "  merge_group:\n    branches: [main]\n", "".into(), "its triggers are not"),
+        ("no merge group", "  merge_group:\n    branches: [main]\n", String::new(), "its triggers are not"),
         ("a group of beta's queue", "  merge_group:\n    branches: [main]\n", "  merge_group:\n    branches: [beta, main]\n".into(), "its triggers are not"),
         ("a group of any queue", "  merge_group:\n    branches: [main]\n", "  merge_group:\n".into(), "its triggers are not"),
         ("a checkout of beta by name", "      # the head's pin, never the line's", "      - name: Check out beta\n        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          ref: refs/heads/beta\n          path: judge\n          persist-credentials: false\n\n      # the head's pin, never the line's".into(), "is not the line's checkout"),
-        ("the tip unchecked", "          test \"$(git -C judge rev-parse HEAD)\" = \"$tip\"\n", "".into(), "is not the line's checkout"),
+        ("the tip unchecked", "          test \"$(git -C judge rev-parse HEAD)\" = \"$tip\"\n", String::new(), "is not the line's checkout"),
         ("main's tip unread", "refs/heads/main | cut -f1", "refs/heads/beta | cut -f1".into(), "is not the line's checkout"),
         ("the head's script named", "          git init -q judge\n", "          python3 head/.github/scripts/x.py\n          git init -q judge\n".into(), "runs a script outside"),
         ("permissions widened", "permissions:\n  contents: read\n", "permissions:\n  contents: write\n".into(), "is not `contents: read` alone"),
@@ -1761,8 +1770,8 @@ fn stage_r_holds_its_named_rules_97() {
         ("the upload renamed", "          name: sibling-raw\n", "          name: raw\n".into(), "the upload's `name` is not `sibling-raw`"),
         ("no files allowed", "          if-no-files-found: error\n", "          if-no-files-found: warn\n".into(), "the upload's `if-no-files-found`"),
         ("a longer life", "          retention-days: 30\n", "          retention-days: 90\n".into(), "the upload's `retention-days`"),
-        ("no overwrite", "          overwrite: true\n", "".into(), "the upload's `overwrite`"),
-        ("no timeout", "    timeout-minutes: 15\n", "".into(), "has no `timeout-minutes`"),
+        ("no overwrite", "          overwrite: true\n", String::new(), "the upload's `overwrite`"),
+        ("no timeout", "    timeout-minutes: 15\n", String::new(), "has no `timeout-minutes`"),
         ("the head's harness", "python3 -I -B judge/.github/scripts/sibling_harness.py raw --tree head", "python3 -I -B head/.github/scripts/sibling_harness.py raw --tree head".into(), "does not run the line's harness"),
         ("not isolated", "python3 -I -B judge/.github/scripts/sibling_harness.py raw", "python3 -B judge/.github/scripts/sibling_harness.py raw".into(), "does not run the line's harness"),
         ("the head's member list", "python3 -I -B judge/.github/scripts/sibling_judge.py members", "python3 -I -B head/.github/scripts/sibling_judge.py members".into(), "runs a script outside the line's"),
@@ -1796,7 +1805,7 @@ fn stage_j_holds_its_named_rules_97() {
         ("the judge off main", "    if: github.ref == 'refs/heads/main'\n", "    if: true\n".into(), "job `judge` does not test the ref"),
         ("the report off main", "    if: always() && github.ref == 'refs/heads/main'\n", "    if: always()\n".into(), "job `report` does not test the ref"),
         ("the environment on judge", "    timeout-minutes: 10\n    permissions:\n", "    timeout-minutes: 10\n    environment: sibling-judge\n    permissions:\n".into(), "job `judge` has the environment"),
-        ("no environment on report", "    environment: sibling-judge\n", "".into(), "job `report` has the environment None"),
+        ("no environment on report", "    environment: sibling-judge\n", String::new(), "job `report` has the environment None"),
         ("a secret in judge", "          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ secrets.SIBLING_JUDGE_KEY }}\n".into(), "`judge` names a secret"),
         ("one group for every head", "  group: sibling-judge-${{ github.event.workflow_run.head_sha || inputs.run_id }}\n", "  group: sibling-judge\n".into(), "one group per judged head"),
         ("judgements cancelled", "  cancel-in-progress: false\n", "  cancel-in-progress: true\n".into(), "one group per judged head"),
@@ -1813,23 +1822,23 @@ fn stage_j_holds_its_named_rules_97() {
         ("a shallow line", "          fetch-depth: 0\n", "          fetch-depth: 1\n".into(), "checkout `fetch-depth` is not `0`"),
         ("the head checked out", "          ref: refs/heads/main\n", "          ref: ${{ github.event.workflow_run.head_sha }}\n".into(), "checkout `ref` is not `refs/heads/main`"),
         ("a job id sibling-judge", "  report:\n", "  sibling-judge:\n".into(), "its jobs are not `judge` and `report`"),
-        ("no timeout", "    timeout-minutes: 10\n", "".into(), "has no `timeout-minutes`"),
+        ("no timeout", "    timeout-minutes: 10\n", String::new(), "has no `timeout-minutes`"),
         ("a write permission", "      pull-requests: read", "      pull-requests: write".into(), "is not the three reads"),
-        ("no needs", "    needs: judge\n", "".into(), "`report` does not need `judge`"),
+        ("no needs", "    needs: judge\n", String::new(), "`report` does not need `judge`"),
         ("the mint unasked", &format!("        id: token\n        if: {OWED_IF}\n"), "        id: token\n".into(), "the mint and the post alone carry"),
         ("the post unasked", &format!("      - name: Report\n        if: {OWED_IF}\n"), "      - name: Report\n".into(), "the mint and the post alone carry"),
         ("skipped unless a yes", &format!("        id: token\n        if: {OWED_IF}\n"), "        id: token\n        if: steps.owed.outputs.owed == 'yes'\n".into(), "the mint and the post alone carry"),
         ("a failed asking's no trusted", &format!("        id: token\n        if: {OWED_IF}\n"), "        id: token\n        if: steps.owed.outputs.owed != 'no'\n".into(), "the mint and the post alone carry"),
-        ("a failed asking ends the job", "        continue-on-error: true\n", "".into(), "the asking alone may fail without ending the job"),
+        ("a failed asking ends the job", "        continue-on-error: true\n", String::new(), "the asking alone may fail without ending the job"),
         ("a failed post absorbed", "      - name: Report\n", "      - name: Report\n        continue-on-error: true\n".into(), "the asking alone may fail without ending the job"),
         ("the asking with the App's token", "        id: owed\n        continue-on-error: true\n        timeout-minutes: 3\n        env:\n          GH_TOKEN: ${{ github.token }}\n", "        id: owed\n        continue-on-error: true\n        timeout-minutes: 3\n        env:\n          GH_TOKEN: ${{ steps.token.outputs.token }}\n".into(), "before the mint names the key or the token"),
         ("the asking unbounded", "        continue-on-error: true\n        timeout-minutes: 3\n", "        continue-on-error: true\n".into(), "the asking has no `timeout-minutes`"),
         ("the asking by another script", "python3 -I -B judge/.github/scripts/sibling_judge.py owed", "python3 -I -B judge/.github/scripts/sibling_judge.py sweep".into(), "the asking is not the line's `sibling_judge.py owed`"),
         ("the asking renamed", "      - name: Is a check owed\n", "      - name: Ask\n".into(), "lacks one of its three steps"),
         ("a condition in judge", "      - name: Judge\n", "      - name: Judge\n        if: github.event_name == 'workflow_run'\n".into(), "a step of `judge` has an `if:`"),
-        ("the run judged not written out", "      run: ${{ steps.judge.outputs.run }}\n", "".into(), "`judge`'s outputs are not the six"),
-        ("the attempt judged not written out", "      attempt: ${{ steps.judge.outputs.attempt }}\n", "".into(), "`judge`'s outputs are not the six"),
-        ("the run judged not handed on", "          JUDGED_RUN: ${{ needs.judge.outputs.run }}\n", "".into(), "does not hand the script `JUDGED_RUN`"),
+        ("the run judged not written out", "      run: ${{ steps.judge.outputs.run }}\n", String::new(), "`judge`'s outputs are not the six"),
+        ("the attempt judged not written out", "      attempt: ${{ steps.judge.outputs.attempt }}\n", String::new(), "`judge`'s outputs are not the six"),
+        ("the run judged not handed on", "          JUDGED_RUN: ${{ needs.judge.outputs.run }}\n", String::new(), "does not hand the script `JUDGED_RUN`"),
         ("the event's attempt for the judged one", "          JUDGED_ATTEMPT: ${{ needs.judge.outputs.attempt }}\n", "          JUDGED_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}\n".into(), "does not hand the script `JUDGED_ATTEMPT`"),
     ];
     for (what, from, to, refusal) in plants {
@@ -1911,7 +1920,7 @@ fn no_step_of_the_trampoline_names_beta_1357() {
     }
     // a comment that names beta is no step
     let planted = text.replacen("jobs:\n", "jobs:\n  # refs/heads/beta in a comment\n", 1);
-    assert!(beta_refusals(&planted).is_empty());
+    assert_eq!(beta_refusals(&planted), Vec::<String>::new());
 }
 
 /// #1357: no file under `.github/` names the witness of the line, the name it was read by while
