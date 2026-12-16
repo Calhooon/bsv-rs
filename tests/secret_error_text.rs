@@ -10,10 +10,18 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test assertions.
 
 /// A port nothing listens on: a connect to it is refused at once.
+#[allow(
+    dead_code,
+    reason = "a helper of the tests of the features that are on; a feature set with none of them builds this file with no caller"
+)]
 const CLOSED: &str = "127.0.0.1:1";
 
 /// Neither form of the error carries the secret, and its `Display` names the
 /// redacted URL.
+#[allow(
+    dead_code,
+    reason = "a helper of the tests of the features that are on; a feature set with none of them builds this file with no caller"
+)]
 fn assert_redacted(display: &str, debug: &str, shown: &str) {
     assert!(!display.contains("SECRET"), "Display: {display}");
     assert!(!debug.contains("SECRET"), "Debug: {debug}");
@@ -221,6 +229,10 @@ async fn a_websocket_that_cannot_connect_names_no_url_1671() {
 
 /// A URL whose user info, query and fragment carry `SECRET`, on the port
 /// nothing listens on, under `path`.
+#[allow(
+    dead_code,
+    reason = "a helper of the tests of the features that are on; a feature set with none of them builds this file with no caller"
+)]
 fn secret_url(path: &str) -> String {
     format!("http://user:SECRET@{CLOSED}{path}?key=SECRET#SECRET")
 }
@@ -408,6 +420,10 @@ fn a_refused_text_is_written_as_a_length_1671() {
 }
 
 /// No run of four characters of `refused` stands in `out`.
+#[allow(
+    dead_code,
+    reason = "a helper of the tests of the features that are on; a feature set with none of them builds this file with no caller"
+)]
 fn assert_no_run_of_four(out: &str, refused: &str) {
     let chars: Vec<char> = refused.chars().collect();
     for run in chars.windows(4) {
@@ -418,6 +434,10 @@ fn assert_no_run_of_four(out: &str, refused: &str) {
 
 /// No run of four characters of `refused` stands in `out`, and its length
 /// does, as `<N bytes>`.
+#[allow(
+    dead_code,
+    reason = "a helper of the tests of the features that are on; a feature set with none of them builds this file with no caller"
+)]
 fn assert_written_as_length(out: &str, refused: &str) {
     assert_no_run_of_four(out, refused);
     assert!(out.contains(&format!("<{} bytes>", refused.len())), "{out}");
@@ -671,6 +691,10 @@ async fn a_typed_read_writes_a_refused_number_or_boolean_as_its_kind_1671() {
 /// Neither form of `error` carries a run of four characters of `refused`,
 /// and its `Display` carries `words`.
 #[cfg(feature = "script")]
+#[allow(
+    dead_code,
+    reason = "a helper of the tests of the features that are on; a feature set with none of them builds this file with no caller"
+)]
 fn assert_named_not_written<E: std::fmt::Display + std::fmt::Debug>(
     error: &E,
     refused: &str,
