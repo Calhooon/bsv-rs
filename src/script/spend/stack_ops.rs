@@ -82,12 +82,7 @@ impl Spend {
         }
         let x6 = self.pop_stack()?;
         let x5 = self.pop_stack()?;
-        let x4 = self.pop_stack()?;
-        let x3 = self.pop_stack()?;
-        let x2 = self.pop_stack()?;
-        let x1 = self.pop_stack()?;
-        self.push_stack(x3)?;
-        self.push_stack(x4)?;
+        let (x2, x1) = self.pop_four_push_upper_pair()?;
         self.push_stack(x5)?;
         self.push_stack(x6)?;
         self.push_stack(x1)?;
@@ -99,15 +94,23 @@ impl Spend {
         if self.stack.len() < 4 {
             return Err(self.error("OP_2SWAP requires at least four items to be on the stack."));
         }
+        let (x2, x1) = self.pop_four_push_upper_pair()?;
+        self.push_stack(x1)?;
+        self.push_stack(x2)?;
+        Ok(())
+    }
+
+    // The four top items x1 x2 x3 x4 (x4 on top) popped and x3 x4 pushed back
+    // in that order: the step `OP_2ROT` and `OP_2SWAP` share. The lower pair
+    // is returned for the caller to push where its opcode puts it.
+    fn pop_four_push_upper_pair(&mut self) -> Result<(Vec<u8>, Vec<u8>), ScriptEvaluationError> {
         let x4 = self.pop_stack()?;
         let x3 = self.pop_stack()?;
         let x2 = self.pop_stack()?;
         let x1 = self.pop_stack()?;
         self.push_stack(x3)?;
         self.push_stack(x4)?;
-        self.push_stack(x1)?;
-        self.push_stack(x2)?;
-        Ok(())
+        Ok((x2, x1))
     }
 
     pub(super) fn op_ifdup(&mut self) -> Result<(), ScriptEvaluationError> {

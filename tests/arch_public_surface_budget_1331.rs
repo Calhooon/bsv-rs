@@ -77,8 +77,9 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
 /// and the `Display` of its length and its expected names), no item a caller
 /// names; and three more hand-written `Debug`, each a derive before:
 /// `LookupAnswer`'s, the crate-private storage `Advertisement`'s and the
-/// crate-private `Digits`' (a number's text under judgment).
-const PUBLIC_ITEMS: usize = 5094;
+/// crate-private `Digits`' (a number's text under judgment); #1328 takes one
+/// away: the `Drop` of the parse budget's own reservation, a private type.
+const PUBLIC_ITEMS: usize = 5093;
 
 fn read(path: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
