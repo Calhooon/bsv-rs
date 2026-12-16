@@ -32,6 +32,7 @@ fn payment_required(transports: Option<&str>) -> Response {
         status: 402,
         headers,
         body: Vec::new(),
+        payment: None,
     }
 }
 

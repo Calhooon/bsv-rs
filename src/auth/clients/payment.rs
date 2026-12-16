@@ -10,7 +10,7 @@ use super::{
     response::words,
     retry::RetryBudget,
     state::wait,
-    Response,
+    PresentedPayment, Response,
 };
 use crate::auth::utils::{
     create_nonce, fresh_boundary, prepare_payment_transport, PaymentTransportLimits,
@@ -697,9 +697,14 @@ async fn settle(
         // presented again after it, inside the attempt limit and the
         // request's retry counter (#1060): a wait is never started for a
         // presentation that could not be sent. Any other answer is the
-        // caller's.
-        Ok(answer) => match named_wait(&answer.response, answer.signed, ceiling) {
-            NamedWait::None => Ok(Some(answer)),
+        // caller's, carrying the payment presented (#1496); the header was
+        // written from these same fields at each presentation.
+        Ok(mut answer) => match named_wait(&answer.response, answer.signed, ceiling) {
+            NamedWait::None => {
+                let header = current.header().unwrap_or_default();
+                answer.response.payment = Some(PresentedPayment::new(current.txid, header));
+                Ok(Some(answer))
+            }
             NamedWait::Within(milliseconds) => {
                 if current.attempts >= current.maximum || retry.spent() {
                     return Err(failed(url, &current));

@@ -4,6 +4,7 @@ mod fallback;
 mod labels;
 mod payment;
 mod payment_wait;
+mod presented_payment;
 mod request;
 mod response;
 mod retry;
@@ -14,6 +15,7 @@ mod transport;
 pub mod auth_fetch;
 pub use auth_fetch::{AuthFetch, AuthFetchOptions};
 pub use payment::{parse_known_txids_header, payment_transports_header};
+pub use presented_payment::PresentedPayment;
 pub use response::Response;
 
 /// The paid client's reading of the wait an answer's body names, for this

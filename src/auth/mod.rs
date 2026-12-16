@@ -72,7 +72,7 @@ pub mod utils;
 
 // Re-exports
 pub use certificates::{Certificate, CertificateType, MasterCertificate, VerifiableCertificate};
-pub use clients::{AuthFetch, AuthFetchOptions, Response};
+pub use clients::{AuthFetch, AuthFetchOptions, PresentedPayment, Response};
 pub use peer::{Peer, PeerOptions};
 pub use session_handle::{SessionManagerHandle, SessionManagerReadGuard, SessionManagerWriteGuard};
 pub use session_manager::SessionManager;

@@ -2025,3 +2025,100 @@ fn a_contact_prints_its_notes_tags_and_metadata_as_lengths_1671() {
     assert!(out.contains("metadata: Some(<14 bytes>)"), "{out}");
     assert!(out.contains("name: <5 bytes>"), "{out}");
 }
+
+/// The payment an answer carries (#1496): the `x-bsv-payment` text holds the
+/// signed payment transaction and its derivation parts, so `Debug` of the
+/// record, and of the `Response` that carries it, prints the transaction id
+/// and writes the text as `<redacted>`, none of its parts.
+#[cfg(feature = "auth")]
+#[test]
+fn a_presented_payment_prints_its_txid_and_none_of_its_header_1496() {
+    use bsv_rs::auth::{PresentedPayment, Response};
+    let transaction = credential("presented payment transaction");
+    let suffix = credential("presented payment derivation suffix");
+    let prefix = credential("presented payment derivation prefix");
+    let header = format!(
+        r#"{{"derivationPrefix":"{prefix}","derivationSuffix":"{suffix}","transaction":"{transaction}"}}"#
+    );
+    let id = to_hex(&bsv_rs::primitives::sha256(b"presented payment txid"));
+    let txid = bsv_rs::transaction::Txid::from_hex(&id).unwrap();
+    let record = PresentedPayment::new(Some(txid), header.clone());
+    let answer = Response::new(200, [], vec![]).with_payment(Some(record.clone()));
+    let secrets = [header, transaction, suffix, prefix];
+    for (what, outs) in [
+        ("PresentedPayment", both(&record)),
+        ("Response", both(&answer)),
+    ] {
+        for out in outs {
+            for secret in &secrets {
+                assert!(
+                    shared_window(&out, secret).is_none(),
+                    "{what}: Debug carries the payment text: {}",
+                    masked(&out, &secrets)
+                );
+            }
+            assert!(out.contains(&txid.to_string()), "{what}: no txid: {out}");
+            assert_eq!(out.matches("<redacted>").count(), 1, "{what}: {out}");
+        }
+    }
+}
+
+/// The other places the `x-bsv-payment` text reaches inside this crate
+/// (#1496): the record handed back on giving up and the error holding it
+/// print their message on `Display`, the paid request's packet (the header
+/// among its own) and the auth message carrying that packet as its payload
+/// print it on `Debug` as `<redacted>` and `<N bytes>`; none carries a window
+/// of the text, its transaction or its derivation parts. Its serializations
+/// (the packet's payload, the message's JSON) are the wire, which carries the
+/// text to the server on purpose.
+#[cfg(feature = "auth")]
+#[test]
+fn the_places_a_payment_text_reaches_print_none_of_it_1496() {
+    use bsv_rs::auth::transports::HttpRequest;
+    use bsv_rs::auth::{AuthMessage, MessageType};
+    let transaction = credential("reached payment transaction");
+    let suffix = credential("reached payment derivation suffix");
+    let prefix = credential("reached payment derivation prefix");
+    let header = format!(
+        r#"{{"derivationPrefix":"{prefix}","derivationSuffix":"{suffix}","transaction":"{transaction}"}}"#
+    );
+    let record = bsv_rs::UnresolvedPayment::new(None, header.clone(), "gave up");
+    let error = Error::PaymentUnresolved(Box::new(record.clone()));
+    let packet = HttpRequest {
+        request_id: [7; 32],
+        method: "POST".into(),
+        path: "/paid".into(),
+        search: String::new(),
+        headers: vec![("x-bsv-payment".into(), header.clone())],
+        body: Vec::new(),
+    };
+    let mut message = AuthMessage::new(
+        MessageType::General,
+        PrivateKey::from_bytes(&[2; 32]).unwrap().public_key(),
+    );
+    message.payload = Some(packet.to_payload());
+    // The key names are no secret (`tion` is in `authentication`): the
+    // parts are judged by window and the whole text by its presence.
+    let secrets = [transaction, suffix, prefix];
+    let [packet_plain, packet_pretty] = both(&packet);
+    let [message_plain, message_pretty] = both(&message);
+    for (what, out) in [
+        ("UnresolvedPayment Display", record.to_string()),
+        ("Error Display", error.to_string()),
+        ("HttpRequest", packet_plain),
+        ("HttpRequest pretty", packet_pretty),
+        ("AuthMessage", message_plain),
+        ("AuthMessage pretty", message_pretty),
+    ] {
+        assert!(!out.contains(&header), "{what} carries the payment text");
+        for secret in &secrets {
+            assert!(
+                shared_window(&out, secret).is_none(),
+                "{what} carries the payment text: {}",
+                masked(&out, &secrets)
+            );
+        }
+    }
+    assert_eq!(record.to_string(), "gave up");
+    assert_eq!(error.to_string(), "authentication error: gave up");
+}

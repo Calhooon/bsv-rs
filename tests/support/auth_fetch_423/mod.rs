@@ -164,6 +164,35 @@ impl Environment {
     pub(crate) async fn scripted(name: &str, script: Vec<Reply>) -> Self {
         Self::build(name, None, None, None, None, script, Vec::new()).await
     }
+    /// The row's server, its general request at each index answered by the
+    /// row's 402 frame offering that index's transports, and its answers to
+    /// the paid presentations scripted (#1496).
+    pub(crate) async fn scripted_with_offers(
+        name: &str,
+        script: Vec<Reply>,
+        offers: &[&str],
+    ) -> Self {
+        let offers = offers.iter().map(|s| (*s).to_owned()).collect();
+        Self::build(name, None, None, None, None, script, offers).await
+    }
+    /// The row's server answering by what each request carries (#1496): a
+    /// request with no `x-bsv-payment` header the row's 402 frame, and one
+    /// with it a signed 200 whose body is that header's text, so an answer
+    /// names the payment its own request presented, whatever the order the
+    /// requests of one client arrive in.
+    pub(crate) async fn echoing(name: &str) -> Self {
+        Self::build_door(name, None, None, None, None, Vec::new(), Vec::new(), true).await
+    }
+    /// The row's server, its 402 answers carrying one more signed header and
+    /// its answers to the paid presentations scripted (#1496).
+    pub(crate) async fn scripted_with_payment_header(
+        name: &str,
+        header: (&str, &str),
+        script: Vec<Reply>,
+    ) -> Self {
+        let header = Some((header.0.into(), header.1.into()));
+        Self::build(name, None, None, header, None, script, Vec::new()).await
+    }
     pub(crate) async fn new(name: &str) -> Self {
         Self::with_response_body(name, None).await
     }
@@ -228,6 +257,29 @@ impl Environment {
         script: Vec<Reply>,
         offers: Vec<String>,
     ) -> Self {
+        Self::build_door(
+            name,
+            body,
+            status,
+            payment_header,
+            flip,
+            script,
+            offers,
+            false,
+        )
+        .await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn build_door(
+        name: &str,
+        body: Option<Vec<u8>>,
+        status: Option<u16>,
+        payment_header: Option<(String, String)>,
+        flip: Option<(String, String)>,
+        script: Vec<Reply>,
+        offers: Vec<String>,
+        echo: bool,
+    ) -> Self {
         let row = row(name);
         let mock = MockServer::start().await;
         // The prefix flip is the default requirement change for this row, kept
@@ -250,6 +302,7 @@ impl Environment {
             flip,
             script,
             offers,
+            echo,
         });
         Mock::given(wiremock::matchers::any())
             .respond_with(move |request: &Request| state.respond(request))
@@ -374,6 +427,9 @@ struct ServerState {
     /// answered with, by the row's 402 frame (#1488); past the list, the
     /// row's frames as before.
     offers: Vec<String>,
+    /// Each general request is answered by what it carries (#1496,
+    /// `Environment::echoing`), not by its index.
+    echo: bool,
 }
 impl ServerState {
     fn respond(&self, request: &Request) -> ResponseTemplate {
@@ -385,7 +441,20 @@ impl ServerState {
             return ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(10));
         }
         let index = self.general.fetch_add(1, Ordering::SeqCst);
-        let step = index.checked_sub(1).and_then(|i| self.script.get(i));
+        let echoed = self.echo.then(|| {
+            request
+                .headers
+                .get("x-bsv-payment")
+                .map(|text| Reply::Signed {
+                    status: 200,
+                    body: text.as_bytes().to_vec(),
+                    retry_after: None,
+                })
+        });
+        let step = match &echoed {
+            Some(echoed) => echoed.as_ref(),
+            None => index.checked_sub(1).and_then(|i| self.script.get(i)),
+        };
         let retry_after = |response: ResponseTemplate, seconds: &Option<u64>| match seconds {
             Some(seconds) => response.insert_header("retry-after", seconds.to_string().as_str()),
             None => response,
@@ -424,7 +493,10 @@ impl ServerState {
             .filter(|r| r["status"].is_number())
             .collect();
         let offer = self.offers.get(index);
-        let frame = if offer.is_some() {
+        // The 402 frame: an index the offers name, or an unpaid request to
+        // the echoing door.
+        let asks = offer.is_some() || matches!(echoed, Some(None));
+        let frame = if asks {
             frames[0]
         } else {
             frames[index.min(frames.len() - 1)]
@@ -446,7 +518,7 @@ impl ServerState {
         headers.insert("x-bsv-auth-your-nonce".into(), ours.clone().into());
         // A scripted answer is a message of its own: the row's frame keeps
         // its recorded nonce, which a second use of the frame would replay.
-        if matches!(step, Some(Reply::Signed { .. })) || (offer.is_some() && index > 0) {
+        if matches!(step, Some(Reply::Signed { .. })) || (asks && index > 0) {
             let mut nonce = [0x60; 32];
             nonce[0] = index as u8;
             headers.insert("x-bsv-auth-nonce".into(), to_base64(&nonce).into());

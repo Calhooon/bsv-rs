@@ -1,6 +1,7 @@
 //! Bounded response decoding, in AuthFetch.ts:428-495,1246-1300's words.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use super::presented_payment::PresentedPayment;
 use crate::primitives::SeededIndexMap;
 use crate::{Error, Result};
 
@@ -38,13 +39,19 @@ pub struct Response {
     pub headers: SeededIndexMap<String, String>,
     /// Complete response body.
     pub body: Vec<u8>,
+    /// The payment this client made for the request and presented with it:
+    /// `Some` on every answer that followed it, success or not, `None` when
+    /// the client made no payment (an unpaid answer, or a payment the caller
+    /// presented itself). Compared by `PartialEq` with the other fields
+    /// (#1496).
+    pub payment: Option<PresentedPayment>,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(Response, bsv_rs::auth::Response);
 
 impl Response {
     /// A response of `status` with `headers` (lowercase names, held in the
-    /// order given) and `body`.
+    /// order given) and `body`, carrying no payment.
     #[must_use]
     pub fn new(
         status: u16,
@@ -55,7 +62,16 @@ impl Response {
             status,
             headers: headers.into_iter().collect(),
             body,
+            payment: None,
         }
+    }
+
+    /// This response with [`Self::payment`] set to `value` (a test double's
+    /// paid answer).
+    #[must_use]
+    pub fn with_payment(mut self, value: Option<PresentedPayment>) -> Self {
+        self.payment = value;
+        self
     }
 
     /// Returns a header without requiring the caller to lowercase its name.
@@ -116,6 +132,7 @@ impl Response {
             })?,
             headers,
             body,
+            payment: None,
         }))
     }
 }

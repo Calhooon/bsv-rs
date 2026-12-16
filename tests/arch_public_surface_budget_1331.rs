@@ -78,8 +78,10 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
 /// names; and three more hand-written `Debug`, each a derive before:
 /// `LookupAnswer`'s, the crate-private storage `Advertisement`'s and the
 /// crate-private `Digits`' (a number's text under judgment); #1328 takes one
-/// away: the `Drop` of the parse budget's own reservation, a private type.
-const PUBLIC_ITEMS: usize = 5093;
+/// away: the `Drop` of the parse budget's own reservation, a private type; #1496 adds
+/// eight: `PresentedPayment` (its re-export, the struct, its two fields, `new` and its
+/// `Debug`), `Response::payment` and `Response::with_payment`.
+const PUBLIC_ITEMS: usize = 5101;
 
 fn read(path: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
