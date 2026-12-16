@@ -73,7 +73,14 @@ pub fn validate_key_id(key_id: &str) -> crate::Result<()> {
 /// digit or a space, or ends with ` protocol`.
 pub fn validate_protocol_name(name: &str) -> crate::Result<String> {
     let protocol_name = name.trim().to_lowercase();
+    check_protocol_name(&protocol_name)?;
+    Ok(protocol_name)
+}
 
+/// The checks of [`validate_protocol_name`] on a name already trimmed and
+/// lower-cased, in its order and words: the cached deriver's cache key runs
+/// them on a name it lower-cased on the stack (#92).
+pub(crate) fn check_protocol_name(protocol_name: &str) -> crate::Result<()> {
     // Determine max length based on protocol type
     let max_len = if protocol_name.starts_with("specific linkage revelation ") {
         430
@@ -110,5 +117,5 @@ pub fn validate_protocol_name(name: &str) -> crate::Result<String> {
         ));
     }
 
-    Ok(protocol_name)
+    Ok(())
 }
