@@ -11,9 +11,12 @@ plus its mean minutes a mutant times the shard's mutants, times 3/2
 (`probe_budget_minutes`). A surface with no row here is charged its job's 60 minutes a
 shard, and a bound that must cut keeps every shard of the six funded groups
 (`PROBE_MONEY_SURFACES`, the money groups) before any other group's, so an unmeasured money
-group can refuse a plan the measured one would hold. A run's rows of a surface count only where every one of them ended `complete`, with
-its fixed minutes and a mutant at least. A `*.json` here that is not of that schema stops
-the plan: it is no measure.
+group can refuse a plan the measured one would hold. A run's rows of a surface count only
+where every one of them ended `complete`, with its fixed minutes and a mutant at least, and
+ran its tests at the opt-level the surface's shards run at today (`test_opt_level`, a row
+without one 0): the number surface's runs before 49717096033 measured it at 0 and are named
+in the plan as not read. A `*.json` here that is not of that schema stops the plan: it is
+no measure.
 
 The files stand beside the script because a probe of another head runs this folder from the
 dispatched commit and the rest of the tree from the head it measures.

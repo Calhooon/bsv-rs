@@ -73,6 +73,23 @@ SURFACE_EXCLUDES = {"script": ["src/script/spend/num_int.rs"]}
 # differential are unit tests, and an integration binary that names `primitives` or `script`
 # reaches the number type only under a feature word it is not built with in the night.
 LIB_ONLY_SURFACES = ("numbers",)
+# #1183: what a surface's shards give cargo beside the workflow's environment, in every mode
+# (a probe of a diff or of a file, the night's incremental pass, the complete run), since
+# all four read one table of costs a surface. The number surface's tests run at opt-level 1:
+# its unit tests are its whole cost, and one seeded sweep after another at opt-level 0 made a
+# hung mutant cost three baselines of minutes (run 49652527968: 546 s a timeout, four of six
+# shards stopped by their deadline). The variable moves the optimisation alone: the test
+# profile keeps its debug assertions (cargo passes `-C debug-assertions=on` beside
+# `-C opt-level=1`) and so its overflow checks, which rustc ties to them when no flag names
+# them, so a mutant a test catches by an overflow or a debug assertion is caught alike, and
+# no test the surface runs reads the level or a wall clock. It is set in the shard's
+# environment, never in the probed head's `Cargo.toml`, so it reaches any head a run measures
+# and nothing but the tool's builds and tests. Each shard's record names its level
+# (`test_opt_level`), and a score refuses one surface's shards at two levels.
+SURFACE_BUILD_ENVIRONMENT = {"numbers": {"CARGO_PROFILE_TEST_OPT_LEVEL": "1"}}
+# The variable that sets the level, and the level of the test profile where it is unset.
+TEST_OPT_LEVEL_VARIABLE = "CARGO_PROFILE_TEST_OPT_LEVEL"
+TEST_OPT_LEVEL_DEFAULT = "0"
 # #705: the paths a surface owns. Every `.rs` file whose path begins with one is in its
 # surface's set, test-only (`is_test_only`) or a row of OUTSIDE_SETS with its reason:
 # `files_outside_sets` lists the rest, and the scripts' tests refuse any, so a file a
@@ -703,12 +720,16 @@ PROBE_STAGE_ONE_SHARE = (1, 2)
 # the mean of a shard's stage-one pass baselines, worst over the recorded shards; `timeout` a
 # stage-one timeout; `pass` the dearest single stage-one mutant that did not time out;
 # `whole_baseline` the whole set's baseline (stage two's, or a lone re-run's); `survivor` a
-# survivor's stage two. A surface with no record of a cost takes the dearest recorded.
+# survivor's stage two. Each figure is the measured seconds rounded up to a whole second,
+# never under what was measured. A surface with no record of a cost takes the dearest
+# recorded at its own opt-level (`probe_seconds`).
 PROBE_RECORDED_SECONDS = {
     "beef": {"stage_one": 30, "baseline": 137, "pass": 46, "timeout": 314,
              "whole_baseline": 608},
-    "numbers": {"stage_one": 25, "baseline": 72, "pass": 42, "whole_baseline": 36,
-                "survivor": 36},
+    # #1183: measured at opt-level 1 on hosted runners in run 49717096033 (11 shards, each
+    # ended, all 105 mutants judged), the level the surface's shards run their tests at.
+    "numbers": {"stage_one": 61, "baseline": 201, "pass": 91, "timeout": 131,
+                "whole_baseline": 24, "survivor": 24},
     PROBE_REST: {"stage_one": 73, "baseline": 171, "pass": 150, "timeout": 314,
                  "whole_baseline": 623, "survivor": 565},
 }
@@ -953,7 +974,7 @@ def run_shard(args, metadata):
         if hashlib.sha256(diff.read_bytes()).hexdigest() != probe["diff_sha256"]:
             raise SystemExit("the probe's diff is not the plan's")
         command += ["--in-diff", str(diff)]
-    environment = dict(os.environ, CARGO_INCREMENTAL="1")
+    environment = shard_environment(args.surface)
     print(shlex.join(command), flush=True)
     # A separate manifest exists even if the baseline or a worker fails.
     with (root / "candidates.json").open("w") as dest:
@@ -1003,8 +1024,9 @@ def run_shard(args, metadata):
         "rustc_version": subprocess.check_output(["rustc", "--version"], text=True).strip(),
         "build_environment": {key: environment.get(key) for key in (
             "CARGO_BUILD_JOBS", "CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG",
-            "CARGO_TARGET_DIR", "CARGO_INCREMENTAL",
+            "CARGO_TARGET_DIR", "CARGO_INCREMENTAL", TEST_OPT_LEVEL_VARIABLE,
         )},
+        "test_opt_level": environment.get(TEST_OPT_LEVEL_VARIABLE, TEST_OPT_LEVEL_DEFAULT),
         "files": sorted({str(p) for pattern in files or SURFACES[args.surface]
                          for p in Path().glob(pattern)
                          if files or in_surface(str(p), args.surface)}),
@@ -1082,6 +1104,31 @@ def drop_twins(command, shard, candidates, environment):
     kept = [entries[i] for i in positions if i not in gone]
     return (kept, sorted({m["name"] for m in kept if mutant_key(m) in doubled}),
             [entries[i]["name"] for i in positions if i in gone])
+
+
+def shard_environment(surface, base=None):
+    """The environment a shard's cargo runs in: `base` (the job's, `os.environ` when None),
+    incremental builds, and the surface's own settings (SURFACE_BUILD_ENVIRONMENT), which
+    take the place of the job's."""
+    return {**(os.environ if base is None else base), "CARGO_INCREMENTAL": "1",
+            **SURFACE_BUILD_ENVIRONMENT.get(surface, {})}
+
+
+def surface_test_opt_level(surface):
+    """The opt-level a surface's shards run their tests at by this table (#1183): the level
+    SURFACE_BUILD_ENVIRONMENT gives it, else the test profile's own."""
+    return SURFACE_BUILD_ENVIRONMENT.get(surface, {}).get(TEST_OPT_LEVEL_VARIABLE,
+                                                          TEST_OPT_LEVEL_DEFAULT)
+
+
+def test_opt_level(metadata):
+    """The opt-level a shard's record says its tests ran at (#1183): its `test_opt_level`,
+    else the variable its `build_environment` kept, else the test profile's own (a record
+    written before the level was recorded, whose environment did not set it)."""
+    if "test_opt_level" in metadata:
+        return str(metadata["test_opt_level"])
+    kept = (metadata.get("build_environment") or {}).get(TEST_OPT_LEVEL_VARIABLE)
+    return TEST_OPT_LEVEL_DEFAULT if kept is None else str(kept)
 
 
 def timeout_args(surface):
@@ -1801,7 +1848,7 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
     errors, rows, seen_runs, seen_mutants, commits = [], {}, set(), set(), set()
     file_surfaces, complete_surfaces = {}, set()
     invalid_surfaces = set()
-    commands, methods, timeouts = {}, set(), []
+    commands, methods, timeouts, levels = {}, set(), [], {}
     confirmations, kills, survivors, not_run = set(), [], [], []
     not_confirmed, stage_one_by_shard, no_entry_by_shard = [], {}, {}
     runs = sorted(root.rglob("run.json"))
@@ -1816,6 +1863,12 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
         signature = command_signature(metadata["command"])
         if commands.setdefault(label[0], signature) != signature:
             errors.append(f"{label}: inconsistent mutation or test command across shards")
+        level = test_opt_level(metadata)
+        if levels.setdefault(label[0], level) != level:
+            # #1183: one surface's verdicts and seconds are read at one level.
+            errors.append(f"{label}: its tests ran at opt-level {level}, another shard of "
+                          f"{label[0]} at {levels[label[0]]}: one score joins no two levels")
+            invalid_surfaces.add(label[0])
         commits.add(metadata["commit"])
         methods.add(metadata.get("timeout_rerun"))
         reruns = rerun_evidence(directory, metadata, label, errors)
@@ -2116,6 +2169,7 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
                if not_confirmed else {}),
             **({"stage_one_by_shard": stage_one_by_shard} if stage_one_by_shard else {}),
             **({"no_entry_by_shard": no_entry_by_shard} if no_entry_by_shard else {}),
+            "test_opt_levels": dict(sorted(levels.items())),
             "files": files, "errors": errors, "passed": not errors}
 
 
@@ -3473,7 +3527,8 @@ def timing(args):
                        "stage_one_mutants": passes[1][1],
                        "stage_one_minutes": round(passes[1][0], 1), "survivors": survivors,
                        "stage_two_minutes": round(passes[2][0], 1) if passes[2][1] else None,
-                       "stages": data.get("confirmation", 1)})
+                       "stages": data.get("confirmation", 1),
+                       "test_opt_level": test_opt_level(data)})
     # A survivor's stage-two minutes, read from the shards that ended (#705's review: a
     # shard cancelled inside stage two holds a part of its stage, no rate).
     per_survivor = {}
@@ -3659,15 +3714,21 @@ def probe_diff_text(found):
 
 def probe_seconds(surface, fate, capped=False):
     """The worst recorded seconds of `fate` on a probe's surface (PROBE_RECORDED_SECONDS); a
-    surface with no record of it takes the dearest recorded. A `capped` stage one (#1639,
-    `capped_stage_one`: `--lib` and at most PROBE_STAGE_ONE_ROWS_MOST of the file's own rows)
-    is charged no less than `rest`'s figures, recorded on stage ones of `--lib` and at most
-    PROBE_STAGE_ONE_ROWS_MOST rows."""
+    surface with no record of it takes the dearest recorded at its own test opt-level
+    (`surface_test_opt_level`, #1183: a figure measured at one level is no charge of a surface
+    run at another), the dearest of every level where none of its own records it. A `capped`
+    stage one (#1639, `capped_stage_one`: `--lib` and at most PROBE_STAGE_ONE_ROWS_MOST of the
+    file's own rows) is charged no less than `rest`'s figures, recorded on stage ones of
+    `--lib` and at most PROBE_STAGE_ONE_ROWS_MOST rows."""
     recorded = PROBE_RECORDED_SECONDS.get(surface, {})
     if fate in recorded:
         seconds = recorded[fate]
     else:
-        seconds = max(row[fate] for row in PROBE_RECORDED_SECONDS.values() if fate in row)
+        level = surface_test_opt_level(surface)
+        rows = [row for row in PROBE_RECORDED_SECONDS.values() if fate in row]
+        peers = [row[fate] for name, row in PROBE_RECORDED_SECONDS.items()
+                 if fate in row and surface_test_opt_level(name) == level]
+        seconds = max(peers or [row[fate] for row in rows])
     if capped and fate in PROBE_RECORDED_SECONDS[PROBE_REST]:
         seconds = max(seconds, PROBE_RECORDED_SECONDS[PROBE_REST][fate])
     return seconds
@@ -3850,11 +3911,45 @@ def probe_measures(directory=None):
     and the mean minutes a mutant over its measured shards, with their count, their mutants
     and the runs they came from. A run's rows of a surface are read only where every shard
     of that surface in it ended (a shard its stop or a cancel reached is the dearest one, and
-    a mean without it reads low). A surface no file measures has no entry. A file that is
-    no `timing` output of the schema read here (PROBE_MEASURE_SCHEMA) stops the plan, never
-    a measure read in another form's fields."""
-    directory = PROBE_MEASURES_DIR if directory is None else Path(directory)
+    a mean without it reads low), and only where every one of them ran its tests at the
+    opt-level the surface's shards run at today (`surface_test_opt_level`; a row with no
+    level is the test profile's own, 0): a measure of one level is never averaged with
+    another's (#1183), and `probe_measures_left_out` names each run left out so. A surface
+    no file measures has no entry. A file that is no `timing` output of the schema read here
+    (PROBE_MEASURE_SCHEMA) stops the plan, never a measure read in another form's fields."""
     rows, runs = {}, {}
+    for run_id, surface, mine, level in probe_measure_rows(directory):
+        if level != surface_test_opt_level(surface):
+            continue
+        rows.setdefault(surface, []).extend(mine)
+        runs.setdefault(surface, []).append(run_id)
+    return {surface: {"fixed": round(sum(r["fixed_minutes"] for r in mine) / len(mine), 2),
+                      "per_mutant": round(sum(r["mutant_minutes"] for r in mine)
+                                          / sum(r["mutants"] for r in mine), 3),
+                      "shards": len(mine), "mutants": sum(r["mutants"] for r in mine),
+                      "runs": runs[surface]}
+            for surface, mine in sorted(rows.items())}
+
+
+def probe_measures_left_out(directory=None):
+    """The measures `probe_measures` does not read for their opt-level (#1183): by surface,
+    each run whose rows of it ran their tests at another level than the surface's shards
+    run at today, with that level (a row with no level 0, a run's rows at two levels
+    `mixed`). The plan prints them beside its measures."""
+    left = {}
+    for run_id, surface, _, level in probe_measure_rows(directory):
+        if level != surface_test_opt_level(surface):
+            left.setdefault(surface, []).append({"run": run_id, "test_opt_level": level})
+    return dict(sorted(left.items()))
+
+
+def probe_measure_rows(directory=None):
+    """Every run's rows of each surface a measure kept beside this script holds, as
+    (run, surface, rows, the rows' opt-level), where every shard of that surface in the run
+    ended with its fixed minutes and a mutant at least; the level is `mixed` where the
+    rows ran at two. A file of another schema stops the plan (`probe_measures`)."""
+    directory = PROBE_MEASURES_DIR if directory is None else Path(directory)
+    found = []
     for path in sorted(directory.glob("*.json")):
         data = json.loads(path.read_text())
         if not isinstance(data, dict) or data.get("schema") != PROBE_MEASURE_SCHEMA:
@@ -3866,14 +3961,10 @@ def probe_measures(directory=None):
             if any(row.get("ended") != "complete" or row.get("fixed_minutes") is None
                    or not row.get("mutants") for row in mine):
                 continue
-            rows.setdefault(surface, []).extend(mine)
-            runs.setdefault(surface, []).append(str(data["run_id"]))
-    return {surface: {"fixed": round(sum(r["fixed_minutes"] for r in mine) / len(mine), 2),
-                      "per_mutant": round(sum(r["mutant_minutes"] for r in mine)
-                                          / sum(r["mutants"] for r in mine), 3),
-                      "shards": len(mine), "mutants": sum(r["mutants"] for r in mine),
-                      "runs": runs[surface]}
-            for surface, mine in sorted(rows.items())}
+            levels = {str(row.get("test_opt_level", TEST_OPT_LEVEL_DEFAULT)) for row in mine}
+            found.append((str(data["run_id"]), surface, mine,
+                          levels.pop() if len(levels) == 1 else "mixed"))
+    return found
 
 
 def probe_budget_minutes(surface, mutants, measured=None):
@@ -4167,7 +4258,8 @@ def runner_minutes_text(cost, tick="", stop=True):
     """A probe's runner minutes in words, for its plan and its score: what the bound charges
     the shards kept (each surface's measured minutes a shard and a mutant with the margin
     over them and the runs they were measured in, or its job's limit where no shard of it
-    was measured), the bound and why, the shards planned when the bound cut them, and the
+    was measured; each run whose measure of a surface is not read for its opt-level, #1183),
+    the bound and why, the shards planned when the bound cut them, and the
     most the shards kept can cost by their job limits. A plan written before the budget
     (no `budgeted`) keeps its words: its shards at their job limits."""
     reason = f" ({cost['bound_reason']})" if cost.get("bound_reason") else ""
@@ -4183,6 +4275,11 @@ def runner_minutes_text(cost, tick="", stop=True):
              for surface, measure in cost["measured"].items()]
     parts += [f"{tick}{surface}{tick} its job's {cost['job_minutes']} minutes a shard (no "
               f"shard of it measured)" for surface in cost["unmeasured"]]
+    parts += [f"{tick}{surface}{tick}'s "
+              + ", ".join(f"run {o['run']} at opt-level {o['test_opt_level']}" for o in out)
+              + f" not read (its shards run their tests at opt-level "
+              f"{surface_test_opt_level(surface)})"
+              for surface, out in (cost.get("other_level") or {}).items()]
     shards = plural(cost["shards"], "shard")
     if cost["shards"] != cost["planned_shards"]:
         shards = (f"{cost['shards']} of the {cost['planned_shards']} shards planned, which "
@@ -4481,6 +4578,7 @@ def plan(args):
         # What the runner bound charges each surface's shards: the measures kept beside this
         # script, the dispatched commit's whatever head is probed.
         probe_measured = probe_measures()
+        probe_other_level = probe_measures_left_out()
         result["probe_mutants"] = probe_mutants
         if dropped:
             result["probe_duplicates_dropped"] = dropped
@@ -4526,7 +4624,10 @@ def plan(args):
             "bound": bound, "bound_reason": bound_reason,
             "margin": list(PROBE_BUDGET_MARGIN),
             "measured": {s: probe_measured[s] for s in surfaces if s in probe_measured},
-            "unmeasured": [s for s in surfaces if s not in probe_measured]}
+            "unmeasured": [s for s in surfaces if s not in probe_measured],
+            # #1183: the measures of a surface not read for their opt-level, by their runs.
+            "other_level": {s: probe_other_level[s] for s in surfaces
+                            if s in probe_other_level}}
     result["shards"] = len(result["matrix"])
     at = getattr(args, "at", None) or datetime.now(timezone.utc)
     result["max_parallel"], result["max_parallel_reason"] = heavy_max_parallel(
@@ -5401,7 +5502,8 @@ def joined_scores(scores):
     Raises `ValueError`, in words, for scores that are not one probe's: a score that is no
     probe's or holds no shards (written before `probe_shards`), a probe of a file's (it runs
     whole and is judged by its floor, so it has no part to join), another commit, diff or
-    listing, a surface in shards of two counts, or a shard two of the runs judged."""
+    listing, a surface in shards of two counts, a surface whose tests ran at two opt-levels
+    (#1183), or a shard two of the runs judged."""
     first = scores[0]
 
     def plan_of(score):
@@ -5422,6 +5524,14 @@ def joined_scores(scores):
         if plan_of(score) != plan_of(first):
             raise ValueError(f"run {score.get('run_id')} measured another commit, diff or "
                              f"listing than run {first.get('run_id')}")
+    for surface in sorted({s for score in scores for s in score["probe_surfaces"]}):
+        # #1183: a score written before the level was recorded ran at the profile's own.
+        found = {str((score.get("test_opt_levels") or {}).get(surface, TEST_OPT_LEVEL_DEFAULT))
+                 for score in scores if surface in score["probe_surfaces"]}
+        if len(found) > 1:
+            raise ValueError(f"`{surface}` ran its tests at opt-levels "
+                             f"{', '.join(sorted(found))} in the runs: one score joins no "
+                             f"two levels")
     ran = Counter((row["surface"], row["shard"]) for score in scores
                   for row in score["probe_shards"])
     twice = sorted(f"{s} {shard}" for (s, shard), count in ran.items() if count > 1)

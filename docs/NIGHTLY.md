@@ -458,10 +458,51 @@ mutant. A shard's stage one is charged its listings, one baseline for each of
 its distinct stage-one sets, every mutant at the worst recorded mean of a
 shard's stage-one mutants, and the recorded worst share of timeouts (2 of 18)
 at the timeout's cost (`PROBE_RECORDED_SECONDS`, `PROBE_TIMEOUT_SHARE`; a
-surface with no record of a cost takes the dearest recorded). The plan reads
+surface with no record of a cost takes the dearest recorded among the surfaces
+whose tests run at its own opt-level, and the dearest of all where none of
+them records it). The plan reads
 each surface's listing for it (`probe_slots`): shard `i` of `n` holds the
 listing's positions `i`, `i + n`, ..., so a shard's sets are counted, not
 assumed.
+
+**The number surface's tests run at opt-level 1 (#1183).** A shard of the
+number surface gives cargo `CARGO_PROFILE_TEST_OPT_LEVEL=1` in its own
+environment (`SURFACE_BUILD_ENVIRONMENT`, set where `run` builds the shard's
+environment, never in the probed head's `Cargo.toml`), in every mode: a probe of
+a diff or of a file, the night's incremental pass and the complete run read one
+table of costs a surface, so one level a surface. What it changes is the
+seconds: the surface's cost is its unit tests, which at opt-level 0 ran
+118 to 224 seconds a pass on run 49652527968's runners, so a mutant that hangs
+waited three of them (546 s) before its timeout, and four of that run's six
+shards reached their stop with 26 mutants unjudged and 12 timeouts not re-run.
+On one host the same tests took 149 s at opt-level 0 and 15 s at 1, a
+mutant's rebuild 5 to 14 s and 15 to 56 s, the crate's first build 71 s and
+166 s. What it does not change is a verdict: the variable moves the
+optimisation alone, the test profile keeps its debug assertions and overflow
+checks at any level (cargo passes `-C debug-assertions=on` beside
+`-C opt-level=1`, and rustc's overflow checks follow the debug assertions where
+no flag names them), and no test the surface runs reads the level or a
+wall clock (the number engine's timings, the `sweep_514_*` tests, are ignored).
+Planted by hand alone on run 49652527968's head, its three missed mutants and
+five of its caught ones gave the same verdict at both levels, and one of its
+hangs timed out at both (446 s at 0, 120 s at 1). Each shard's `run.json`
+says its level (`test_opt_level`, and the variable in `build_environment`); the
+score refuses one surface's shards at two levels, and `join` refuses two runs
+whose tests ran one surface at two, so no score or verdict of one level is
+joined with another's. A measure kept beside the script (`probe_minutes/`) is
+read only at the level the surface's shards run at today (`probe_measures`; a
+measure with no level is 0), so no measure of one level is averaged with
+another's, and the plan names each measure it leaves out, with its run. The
+surface's row of `PROBE_RECORDED_SECONDS` is one level's figures, measured at
+opt-level 1 on hosted runners in run 49717096033, as its comment says: 11
+shards, each ended, all 105 mutants of the diff judged, 7.6 to 14.7 minutes
+a job and 19.5 minutes of wall clock, where run 49652527968 at opt-level 0
+took 38.9 to 51.9 minutes a job and left 26 unjudged. Each figure is the
+measured seconds rounded up to a whole second (`stage_one` 61 s, `baseline`
+201, `pass` 91, `timeout` 131, `whole_baseline` 24, `survivor` 24). They plan
+that diff in 6 shards of at most 18, budgeted 147 of the default 720
+runner-minutes. No other surface is charged a figure of this row: a figure
+measured at one level is no charge of a surface whose tests run at another.
 
 **A probe's shard judges every mutant in stage one first (#1183).** It runs its
 stage-one passes whole and writes `run.json` (`stage_one_done`) before any
@@ -921,7 +962,9 @@ them in its two stages, the minutes no mutant accounts for the job's less those
 (the setup, the passes' baselines, a lone re-run, the package and the upload).
 A run's rows of a surface are read only where every
 one of them ran to its end, so a stopped shard's minutes are never taken for a
-mutant's, and a file there that is no `timing` output of the schema
+mutant's, and only where every one of them ran its tests at the opt-level the
+surface's shards run at today (#1183; a row with no level is 0): a measure of
+another level is named in the plan's line with its run and not read. A file there that is no `timing` output of the schema
 `shard-minutes/1` stops the plan (`PROBE_MEASURE_SCHEMA`), so no measure is read
 in another form's fields. The files stand beside the script and not under
 `docs/`: a probe of
