@@ -363,8 +363,11 @@ jobs:
       # waiting or running (a cancelled target writes a cell the verdict reads as red, never
       # as passed)
       fail-fast: true
-      # the figure of every matrix that does not read the nightly's plan (#791)
-      max-parallel: 6
+      # twenty, the figure a heavy run takes outside its own window, so twenty of the account's
+      # sixty slots are still left to pull requests; fifty-one targets of about thirteen
+      # minutes each end in three waves where six at a time took nine (#1183;
+      # tests/arch_nightly_cap.rs holds the figure)
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan.outputs.fuzz_matrix) }}
     env:
       SHA: ${{ needs.plan.outputs.head }}
