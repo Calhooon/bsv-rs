@@ -79,7 +79,9 @@ impl Spend {
     }
 }
 
-#[cfg(test)]
+// The recorded vector is read through the crate's one JSON reader, which is
+// built with `transaction`.
+#[cfg(all(test, feature = "transaction"))]
 mod tests {
     use super::*;
     use crate::primitives::from_hex;
