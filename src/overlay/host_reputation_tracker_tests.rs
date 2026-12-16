@@ -276,6 +276,20 @@ mod tests {
     }
 
     #[test]
+    fn with_storage_keeps_the_default_config_and_loads_the_store_1328() {
+        let storage = MockStorage::new();
+        let json = r#"{"kept":{"host":"kept","totalSuccesses":2,"totalFailures":0,"consecutiveFailures":0,"avgLatencyMs":50.0,"lastLatencyMs":50,"backoffUntil":0,"lastUpdatedAt":0,"lastError":null}}"#;
+        storage.set(REPUTATION_STORAGE_KEY, json);
+        let tracker = HostReputationTracker::with_storage(Box::new(storage));
+        assert_eq!(
+            format!("{:?}", tracker.config),
+            format!("{:?}", ReputationConfig::default())
+        );
+        assert!(tracker.has_storage());
+        assert_eq!(tracker.snapshot("kept").map(|e| e.total_successes), Some(2));
+    }
+
+    #[test]
     fn test_storage_load_on_create() {
         // Create storage with pre-existing data
         let storage = MockStorage::new();

@@ -114,6 +114,16 @@ impl HostReputationEntry {
     }
 }
 
+/// The host's entry, made fresh when the map has none.
+fn entry_of<'a>(
+    entries: &'a mut SeededHashMap<String, HostReputationEntry>,
+    host: &str,
+) -> &'a mut HostReputationEntry {
+    entries
+        .entry(host.to_string())
+        .or_insert_with(|| HostReputationEntry::new(host.to_string()))
+}
+
 /// Ranked host with computed score.
 #[derive(Debug, Clone)]
 pub struct RankedHost {
@@ -181,14 +191,7 @@ impl HostReputationTracker {
     /// On creation, loads existing reputation data from storage if available.
     #[must_use]
     pub fn with_storage(storage: Box<dyn ReputationStorage>) -> Self {
-        let entries = Self::load_from_storage(&*storage);
-        let (rank_change_tx, _) = broadcast::channel(DEFAULT_BROADCAST_CHANNEL_CAPACITY);
-        Self {
-            entries: RwLock::new(entries),
-            config: ReputationConfig::default(),
-            storage: Some(storage),
-            rank_change_tx,
-        }
+        Self::with_config_and_storage(ReputationConfig::default(), storage)
     }
 
     /// Create with custom config and storage backend.
@@ -241,9 +244,7 @@ impl HostReputationTracker {
     pub fn record_success(&self, host: &str, latency_ms: u64) {
         let now = now_ms();
         let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
-        let entry = entries
-            .entry(host.to_string())
-            .or_insert_with(|| HostReputationEntry::new(host.to_string()));
+        let entry = entry_of(&mut entries, host);
 
         // Compute old score before mutation
         let old_rank = self.compute_score(entry, now);
@@ -277,15 +278,12 @@ impl HostReputationTracker {
         drop(entries);
         self.save_to_storage();
 
-        // Emit rank change event (ignore send errors - no receivers is fine)
-        if (old_rank - new_rank).abs() > f64::EPSILON {
-            let _ = self.rank_change_tx.send(RankChangeEvent {
-                host: host_name,
-                old_rank,
-                new_rank,
-                reason: format!("success (latency: {latency_ms}ms)"),
-            });
-        }
+        self.emit_rank_change(
+            host_name,
+            old_rank,
+            new_rank,
+            format_args!("success (latency: {latency_ms}ms)"),
+        );
     }
 
     /// Record a failed request: counts it and backs the host off past the
@@ -296,9 +294,7 @@ impl HostReputationTracker {
     pub fn record_failure(&self, host: &str, reason: Option<&str>) {
         let now = now_ms();
         let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
-        let entry = entries
-            .entry(host.to_string())
-            .or_insert_with(|| HostReputationEntry::new(host.to_string()));
+        let entry = entry_of(&mut entries, host);
 
         // Compute old score before mutation
         let old_rank = self.compute_score(entry, now);
@@ -343,13 +339,29 @@ impl HostReputationTracker {
         drop(entries);
         self.save_to_storage();
 
-        // Emit rank change event (ignore send errors - no receivers is fine)
+        self.emit_rank_change(
+            host_name,
+            old_rank,
+            new_rank,
+            format_args!("failure ({reason_str})"),
+        );
+    }
+
+    /// Emits a [`RankChangeEvent`] when the score moved, its reason written
+    /// only then; a send with no receiver is no fault.
+    fn emit_rank_change(
+        &self,
+        host: String,
+        old_rank: f64,
+        new_rank: f64,
+        reason: fmt::Arguments<'_>,
+    ) {
         if (old_rank - new_rank).abs() > f64::EPSILON {
             let _ = self.rank_change_tx.send(RankChangeEvent {
-                host: host_name,
+                host,
                 old_rank,
                 new_rank,
-                reason: format!("failure ({reason_str})"),
+                reason: reason.to_string(),
             });
         }
     }

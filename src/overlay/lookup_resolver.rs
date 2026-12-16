@@ -278,24 +278,37 @@ impl LookupResolver {
         };
 
         if let Some(mut receiver) = maybe_receiver {
-            // Wait for the in-flight request to complete
-            loop {
-                let result = receiver.borrow_and_update().clone();
-                if let Some(res) = result {
-                    return match res {
-                        Ok(hosts) => Ok(self.add_additional_hosts(service, hosts)),
-                        Err(e) => Err(e),
-                    };
-                }
-                // Wait for next update
-                if receiver.changed().await.is_err() {
-                    // Sender dropped without result - fall through to make our own request
-                    break;
-                }
+            // Wait for the in-flight request to complete; a sender dropped
+            // without a result falls through to make our own request.
+            if let Some(answer) = self.await_in_flight(service, &mut receiver).await {
+                return answer;
             }
         }
 
         self.lead_discovery(service, now).await
+    }
+
+    /// Waits on another caller's discovery of `service`: its hosts with this
+    /// resolver's additional hosts, or its error; `None` when its sender
+    /// dropped without a result.
+    async fn await_in_flight(
+        &self,
+        service: &str,
+        receiver: &mut watch::Receiver<InFlightResult>,
+    ) -> Option<Result<Vec<String>>> {
+        loop {
+            let result = receiver.borrow_and_update().clone();
+            if let Some(res) = result {
+                return Some(match res {
+                    Ok(hosts) => Ok(self.add_additional_hosts(service, hosts)),
+                    Err(e) => Err(e),
+                });
+            }
+            // Wait for next update
+            if receiver.changed().await.is_err() {
+                return None;
+            }
+        }
     }
 
     /// The discovery a caller leads when no cached list and no request in
@@ -328,17 +341,8 @@ impl LookupResolver {
 
         if let Some(mut receiver) = maybe_wait {
             // Wait for the existing request
-            loop {
-                let result = receiver.borrow_and_update().clone();
-                if let Some(res) = result {
-                    return match res {
-                        Ok(hosts) => Ok(self.add_additional_hosts(service, hosts)),
-                        Err(e) => Err(e),
-                    };
-                }
-                if receiver.changed().await.is_err() {
-                    break;
-                }
+            if let Some(answer) = self.await_in_flight(service, &mut receiver).await {
+                return answer;
             }
             // The leader ended without a result (its future was dropped): lead
             // afresh, unregistered as before.
