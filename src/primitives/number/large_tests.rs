@@ -528,7 +528,7 @@ fn the_multiply_and_the_divide_are_num_bigints_514() {
             let b = Plain::new(rng.next() & 1 == 1, magnitude(&mut rng, len / 2 + 1, 0));
             let (big_a, big_b) = (big(&a), big(&b));
             assert_eq!(
-                to_bigint(&mul(engine(&a), engine(&b)).unwrap()).unwrap(),
+                to_bigint(&mul(&engine(&a), &engine(&b)).unwrap()).unwrap(),
                 &big_a * &big_b
             );
             assert_eq!(
@@ -569,7 +569,7 @@ fn every_engine_reservation_refused_is_an_err_514() {
         assert!(magnitude_hex(&a).is_err());
         assert!(to_bigint(&a).is_err());
         assert!(from_bigint(&BigInt::from(u128::MAX)).is_err());
-        assert!(mul(a.clone(), b.clone()).is_err());
+        assert!(mul(&a, &b).is_err());
         // the longer by the shorter: a dividend below the divisor asks nothing
         assert!(div(b.clone(), a.clone()).is_err());
         assert!(rem(b.clone(), a.clone()).is_err());

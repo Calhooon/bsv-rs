@@ -141,7 +141,7 @@ const PLAIN_CELLS: usize = 1 << 22;
 /// where small enough, the plain product; and the square of `a` the same.
 fn case(a: &Large, b: &Large) {
     let ctx = || format!("{} x {} limbs", a.mag.len(), b.mag.len());
-    let product = mul(a.clone(), b.clone()).unwrap();
+    let product = mul(a, b).unwrap();
     let want = to_bigint(a).unwrap() * to_bigint(b).unwrap();
     assert_eq!(to_bigint(&product).unwrap(), want, "num-bigint {}", ctx());
     let by_bn = bn(a).mul(&bn(b));
@@ -164,7 +164,7 @@ fn case(a: &Large, b: &Large) {
 /// The square of `a`, by `mul` of two equal values (the square's path).
 fn square_case(a: &Large) {
     let ctx = || format!("square of {} limbs", a.mag.len());
-    let product = mul(a.clone(), a.clone()).unwrap();
+    let product = mul(a, a).unwrap();
     let big = to_bigint(a).unwrap();
     assert_eq!(
         to_bigint(&product).unwrap(),
@@ -533,10 +533,10 @@ fn a_multiply_asks_for_its_product_and_its_scratch_alone_514() {
         let b = value(true, &limbs(&mut rng, k, Kind::Random));
         let want = to_bigint(&a).unwrap() * to_bigint(&b).unwrap();
         for grants in 0..asked {
-            let refused = with_engine_grants(grants, || mul(a.clone(), b.clone()));
+            let refused = with_engine_grants(grants, || mul(&a, &b));
             assert!(refused.is_err(), "{n} x {k} with {grants} grants");
         }
-        let product = with_engine_grants(asked, || mul(a.clone(), b.clone()));
+        let product = with_engine_grants(asked, || mul(&a, &b));
         let product = product.unwrap_or_else(|e| panic!("{n} x {k} asked again: {e:?}"));
         assert_eq!(to_bigint(&product).unwrap(), want, "{n} x {k}");
     }
@@ -544,10 +544,10 @@ fn a_multiply_asks_for_its_product_and_its_scratch_alone_514() {
         let a = value(true, &limbs(&mut rng, n, Kind::Random));
         let big = to_bigint(&a).unwrap();
         for grants in 0..asked {
-            let refused = with_engine_grants(grants, || mul(a.clone(), a.clone()));
+            let refused = with_engine_grants(grants, || mul(&a, &a));
             assert!(refused.is_err(), "square of {n} with {grants} grants");
         }
-        let square = with_engine_grants(asked, || mul(a.clone(), a.clone()));
+        let square = with_engine_grants(asked, || mul(&a, &a));
         let square = square.unwrap_or_else(|e| panic!("square of {n} asked again: {e:?}"));
         assert_eq!(to_bigint(&square).unwrap(), &big * &big, "square of {n}");
     }
@@ -560,21 +560,21 @@ fn every_multiply_reservation_refused_is_an_err_514() {
         let a = value(false, &limbs(&mut rng, n, Kind::Random));
         let b = value(true, &limbs(&mut rng, k, Kind::Random));
         with_engine_ceiling(0, || {
-            assert!(mul(a.clone(), b.clone()).is_err(), "{n} x {k}");
-            assert!(mul(a.clone(), a.clone()).is_err(), "square of {n}");
+            assert!(mul(&a, &b).is_err(), "{n} x {k}");
+            assert!(mul(&a, &a).is_err(), "square of {n}");
         });
         // the product's buffer granted, the scratch refused
         let product_bytes = (n + k) * LIMB_BYTES;
         if mul_scratch(n, k, 0).unwrap() > n + k {
             with_engine_ceiling(product_bytes, || {
-                assert!(mul(a.clone(), b.clone()).is_err(), "scratch of {n} x {k}");
+                assert!(mul(&a, &b).is_err(), "scratch of {n} x {k}");
             });
         }
     }
     // a zero operand asks for nothing
     let a = value(false, &limbs(&mut rng, 40, Kind::AllOnes));
     with_engine_ceiling(0, || {
-        assert_eq!(mul(a.clone(), Large::default()).unwrap(), Large::default());
+        assert_eq!(mul(&a, &Large::default()).unwrap(), Large::default());
     });
 }
 
@@ -727,8 +727,8 @@ fn reservations(body: impl FnOnce()) -> usize {
 /// `Int`'s multiply and `BigNumber`'s take this file's rungs below the
 /// transform's threshold: a Karatsuba product asks the engine for its
 /// product and its scratch and nothing else (the bridge, which multiplies
-/// nothing now, asked for three conversions), and `BigNumber`'s asks for its
-/// two copies beside them.
+/// nothing now, asked for three conversions), and `BigNumber`'s asks for
+/// nothing beside them: it reads both operands where they lie.
 #[test]
 fn the_number_types_multiply_below_the_transform_is_this_files_514() {
     let mut rng = Rng(19);
@@ -741,10 +741,10 @@ fn the_number_types_multiply_below_the_transform_is_this_files_514() {
         crate::primitives::number::Int::from_large(b.clone()),
     );
     let mut product = None;
-    assert_eq!(reservations(|| product = x.try_mul(y).ok()), 2);
+    assert_eq!(reservations(|| product = x.try_mul(&y).ok()), 2);
     assert_eq!(product.map(|p| p.bigint().into_owned()), Some(want));
     let (x, y) = (bn(&a), bn(&b));
-    assert_eq!(reservations(|| drop(x.mul(&y))), 4);
+    assert_eq!(reservations(|| drop(x.mul(&y))), 2);
 }
 
 /// The engine's differential door on its seeds' shapes and a planted short
@@ -781,3 +781,6 @@ fn the_engine_door_agrees_on_its_seed_shapes_514() {
 
 #[path = "mul_threshold_tests.rs"]
 mod threshold;
+
+#[path = "mul_copy_tests.rs"]
+mod copies;

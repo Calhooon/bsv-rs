@@ -249,23 +249,16 @@ impl Int {
     /// `self + other`, or `self - other` where `subtract`, the large form in
     /// `self`'s buffer.
     fn try_add_signed(self, other: &Self, subtract: bool) -> Result<Self, TryReserveError> {
-        if let (Some(a), Some(b)) = (self.as_small(), other.as_small()) {
-            let small = if subtract {
-                a.checked_sub(b)
-            } else {
-                a.checked_add(b)
-            };
-            return match Self::checked(small) {
-                Some(result) => Ok(result),
-                None => Ok(Self::from_large(large::small_sum(a, b, subtract)?)),
-            };
+        if let Some((a, b)) = self.both_small(other) {
+            Self::small_sum(a, b, subtract)
+        } else {
+            let b = other.large_ref()?;
+            Ok(Self::from_large(large::add(
+                self.into_large()?,
+                &b,
+                subtract,
+            )?))
         }
-        let b = other.large_ref()?;
-        Ok(Self::from_large(large::add(
-            self.into_large()?,
-            &b,
-            subtract,
-        )?))
     }
 
     /// `self + other`, or `self - other` where `subtract`, both owned: the
@@ -300,6 +293,61 @@ impl Int {
         self.try_add_signed(other, true)
     }
 
+    /// `self + other`, or `self - other` where `subtract`, both borrowed:
+    /// the small form's where both operands are small and the result stays
+    /// in the small range, else one buffer written with the result
+    /// (`large::sum_ref`), neither operand copied first.
+    pub(crate) fn try_sum_ref(
+        &self,
+        other: &Self,
+        subtract: bool,
+    ) -> Result<Self, TryReserveError> {
+        let (a_held, b_held);
+        // two large values are read where they lie, with no borrow built
+        let (a, b) = if let (Repr::Large(a), Repr::Large(b)) = (&self.0, &other.0) {
+            (a, b)
+        } else {
+            if let Some((a, b)) = self.both_small(other) {
+                return Self::small_sum(a, b, subtract);
+            }
+            (a_held, b_held) = (self.large_ref()?, other.large_ref()?);
+            (&*a_held, &*b_held)
+        };
+        let sum = large::sum_ref(a, b, subtract)?;
+        // one operand at least is past the small range: of one sign, their
+        // sum is past the larger, so past the small range too
+        if large::is_negative(a) == (large::is_negative(b) != subtract) {
+            return Ok(Self(Repr::Large(sum)));
+        }
+        Ok(Self::from_large(sum))
+    }
+
+    /// Both values, where both are small.
+    fn both_small(&self, other: &Self) -> Option<(i128, i128)> {
+        Some((self.as_small()?, other.as_small()?))
+    }
+
+    /// `a + b` (or `a - b` where `subtract`) of two small values: the small
+    /// form's where the result stays in the small range, else the engine's
+    /// form with one reservation.
+    fn small_sum(a: i128, b: i128, subtract: bool) -> Result<Self, TryReserveError> {
+        let small = if subtract {
+            a.checked_sub(b)
+        } else {
+            a.checked_add(b)
+        };
+        match Self::checked(small) {
+            Some(result) => Ok(result),
+            None => Ok(Self::from_large(large::small_sum(a, b, subtract)?)),
+        }
+    }
+
+    /// `self + other`, or `self - other` where `subtract`, both borrowed,
+    /// infallible (`BigNumber`'s sum and difference).
+    pub(crate) fn sum_ref(&self, other: &Self, subtract: bool) -> Self {
+        refused(self.try_sum_ref(other, subtract))
+    }
+
     /// `self + other`, `other` borrowed, infallible.
     pub(crate) fn add_ref(self, other: &Self) -> Self {
         refused(self.try_add_ref(other))
@@ -315,19 +363,32 @@ impl Int {
         refused(self.try_clone())
     }
 
+    /// A copy as a dividend, infallible: a large value's buffer holds one
+    /// limb more than its value, the limb the divide's normalisation may
+    /// carry into, so the divide grows no buffer.
+    pub(crate) fn copy_as_dividend(&self) -> Self {
+        match &self.0 {
+            Repr::Large(value) => Self(Repr::Large(refused(value.try_clone_with_room(1)))),
+            Repr::Small { .. } => self.clone(),
+        }
+    }
+
     /// `self * other`: the engine's multiply below the transform's
     /// threshold (step L2), and at and above it the engine's transform (step
     /// L3 on 64-bit pointers, step L4 on 32-bit ones).
     /// Two small operands whose product leaves the small range take one
-    /// reservation, the product's, and never a buffer each.
-    pub(crate) fn try_mul(self, other: Self) -> Result<Self, TryReserveError> {
+    /// reservation, the product's, and never a buffer each. Both operands
+    /// borrowed: the engine reads their limbs where they lie, so neither is
+    /// copied (a small operand beside a large one is widened).
+    pub(crate) fn try_mul(&self, other: &Self) -> Result<Self, TryReserveError> {
         if let (Some(a), Some(b)) = (self.as_small(), other.as_small()) {
             return match Self::checked(a.checked_mul(b)) {
                 Some(product) => Ok(product),
                 None => Ok(Self::from_large(large::small_product(a, b)?)),
             };
         }
-        self.try_on_engine(other, i128::checked_mul, large::mul)
+        let (a, b) = (self.large_ref()?, other.large_ref()?);
+        Ok(Self::from_large(large::mul(&a, &b)?))
     }
 
     /// `self / other`, truncated toward zero: the engine's divide at every
@@ -375,9 +436,8 @@ impl Int {
         refused(self.try_sub(other))
     }
 
-    /// `self * other`, infallible (`BigNumber`'s multiply, the tests' and
-    /// the differential door's).
-    pub(crate) fn mul(self, other: Self) -> Self {
+    /// `self * other`, both borrowed, infallible (`BigNumber`'s multiply).
+    pub(crate) fn mul(&self, other: &Self) -> Self {
         refused(self.try_mul(other))
     }
 

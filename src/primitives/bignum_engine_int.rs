@@ -147,16 +147,16 @@ pub(crate) fn to_dec_string(value: &E) -> String {
 // Arithmetic
 // ----------------------------------------------------------------------------
 
-/// `a + b`. `owned(a)` copies `a` at its exact length and the sum then
-/// reserves one more limb, a second allocation where `num-bigint`'s `&a + &b`
-/// makes one; no speed is claimed at this step.
+/// `a + b`, both borrowed: the sum written into one buffer of the longer
+/// operand's length, grown only where a carry leaves its top limb: one
+/// allocation, as `num-bigint`'s `&a + &b` makes one.
 pub(crate) fn add(a: &E, b: &E) -> E {
-    owned(a).add_ref(b)
+    a.sum_ref(b, false)
 }
 
-/// `a - b`.
+/// `a - b`, both borrowed, as [`add`].
 pub(crate) fn sub(a: &E, b: &E) -> E {
-    owned(a).sub_ref(b)
+    a.sum_ref(b, true)
 }
 
 /// `a + b`, `a` taken: the engine's sum in `a`'s buffer.
@@ -175,25 +175,24 @@ pub(crate) fn sub_owned_rhs(a: &E, b: E) -> E {
 }
 
 /// `a * b`: the small form's where it stays in the small range, else the
-/// engine's multiply (`number/large/mul.rs`, step L2), on copies of the
-/// operands. `owned` copies each operand at its exact length before the
-/// product's buffer and the scratch are reserved, two allocations where
-/// `num-bigint`'s `&a * &b` copies neither operand; no speed is claimed at
-/// this step.
+/// engine's multiply (`number/large/mul.rs`), which reads both operands where
+/// they lie: the product's buffer is the one reservation below Karatsuba's
+/// threshold, as `num-bigint`'s `&a * &b` makes one.
 pub(crate) fn mul(a: &E, b: &E) -> E {
-    owned(a).mul(owned(b))
+    a.mul(b)
 }
 
 /// `a / b`, truncated toward zero; the caller has refused a zero divisor.
 /// The engine's divide (`number/large/div.rs`, step L5), on copies of the
-/// operands.
+/// operands, the dividend's with room for the limb its normalisation may
+/// carry into, so no copy is grown.
 pub(crate) fn div(a: &E, b: &E) -> E {
-    owned(a).div(owned(b))
+    a.copy_as_dividend().div(owned(b))
 }
 
 /// `a % b`, of the dividend's sign; the caller has refused a zero divisor.
 pub(crate) fn rem(a: &E, b: &E) -> E {
-    owned(a).rem(owned(b))
+    a.copy_as_dividend().rem(owned(b))
 }
 
 /// `-a`.

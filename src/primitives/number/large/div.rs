@@ -106,15 +106,17 @@ pub(crate) fn can_take_top_rung(dividend: u64, divisor: u64) -> bool {
 }
 
 /// The limbs of the quotient block and of the divisor from which a divide
-/// takes the recursive form rather than the basecase. Set by the sweep of
-/// section 3.5 (`docs/a8/sweep-514-l5.md`), provisional: the host was not
-/// quiet.
+/// takes the recursive form rather than the basecase. Set by instructions
+/// retired (`docs/a8/sweep-514-l5.md`, "Read again by instructions"): one
+/// level of the recursion costs fewer than the basecase from 72 limbs, and
+/// below that the basecase also keeps a short quotient to the heap blocks
+/// of `num-bigint`'s schoolbook.
 #[cfg(target_pointer_width = "64")]
-pub(in crate::primitives::number) const DIV_DC_THRESHOLD: usize = 40;
+pub(in crate::primitives::number) const DIV_DC_THRESHOLD: usize = 72;
 /// The recursive form's threshold on 32-bit limbs, where the sweep has not
 /// run: twice the 64-bit figure, the same bytes, until it does.
 #[cfg(target_pointer_width = "32")]
-pub(in crate::primitives::number) const DIV_DC_THRESHOLD: usize = 80;
+pub(in crate::primitives::number) const DIV_DC_THRESHOLD: usize = 144;
 
 /// The most corrections a recursive step's quotient takes (the module's
 /// docs derive it).
@@ -141,7 +143,7 @@ const ESTIMATE_STEPS: u32 = 2;
 const _: () = assert!(DIV_DC_THRESHOLD >= 4);
 // The recursive threshold is the same bytes on both limb widths, the figure
 // `tests/number_div_peak_514.rs` writes its lengths from.
-const _: () = assert!(DIV_DC_THRESHOLD * LIMB_BYTES == 40 * 8);
+const _: () = assert!(DIV_DC_THRESHOLD * LIMB_BYTES == 72 * 8);
 const _: () = assert!(DIV_DC_THRESHOLD < DIV_NEWTON_THRESHOLD);
 // Newton's threshold is the same bytes on both limb widths too: the figure
 // the interpreter's charge, the peak file and the fuzz seeds are written

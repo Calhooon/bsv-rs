@@ -543,6 +543,28 @@ pub(super) fn shoup_quick(w: u64, pr: &Prime) -> u64 {
     q.wrapping_add(u64::from(rest >= wide(pr.p)))
 }
 
+/// The root of order `2^log` modulo `pr.p`, and its inverse: the compiler's
+/// table, or past it the power.
+pub(super) fn roots(pr: &Prime, log: u32) -> [u64; 2] {
+    pr.roots.get(log as usize).copied().unwrap_or_else(|| {
+        // `(p - 1) / 2^log`: `p` is odd and every caller's `log` is at least
+        // one, so the shift drops the bit `p - 1` clears
+        let root = powmod(pr.g, pr.p >> log, pr.p);
+        [root, invmod(root, pr.p)]
+    })
+}
+
+/// The powers `w^0, w^1, ..` of the root of order `2h` (its inverse where
+/// `inverse`) in Montgomery's form, computed as they go: a level above the
+/// tables' cap.
+pub(super) fn running(pr: &Prime, h: usize, inverse: bool) -> impl Iterator<Item = u64> + '_ {
+    let [root, inv] = roots(pr, h.trailing_zeros() + 1);
+    let step = mulmod(if inverse { inv } else { root }, pr.r, pr.p);
+    // `r`, one in Montgomery's form, is below `p` (a `const` assertion of the
+    // field)
+    std::iter::successors(Some(pr.r), move |&w| Some(sub_if(redc(w, step, pr), pr.p)))
+}
+
 /// One coefficient's value from its three residues (Garner's step): below
 /// `p0 p1 p2`, in three limbs.
 pub(super) fn recombine(r: [u64; 3]) -> [u64; 3] {

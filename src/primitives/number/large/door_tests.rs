@@ -281,7 +281,7 @@ fn the_transforms_give_the_written_product_and_sign_514() {
     // a product of several words each way: the repacking keeps every byte
     let x = Large::from_parts(false, vec![0x0102_0304, 0x0506_0708, 0x090a_0b0c]);
     let y = Large::from_parts(false, vec![0x0d0e_0f10, 0x1112_1314]);
-    let want = super::super::mul(x.clone(), y.clone()).unwrap();
+    let want = super::super::mul(&x, &y).unwrap();
     let got = transform_32(&x, &y, super::super::ntt32::NTT_MAX_LOG).unwrap();
     assert_eq!(got.mag, want.mag);
 }

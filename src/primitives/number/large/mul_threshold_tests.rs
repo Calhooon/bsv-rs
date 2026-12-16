@@ -14,17 +14,17 @@ fn a_product_at_the_transform_threshold_leaves_the_rungs_514() {
     let a = value(false, &limbs(&mut rng, MUL_NTT_THRESHOLD, Kind::AllOnes));
     let b = value(true, &limbs(&mut rng, MUL_NTT_THRESHOLD + 3, Kind::Random));
     case(&a, &b);
-    with_engine_ceiling(0, || assert!(mul(a.clone(), b.clone()).is_err()));
+    with_engine_ceiling(0, || assert!(mul(&a, &b).is_err()));
     // which path a product took, by what it asks of the allocator (the
     // tables built above): the transform, on either width, asks for its
     // three residues and the other operand's buffer, each on its own, beside
     // its product, more than the rungs' two and the bridge's three
-    assert!(reservations(|| drop(mul(a.clone(), b.clone()))) > 3);
+    assert!(reservations(|| drop(mul(&a, &b))) > 3);
     let under = value(
         false,
         &limbs(&mut rng, MUL_NTT_THRESHOLD - 1, Kind::AllOnes),
     );
-    assert_eq!(reservations(|| drop(mul(under.clone(), b.clone()))), 2);
+    assert_eq!(reservations(|| drop(mul(&under, &b))), 2);
 }
 
 /// A square leaves the rungs at its own threshold, not the product's: one
@@ -37,10 +37,10 @@ fn a_square_leaves_the_rungs_at_its_own_threshold_514() {
     let mut rng = Rng(17);
     let under = value(false, &limbs(&mut rng, SQR_NTT_THRESHOLD - 1, Kind::Random));
     case(&under, &under);
-    assert_eq!(reservations(|| drop(mul(under.clone(), under.clone()))), 2);
+    assert_eq!(reservations(|| drop(mul(&under, &under))), 2);
     let at = value(false, &limbs(&mut rng, SQR_NTT_THRESHOLD, Kind::Random));
     case(&at, &at);
-    assert!(reservations(|| drop(mul(at.clone(), at.clone()))) > 3);
+    assert!(reservations(|| drop(mul(&at, &at))) > 3);
 }
 
 /// The transform's thresholds as the instruction counts set them, one limb
@@ -77,6 +77,6 @@ fn the_transforms_counted_thresholds_answer_as_num_bigint_on_every_side_514() {
     {
         let a = value(false, &limbs(&mut rng, 512, Kind::Random));
         let b = value(false, &limbs(&mut rng, 512, Kind::Random));
-        assert_eq!(reservations(|| drop(mul(a.clone(), b.clone()))), 2);
+        assert_eq!(reservations(|| drop(mul(&a, &b))), 2);
     }
 }

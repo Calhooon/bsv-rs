@@ -26,14 +26,14 @@ impl Int {
     /// the power 0 is one (zero's among them), a negative base's odd power is
     /// negative. Left to right over the exponent's bits, at most 32 turns:
     /// the power so far squared, then times the base where the bit is set.
-    /// It holds the power, its copy and their product.
+    /// It holds the power and its product, the square read from the power
+    /// itself.
     pub(crate) fn try_pow(&self, exp: u32) -> Result<Self, TryReserveError> {
         let mut power = Self::small(1);
         for at in (0..u32::BITS - exp.leading_zeros()).rev() {
-            let copy = power.try_clone()?;
-            power = power.try_mul(copy)?;
+            power = power.try_mul(&power)?;
             if (exp >> at) & 1 == 1 {
-                power = power.try_mul(self.try_clone()?)?;
+                power = power.try_mul(self)?;
             }
         }
         Ok(power)
@@ -59,10 +59,9 @@ impl Int {
         // one, reduced: zero where `|modulus|` is one
         let mut power = reduce(Self::small(1), &m)?;
         for at in (0..exp.bits()).rev() {
-            let copy = power.try_clone()?;
-            power = reduce(power.try_mul(copy)?, &m)?;
+            power = reduce(power.try_mul(&power)?, &m)?;
             if exp.magnitude_bit(at) {
-                power = reduce(power.try_mul(base.try_clone()?)?, &m)?;
+                power = reduce(power.try_mul(&base)?, &m)?;
             }
         }
         if power.is_zero() {

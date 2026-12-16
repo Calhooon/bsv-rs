@@ -21,7 +21,7 @@ use std::path::Path;
 const THRESHOLD: u16 = 512;
 
 /// The divide's recursive threshold in limbs on a 64-bit target.
-const DIV_RECURSIVE: u16 = 40;
+const DIV_RECURSIVE: u16 = 72;
 
 /// Newton's threshold in limbs on a 64-bit target, where a divide whose
 /// quotient and divisor both reach it takes the top rung.

@@ -73,7 +73,7 @@ impl Int {
         Ok(match opcode {
             OP_ADD => self.try_add(other)?,
             OP_SUB => self.try_sub(other)?,
-            OP_MUL => self.try_mul(other)?,
+            OP_MUL => self.try_mul(&other)?,
             OP_DIV => self.try_div(other)?,
             OP_MOD => self.try_rem(other)?,
             OP_BOOLAND => truth(!self.is_zero() && !other.is_zero()),
@@ -321,7 +321,7 @@ mod agree {
         let (x, y) = match op % 11 {
             0 => (&a1 + &a2, y1.add(y2)),
             1 => (&a1 - &a2, y1.sub(y2)),
-            2 => (&a1 * &a2, y1.mul(y2)),
+            2 => (&a1 * &a2, y1.mul(&y2)),
             3 | 4 if a2.is_zero() => return Ok(Ok(Vec::new())),
             3 => (&a1 / &a2, y1.div(y2)),
             4 => (&a1 % &a2, y1.rem(y2)),

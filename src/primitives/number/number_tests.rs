@@ -151,7 +151,7 @@ fn every_operation_answers_as_todays_engine_on_generated_values_514() {
         assert_eq!(order.is_eq(), ya == yb);
         agree(&today(&xa, &xb, |p, q| p + q), &ya.clone().add(yb.clone()));
         agree(&today(&xa, &xb, |p, q| p - q), &ya.clone().sub(yb.clone()));
-        agree(&today(&xa, &xb, |p, q| p * q), &ya.clone().mul(yb.clone()));
+        agree(&today(&xa, &xb, |p, q| p * q), &ya.mul(&yb));
         if !xb.is_zero() {
             agree(&today(&xa, &xb, |p, q| p / q), &ya.clone().div(yb.clone()));
             agree(&today(&xa, &xb, |p, q| p % q), &ya.clone().rem(yb));
@@ -286,7 +286,7 @@ fn a_small_result_past_the_small_range_takes_one_reservation_514() {
             let cases: [(BigInt, Op); 3] = [
                 (&xa + &xb, Int::try_add),
                 (&xa - &xb, Int::try_sub),
-                (&xa * &xb, Int::try_mul),
+                (&xa * &xb, |p, q| p.try_mul(&q)),
             ];
             for (want, op) in cases {
                 let held = with_engine_grants(1, || op(ya.clone(), yb.clone()));
@@ -303,4 +303,56 @@ fn a_small_result_past_the_small_range_takes_one_reservation_514() {
         }
     }
     assert!(past > 1000, "{past} results past the small range");
+}
+
+/// A sum or difference of two borrowed values at every pair of lengths from
+/// two to fourteen limbs (the eight bytes a limb asked, then a top byte of one;
+/// the carry runs four limbs a trip, then one), each pair of signs, the limbs
+/// all ones (a carry through every limb, out of the top), alternating or
+/// random: today's answer and its canonical form, a small value beside a
+/// large one among them; a result of one sign is never demoted and holds no
+/// zero limb on top, which `agree` reads in its bytes.
+#[test]
+fn a_borrowed_sum_answers_as_todays_engine_at_every_length_and_sign_514() {
+    let mut x = 0x0514_ad05_u64;
+    let mut cases = 0;
+    for la in 1..=13usize {
+        for lb in 1..=13usize {
+            for shape in 0..3 {
+                let mut bytes = |limbs: usize| -> Vec<u8> {
+                    let mut b: Vec<u8> = (0..limbs * 8)
+                        .map(|i| {
+                            x ^= x << 13;
+                            x ^= x >> 7;
+                            x ^= x << 17;
+                            [
+                                0xff,
+                                if i % 2 == 0 { 0xff } else { 0x00 },
+                                x.to_le_bytes()[0],
+                            ][shape]
+                        })
+                        .collect();
+                    // the sign bit clear, so the value is positive and its
+                    // length the one asked
+                    b.push(0x01);
+                    b
+                };
+                let (a, b) = (bytes(la), bytes(lb));
+                for (na, nb) in [(false, false), (false, true), (true, false), (true, true)] {
+                    let (mut xa, mut xb) = (big(&a), big(&b));
+                    let (mut ya, mut yb) = (int(&a), int(&b));
+                    if na {
+                        (xa, ya) = (-xa, ya.neg());
+                    }
+                    if nb {
+                        (xb, yb) = (-xb, yb.neg());
+                    }
+                    agree(&(&xa + &xb), &ya.sum_ref(&yb, false));
+                    agree(&(&xa - &xb), &ya.sum_ref(&yb, true));
+                    cases += 2;
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 13 * 13 * 3 * 4 * 2);
 }

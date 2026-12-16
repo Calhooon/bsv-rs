@@ -188,6 +188,9 @@ const SPLIT_AT: &[(&str, usize)] = &[
     ("overlay/admin_token_validation.rs", 1),
     // a digit's eight little-endian bytes, at its chunk's length: no text
     ("primitives/bignum_engine.rs", 1),
+    // two splits of a slice of limbs at the shorter run's length (the add and
+    // subtract runs, Karatsuba's difference of halves), no text
+    ("primitives/number/large/mul.rs", 2),
     // a split of a slice of limbs (the transform's split above its longest
     // length), no text
     ("primitives/number/large/ntt.rs", 1),

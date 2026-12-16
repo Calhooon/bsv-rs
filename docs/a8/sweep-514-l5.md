@@ -125,3 +125,32 @@ passed `num-bigint`; this engine's recursive division is ahead of both there, so
 starts where it passes the recursive division. **`RECIPROCAL_BASE`** is an eighth of it, 4 KiB.
 Both are provisional: the host was not quiet, and the sweep read 64-bit limbs alone (the 32-bit
 figures are the same bytes until a sweep runs there). The quiet host reads them before the switch.
+
+## Read again by instructions
+
+The threshold above was read by the clock on a loaded host. It was read again by instructions
+retired, which a busy host does not move: the count harness of the speed loop (`docs/SPEED-LOOP.md`)
+built once with the recursion on from the threshold under test and once with it never taken, each
+reading the mean of a divide of `2n` limbs by `n` through `BigNumber`'s door, on an Apple M1 Max,
+`aarch64-apple-darwin`, rustc 1.100.1.
+
+| `n` limbs | the recursion | the basecase alone |
+|---|---|---|
+| 60 | 62,057 | 60,955 |
+| 64 | 68,905 | 68,217 |
+| 66 | 73,731 | 71,933 |
+| 67 | 73,179 | 74,062 |
+| 68 | 76,275 | 75,884 |
+| 70 | 80,226 | 80,034 |
+| 72 | 80,713 | 84,109 |
+| 76 | 88,325 | 92,797 |
+| 80 | 99,978 | 101,665 |
+
+So `DIV_DC_THRESHOLD` is **72** limbs: from 72 the recursion costs less than the basecase at every
+length read, and below it at every length read but 67 it costs as much or more (at 67 it reads 883
+instructions fewer, 1.2 percent, between two lengths where it costs more). From 256 limbs up the counts read the same
+with the threshold at 40, 64 or 96. Below 72 the basecase also keeps a quotient of up to 512 bytes
+to three heap blocks, as `num-bigint`'s schoolbook does; the recursion took a fourth. On x86_64 the
+two forms share their inner loops (the multiply's row and the carries the recursion adds), each
+cheaper there by a like share, so the same crossing is taken; the 32-bit threshold stays the same
+bytes, 144 limbs.

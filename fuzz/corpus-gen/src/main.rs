@@ -1204,7 +1204,7 @@ fn parser_corpora(base: &Path) {
     seed("read-negative-zero-loose", 10, 0, &[0x00, 0x80], &[]);
     // The long form (the minimal rule's bit and the next): two lengths of
     // three bytes and a pattern, so a divide reaches its recursion (a divisor
-    // of 400 bytes under a quotient of 600) and its top rung (a divisor of 36
+    // of 600 bytes under a quotient of 900) and its top rung (a divisor of 36
     // KiB under a quotient of 40), and a product the transform.
     let mut long = |name: &str, op: u8, la: u32, lb: u32| {
         let mut input = vec![op, 3];
@@ -1213,8 +1213,8 @@ fn parser_corpora(base: &Path) {
         input.extend_from_slice(&[0x5a, 0x13, 0x7e, 0x21, 0x44, 0x6b, 0x35]);
         numbers.add(name, &input);
     };
-    long("div-long-recursion", 3, 1000, 400);
-    long("rem-long-recursion", 4, 1000, 400);
+    long("div-long-recursion", 3, 1500, 600);
+    long("rem-long-recursion", 4, 1500, 600);
     long("div-long-top-rung", 3, 76 * 1024, 36 * 1024);
     long("rem-long-top-rung", 4, 76 * 1024, 36 * 1024);
     long("mul-long-transform", 2, 5000, 6000);

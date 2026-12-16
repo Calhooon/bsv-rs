@@ -55,7 +55,7 @@ mod field;
 pub(in crate::primitives::number::large) use field::NTT_MAX_LOG;
 pub(crate) use field::NTT_TABLE_BYTES;
 use field::{
-    invmod, mulmod, powmod, recombine, redc, reduce_wide, scale_for, shoup, shoup_mul, shoup_quick,
+    mulmod, recombine, redc, reduce_wide, roots, running, scale_for, shoup, shoup_mul, shoup_quick,
     sub_if, wide, Prime, Twiddle, MAX_BITS, MAX_TERMS, MIN_BITS, NTT_MIN_LOG, NTT_PEEL_LIMIT,
     NTT_TABLE_HALF_CAP, P,
 };
@@ -110,17 +110,6 @@ struct Tables {
 thread_local! {
     /// The tables kept for the thread: at most [`NTT_TABLE_BYTES`].
     static TABLES: RefCell<Tables> = RefCell::new(Tables::default());
-}
-
-/// The root of order `2^log` modulo `pr.p`, and its inverse: the compiler's
-/// table, or past it the power.
-fn roots(pr: &Prime, log: u32) -> [u64; 2] {
-    pr.roots.get(log as usize).copied().unwrap_or_else(|| {
-        // `(p - 1) / 2^log`: `p` is odd and every caller's `log` is at least
-        // one, so the shift drops the bit `p - 1` clears
-        let root = powmod(pr.g, pr.p >> log, pr.p);
-        [root, invmod(root, pr.p)]
-    })
 }
 
 /// The forward table of `2 * half` entries, the root of order `2h` at each
@@ -232,9 +221,7 @@ fn transform(x: &mut [u64], pr: &Prime, table: &[Twiddle], dir: Direction) {
             } else {
                 k
             };
-            for block in x.chunks_exact_mut(2 << level) {
-                butterflies(block, pr, table, dir);
-            }
+            every_block(x, 1 << level, pr, table, dir);
         }
         return;
     }
@@ -261,17 +248,6 @@ fn inverse(x: &mut [u64], pr: &Prime, table: &[Twiddle]) {
     transform(x, pr, table, Direction::Inverse);
 }
 
-/// The powers `w^0, w^1, ..` of the root of order `2h` (its inverse where
-/// `inverse`) in Montgomery's form, computed as they go: a level above the
-/// tables' cap.
-fn running(pr: &Prime, h: usize, inverse: bool) -> impl Iterator<Item = u64> + '_ {
-    let [root, inv] = roots(pr, h.trailing_zeros() + 1);
-    let step = mulmod(if inverse { inv } else { root }, pr.r, pr.p);
-    // `r`, one in Montgomery's form, is below `p` (a `const` assertion of the
-    // field)
-    std::iter::successors(Some(pr.r), move |&w| Some(sub_if(redc(w, step, pr), pr.p)))
-}
-
 /// One level over a block of `2h`, Harvey's lazy butterflies: going forward
 /// `X + Y` and `(X - Y) w^j`, going back `X + Y w^-j` and `X - Y w^-j`; the
 /// twiddles from the tables, or as they go above the cap.
@@ -291,6 +267,39 @@ fn butterflies(block: &mut [u64], pr: &Prime, table: &[Twiddle], dir: Direction)
         (Direction::Inverse, None) => {
             level::<_, false>(xs, ys, running(pr, h, true), running_twiddle, pr);
         }
+    }
+}
+
+/// One level over every block of `2h` of a leaf, its twiddles read once, so
+/// a short block pays no call of its own (a call cost a block of two words
+/// three times its butterfly); the shortest three take their length as a
+/// constant, so they unroll with the twiddles held. Above the tables' cap
+/// (no leaf level reaches it) each block is [`butterflies`].
+fn every_block(x: &mut [u64], h: usize, pr: &Prime, table: &[Twiddle], dir: Direction) {
+    let Some(ws) = table.get(h..2 * h) else {
+        x.chunks_exact_mut(2 * h)
+            .for_each(|b| butterflies(b, pr, table, dir));
+        return;
+    };
+    match (dir, h) {
+        (Direction::Forward, 1) => leaf_blocks::<2, true>(x, ws, pr),
+        (Direction::Forward, 2) => leaf_blocks::<4, true>(x, ws, pr),
+        (Direction::Forward, 4) => leaf_blocks::<8, true>(x, ws, pr),
+        (Direction::Forward, _) => leaf_blocks::<0, true>(x, ws, pr),
+        (Direction::Inverse, 1) => leaf_blocks::<2, false>(x, ws, pr),
+        (Direction::Inverse, 2) => leaf_blocks::<4, false>(x, ws, pr),
+        (Direction::Inverse, 4) => leaf_blocks::<8, false>(x, ws, pr),
+        (Direction::Inverse, _) => leaf_blocks::<0, false>(x, ws, pr),
+    }
+}
+
+/// One level over every block of `N` words, or of twice the twiddles `ws`
+/// where `N` is zero.
+fn leaf_blocks<const N: usize, const FORWARD: bool>(x: &mut [u64], ws: &[Twiddle], pr: &Prime) {
+    let n = if N == 0 { 2 * ws.len() } else { N };
+    for block in x.chunks_exact_mut(n) {
+        let (xs, ys) = block.split_at_mut(n / 2);
+        level::<_, FORWARD>(xs, ys, ws.iter(), |w, x| shoup_mul(x, w[0], w[1], pr.p), pr);
     }
 }
 
@@ -770,8 +779,7 @@ pub(super) fn mag_mul_ntt(
     b: &[Limb],
     max_log: u32,
 ) -> Result<Vec<Limb>, TryReserveError> {
-    let len = a.len().checked_add(b.len()).ok_or_else(too_large)?;
-    let mut out = with_room(len)?;
+    let (mut out, len) = mul::product_room(a, b)?;
     out.resize(len, 0);
     mul_add(&mut out, a, b, max_log, 0)?;
     Ok(out)
