@@ -171,6 +171,25 @@ in), a file holding no entry (`EMPTY file`), a key other than `exclude_re` in
 an entries file (`SETTING in`) and a path of the folder that is no
 `<source-stem>.toml` (`STRAY path`).
 
+An entries file may instead name each mutant by what it is (#1183), so a
+landing that only moves lines leaves the file as it was: the key form, an
+`[[entry]]` table each with `text` (the mutation text as listed), `line_sha`
+(the first sixteen hex digits of the SHA-256 of the trimmed source line the
+mutant sits on) and, only where the same text sits on lines of the same text
+more than once in the source, `nth` and `of` (which of how many, in the order
+of line and column). `--assemble` resolves each key against the listing into
+the exact pattern of today's form, so the tool is given one exact pattern an
+entry either way. The check refuses a key that resolves to no mutant (`UNRESOLVED
+key`: the line changed, which a position never refused, or the mutant is gone),
+one that resolves to several with no `nth` (`AMBIGUOUS key`), an `of` that is
+not the count found (`COUNT of key`), two keys of one mutant (`DUPLICATE key`)
+and a file of both forms (`MIXED forms`). `mutants_entries.py --rekey <file>...`
+writes a file in the key form and `--positions <file>...` writes it back, each
+only when every entry of the file names one listed mutant. A tree read from git
+has no listing, so `assembled_at` stops on a key-form file with its name: no
+file takes the key form until the reach rule compares the keys of its two
+commits, not their positions.
+
 GitHub requires the workflow on the default branch (`main`) to enable manual
 dispatch, so the file lives on both lines, ported by `git cherry-pick -x`.
 See [manual dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch).
