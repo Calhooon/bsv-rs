@@ -30,11 +30,9 @@
 //! decoder admits on a 64- and a 32-bit target alike.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::{atomic::AtomicU64, Arc};
 
+use super::link_budget::SharedReservation;
 use crate::primitives::{saturating_usize, Hash32, Reader};
 use crate::transaction::beef_stream::{Leaf, INDEX_TX_ENTRY_HEAP};
 use crate::transaction::beef_tx::{BeefTx, ATOMIC_BEEF, BEEF_V1, BEEF_V2};
@@ -224,57 +222,6 @@ const _: () = {
     assert!(INDEX_TX_ENTRY_HEAP <= 512);
 };
 
-/// A parse's claim on a shared [`BeefParseBudget`] pool: the heap it has
-/// reserved, returned to the pool when this is dropped. Reserving is atomic, so
-/// concurrent parses on clones of the handle cannot together overdraw the pool,
-/// and dropping returns exactly what was reserved, once.
-#[derive(Debug)]
-struct SharedReservation {
-    pool: Arc<AtomicU64>,
-    capacity: u64,
-    reserved: u64,
-}
-
-impl SharedReservation {
-    /// Raise this parse's reservation to `want` heap bytes, taking the delta
-    /// from the pool, or refuse before any allocation if the pool cannot cover
-    /// it. A parse's reservation only grows (its peak), never shrinks until it
-    /// is dropped.
-    fn reserve_up_to(&mut self, want: u64) -> Result<()> {
-        let extra = want.saturating_sub(self.reserved);
-        if extra == 0 {
-            return Ok(());
-        }
-        let mut available = self.pool.load(Ordering::Acquire);
-        loop {
-            let Some(remaining) = available.checked_sub(extra) else {
-                return Err(shared_limit_error(available, self.capacity));
-            };
-            match self.pool.compare_exchange_weak(
-                available,
-                remaining,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => {
-                    self.reserved = self.reserved.saturating_add(extra);
-                    return Ok(());
-                }
-                Err(actual) => available = actual,
-            }
-        }
-    }
-}
-
-impl Drop for SharedReservation {
-    fn drop(&mut self) {
-        // Return exactly what this parse reserved, on the error path (a refused
-        // parse returns the partial reservation) and the success path alike
-        // (when the parse returns, freeing the peak it accounted for).
-        self.pool.fetch_add(self.reserved, Ordering::Release);
-    }
-}
-
 /// How one parse meters the heap its BUMPs and transactions hold: against a
 /// per-parse budget, or against a shared pool.
 enum MeterKind {
@@ -374,7 +321,9 @@ impl ParseMeter {
                     Ok(())
                 }
             }
-            MeterKind::Shared { reservation } => reservation.reserve_up_to(want),
+            MeterKind::Shared { reservation } => {
+                reservation.reserve_up_to(want, shared_limit_error)
+            }
         }
     }
 }

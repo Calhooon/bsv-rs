@@ -3,7 +3,9 @@
 //! against, kept in their own child module of `beef` so `link.rs` stays within
 //! its size. The public budget handle [`BeefLinkBudget`](super::link::BeefLinkBudget)
 //! and the linked-transaction holder live with the doors in `link.rs`; the
-//! metering they drive lives here.
+//! metering they drive lives here, and the shared-pool reservation is also the
+//! one a parse claims on a shared [`BeefParseBudget`](super::BeefParseBudget)
+//! (`parse_budget.rs`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::sync::{
@@ -14,12 +16,14 @@ use std::sync::{
 use super::link_weight::{form_limit_error, heap_limit_error, wire_limit_error};
 use crate::Result;
 
-/// A caller's claim on a shared [`BeefLinkBudget`](super::link::BeefLinkBudget)
-/// pool: the bytes one link reserved, returned to the pool when this is dropped.
-/// Reserving is atomic, so concurrent links on clones of the handle cannot
-/// together overdraw the pool; dropping always returns exactly what was
-/// reserved, once, so a pool can neither leak nor double-count across any
-/// sequence of links and releases.
+/// A claim on a shared pool of heap bytes, a link's on a
+/// [`BeefLinkBudget`](super::link::BeefLinkBudget) or a parse's on a
+/// [`BeefParseBudget`](super::BeefParseBudget): the bytes it reserved,
+/// returned to the pool when this is dropped. Reserving is atomic, so
+/// concurrent claims on clones of one handle cannot together overdraw the
+/// pool; dropping always returns exactly what was reserved, once, so a pool
+/// can neither leak nor double-count across any sequence of claims and
+/// releases.
 #[derive(Debug)]
 pub(super) struct SharedReservation {
     pub(super) pool: Arc<AtomicU64>,
@@ -29,18 +33,12 @@ pub(super) struct SharedReservation {
 
 impl SharedReservation {
     /// Atomically take `bytes` from the pool, or refuse before any allocation
-    /// if the pool cannot cover it.
-    fn charge(&mut self, bytes: u64) -> Result<()> {
+    /// with `refusal(available, capacity)` if the pool cannot cover it.
+    pub(super) fn take(&mut self, bytes: u64, refusal: fn(u64, u64) -> crate::Error) -> Result<()> {
         let mut available = self.pool.load(Ordering::Acquire);
         loop {
             let Some(remaining) = available.checked_sub(bytes) else {
-                return Err(crate::Error::BeefResourceLimit(format!(
-                    "linking would hold more than the shared link budget's remaining heap bytes \
-                     ({available} of {capacity}) in re-materialized shared-parent stubs and proofs \
-                     (bsv-rs #749). Drop a linked transaction to return its share, raise the pool, \
-                     or link the source you trust unbounded.",
-                    capacity = self.capacity
-                )));
+                return Err(refusal(available, self.capacity));
             };
             match self.pool.compare_exchange_weak(
                 available,
@@ -56,14 +54,40 @@ impl SharedReservation {
             }
         }
     }
+
+    /// Raise this reservation to `want` bytes, taking the delta from the pool,
+    /// or refuse as [`take`](Self::take). A reservation only grows (its peak),
+    /// never shrinks until it is dropped.
+    pub(super) fn reserve_up_to(
+        &mut self,
+        want: u64,
+        refusal: fn(u64, u64) -> crate::Error,
+    ) -> Result<()> {
+        let extra = want.saturating_sub(self.reserved);
+        if extra == 0 {
+            return Ok(());
+        }
+        self.take(extra, refusal)
+    }
+}
+
+/// The shared link pool's refusal: `available` of `capacity` bytes left.
+fn shared_link_limit_error(available: u64, capacity: u64) -> crate::Error {
+    crate::Error::BeefResourceLimit(format!(
+        "linking would hold more than the shared link budget's remaining heap bytes \
+         ({available} of {capacity}) in re-materialized shared-parent stubs and proofs \
+         (bsv-rs #749). Drop a linked transaction to return its share, raise the pool, \
+         or link the source you trust unbounded."
+    ))
 }
 
 impl Drop for SharedReservation {
     fn drop(&mut self) {
-        // Return exactly the bytes this link reserved. Runs on both the error
-        // path (a refused link returns the partial reservation it had taken)
-        // and the success path (when the LinkedTransaction is dropped, freeing
-        // the re-materialized bytes this reservation accounted for).
+        // Return exactly the bytes this claim reserved. Runs on both the error
+        // path (a refused link or parse returns the partial reservation it had
+        // taken) and the success path (when the LinkedTransaction is dropped,
+        // or the parse returns, freeing the bytes this reservation accounted
+        // for).
         self.pool.fetch_add(self.reserved, Ordering::Release);
     }
 }
@@ -181,7 +205,7 @@ impl LinkMeter<'_> {
                 charge_wire(per_link_wire, wire_used, wire)?;
                 charge_heap(per_link_heap, heap_used, heap)?;
                 charge_form(per_link_form, form_used, form)?;
-                reservation.charge(heap)
+                reservation.take(heap, shared_link_limit_error)
             }
         }
     }

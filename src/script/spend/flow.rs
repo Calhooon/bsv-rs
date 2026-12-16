@@ -31,10 +31,7 @@ impl Spend {
             return self.pre_genesis_lock_time(opcode);
         }
         if self.discourage_upgradable_nops {
-            return Err(self.error(&format!(
-                "{} is discouraged by verification flags.",
-                opcode_to_name(opcode).unwrap_or("OP_NOP")
-            )));
+            return Err(self.discouraged_nop(opcode));
         }
         Ok(())
     }
@@ -50,12 +47,18 @@ impl Spend {
         if self.chronicle_opcodes {
             self.op_chronicle_splice(opcode)?;
         } else if self.discourage_upgradable_nops {
-            return Err(self.error(&format!(
-                "{} is discouraged by verification flags.",
-                opcode_to_name(opcode).unwrap_or("OP_NOP")
-            )));
+            return Err(self.discouraged_nop(opcode));
         }
         Ok(())
+    }
+
+    // The refusal of an upgradable NOP the verification flags discourage,
+    // naming the opcode (`OP_NOP` for a byte with no name).
+    fn discouraged_nop(&self, opcode: u8) -> ScriptEvaluationError {
+        self.error(&format!(
+            "{} is discouraged by verification flags.",
+            opcode_to_name(opcode).unwrap_or("OP_NOP")
+        ))
     }
 
     // OP_VER: four raw little-endian version bytes (Spend.ts:982-991).

@@ -3144,7 +3144,6 @@ transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_link_heap_bytes: 
 transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_linked_form_heap_bytes: Option<u64>
 transaction/beef/merge_graph.rs	impl Beef		pub fn merge_transaction(&mut self, tx: Transaction) -> &BeefTx
 transaction/beef/parse_budget.rs			impl Default for BeefParseBudget
-transaction/beef/parse_budget.rs			impl Drop for SharedReservation
 transaction/beef/parse_budget.rs		#[derive(Debug, Clone)]	pub struct BeefParseBudget(ParseBudgetRepr)
 transaction/beef/parse_budget.rs	impl Beef		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/parse_budget.rs	impl MerklePath		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>

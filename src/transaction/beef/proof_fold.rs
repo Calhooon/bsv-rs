@@ -172,15 +172,7 @@ pub(super) fn block_groups(sources: &[Beef]) -> Vec<Vec<MerklePath>> {
             level.sort_by_key(|leaf| leaf.offset);
         }
         match bump.compute_root(None) {
-            Ok(root) => {
-                let at = *by_root
-                    .entry((bump.block_height, root))
-                    .or_insert(groups.len());
-                match groups.get_mut(at) {
-                    Some(group) => group.push(bump),
-                    None => groups.push(vec![bump]),
-                }
-            }
+            Ok(root) => push_grouped(&mut groups, &mut by_root, (bump.block_height, root), bump),
             Err(_) => groups.push(vec![bump]),
         }
     }
@@ -195,15 +187,30 @@ pub(super) fn groups_by_proven_root(proofs: &[(Txid, MerklePath)]) -> Option<Vec
     let mut by_root: SeededHashMap<(u32, MerkleHash), usize> = SeededHashMap::default();
     for (txid, path) in proofs {
         let root = path.compute_root(Some(*txid)).ok()?;
-        let at = *by_root
-            .entry((path.block_height, root))
-            .or_insert(groups.len());
-        match groups.get_mut(at) {
-            Some(group) => group.push(path.clone()),
-            None => groups.push(vec![path.clone()]),
-        }
+        push_grouped(
+            &mut groups,
+            &mut by_root,
+            (path.block_height, root),
+            path.clone(),
+        );
     }
     Some(groups)
+}
+
+/// `path` added to the group of its block height and root `key`, a group
+/// opened at the end when the key is new: the grouping step of
+/// [`block_groups`] and [`groups_by_proven_root`].
+fn push_grouped(
+    groups: &mut Vec<Vec<MerklePath>>,
+    by_root: &mut SeededHashMap<(u32, MerkleHash), usize>,
+    key: (u32, MerkleHash),
+    path: MerklePath,
+) {
+    let at = *by_root.entry(key).or_insert(groups.len());
+    match groups.get_mut(at) {
+        Some(group) => group.push(path),
+        None => groups.push(vec![path]),
+    }
 }
 
 /// The BUMPs `to_beef` built before #1165: each proof combined into the BUMP
