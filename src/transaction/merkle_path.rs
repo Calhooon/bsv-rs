@@ -37,7 +37,7 @@
 //! ```
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::merkle_path_walk::RootWalker;
+use super::merkle_path_walk::{PairMemo, RootWalker};
 use super::Txid;
 use crate::primitives::{from_hex, to_hex, Reader, Writer};
 use crate::primitives::{SeededHashMap, SeededHashSet, SeededState};
@@ -407,6 +407,21 @@ impl MerklePath {
     /// step's two nodes read as a transaction (`Merkle path step decodes as a
     /// transaction`).
     pub fn compute_root(&self, txid: Option<Txid>) -> Result<MerkleHash> {
+        self.compute_root_in(txid, None)
+    }
+
+    /// [`compute_root`](Self::compute_root), its pairs hashed through `pairs`,
+    /// the memo one verification shares across its proofs (#93): the same
+    /// root and the same refusal, a pair an earlier proof hashed looked up.
+    ///
+    /// # Errors
+    ///
+    /// What [`compute_root`](Self::compute_root) refuses.
+    pub(super) fn compute_root_in(
+        &self,
+        txid: Option<Txid>,
+        pairs: Option<&mut PairMemo>,
+    ) -> Result<MerkleHash> {
         // Get the txid to work with
         let txid_given = txid.is_some();
         let txid = match txid {
@@ -430,7 +445,11 @@ impl MerklePath {
         // root) does not prove a given transaction and leaves the check off.
         let check_steps = txid_given;
         let index = self.index_of(txid)?;
-        RootWalker::new(&self.path).root_from(txid, index, check_steps)
+        match pairs {
+            Some(pairs) => RootWalker::with_pairs(&self.path, pairs),
+            None => RootWalker::new(&self.path),
+        }
+        .root_from(txid, index, check_steps)
     }
 
     /// Combines this `MerklePath` with another to create a compound proof.
@@ -602,4 +621,4 @@ use super::{merkle_path_legal, merkle_path_walk};
 
 #[cfg(test)]
 #[path = "merkle_path_linear_tests.rs"]
-mod linear_unit_tests;
+pub(super) mod linear_unit_tests;

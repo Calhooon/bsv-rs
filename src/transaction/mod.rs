@@ -104,6 +104,8 @@ mod merkle_path_batch;
 #[cfg(test)]
 mod merkle_path_batch_tests;
 mod merkle_path_legal;
+#[cfg(test)]
+mod merkle_path_shared_tests;
 mod merkle_path_tsc;
 mod merkle_path_verify;
 mod merkle_path_walk;

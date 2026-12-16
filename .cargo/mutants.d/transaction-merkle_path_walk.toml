@@ -2,11 +2,11 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/transaction/merkle_path_walk.rs:155:27 replaced by true, 155:27 replaced by false and
-  # 155:33 `!=` to `==` (141 until #93's walk built its index list only for a long level;
+  # src/transaction/merkle_path_walk.rs:213:27 replaced by true, 213:27 replaced by false and
+  # 213:33 `!=` to `==` (155 until #93's memo of the pairs one verification hashes; 141 until #93's walk built its index list only for a long level;
   # line 159 until a walk's step moved to `sibling`, `step_pair` and
   # `check_step`, #1321; 142 until #843's typed leaf shortened the walk: the same guard on
-  # `MerkleHash`es), with 85:13 (the `shared` field deleted from `RootWalker::shared`; 70:13 until #93's index
+  # `MerkleHash`es), with 143:13 (the `shared` field deleted from `RootWalker::shared`; 85:13 until #93's memo, 70:13 until #93's index
   # list, 73:13 until #843) (#603,
   # PR #628; merkle_path.rs:652:27, 652:33 and 584:13 until the walker moved, #93 P0; 141 until
   # #817 put the pairing's `?` on a line of its own).
@@ -15,13 +15,13 @@ exclude_re = [
   # transactions/0074.md's root derivation; MerklePath.ts:242-261 at ts-stack@edf6e03;
   # bsv-script-lean BUMP.lean:382-393): each changes only how much hashing a later walk does.
   # Three reads: the cold read (0.92), the adversarial read (equivalent x4, 0.93), the rule read
-  # (equivalent x4, 0.95). 85:13 is declared on the same reads but has no line here:
+  # (equivalent x4, 0.95). 143:13 is declared on the same reads but has no line here:
   # cargo-mutants 27.1.0 pushes a struct-field deletion without its name filter (src/visit.rs:
   # 703-747 against collect_mutant's allows_mutant at :335), so no exclude_re entry removes it.
-  # Since #817's complete run (46886154726) 85:13 (then 70:13) is caught inside the Merkle surface's selection
+  # Since #817's complete run (46886154726) 143:13 (then 70:13, later 85:13) is caught inside the Merkle surface's selection
   # by a count of the pairs hashed, no clock:
   # `the_root_check_of_a_full_level_zero_hashes_pairs_linearly_817` (merkle_path_603_tests.rs).
-  '''^src/transaction/merkle_path_walk\.rs:155:27: replace match guard \*root != working_hash with true in RootWalker<'a>::root_from$''',
-  '''^src/transaction/merkle_path_walk\.rs:155:27: replace match guard \*root != working_hash with false in RootWalker<'a>::root_from$''',
-  '''^src/transaction/merkle_path_walk\.rs:155:33: replace != with == in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:213:27: replace match guard \*root != working_hash with true in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:213:27: replace match guard \*root != working_hash with false in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:213:33: replace != with == in RootWalker<'a>::root_from$''',
 ]
