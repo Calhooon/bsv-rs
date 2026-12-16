@@ -135,18 +135,18 @@ fn the_bench_names_the_groups_sizes_and_samples_the_tool_lists_514() {
 }
 
 /// The `sqr` group of the bench, exactly as it stands: each side's two operands are one seed's
-/// value built twice outside the timing, two buffers, and each timed closure takes `&a` and
-/// `&b`, the shape `OP_DUP OP_MUL` leaves on the stack. An edit that takes one operand twice,
-/// hands one allocation as both, or copies an operand inside the timing changes what the row
-/// measures, and fails here.
+/// value built twice in the row's own closure, outside the timing, two buffers, and each timed
+/// closure takes `&a` and `&b`, the shape `OP_DUP OP_MUL` leaves on the stack. An edit that
+/// takes one operand twice, hands one allocation as both, or copies an operand inside the timing
+/// changes what the row measures, and fails here.
 const SQUARE_GROUP: &str = r#"    let mut group = flat(c, "numbers/sqr");
     for n in SHORT.into_iter().chain(COUNTED) {
-        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
             bench.iter(|| black_box(black_box(&a) * black_box(&b)));
         });
-        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
             bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
         });
     }
@@ -156,12 +156,12 @@ const SQUARE_GROUP: &str = r#"    let mut group = flat(c, "numbers/sqr");
 /// The same group of the bench of the 1 MiB rows, exactly as it stands: the same shape at the
 /// one size.
 const SQUARE_GROUP_MIB: &str = r#"    let mut group = flat(c, "numbers/sqr");
-    let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
         bench.iter(|| black_box(black_box(&a) * black_box(&b)));
     });
-    let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
+        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
         bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
     });
     group.finish();
@@ -189,17 +189,18 @@ fn the_square_row_times_two_buffers_of_one_value_514() {
 }
 
 /// The `add` group of the bench, exactly as it stands: at each short size, each side's
-/// operands are the two seeds' values of that size, built outside the timing, and each timed
-/// closure adds `&a` and `&b`. An edit that times another operation, takes another seed or
-/// size, or copies an operand inside the timing changes what the row measures, and fails here.
+/// operands are the two seeds' values of that size, built in the row's own closure, outside the
+/// timing, and each timed closure adds `&a` and `&b`. An edit that times another operation,
+/// takes another seed or size, or copies an operand inside the timing changes what the row
+/// measures, and fails here.
 const SUM_GROUP: &str = r#"    let mut group = flat(c, "numbers/add");
     for n in SHORT {
-        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
             bench.iter(|| black_box(black_box(&a) + black_box(&b)));
         });
-        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
             bench.iter(|| black_box(black_box(&a).add(black_box(&b))));
         });
     }
@@ -380,4 +381,76 @@ fn an_extra_feature_is_one_side_of_an_ab_and_never_a_record_514() {
     // The cargo line carries it.
     let args = only::bench_args(&["numbers"], &head.settings, &[]);
     assert_eq!(args[3], "wallet,a8-numbers");
+}
+
+/// Every row of the two number benches builds what it measures inside its own closure: in each
+/// group of `numbers` and `numbers_mib`, each call of an operand builder (the names the bench
+/// takes from `support/number_operands.rs`), each `Script::new()` and each `spend(` of a built
+/// script stands inside a `bench_function` closure, and every group holds at least one. A build
+/// moved back above its row runs in every process whichever row the hosted counts run alone,
+/// and fails here.
+#[test]
+fn every_number_row_builds_its_operands_in_its_own_closure_514() {
+    for (file, bench, groups) in [
+        (
+            "numbers.rs",
+            include_str!("../../../benches/numbers.rs"),
+            &["small", "spend_loop", "add", "mul", "sqr", "divrem", "mod"][..],
+        ),
+        (
+            "numbers_mib.rs",
+            include_str!("../../../benches/numbers_mib.rs"),
+            &["mul", "sqr", "divrem"][..],
+        ),
+    ] {
+        let imported = bench
+            .lines()
+            .find_map(|line| line.strip_prefix("use number_operands::{"))
+            .and_then(|rest| rest.strip_suffix("};"))
+            .unwrap_or_else(|| panic!("{file}: no builders named"));
+        let mut builds: Vec<String> = imported
+            .split(", ")
+            .filter(|name| *name != "SEEDS")
+            .map(|name| format!("{name}("))
+            .collect();
+        assert!(!builds.is_empty(), "{file}: no builders named");
+        builds.extend(["Script::new()".to_owned(), "spend(&".to_owned()]);
+        let mut group: Option<&str> = None;
+        let mut row_end: Option<String> = None;
+        let mut inside: Vec<&str> = Vec::new();
+        for (i, line) in bench.lines().enumerate() {
+            let code = line.trim_start();
+            if code.starts_with("//") || code.starts_with("use ") {
+                continue;
+            }
+            if let Some(name) = ["benchmark_group(\"numbers/", "flat(c, \"numbers/"]
+                .iter()
+                .find_map(|open| line.split_once(open))
+                .and_then(|(_, rest)| rest.split('"').next())
+            {
+                group = Some(name);
+                continue;
+            }
+            if row_end.as_deref() == Some(line) {
+                row_end = None;
+                continue;
+            }
+            if line.contains(".bench_function(") {
+                let indent = line.len() - code.len();
+                row_end = Some(format!("{}}});", " ".repeat(indent)));
+                continue;
+            }
+            if builds.iter().any(|build| line.contains(build.as_str())) {
+                assert!(
+                    row_end.is_some(),
+                    "{file}:{}: built outside a row's closure: {code}",
+                    i + 1
+                );
+                inside.push(group.unwrap_or_else(|| panic!("{file}:{}: no group", i + 1)));
+            }
+        }
+        for name in groups {
+            assert!(inside.contains(name), "{file}: group {name} builds nothing");
+        }
+    }
 }
