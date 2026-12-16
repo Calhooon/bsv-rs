@@ -438,3 +438,17 @@ const EXPECTED_1328: &[(&str, &str)] = &[
     ("a_tag_05_key", r#"KvStoreError("Unknown point format")"#),
     ("many_opcodes", r"ScriptResourceLimit"),
 ];
+
+#[test]
+fn an_authenticated_token_prints_its_value_as_a_length_1671() {
+    let token = AuthenticatedToken {
+        protocol_id_text: "kvstore".into(),
+        key: "k".into(),
+        value: "MARKER".into(),
+        controller: "02aa".into(),
+        tags: None,
+    };
+    let out = format!("{token:?}{token:#?}");
+    assert!(!out.contains("MARKER"), "{out}");
+    assert!(out.contains("value: <6 bytes>"), "{out}");
+}

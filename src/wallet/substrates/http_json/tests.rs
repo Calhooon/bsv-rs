@@ -42,14 +42,18 @@ fn retry_after_http_date_or_junk_reads_as_none() {
 #[test]
 fn a_busy_code_without_message_or_description_is_its_own_detail() {
     assert_eq!(
-        wallet_busy_from_response(r#"{"code":"STORE_BUSY"}"#, None),
+        wallet_busy_from_response(r#"{"code":"STORE_BUSY"}"#, None, written()),
         Some(Error::WalletBusy {
             detail: "STORE_BUSY".into(),
             retry_after_ms: None,
         })
     );
     assert_eq!(
-        wallet_busy_from_response(r#"{"code":"STORE_BUSY","message":""}"#, Some("3")),
+        wallet_busy_from_response(
+            r#"{"code":"STORE_BUSY","message":""}"#,
+            Some("3"),
+            written()
+        ),
         Some(Error::WalletBusy {
             detail: "STORE_BUSY".into(),
             retry_after_ms: Some(3000),
@@ -59,18 +63,25 @@ fn a_busy_code_without_message_or_description_is_its_own_detail() {
 
 #[test]
 fn a_body_without_a_busy_code_is_not_busy() {
-    assert_eq!(wallet_busy_from_response("store contended", None), None);
-    assert_eq!(wallet_busy_from_response("", Some("1")), None);
     assert_eq!(
-        wallet_busy_from_response(r#"{"message":"busy"}"#, None),
+        wallet_busy_from_response("store contended", None, written()),
+        None
+    );
+    assert_eq!(wallet_busy_from_response("", Some("1"), written()), None);
+    assert_eq!(
+        wallet_busy_from_response(r#"{"message":"busy"}"#, None, written()),
         None
     );
     assert_eq!(
-        wallet_busy_from_response(r#"{"code":1,"description":"writer held"}"#, None),
+        wallet_busy_from_response(r#"{"code":1,"description":"writer held"}"#, None, written()),
         None
     );
     assert_eq!(
-        wallet_busy_from_response(r#"{"code":"INSUFFICIENT_FUNDS","message":"x"}"#, None),
+        wallet_busy_from_response(
+            r#"{"code":"INSUFFICIENT_FUNDS","message":"x"}"#,
+            None,
+            written()
+        ),
         None
     );
 }
@@ -79,4 +90,13 @@ fn a_body_without_a_busy_code_is_not_busy() {
 fn test_custom_url() {
     let client = HttpWalletJson::new(None, Some("https://wallet.example.com".into())).unwrap();
     assert_eq!(client.base_url(), "https://wallet.example.com");
+}
+
+/// The decision for an answer whose URLs hold no secret part: its words are
+/// written as received.
+fn written() -> crate::util::debug_redact::AnswerText {
+    crate::util::debug_redact::AnswerText::for_answer(
+        "http://localhost:3321/createAction",
+        "http://localhost:3321/createAction",
+    )
 }

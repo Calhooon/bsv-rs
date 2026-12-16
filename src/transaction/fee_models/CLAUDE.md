@@ -9,4 +9,4 @@ Reference: `~/bsv/ts-stack/packages/sdk/src/transaction/fee-models/` (SatoshisPe
 5. `LivePolicy` has no default endpoint: its `Default`s carry an empty URL that `refresh` refuses before any request, and `with_url` and `with_config` refuse a text that is no absolute http(s) URL with a host. Held by `tests/live_policy_url_1066.rs` and `tests/arch_arc_deprecated.rs`.
 6. `refresh` refuses a policy outside the bounds a service can hold, judged on the exact ratio, and keeps the cache. Held by `tests/live_policy_implausible_policy.rs`.
 7. A fault of the way at `refresh` is `Error::TransportFault` through the one classifier. Held by `tests/transport_fault_surveyed_98.rs`.
-8. `LivePolicyConfig`'s `Debug` prints no API key and no user info, query or fragment of its URL. Held by `tests/secret_debug.rs`.
+8. `LivePolicyConfig`'s `Debug` prints no API key and no user info, query or fragment of its URL. Held by `tests/secret_debug.rs`. A failed fetch's error names the URL with its query and fragment `<redacted>`. Held by `tests/secret_error_text.rs` and `tests/arch_secret_debug.rs`.

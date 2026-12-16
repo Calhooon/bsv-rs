@@ -33,7 +33,8 @@ pub(super) fn value(map: &HeaderMap, name: &str) -> Option<String> {
 
 pub(super) fn malformed(url: &str, header: &str, marker: &str, cause: &str) -> Error {
     Error::AuthError(format!(
-        "Failed to parse {header} returned by {url}: {marker}. {cause}"
+        "Failed to parse {header} returned by {}: {marker}. {cause}",
+        crate::util::debug_redact::Url(url)
     ))
 }
 

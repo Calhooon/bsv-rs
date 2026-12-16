@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use super::{sha256d, to_hex, Transaction, Writer, TRAILING_DATA};
 use crate::transaction::{MerklePath, TransactionInput, TransactionOutput, Txid};
+use crate::util::debug_redact::names;
 use crate::Result;
 
 pub(super) use sealed::Fields;
@@ -217,7 +218,8 @@ mod sealed {
 /// assert_eq!((tx.version(), tx.lock_time(), tx.merkle_path.is_none()), (1, 7, true));
 /// assert_eq!(Transaction::from_parts(TransactionParts::default()), Transaction::new());
 /// ```
-#[derive(Debug, Clone)]
+// Debug prints the metadata's names alone (parts_debug.rs, #1671).
+#[derive(Clone)]
 pub struct TransactionParts {
     /// The version number (1 standard; 2 enables BIP 68/112/113).
     pub version: u32,
@@ -250,7 +252,7 @@ impl Default for TransactionParts {
 /// A transaction's six fields lent at once, for a caller that writes one
 /// while it reads another: what [`Transaction::parts_mut`] lends, after it
 /// has cleared the caches.
-#[derive(Debug)]
+// Debug prints the metadata's names alone (parts_debug.rs, #1671).
 pub struct TransactionPartsMut<'a> {
     /// The version number.
     pub version: &'a mut u32,
@@ -710,7 +712,8 @@ mod link_source_869_tests;
 
 /// The derive's output, field for field; each input prints its linked source
 /// as its txid (`TransactionInput`'s `Debug`), so the output is the
-/// transaction, not its history.
+/// transaction, not its history, and the metadata prints its names, each
+/// value `<redacted>` (a caller's content, #1671).
 impl std::fmt::Debug for Transaction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (version, inputs, outputs, lock_time) = self.fields.read();
@@ -720,7 +723,7 @@ impl std::fmt::Debug for Transaction {
             .field("inputs", &inputs)
             .field("outputs", &outputs)
             .field("lock_time", &lock_time)
-            .field("metadata", &self.metadata)
+            .field("metadata", &names(self.metadata.keys()))
             .field("merkle_path", &self.merkle_path)
             .field("cached_hash", cached_hash)
             .field("raw_bytes_cache", raw_bytes_cache)

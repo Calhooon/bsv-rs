@@ -6,10 +6,12 @@
 use crate::auth::VerifiableCertificate;
 use crate::primitives::SeededIndexMap;
 
+use crate::util::debug_redact::{Bytes, OptBytes, OptionUrl, Url};
 /// The wallet's discovery record and its certifier, re-exported (#843; this
 /// module's own `IdentityCertificate` and `CertifierInfo` until then).
 pub use crate::wallet::{IdentityCertificate, IdentityCertifier};
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 // ============================================================================
 // Type Aliases (matching Go SDK)
@@ -283,7 +285,10 @@ impl Default for DisplayableIdentity {
 ///     value
 /// }
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Its `Debug` prints the notes, each tag and the metadata as `<N bytes>`,
+/// never their text: the record is the caller's own, encrypted on chain.
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct Contact {
@@ -328,6 +333,25 @@ pub struct Contact {
 }
 
 crate::util::non_exhaustive::assert_no_drop!(Contact, bsv_rs::identity::Contact);
+
+impl fmt::Debug for Contact {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let metadata = self.metadata.as_ref().map(|m| m.to_string().into_bytes());
+        f.debug_struct("Contact")
+            .field("identity_key", &self.identity_key)
+            .field("name", &Bytes(self.name.as_bytes()))
+            .field("avatar_url", &OptionUrl(&self.avatar_url))
+            .field("added_at", &self.added_at)
+            .field("notes", &OptBytes(&self.notes))
+            .field("tags", &format_args!("<{} items>", self.tags.len()))
+            .field("metadata", &OptBytes(&metadata))
+            .field("badge_icon_url", &Url(&self.badge_icon_url))
+            .field("badge_label", &Bytes(self.badge_label.as_bytes()))
+            .field("badge_click_url", &Url(&self.badge_click_url))
+            .field("abbreviated_key", &self.abbreviated_key)
+            .finish()
+    }
+}
 
 impl Contact {
     /// A contact of `name` and `identity_key`, the two members the
@@ -462,7 +486,8 @@ impl Contact {
 // ============================================================================
 
 /// Query parameters for discovering identities.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityQuery {
     /// Filter by identity key: `02`/`03` and 64 hex digits, a point (#756).
@@ -486,6 +511,22 @@ pub struct IdentityQuery {
     /// Offset for pagination: at most 100000 (#756).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<u32>,
+}
+
+impl std::fmt::Debug for IdentityQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdentityQuery")
+            .field("identity_key", &self.identity_key)
+            .field(
+                "attributes",
+                &crate::util::debug_redact::OptionRedactedMap(&self.attributes),
+            )
+            .field("certificate_type", &self.certificate_type)
+            .field("certifier", &self.certifier)
+            .field("limit", &self.limit)
+            .field("offset", &self.offset)
+            .finish()
+    }
 }
 
 impl IdentityQuery {

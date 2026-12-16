@@ -26,9 +26,21 @@ use crate::error::{Error, Result};
 /// let data = writer.into_bytes();
 /// assert_eq!(data, vec![0x01, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00]);
 /// ```
-#[derive(Debug, Clone, Default)]
+///
+/// Its `Debug` prints the buffer as its length, `<N bytes>`: a codec's
+/// buffer carries whatever its caller writes, a frame's plaintext among it
+/// (#1671).
+#[derive(Clone, Default)]
 pub struct Writer {
     data: Vec<u8>,
+}
+
+impl std::fmt::Debug for Writer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Writer")
+            .field("data", &format_args!("<{} bytes>", self.data.len()))
+            .finish()
+    }
 }
 
 impl Writer {

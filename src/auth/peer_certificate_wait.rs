@@ -17,7 +17,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
         let manager = self.session_manager.read().await;
         let session = manager
             .get_session(nonce)
-            .ok_or_else(|| Error::AuthError(format!("Session not found for nonce: {nonce}")))?;
+            .ok_or_else(|| crate::auth::session_manager::session_not_found(nonce))?;
         if !session.certificates_required || session.certificates_validated {
             return Ok(());
         }

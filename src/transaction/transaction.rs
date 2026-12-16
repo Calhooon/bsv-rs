@@ -18,6 +18,7 @@ mod beef_doors;
 mod builder;
 mod ef_reader;
 mod fields;
+mod parts_debug;
 mod reader;
 mod sign_fee;
 mod writer;

@@ -1,7 +1,12 @@
-//! Node 22's JSON.parse diagnostics, used only after serde refuses a body
-//! or header. This scanner diagnoses syntax, never constructs a value or
-//! changes the transport's verdict. Valid JSON with a Rust type mismatch
-//! retains serde's diagnostic (a stated parity difference, #410).
+//! The words for a body or a header that is no JSON, used only after the
+//! typed read refuses it. This scanner diagnoses syntax, never constructs a
+//! value or changes the transport's verdict. Valid JSON with a Rust type
+//! mismatch retains the typed read's diagnostic (#410).
+//!
+//! No sentence carries a sample of the text (#1671): a character that
+//! cannot be read is named alone, with its position in UTF-16 units and the
+//! text's length in characters, and a text that is one of four fixed words
+//! (`undefined`, `NaN`, `Infinity`, `[object Object]`) is named by that word.
 
 #[derive(Clone, Copy)]
 enum State {
@@ -279,7 +284,8 @@ impl Scanner<'_> {
         ) {
             return format!("\"{}\" is not valid JSON", self.text);
         }
-        let length = self.text.encode_utf16().count();
+        // The one character it could not read, where it stands and how long
+        // the text is: never a sample of the text about it (#1671).
         let position = self
             .text
             .get(..self.at)
@@ -287,19 +293,10 @@ impl Scanner<'_> {
             .encode_utf16()
             .count();
         let token = self.utf16_slice(position, 1);
-        let (start, end) = if length <= 20 {
-            (0, length)
-        } else {
-            (position.saturating_sub(10), length.min(position + 10))
-        };
-        let sample = self.utf16_slice(start, end - start);
-        let before = if length > 20 && position >= 10 {
-            "..."
-        } else {
-            ""
-        };
-        let after = if end < length { "..." } else { "" };
-        format!("Unexpected token '{token}', {before}\"{sample}\"{after} is not valid JSON")
+        let length = self.text.chars().count();
+        format!(
+            "Unexpected token '{token}' at position {position}, a text of {length} characters is not valid JSON"
+        )
     }
 
     fn utf16_slice(&self, start: usize, length: usize) -> String {

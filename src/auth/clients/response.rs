@@ -5,6 +5,7 @@ use crate::primitives::SeededIndexMap;
 use crate::{Error, Result};
 
 pub(super) const OVERHEAD: usize = 512 * 1024;
+use crate::auth::transports::http::WRITTEN_HEADER_NAME_BYTES;
 pub(super) const MAX_SAFE_INTEGER: u64 = crate::auth::compact_size::MAX_SAFE_INTEGER;
 
 /// An owned, buffered equivalent of the reference's Fetch `Response`.
@@ -144,14 +145,13 @@ fn read_headers(
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
         {
-            return Err(words(&format!(
-                "Headers.set: \"{key}\" is an invalid header name."
-            )));
+            return Err(words(&invalid_header_name(&key)));
         }
         let value = value.trim_matches([' ', '\t', '\r', '\n']);
         if value.contains(['\0', '\r', '\n']) {
             return Err(words(&format!(
-                "Headers.set: \"{value}\" is an invalid header value."
+                "Headers.set: a header value of {} characters is an invalid header value.",
+                value.chars().count()
             )));
         }
         headers.insert(key.to_ascii_lowercase(), value.to_owned());
@@ -159,6 +159,19 @@ fn read_headers(
     headers.insert("x-bsv-auth-identity-key".into(), sender.into());
     headers.sort_keys();
     Ok(headers)
+}
+
+/// A refused header name's sentence (#1671): the name is written, a name
+/// used as an index, while it is at most [`WRITTEN_HEADER_NAME_BYTES`] long;
+/// a longer one, which comes from the answer, is written as its length.
+fn invalid_header_name(name: &str) -> String {
+    if name.len() > WRITTEN_HEADER_NAME_BYTES {
+        return format!(
+            "Headers.set: a header name of {} characters is an invalid header name.",
+            name.chars().count()
+        );
+    }
+    format!("Headers.set: \"{name}\" is an invalid header name.")
 }
 
 pub(super) fn matches_request(payload: &[u8], request_id: &[u8; 32], limit: usize) -> Result<bool> {

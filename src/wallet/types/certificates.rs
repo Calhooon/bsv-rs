@@ -37,7 +37,8 @@ pub enum KeyringRevealer {
 // =============================================================================
 
 /// A wallet certificate with all fields.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WalletCertificate {
     /// Certificate type (base64 encoded); `type` in JSON, as BRC-100 names it (#105).
@@ -55,6 +56,23 @@ pub struct WalletCertificate {
     pub signature: String,
     /// Certificate fields.
     pub fields: crate::primitives::SeededIndexMap<String, String>,
+}
+
+impl std::fmt::Debug for WalletCertificate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WalletCertificate")
+            .field("certificate_type", &self.certificate_type)
+            .field("subject", &self.subject)
+            .field("serial_number", &self.serial_number)
+            .field("certifier", &self.certifier)
+            .field("revocation_outpoint", &self.revocation_outpoint)
+            .field("signature", &self.signature)
+            .field(
+                "fields",
+                &crate::util::debug_redact::RedactedMap(&self.fields),
+            )
+            .finish()
+    }
 }
 
 /// Arguments for acquiring a certificate.
@@ -119,7 +137,8 @@ pub struct ListCertificatesArgs {
 }
 
 /// Certificate with optional keyring (returned from listCertificates).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CertificateResult {
     /// The certificate; its fields flat on the entry in JSON (#105).
@@ -131,6 +150,19 @@ pub struct CertificateResult {
     /// Optional verifier (for prove operations).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verifier: Option<String>,
+}
+
+impl std::fmt::Debug for CertificateResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CertificateResult")
+            .field("certificate", &self.certificate)
+            .field(
+                "keyring",
+                &crate::util::debug_redact::OptionRedactedMap(&self.keyring),
+            )
+            .field("verifier", &self.verifier)
+            .finish()
+    }
 }
 
 /// Result of listing certificates.
@@ -162,7 +194,8 @@ pub struct ProveCertificateArgs {
 }
 
 /// Result of proving a certificate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProveCertificateResult {
     /// Keyring for the verifier to decrypt revealed fields.
@@ -173,6 +206,19 @@ pub struct ProveCertificateResult {
     /// The verifier's public key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verifier: Option<String>,
+}
+
+impl std::fmt::Debug for ProveCertificateResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProveCertificateResult")
+            .field(
+                "keyring_for_verifier",
+                &crate::util::debug_redact::RedactedMap(&self.keyring_for_verifier),
+            )
+            .field("certificate", &self.certificate)
+            .field("verifier", &self.verifier)
+            .finish()
+    }
 }
 
 /// Arguments for relinquishing a certificate.
@@ -231,13 +277,16 @@ pub struct IdentityCertificate {
 }
 
 // Hand-written so the decrypted field values print their names and never their
-// plaintext.
+// plaintext, and the keyring its names and never a key that decrypts a field.
 impl std::fmt::Debug for IdentityCertificate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("IdentityCertificate")
             .field("certificate", &self.certificate)
             .field("certifier_info", &self.certifier_info)
-            .field("publicly_revealed_keyring", &self.publicly_revealed_keyring)
+            .field(
+                "publicly_revealed_keyring",
+                &crate::util::debug_redact::RedactedMap(&self.publicly_revealed_keyring),
+            )
             .field(
                 "decrypted_fields",
                 &crate::util::debug_redact::RedactedMap(&self.decrypted_fields),
@@ -264,7 +313,8 @@ pub struct DiscoverByIdentityKeyArgs {
 }
 
 /// Arguments for discovering certificates by attributes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoverByAttributesArgs {
     /// Attributes to search for.
@@ -278,6 +328,20 @@ pub struct DiscoverByAttributesArgs {
     /// Whether to seek user permission if required.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seek_permission: Option<bool>,
+}
+
+impl std::fmt::Debug for DiscoverByAttributesArgs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DiscoverByAttributesArgs")
+            .field(
+                "attributes",
+                &crate::util::debug_redact::RedactedMap(&self.attributes),
+            )
+            .field("limit", &self.limit)
+            .field("offset", &self.offset)
+            .field("seek_permission", &self.seek_permission)
+            .finish()
+    }
 }
 
 /// Result of discovering certificates.

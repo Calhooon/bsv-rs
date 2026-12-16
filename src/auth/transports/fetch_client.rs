@@ -134,7 +134,8 @@ async fn read_body(
         .await
         .map_err(|e| match e {
             None => Error::AuthError(format!(
-                "Unauthenticated response from {url} exceeds {maximum} bytes"
+                "Unauthenticated response from {} exceeds {maximum} bytes",
+                crate::util::debug_redact::Url(url)
             )),
             Some(e) => fetch_failed(&e),
         })

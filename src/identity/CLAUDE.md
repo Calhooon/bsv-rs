@@ -36,5 +36,11 @@
     `BeefResourceLimit` comes back as it came; held by `tests/contacts_decline_kept_1390.rs`.
 11. A token input is signed through the shared `wallet::pushdrop::sign`, the reference's
     request shape; held by `tests/identity_spend_witness.rs`.
+12. `Contact`'s and the crate-private `ContactRecord`'s `Debug` print the name, the notes and the
+    metadata as `<N bytes>` and the tags as `<N items>`, never their text (the contacts manager
+    encrypts the record before it stores it), and `IdentityQuery`'s `attributes` print each name
+    beside `<redacted>`; held by `tests/secret_debug.rs`, `tests/secret_debug_content_1671.rs`
+    (`a_contact_prints_its_name_as_a_length_and_its_tags_as_a_count_1671`) and
+    `src/identity/contacts_record.rs` (`a_contact_record_prints_its_name_and_metadata_as_lengths_1671`).
 
 Reference: `~/bsv/ts-stack` at the pin, its sdk's `IdentityClient.ts` and `ContactsManager.ts`.

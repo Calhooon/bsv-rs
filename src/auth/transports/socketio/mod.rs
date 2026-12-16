@@ -79,6 +79,7 @@
 
 mod app_event;
 pub mod codec;
+mod packet_debug;
 mod packet_rules;
 
 pub use app_event::{AppEvent, AppEventReceiver};

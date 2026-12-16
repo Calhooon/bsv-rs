@@ -462,10 +462,7 @@ mod tests {
         let result = encoding_refusal(|cert| {
             cert.fields.insert(name.clone(), "AQID".to_string());
         });
-        assert_eq!(
-            result,
-            refused(&format!("Field name '{name}' exceeds 50 bytes"))
-        );
+        assert_eq!(result, refused("Field name of 51 bytes exceeds 50 bytes"));
     }
 
     #[test]
@@ -527,7 +524,7 @@ mod tests {
         assert_eq!(
             result,
             refused(
-                "Certifier '02abcdef' is not a 33-byte compressed public key (expected 66 hex chars, got 8)"
+                "Certifier of 8 characters is not a 33-byte compressed public key (expected 66 hex chars, got 8)"
             )
         );
     }
@@ -540,7 +537,7 @@ mod tests {
             validate_requested_certificate_set(&set_of(&[&certifier], &[(&ty, &["name"])]));
         assert_eq!(
             result,
-            refused(&format!("Certifier '{certifier}' is not valid hex"))
+            refused("Certifier of 66 characters is not valid hex")
         );
     }
 
@@ -552,9 +549,7 @@ mod tests {
             validate_requested_certificate_set(&set_of(&[&certifier], &[(&ty, &["name"])]));
         assert_eq!(
             result,
-            refused(&format!(
-                "Certifier '{certifier}' is not a valid public key"
-            ))
+            refused("Certifier of 66 characters is not a valid public key")
         );
     }
 
@@ -570,7 +565,7 @@ mod tests {
             validate_requested_certificate_set(&set_of(&[], &[("not base64!", &["name"])]));
         assert_eq!(
             result,
-            refused("Certificate type 'not base64!' is not valid base64")
+            refused("Certificate type of 11 characters is not valid base64")
         );
     }
 
@@ -580,9 +575,7 @@ mod tests {
         let result = validate_requested_certificate_set(&set_of(&[], &[(&ty, &["name"])]));
         assert_eq!(
             result,
-            refused(&format!(
-                "Certificate type '{ty}' decodes to 16 bytes, expected 32"
-            ))
+            refused("Certificate type of 24 characters decodes to 16 bytes, expected 32")
         );
     }
 
@@ -604,7 +597,7 @@ mod tests {
         assert_eq!(
             result,
             refused(&format!(
-                "Field name '{name}' in type '{ty}' exceeds 50 bytes"
+                "Field name of 51 bytes in type '{ty}' exceeds 50 bytes"
             ))
         );
     }

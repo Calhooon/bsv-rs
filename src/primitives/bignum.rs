@@ -110,9 +110,10 @@ impl BigNumber {
     ///
     /// # Errors
     ///
-    /// `Error::InvalidHex` (`Invalid hex string: ...`) when the text that
-    /// remains, after the trim and an optional leading `-`, cannot be read as a
-    /// number. An empty text, or one with nothing left, is zero, not an error.
+    /// `Error::InvalidHex` (`Invalid hex string of N characters`) when the
+    /// text that remains, after the trim and an optional leading `-`, cannot be
+    /// read as a number; the text itself is not written, as it may be a secret
+    /// scalar. An empty text, or one with nothing left, is zero, not an error.
     ///
     /// # Examples
     ///
@@ -148,8 +149,12 @@ impl BigNumber {
         }
 
         // Parse as unsigned hex
-        let mut bigint = engine::parse_hex_unsigned(s)
-            .ok_or_else(|| Error::InvalidHex(format!("Invalid hex string: {s}")))?;
+        let mut bigint = engine::parse_hex_unsigned(s).ok_or_else(|| {
+            Error::InvalidHex(format!(
+                "Invalid hex string of {} characters",
+                s.chars().count()
+            ))
+        })?;
 
         if is_negative {
             bigint = engine::neg_owned(bigint);

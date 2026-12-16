@@ -486,7 +486,7 @@ impl ExtendedKey {
     /// # Errors
     ///
     /// `Error::InvalidDerivationPath` for a component that is not a `u32` index
-    /// (`Invalid index: ...`) and for a hardened index at or above 2^31 (`Index
+    /// (`Invalid index: an index text of N characters`) and for a hardened index at or above 2^31 (`Index
     /// overflow`); and each step's refusal of [`derive_child`](Self::derive_child),
     /// `Error::HardenedFromPublic` among them for a hardened step from a public key.
     ///
@@ -534,9 +534,10 @@ impl ExtendedKey {
                 (component, false)
             };
 
+            let refused = |n| format!("Invalid index: an index text of {n} characters");
             let index: u32 = index_str
                 .parse()
-                .map_err(|_| Error::InvalidDerivationPath(format!("Invalid index: {index_str}")))?;
+                .map_err(|_| Error::InvalidDerivationPath(refused(index_str.chars().count())))?;
 
             let child_index = if hardened {
                 index

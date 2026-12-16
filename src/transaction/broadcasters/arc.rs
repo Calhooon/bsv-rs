@@ -117,6 +117,7 @@ mod verdict {
     use crate::transaction::{
         BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Txid,
     };
+    use crate::util::debug_redact::AnswerText;
 
     /// The `txStatus` words the reference maps to a failure even on an HTTP 2xx
     /// (`ts-stack@edf6e03 packages/sdk/src/transaction/broadcasters/ARC.ts:16-22`).
@@ -149,6 +150,15 @@ mod verdict {
         "CONFIRMED",
         "IMMUTABLE",
     ];
+
+    /// Whether `word` is, byte for byte, one of the status words of this
+    /// crate's two ARC tables ([`ARC_FAILURE_STATUSES`],
+    /// [`ARC_ACCEPTED_STATUSES`]): the words a failure's `code` and `more`'s
+    /// `txStatus` may be written as where an answer's text is withheld
+    /// (`answer_redacted`, #1671).
+    fn arc_status_known(word: &str) -> bool {
+        ARC_FAILURE_STATUSES.contains(&word) || ARC_ACCEPTED_STATUSES.contains(&word)
+    }
 
     /// The reference's bounds on the body's words (`ARC.ts:24-26`; the status
     /// word's, with `bounded_text`, shared with Teranode's reading, #1065).
@@ -211,7 +221,13 @@ mod verdict {
 
     /// The verdict on an HTTP 2xx answer from ARC: the body's `txStatus` decides,
     /// never the HTTP code (`ts-stack@edf6e03 ARC.ts:110-180`; the module docs).
-    pub(crate) fn arc_success_verdict(body: ArcTxResponse, expected_txid: Txid) -> BroadcastResult {
+    /// A failure-set answer's words are written as `shown` decides
+    /// (`answer_redacted`); no verdict reads `shown`.
+    pub(crate) fn arc_success_verdict(
+        body: ArcTxResponse,
+        expected_txid: Txid,
+        shown: AnswerText,
+    ) -> BroadcastResult {
         let invalid =
             |description: &str| failure("ERR_INVALID_RESPONSE", expected_txid, description);
 
@@ -242,26 +258,28 @@ mod verdict {
         };
 
         arc_status_verdict(
-            &invalid,
             tx_status,
             extra_info,
             competing_txs,
             body.txid.as_deref(),
             body.status.as_ref(),
             expected_txid,
+            shown,
         )
     }
 
     /// The verdict on a 2xx answer once its status metadata is read: the
     /// failure set and the ORPHAN rule, then an unknown word, then the success.
+    /// A failure-set answer's words are written as `shown` decides
+    /// (`arc_failure`).
     fn arc_status_verdict(
-        invalid: &dyn Fn(&str) -> BroadcastFailure,
         tx_status: String,
         extra_info: Option<String>,
         competing_txs: Option<Vec<String>>,
         txid: Option<&str>,
         status: Option<&Value>,
         expected_txid: Txid,
+        shown: AnswerText,
     ) -> BroadcastResult {
         // ARC.ts:133-155: the failure set and the ORPHAN rule, even on a 2xx.
         let (upper_status, is_orphan) = arc_status_word(&tx_status, extra_info.as_deref());
@@ -273,23 +291,22 @@ mod verdict {
                     "ARC returned a failure for another transaction.",
                 ));
             }
-            let (description, more) = arc_failure_text(&tx_status, extra_info, competing_txs);
-            return Err(BroadcastFailure {
-                status: BroadcastStatus::Error,
-                code: tx_status,
-                txid: Some(expected_txid),
-                description,
-                more: if more.is_empty() {
-                    None
-                } else {
-                    Some(Value::Object(more))
-                },
-            });
+            return Err(arc_failure(
+                tx_status,
+                extra_info,
+                competing_txs,
+                expected_txid,
+                shown,
+            ));
         }
 
         // ARC.ts:157-159: a word the reference does not accept is not a success.
         if !ARC_ACCEPTED_STATUSES.contains(&upper_status.as_str()) {
-            return Err(invalid("ARC returned an unknown transaction status."));
+            return Err(failure(
+                "ERR_INVALID_RESPONSE",
+                expected_txid,
+                "ARC returned an unknown transaction status.",
+            ));
         }
 
         // A success answers the submitted transaction's id (`acknowledged`).
@@ -325,6 +342,28 @@ mod verdict {
         let is_orphan = upper_status.contains("ORPHAN")
             || extra_info.is_some_and(|info| info.to_uppercase().contains("ORPHAN"));
         (upper_status, is_orphan)
+    }
+
+    /// A failure-set answer's failure: its status word the `code`, what is
+    /// written of its words decided by `shown` (`answer_redacted`), the
+    /// status word written there only where it is one of
+    /// [`arc_status_known`]'s.
+    fn arc_failure(
+        tx_status: String,
+        extra_info: Option<String>,
+        competing_txs: Option<Vec<String>>,
+        expected_txid: Txid,
+        shown: AnswerText,
+    ) -> BroadcastFailure {
+        let (description, more) = arc_failure_text(&tx_status, extra_info, competing_txs);
+        let failure = BroadcastFailure {
+            status: BroadcastStatus::Error,
+            code: tx_status,
+            txid: Some(expected_txid),
+            description,
+            more: (!more.is_empty()).then_some(Value::Object(more)),
+        };
+        crate::transaction::broadcasters::answer_redacted(failure, shown, Some(arc_status_known))
     }
 
     /// A failure-set answer's description and its `more` members.
@@ -530,6 +569,22 @@ impl ArcBroadcaster {
 impl Broadcaster for ArcBroadcaster {
     #[cfg(feature = "http")]
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
+        let url = format!("{}/v1/tx", self.config.url);
+        self.submit_to(&url, tx).await
+    }
+
+    #[cfg(not(feature = "http"))]
+    async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
+        Err(super::http_not_enabled(tx))
+    }
+}
+
+#[cfg(feature = "http")]
+impl ArcBroadcaster {
+    /// The broadcast of `tx` to `url`, its failure as the service worded it,
+    /// those words written as the answer's decision says
+    /// (`answer_redacted`).
+    async fn submit_to(&self, url: &str, tx: &Transaction) -> BroadcastResult {
         use serde::Serialize;
 
         #[derive(Serialize)]
@@ -538,24 +593,24 @@ impl Broadcaster for ArcBroadcaster {
             raw_tx: String,
         }
 
-        let url = format!("{}/v1/tx", self.config.url);
         let raw_tx = tx.to_hex();
         let txid = tx.txid();
 
         let request = self
             .http
-            .post(&url)
+            .post(url)
             .header("Content-Type", "application/json")
             .json(&ArcRequest { raw_tx });
         let request = request::with_bearer(request, self.config.api_key.as_deref());
 
-        let (status_code, bytes) = self
+        let (status_code, bytes, shown) = self
             .http
             .submit(
                 request,
                 self.config.timeout_ms,
                 txid,
                 "Failed to parse response",
+                url,
             )
             .await?;
         let parsed = json::from_slice::<verdict::ArcTxResponse>(&bytes);
@@ -563,20 +618,15 @@ impl Broadcaster for ArcBroadcaster {
             let body = parsed.map_err(|e| {
                 fault::broadcast_parse_error(txid, "Failed to parse response", &e.to_string())
             })?;
-            verdict::arc_success_verdict(body, txid)
+            verdict::arc_success_verdict(body, txid, shown)
         } else {
             // The HTTP status is the code whatever the body holds (the module docs).
-            Err(verdict::arc_failure_response(
-                status_code.as_u16(),
-                parsed,
-                txid,
+            Err(super::answer_redacted(
+                verdict::arc_failure_response(status_code.as_u16(), parsed, txid),
+                shown,
+                None,
             ))
         }
-    }
-
-    #[cfg(not(feature = "http"))]
-    async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
-        Err(super::http_not_enabled(tx))
     }
 }
 

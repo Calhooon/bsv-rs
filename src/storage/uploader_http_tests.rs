@@ -435,6 +435,140 @@ async fn test_uploader_publish_file_empty_content() {
     assert_eq!(upload_result.uhrp_url, expected_url);
 }
 
+/// A presigned target the upload cannot reach: the error names it as scheme,
+/// host, port and path, its query (the provider's signature) `<redacted>`.
+#[tokio::test]
+async fn a_failed_upload_names_its_presigned_url_redacted_1671() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/upload"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "status": "success",
+            "uploadURL": "http://127.0.0.1:1/put?X-Amz-Signature=SECRET#SECRET",
+            "requiredHeaders": {},
+            "amount": 100
+        })))
+        .mount(&mock_server)
+        .await;
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
+    let uploader = StorageUploader::holding(config);
+    let file = UploadableFile::new(b"Hello".to_vec(), "text/plain");
+    let error = uploader.publish_file(&file, None).await.unwrap_err();
+    let (display, debug) = (error.to_string(), format!("{error:?}"));
+    assert!(!display.contains("SECRET"), "{display}");
+    assert!(!debug.contains("SECRET"), "{debug}");
+    assert!(
+        display.contains("File upload failed: ")
+            && display.contains("for url (http://127.0.0.1:1/put?<redacted>#<redacted>)"),
+        "{display}"
+    );
+}
+
+/// The error of an upload whose presigned target, `put` under the mock's
+/// origin, refuses the `PUT` with 403 and `words`.
+async fn refused_upload(put: &str, words: &str) -> crate::Error {
+    let mock_server = MockServer::start().await;
+    let put = format!("{}{put}", mock_server.uri());
+    Mock::given(method("POST"))
+        .and(path("/upload"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "status": "success",
+            "uploadURL": put,
+            "requiredHeaders": {},
+            "amount": 100
+        })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/bucket/put"))
+        .respond_with(ResponseTemplate::new(403).set_body_string(words))
+        .mount(&mock_server)
+        .await;
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
+    let uploader = StorageUploader::holding(config);
+    let file = UploadableFile::new(b"Hello".to_vec(), "text/plain");
+    uploader.publish_file(&file, None).await.unwrap_err()
+}
+
+/// A presigned target whose URL holds a query of eight bytes or more
+/// refuses the `PUT` in words that repeat the value raw, percent-decoded,
+/// in the other letter case of its escapes, with an HTML entity, with a
+/// JSON escape and percent-encoded twice: the error holds no run of four
+/// bytes of the value and holds the fixed words with the body's length
+/// (#1671).
+#[tokio::test]
+async fn a_refused_upload_to_a_url_with_a_secret_part_is_withheld_1671() {
+    let held = "QZXJ%2FVWQ%20KZJX%2BQV%3D";
+    let decoded = "QZXJ/VWQ KZJX+QV=";
+    let words = format!(
+        "SignatureDoesNotMatch for /bucket/put?a=1&X-Amz-Signature={held}; raw {held}; \
+         decoded {decoded}; case QZXJ%2fVWQ%20KZJX%2bQV%3d; \
+         entity QZXJ&#47;VWQ KZJX&#43;QV&#61;; json QZXJ\\u002fVWQ KZJX\\u002bQV\\u003d; \
+         twice QZXJ%252FVWQ%2520KZJX%252BQV%253D"
+    );
+    let error = refused_upload(&format!("/bucket/put?a=1&X-Amz-Signature={held}"), &words).await;
+    let (display, debug) = (error.to_string(), format!("{error:?}"));
+    for out in [&display, &debug] {
+        for value in [held, decoded] {
+            let chars: Vec<char> = value.chars().collect();
+            for run in chars.windows(4) {
+                let run: String = run.iter().collect();
+                assert!(!out.contains(&run), "{run} in {out}");
+            }
+        }
+    }
+    assert!(
+        display.contains(&format!(
+            "File upload failed: HTTP 403 Forbidden - an answer text of {} bytes is withheld: \
+             the request URL holds a secret part",
+            words.len()
+        )),
+        "{display}"
+    );
+}
+
+/// A presigned target whose URL holds a query under eight bytes refuses the
+/// `PUT`: the error holds the answer's words as received (#1671).
+#[tokio::test]
+async fn a_refused_upload_to_a_url_with_short_values_is_written_1671() {
+    let words = "SignatureDoesNotMatch for /bucket/put?s=SVN77; the rest stands";
+    let error = refused_upload("/bucket/put?s=SVN77", words).await;
+    assert!(
+        error
+            .to_string()
+            .contains(&format!("File upload failed: HTTP 403 Forbidden - {words}")),
+        "{error}"
+    );
+}
+
+/// A storage service's answer that came from another URL than the one
+/// given, which holds no secret part, writes the fixed words that say so,
+/// with the words' length (#1671).
+#[test]
+fn a_storage_answer_from_another_url_than_the_one_given_is_withheld_1671() {
+    let answer = crate::util::idle_gap::Answer {
+        status: reqwest::StatusCode::BAD_REQUEST,
+        url: reqwest::Url::parse("https://b.invalid/find").unwrap(),
+        retry_after: None,
+        body: Ok(Vec::new()),
+    };
+    let error = super::send::answered_error(
+        "Find",
+        Some("ERR_NOT_FOUND".to_owned()),
+        Some("not at this host".to_owned()),
+        answer.shown("https://a.invalid/find"),
+    );
+    let words = "ERR_NOT_FOUND - not at this host";
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "overlay error: Find returned an error: an answer text of {} bytes is withheld: the \
+             answer came from another URL than the one given",
+            words.len()
+        )
+    );
+}
+
 /// A `findFile` answer whose members stand in an array is no answer (#1670):
 /// refused as a body that is not the answer's JSON, where the object form
 /// reads.
@@ -463,4 +597,54 @@ async fn a_find_file_answer_is_read_from_its_named_members_alone_1670() {
             other => panic!("{body}: {other:?}"),
         }
     }
+}
+
+/// A `findFile` error answer to a lookup key, its words as the error writes
+/// them.
+async fn find_file_refusal(key: &str, words: &str) -> String {
+    let mock_server = MockServer::start().await;
+    let body =
+        serde_json::json!({"status": "error", "code": "ERR_NOT_FOUND", "description": words});
+    Mock::given(method("GET"))
+        .and(path("/find"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&mock_server)
+        .await;
+    let uploader = StorageUploader::holding(
+        StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true),
+    );
+    match uploader.find_file(key).await {
+        Err(error) => format!("{error} {error:?}"),
+        Ok(found) => panic!("{key}: {found:?}"),
+    }
+}
+
+/// `findFile` decides from the URL it sends: a lookup key that is not a
+/// UHRP URL this crate's reader accepts makes a query like any other, so
+/// a long one withholds the answer's words; a UHRP URL the reader accepts
+/// is no secret part, and the words are written as before (#1671).
+#[tokio::test]
+async fn a_find_file_key_that_is_no_uhrp_url_is_decided_as_a_secret_part_1671() {
+    let key = "token-SECRET1234";
+    assert!(!is_valid_url(key));
+    let words = format!("no file named {key}");
+    let out = find_file_refusal(key, &words).await;
+    assert!(!out.contains("SECRET1234"), "{out}");
+    assert!(
+        out.contains(&format!(
+            "an answer text of {} bytes is withheld",
+            format!("ERR_NOT_FOUND - {words}").len()
+        )),
+        "{out}"
+    );
+    let uhrp = get_url_for_file(b"a stored file").unwrap();
+    assert!(is_valid_url(&uhrp));
+    let words = format!("no file named {uhrp}");
+    let out = find_file_refusal(&uhrp, &words).await;
+    assert!(
+        out.contains(&format!(
+            "findFile returned an error: ERR_NOT_FOUND - {words}"
+        )),
+        "{out}"
+    );
 }

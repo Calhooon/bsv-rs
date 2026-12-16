@@ -310,31 +310,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             ),
             None => self.config.network.broadcast_url(),
         };
-        let raw_tx = tx.to_hex();
-        let txid = tx.txid();
-
-        let mut request = self
-            .http
-            .post(&url)
-            .header("Content-Type", "application/json")
-            .body(raw_tx.clone());
-
-        if let Some(ref api_key) = self.config.api_key {
-            request = request.header("Authorization", api_key);
-        }
-
-        let (status_code, bytes) = self
-            .http
-            .submit(
-                request,
-                self.config.timeout_ms,
-                txid,
-                "Failed to read response",
-            )
-            .await?;
-        let body = String::from_utf8_lossy(&bytes).into_owned();
-
-        whatsonchain_verdict(body, status_code, txid)
+        self.submit_to(&url, tx).await
     }
 
     #[cfg(not(feature = "http"))]
@@ -343,13 +319,50 @@ impl Broadcaster for WhatsOnChainBroadcaster {
     }
 }
 
+#[cfg(feature = "http")]
+impl WhatsOnChainBroadcaster {
+    /// The broadcast of `tx` to `url`, its failure as the service worded it;
+    /// `broadcast` redacts the request's own URL in those words.
+    async fn submit_to(&self, url: &str, tx: &Transaction) -> BroadcastResult {
+        let raw_tx = tx.to_hex();
+        let txid = tx.txid();
+
+        let mut request = self
+            .http
+            .post(url)
+            .header("Content-Type", "application/json")
+            .body(raw_tx.clone());
+
+        if let Some(ref api_key) = self.config.api_key {
+            request = request.header("Authorization", api_key);
+        }
+
+        let (status_code, bytes, shown) = self
+            .http
+            .submit(
+                request,
+                self.config.timeout_ms,
+                txid,
+                "Failed to read response",
+                url,
+            )
+            .await?;
+        let body = String::from_utf8_lossy(&bytes).into_owned();
+
+        whatsonchain_verdict(&body, status_code, txid, shown)
+    }
+}
+
 /// The verdict on a WhatsOnChain answer once its body is read: a 2xx names the
-/// accepted txid, which must be the submitted one; any other status is a failure.
+/// accepted txid, which must be the submitted one; any other status is a
+/// failure, its body written as `shown` decides
+/// (`debug_redact::AnswerText`).
 #[cfg(feature = "http")]
 fn whatsonchain_verdict(
-    body: String,
+    body: &str,
     status_code: reqwest::StatusCode,
     txid: crate::transaction::Txid,
+    shown: crate::util::debug_redact::AnswerText,
 ) -> BroadcastResult {
     if status_code.is_success() {
         // WhatsOnChain names the txid it accepted; a success answers the
@@ -373,7 +386,7 @@ fn whatsonchain_verdict(
             status: BroadcastStatus::Error,
             code: status_code.as_u16().to_string(),
             txid: Some(txid),
-            description: body,
+            description: shown.of(body).into_owned(),
             more: None,
         })
     }

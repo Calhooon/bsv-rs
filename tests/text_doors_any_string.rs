@@ -62,18 +62,20 @@ fn a_bip276_string_answered_before_is_answered_the_same() {
     assert_eq!(
         decode_bip276(&format!("{PREFIX}0101\u{e9}\u{e9}12345678")),
         Err(Error::Bip276Error(
-            "invalid script hex: '\u{e9}\u{e9}'".to_string()
+            "invalid script hex: a text of 2 characters".to_string()
         ))
     );
     assert_eq!(
         decode_bip276(&format!("{PREFIX}\u{e9}0112345678")),
         Err(Error::Bip276Error(
-            "invalid network hex: '\u{e9}'".to_string()
+            "invalid network hex: a text of 1 characters".to_string()
         ))
     );
     assert_eq!(
         decode_bip276(&format!("{PREFIX}zzzzzzzzzzzz")),
-        Err(Error::Bip276Error("invalid network hex: 'zz'".to_string()))
+        Err(Error::Bip276Error(
+            "invalid network hex: a text of 2 characters".to_string()
+        ))
     );
     assert_eq!(
         decode_bip276("bitcoin-script:01"),
@@ -212,7 +214,9 @@ fn honest_text(rng: &mut Rng) -> String {
 }
 
 /// The differential: 20,000 honest texts through every door this change
-/// touches; the answers' digest equals the one the code before it gives.
+/// touches; the answers' digest equals the one the code before it gives,
+/// a refused hex written as its length since #1671 (the two constants were
+/// computed again then: the words moved, no verdict).
 #[test]
 fn twenty_thousand_honest_texts_answer_as_before() {
     let mut rng = Rng(0x5eed_0276_0bad_cafe);
@@ -234,9 +238,9 @@ fn twenty_thousand_honest_texts_answer_as_before() {
         }
     }
     #[cfg(feature = "identity")]
-    let expected = "a657b6a340ba72a282775ea16cf244a4f5d4178cbec267647130aed4549dcee3";
+    let expected = "0d468864e0e808a598419417c1d3802866e7896d7cb47b7363530caad1922cf7";
     #[cfg(not(feature = "identity"))]
-    let expected = "c88096bea8b058511053254159ac93aa1b7b2c09ba6ba0ee8a4876390c8818a0";
+    let expected = "6832e402c1c6dc09bd7d20eb2d4771df5edd197170a92caecbe73016a936e986";
     assert_eq!(
         to_hex(&sha256(transcript.as_bytes())),
         expected,

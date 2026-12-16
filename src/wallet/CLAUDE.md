@@ -11,7 +11,10 @@ Reference: the TypeScript SDK's wallet folder at the pin (`ProtoWallet.ts`, `val
 3. Secrets (`reveal_specific_secret`, `reveal_counterparty_secret`) are never cached
    (`tests/wallet_tests.rs`).
 4. `ProtoWallet`'s and `KeyDeriver`'s `Debug` show the identity key alone, never the private key, and
-   `AcquireCertificateArgs`' redacts its certifier URL (`tests/secret_debug.rs`, `tests/arch_secret_debug.rs`).
+   `AcquireCertificateArgs`' redacts its certifier URL and its field values; a certificate's
+   encrypted fields, a keyring, an attribute's value, an encrypted linkage and an output's
+   `custom_instructions` print as each name beside `<redacted>` or as `<N bytes>` (`tests/secret_debug.rs`,
+   `tests/secret_debug_content_1671.rs`, `tests/arch_secret_debug.rs`).
 
 ## Arguments and refusals
 

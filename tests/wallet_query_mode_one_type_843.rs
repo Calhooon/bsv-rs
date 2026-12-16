@@ -108,7 +108,8 @@ fn validate_query_mode_keeps_its_verdicts_and_words_843() {
         assert_eq!(
             validate_query_mode(Some(refused), "tagQueryMode"),
             Err(Error::WalletError(format!(
-                "Invalid tagQueryMode: must be 'any' or 'all', got '{refused}'"
+                "Invalid tagQueryMode: must be 'any' or 'all', got a text of {} characters",
+                refused.chars().count()
             )))
         );
     }

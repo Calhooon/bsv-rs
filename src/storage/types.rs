@@ -8,12 +8,33 @@ use serde::{Deserialize, Serialize};
 /// A file ready for upload to UHRP storage.
 ///
 /// Contains the file content and MIME type for proper handling by storage hosts.
-#[derive(Debug, Clone)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone)]
 pub struct UploadableFile {
     /// File content as bytes.
     pub data: Vec<u8>,
     /// MIME type (e.g., "image/png", "application/pdf").
     pub mime_type: String,
+}
+
+/// A file's `Debug` (#1671): its bytes as their length, `<N bytes>`, and its
+/// MIME type.
+fn file_debug(
+    f: &mut std::fmt::Formatter<'_>,
+    name: &str,
+    data: &[u8],
+    mime_type: &str,
+) -> std::fmt::Result {
+    f.debug_struct(name)
+        .field("data", &crate::util::debug_redact::Bytes(data))
+        .field("mime_type", &mime_type)
+        .finish()
+}
+
+impl std::fmt::Debug for UploadableFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        file_debug(f, "UploadableFile", &self.data, &self.mime_type)
+    }
 }
 
 impl UploadableFile {
@@ -47,12 +68,19 @@ impl UploadableFile {
 }
 
 /// Result of a file download.
-#[derive(Debug, Clone)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone)]
 pub struct DownloadResult {
     /// File content.
     pub data: Vec<u8>,
     /// MIME type of the downloaded content.
     pub mime_type: String,
+}
+
+impl std::fmt::Debug for DownloadResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        file_debug(f, "DownloadResult", &self.data, &self.mime_type)
+    }
 }
 
 impl DownloadResult {

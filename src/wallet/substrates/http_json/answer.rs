@@ -10,6 +10,7 @@ use super::result_values;
 use super::review_actions::{self, ReviewRequest};
 use super::{wallet_busy_from_response, wallet_error_from_body};
 use crate::transaction::broadcasters::transport_fault as fault;
+use crate::util::debug_redact::AnswerText;
 use crate::util::json;
 use crate::{Error, TransportFault};
 use reqwest::{Response, StatusCode};
@@ -17,15 +18,19 @@ use serde::Deserialize;
 
 /// The error an answer with an error status is, read against `review`, the
 /// createAction, signAction or internalizeAction asked, when its body is a
-/// code-5 one.
+/// code-5 one. What it writes of the answer's words is decided from `url`,
+/// the URL the request was given, and the URL the answer came from
+/// (`AnswerText`, #1671); no verdict reads the decision.
 pub(super) async fn refusal(
     response: Response,
+    url: &str,
     method: &str,
     review: Option<&ReviewRequest<'_>>,
     binding: &serde_json::Value,
     budget: &crate::transaction::BeefParseBudget,
 ) -> Error {
     let status = response.status();
+    let shown = AnswerText::for_answer(url, response.url().as_str());
     let transport = fault::status_fault(status, response.headers());
     let retry_after = fault::retry_after(response.headers()).map(str::to_owned);
     let text = match result_values::response_bytes(
@@ -44,7 +49,7 @@ pub(super) async fn refusal(
 
     // The body's busy word, at any status, is the wallet's promise
     // that it took no action; the status alone promises nothing
-    if let Some(busy) = wallet_busy_from_response(&text, retry_after.as_deref()) {
+    if let Some(busy) = wallet_busy_from_response(&text, retry_after.as_deref(), shown) {
         return busy;
     }
     // A 400's code-5 body with its results is the reference's
@@ -54,7 +59,7 @@ pub(super) async fn refusal(
             return review_actions::read(&body, method, review, binding, budget);
         }
     }
-    classified(status, transport, &text, method)
+    classified(status, transport, &text, method, shown)
 }
 
 /// The error an answer with an error status is once neither its busy word nor
@@ -65,8 +70,9 @@ fn classified(
     transport: Option<TransportFault>,
     text: &str,
     method: &str,
+    shown: AnswerText,
 ) -> Error {
-    let detail = format!("HTTP {status} for {method}: {text}");
+    let detail = format!("HTTP {status} for {method}: {}", shown.of(text));
 
     // A 429, whatever the body, is a rate limit with its wait
     if let (Some(fault @ TransportFault::RateLimited { .. }), StatusCode::TOO_MANY_REQUESTS) =
@@ -82,7 +88,7 @@ fn classified(
 
     // The wallet's error body: its class by name or code (#137), else
     // a numeric code with its description
-    if let Some(error) = wallet_error_from_body(text) {
+    if let Some(error) = wallet_error_from_body(text, shown) {
         return error;
     }
 

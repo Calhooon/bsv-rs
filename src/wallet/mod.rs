@@ -176,6 +176,7 @@ mod hmac_tag;
 pub mod interface;
 mod key_args;
 mod key_deriver;
+mod output_debug;
 mod proto_wallet;
 pub(crate) mod pushdrop;
 mod review_actions;

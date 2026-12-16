@@ -48,3 +48,8 @@ Reference: the TypeScript SDK's `LocalKVStore.ts`, `GlobalKVStore.ts`, `kvStoreI
 13. A listing holds each value to the single-key read's validity rule, and a parse-budget decline reading its
     BEEF is the listing's error, never a listing with outputs missing
     (`tests/kvstore_list_value_validity_1601.rs`).
+14. An entry's `Debug` prints its value and each historical value as `<N bytes>`, never the value,
+    as `KVStoreFields`, the authenticated token and the TTL envelope print theirs
+    (`tests/secret_debug.rs`, `tests/secret_debug_content_1671.rs`).
+15. `get_entry` answers the key asked for in the entry's `key`, as the reference's entry carries it
+    (`tests/kvstore_integration_tests.rs`).

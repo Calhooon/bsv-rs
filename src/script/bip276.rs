@@ -153,8 +153,7 @@ pub fn decode_bip276(encoded: &str) -> Result<(u8, u8, Vec<u8>)> {
     let provided_checksum = data_and_checksum.get(cut..).ok_or_else(not_ascii)?;
 
     // Decode script data
-    let script_data = from_hex(script_hex)
-        .map_err(|_| Error::Bip276Error(format!("invalid script hex: '{script_hex}'")))?;
+    let script_data = from_hex(script_hex).map_err(|_| refused_hex("script", script_hex))?;
 
     // Compute expected checksum: SHA256d of the payload (everything before the checksum)
     let payload = encoded.get(..encoded.len() - 8).ok_or_else(not_ascii)?;
@@ -169,12 +168,21 @@ pub fn decode_bip276(encoded: &str) -> Result<(u8, u8, Vec<u8>)> {
 }
 
 /// The one byte the two hex characters `hex` name, refused in the words
-/// `invalid <what> hex: '<hex>'` when they name none.
+/// of [`refused_hex`] when they name none.
 fn hex_byte(hex: &str, what: &str) -> Result<u8> {
     match from_hex(hex).as_deref() {
         Ok(&[byte]) => Ok(byte),
-        _ => Err(Error::Bip276Error(format!("invalid {what} hex: '{hex}'"))),
+        _ => Err(refused_hex(what, hex)),
     }
+}
+
+/// The refusal of a hex text that names no bytes: `invalid <what> hex: a
+/// text of N characters`, its length in characters and never the text.
+fn refused_hex(what: &str, hex: &str) -> Error {
+    Error::Bip276Error(format!(
+        "invalid {what} hex: a text of {} characters",
+        hex.chars().count()
+    ))
 }
 
 /// The refusal of a string whose cut falls inside a character.

@@ -21,6 +21,21 @@ use crate::error::TransportFault;
 use crate::transaction::broadcasters::http_response;
 use crate::transaction::{BroadcastFailure, BroadcastStatus, ChainTrackerError, Txid};
 
+/// An HTTP client error in an error's text: the client's own words, the
+/// request URL they carry (` for url (<url>)`) printed through `crate::util::debug_redact::Url`. The
+/// one place an HTTP client error becomes text.
+pub(crate) struct HttpError<'a>(pub(crate) &'a reqwest::Error);
+
+impl std::fmt::Display for HttpError<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let url = self.0.url().map(reqwest::Url::as_str);
+        f.write_str(&crate::util::debug_redact::url_redacted_in(
+            &self.0.to_string(),
+            url,
+        ))
+    }
+}
+
 /// Whether the connection was refused, reset or not made before any byte of
 /// the request left. On wasm32 the fetch API does not say, so it is never
 /// read as unsent there.
@@ -102,11 +117,28 @@ pub(crate) fn fault_or(
 
 /// The auth transports' error of a failed send or body read:
 /// [`crate::Error::TransportFault`] when it is a fault, else
-/// [`crate::Error::AuthError`], both `"{context}: {e}"`.
+/// [`crate::Error::AuthError`], both `"{context}: <error>"`, the error's
+/// request URL printed through `Url`.
 #[cfg(feature = "auth")]
 pub(crate) fn auth_error(e: &reqwest::Error, context: &str) -> crate::Error {
-    let detail = format!("{context}: {e}");
-    fault_or(error_fault(e), None, detail, crate::Error::AuthError)
+    context_error(e, context, crate::Error::AuthError)
+}
+
+/// `"{context}: <error>"`, the error's request URL printed through `Url`:
+/// [`crate::Error::TransportFault`] when the error is a fault, else
+/// `otherwise`.
+#[cfg(any(feature = "auth", feature = "overlay"))]
+fn context_error(
+    e: &reqwest::Error,
+    context: &str,
+    otherwise: fn(String) -> crate::Error,
+) -> crate::Error {
+    fault_or(
+        error_fault(e),
+        None,
+        format!("{context}: {}", HttpError(e)),
+        otherwise,
+    )
 }
 
 /// The wallet substrates' error of a failed send or body read:
@@ -125,12 +157,11 @@ pub(crate) fn wallet_error(e: &reqwest::Error, detail: String) -> crate::Error {
 
 /// The overlay facilitators' error of a failed send or body read (#98):
 /// [`crate::Error::TransportFault`] when it is a fault, else
-/// [`crate::Error::OverlayError`], both `"{context}: {e}"`, the words the
-/// facilitators wrote before.
+/// [`crate::Error::OverlayError`], both `"{context}: <error>"`, the words the
+/// facilitators wrote before, the error's request URL printed through `Url`.
 #[cfg(feature = "overlay")]
 pub(crate) fn overlay_error(e: &reqwest::Error, context: &str) -> crate::Error {
-    let detail = format!("{context}: {e}");
-    fault_or(error_fault(e), None, detail, crate::Error::OverlayError)
+    context_error(e, context, crate::Error::OverlayError)
 }
 
 /// The overlay facilitators' error for an answer that is not a success, the
@@ -170,7 +201,12 @@ fn broadcast_fault(
 
 /// A broadcaster's failure to send: `NEVER_SENT` or `MAY_HAVE_BEEN_RECEIVED`.
 pub(crate) fn send_failure(e: &reqwest::Error, txid: Txid) -> BroadcastFailure {
-    broadcast_fault(delivery(e), txid, format!("Network error: {e}"), None)
+    broadcast_fault(
+        delivery(e),
+        txid,
+        format!("Network error: {}", HttpError(e)),
+        None,
+    )
 }
 
 /// A broadcaster's refusal of an answer body past its response-size cap, read
@@ -200,7 +236,7 @@ pub(crate) fn broadcast_parse_error(txid: Txid, context: &str, detail: &str) -> 
 /// A broadcaster's failure to read the answer's body: the fault when the
 /// way failed, else `PARSE_ERROR` with `context`.
 pub(crate) fn body_failure(e: &reqwest::Error, txid: Txid, context: &str) -> BroadcastFailure {
-    let description = format!("{context}: {e}");
+    let description = format!("{context}: {}", HttpError(e));
     match error_fault(e) {
         Some(fault) => broadcast_fault(fault, txid, description, None),
         None => BroadcastFailure {
@@ -217,11 +253,13 @@ pub(crate) fn body_failure(e: &reqwest::Error, txid: Txid, context: &str) -> Bro
 /// is a fault, the failure, whatever the body is: `RATE_LIMITED` with
 /// `more` `{"status", "retry_after_ms"}` (`null` when unknown), or
 /// `MAY_HAVE_BEEN_RECEIVED` with `more` `{"status"}`. The body, read after
-/// the status, is the description (the status line when it is empty).
+/// the status, is the description (the status line when it is empty), as
+/// `shown` writes it (`debug_redact::AnswerText`).
 pub(crate) async fn answered(
     response: Response,
     txid: Txid,
     max_response_bytes: usize,
+    shown: crate::util::debug_redact::AnswerText,
 ) -> Result<Response, BroadcastFailure> {
     let status = response.status();
     let Some(fault) = status_fault(status, response.headers()) else {
@@ -244,7 +282,7 @@ pub(crate) async fn answered(
     let description = if body.is_empty() {
         format!("HTTP {status}")
     } else {
-        body
+        shown.of(&body).into_owned()
     };
     Err(broadcast_fault(fault, txid, description, Some(more)))
 }
@@ -264,15 +302,15 @@ fn tracker_fault(fault: TransportFault, status: Option<u16>, detail: String) -> 
 /// A tracker's failure to send: `TransportFault`, `NeverSent` or
 /// `MayHaveBeenReceived`.
 pub(crate) fn tracker_send_error(e: &reqwest::Error) -> ChainTrackerError {
-    tracker_fault(delivery(e), None, e.to_string())
+    tracker_fault(delivery(e), None, HttpError(e).to_string())
 }
 
 /// A tracker's failure to read the body: `TransportFault` when the way
 /// failed, else `InvalidResponse`.
 pub(crate) fn tracker_body_error(e: &reqwest::Error) -> ChainTrackerError {
     match error_fault(e) {
-        Some(fault) => tracker_fault(fault, None, e.to_string()),
-        None => ChainTrackerError::InvalidResponse(e.to_string()),
+        Some(fault) => tracker_fault(fault, None, HttpError(e).to_string()),
+        None => ChainTrackerError::InvalidResponse(HttpError(e).to_string()),
     }
 }
 
@@ -396,5 +434,89 @@ mod tests {
         for code in [200, 400, 404, 500, 501] {
             assert_eq!(at(code, &waiting), None, "{code} is the far side's answer");
         }
+    }
+
+    /// Where the answer's text is withheld, what a failure writes is what
+    /// this crate knows, never what it received: a `code` and a `txStatus`
+    /// the service sent only where they are, byte for byte, one of the
+    /// broadcaster's fixed words, each id of `competingTxs` that parses as
+    /// a transaction id, a `code` this crate made as made; every other
+    /// text, a text of 64 hex digits under any other member included, is
+    /// the fixed words with its length, and a number of `more`, at any
+    /// depth, is left out. Where the URLs hold no secret part the failure
+    /// is written as built (#1671).
+    #[test]
+    fn a_withheld_failure_writes_only_fixed_words_and_parsed_ids_1671() {
+        use crate::transaction::broadcasters::answer_redacted;
+        use crate::util::debug_redact::AnswerText;
+        let failure = |url: &str, word: &str| BroadcastFailure {
+            status: BroadcastStatus::Error,
+            code: word.to_owned(),
+            txid: None,
+            description: format!("{word} seen at {url}"),
+            more: Some(json!({
+                "txStatus": word,
+                "extraInfo": format!("asked {url}"),
+                "competingTxs": [format!("at {url}"), "ab".repeat(32)],
+                "detail": "cd".repeat(32),
+                "arcStatus": 4_815_162_342_424_242_i64,
+                "nested": [{"n": 4_815_162_342_424_242_i64}, 4_815_162_342_424_242_i64],
+            })),
+        };
+        let known: fn(&str) -> bool = |word| word == "REJECTED";
+        let url = "https://a.invalid/v1/tx?key=MARKER1671";
+        let secret = AnswerText::for_answer(url, url);
+        let withheld = |text: &str| {
+            format!(
+                "an answer text of {} bytes is withheld: the request URL holds a secret part",
+                text.len()
+            )
+        };
+        let word = "ORPHAN http://u:SECRET12@host/v1/tx";
+        let shown = answer_redacted(failure(url, word), secret, Some(known));
+        assert_eq!(shown.code, withheld(word));
+        assert_eq!(
+            shown.description,
+            withheld(&format!("{word} seen at {url}"))
+        );
+        assert_eq!(
+            shown.more,
+            Some(json!({
+                "txStatus": withheld(word),
+                "extraInfo": withheld(&format!("asked {url}")),
+                "competingTxs": [withheld(&format!("at {url}")), "ab".repeat(32)],
+                "detail": withheld(&"cd".repeat(32)),
+                "nested": [{}],
+            }))
+        );
+        // A fixed word is written; a code this crate made is written as made.
+        let fixed = answer_redacted(failure(url, "REJECTED"), secret, Some(known));
+        assert_eq!(fixed.code, "REJECTED");
+        assert_eq!(fixed.more.unwrap()["txStatus"], "REJECTED");
+        let made = answer_redacted(failure(url, "500"), secret, None);
+        assert_eq!(made.code, "500");
+        assert_eq!(made.more.unwrap()["txStatus"], withheld("500"));
+        // An answer from another URL than the one given is withheld too,
+        // in the words that say so.
+        let plain = "https://a.invalid/v1/tx?k=SVN77";
+        let redirected = AnswerText::for_answer(plain, url);
+        assert_eq!(
+            answer_redacted(failure(plain, word), redirected, Some(known)).code,
+            format!(
+                "an answer text of {} bytes is withheld: the answer came from another URL than \
+                 the one given",
+                word.len()
+            )
+        );
+        let kept = answer_redacted(
+            failure(plain, word),
+            AnswerText::for_answer(plain, plain),
+            Some(known),
+        );
+        let built = failure(plain, word);
+        assert_eq!(
+            (kept.code, kept.description, kept.more),
+            (built.code, built.description, built.more)
+        );
     }
 }

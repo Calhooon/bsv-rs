@@ -9,6 +9,15 @@ fn vector() -> Value {
     serde_json::from_str(include_str!("vectors/auth_fetch_423.json")).unwrap()
 }
 
+/// The recorded `parsing` cells whose sentence this crate writes otherwise
+/// (#1671), by the cell's name: this crate names a header's value that is
+/// no header's by its kind and its length in characters. Every other cell
+/// is equal byte for byte.
+const STATED_DIFFERENCES: [(&str, &str); 1] = [(
+    "bad_header_value",
+    "Headers.set: a header value of 3 characters is an invalid header value.",
+)];
+
 #[test]
 fn all_recorded_response_bytes_and_error_texts_423() {
     let v = vector();
@@ -28,12 +37,22 @@ fn all_recorded_response_bytes_and_error_texts_423() {
             Err(Error::AuthError(error)) => json!({"error":error}),
             Err(error) => panic!("unexpected error: {error}"),
         };
-        let expected = if row.get("error").is_some() {
+        let stated = STATED_DIFFERENCES
+            .iter()
+            .find(|(name, _)| row["name"] == *name);
+        let expected = if let Some((_, ours)) = stated {
+            assert_ne!(row["error"], *ours, "{}", row["name"]);
+            json!({"error":ours})
+        } else if row.get("error").is_some() {
             json!({"error":row["error"]})
         } else {
             json!({"result":row["result"]})
         };
         assert_eq!(actual, expected, "{}", row["name"]);
+    }
+    for (name, _) in STATED_DIFFERENCES {
+        let cells = v["parsing"].as_array().unwrap();
+        assert_eq!(cells.iter().filter(|row| row["name"] == name).count(), 1);
     }
 }
 

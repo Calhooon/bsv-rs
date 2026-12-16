@@ -291,12 +291,12 @@ const NOT_READ: &[(&str, &str, &str)] = &[
     (
         r#""definitionType":"basket","basketID":"b","protocolID":"name""#,
         "basket",
-        "invalid type: string \"name\", expected struct Protocol",
+        "invalid type: string <4 bytes>, expected struct Protocol",
     ),
     (
         r#""definitionType":"protocol","basketID":7,"protocolID":{"securityLevel":"1","protocolName":"tests name"}"#,
         "protocol",
-        "invalid type: integer `7`, expected a string",
+        "invalid type: an integer, expected a string",
     ),
     (
         r#""definitionType":"certificate","basketID":[],"type":"dGVzdA==","fields":{}"#,
@@ -306,7 +306,7 @@ const NOT_READ: &[(&str, &str, &str)] = &[
     (
         r#""definitionType":"certificate","protocolID":7,"type":"dGVzdA==","fields":{}"#,
         "certificate",
-        "invalid type: integer `7`, expected struct Protocol",
+        "invalid type: an integer, expected struct Protocol",
     ),
 ];
 
@@ -384,7 +384,7 @@ fn a_definition_passes_over_a_tokens_members_in_any_shape_1673() {
             tally.judge::<DefinitionData, DerivedDefinition>(&twice, Class::Repeat, None, false);
             assert_eq!(
                 data_refusal::<DefinitionData>(&twice),
-                format!("duplicate field `{name}`")
+                format!("duplicate field <{} bytes>", name.len())
             );
         }
     }
@@ -415,7 +415,7 @@ fn a_record_with_a_token_member_written_twice_is_refused_1673() {
         );
         assert_eq!(
             data_refusal::<RegistryRecord>(&text),
-            format!("duplicate field `{name}`"),
+            format!("duplicate field <{} bytes>", name.len()),
             "{text}"
         );
         assert!(
@@ -563,12 +563,12 @@ fn a_definition_with_a_member_written_twice_is_refused_where_named_1673() {
     ] {
         let text = format!("{{{basket},{SHARED},{members}}}");
         let said = data_refusal::<DefinitionData>(&text);
-        assert!(said.starts_with("duplicate field `"), "{text}: {said}");
+        assert!(said.starts_with("duplicate field <"), "{text}: {said}");
         let derived = serde_json::from_str::<DerivedDefinition>(&text);
         assert_eq!(derived.is_ok(), derived_read, "{text}");
         let record = format!("{{{basket},{SHARED},{members},{}}}", token());
         let said = data_refusal::<RegistryRecord>(&record);
-        assert!(said.starts_with("duplicate field `"), "{record}: {said}");
+        assert!(said.starts_with("duplicate field <"), "{record}: {said}");
         let derived = serde_json::from_str::<DerivedRecord>(&record);
         assert_eq!(derived.is_ok(), derived_read, "{record}");
     }

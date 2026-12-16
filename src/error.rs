@@ -181,12 +181,12 @@ pub enum Error {
 
     /// Invalid address length.
     #[cfg(feature = "script")]
-    #[error("invalid address length for '{0}'")]
+    #[error("invalid address length for {0}")]
     InvalidAddressLength(String),
 
     /// Unsupported address type.
     #[cfg(feature = "script")]
-    #[error("address not supported {0}")]
+    #[error("address not supported: {0}")]
     UnsupportedAddress(String),
 
     // ===================

@@ -32,4 +32,11 @@
    `tests/wallet_http_originator_323.rs`.
 8. `UnresolvedPayment`'s `Debug` redacts; held by `tests/secret_debug.rs`.
 
+## Text forms
+
+9. `ExtendedKey`, `Mnemonic` and `PointInFiniteField` write their value through `Display`, a
+   conversion the caller names; no format macro under `src/` writes one by `{}` into an error
+   text or a log line. no test: a value's type is not read lexically; a read of every format
+   macro in the files that name the three types shows it.
+
 Reference: the reference's `PublicHTTPSFetch.ts` decides the public-address table.

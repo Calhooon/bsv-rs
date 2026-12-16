@@ -264,7 +264,7 @@
           "err": "invalid hex string: Odd number of digits"
         },
         "auth Certificate.revocationOutpoint (txid alone)": {
-          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got 'e8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a2'"
+          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got an outpoint text of 63 characters"
         },
         "hex_txid (ReviewActionResult.txid)": {
           "err": "Odd number of digits"
@@ -338,7 +338,7 @@
           "err": "txid must be 32 bytes"
         },
         "auth Certificate.revocationOutpoint (txid alone)": {
-          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got 'e8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a'"
+          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got an outpoint text of 62 characters"
         },
         "hex_txid (ReviewActionResult.txid)": {
           "err": "expected 32 bytes for txid, got 31"
@@ -412,7 +412,7 @@
           "err": "txid must be 32 bytes"
         },
         "auth Certificate.revocationOutpoint (txid alone)": {
-          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got 'e8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a2bab'"
+          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got an outpoint text of 66 characters"
         },
         "hex_txid (ReviewActionResult.txid)": {
           "err": "expected 32 bytes for txid, got 33"
@@ -486,7 +486,7 @@
           "err": "invalid hex string: Invalid character 'z' at position 0"
         },
         "auth Certificate.revocationOutpoint (txid alone)": {
-          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got 'zz613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a2b'"
+          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got an outpoint text of 64 characters"
         },
         "hex_txid (ReviewActionResult.txid)": {
           "err": "Invalid character 'z' at position 0"
@@ -560,7 +560,7 @@
           "err": "txid must be 32 bytes"
         },
         "auth Certificate.revocationOutpoint (txid alone)": {
-          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got ''"
+          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got an outpoint text of 0 characters"
         },
         "hex_txid (ReviewActionResult.txid)": {
           "err": "expected 32 bytes for txid, got 0"
@@ -634,7 +634,7 @@
           "err": "invalid hex string: Invalid character ' ' at position 0"
         },
         "auth Certificate.revocationOutpoint (txid alone)": {
-          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got ' e8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a2b '"
+          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got an outpoint text of 66 characters"
         },
         "hex_txid (ReviewActionResult.txid)": {
           "err": "Invalid character ' ' at position 0"
@@ -708,7 +708,7 @@
           "err": "invalid hex string: Invalid character ' ' at position 0"
         },
         "auth Certificate.revocationOutpoint (txid alone)": {
-          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got ' e8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a2'"
+          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got an outpoint text of 64 characters"
         },
         "hex_txid (ReviewActionResult.txid)": {
           "err": "Invalid character ' ' at position 0"
@@ -782,7 +782,7 @@
           "err": "invalid hex string: Invalid character 'x' at position 1"
         },
         "auth Certificate.revocationOutpoint (txid alone)": {
-          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got '0xe8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a'"
+          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got an outpoint text of 64 characters"
         },
         "hex_txid (ReviewActionResult.txid)": {
           "err": "Invalid character 'x' at position 1"
@@ -856,7 +856,7 @@
           "err": "invalid hex string: Invalid character 'Ã' at position 0"
         },
         "auth Certificate.revocationOutpoint (txid alone)": {
-          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got 'ée8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a'"
+          "err": "wallet error: Invalid outpoint format: expected 'txid.vout', got an outpoint text of 63 characters"
         },
         "hex_txid (ReviewActionResult.txid)": {
           "err": "Invalid character 'Ã' at position 0"

@@ -187,7 +187,7 @@ fn an_answer_with_another_variants_member_in_a_shape_not_read_is_refused_1673() 
     for (text, words) in [
         (
             r#"{"type":"freeform","result":1,"outputs":7}"#,
-            "invalid type: integer `7`, expected a sequence",
+            "invalid type: an integer, expected a sequence",
         ),
         (
             r#"{"type":"freeform","result":1,"formulas":{}}"#,
@@ -195,11 +195,11 @@ fn an_answer_with_another_variants_member_in_a_shape_not_read_is_refused_1673() 
         ),
         (
             r#"{"type":"output-list","outputs":[],"formulas":[7]}"#,
-            "invalid type: integer `7`, expected struct LookupFormula",
+            "invalid type: an integer, expected struct LookupFormula",
         ),
         (
             r#"{"type":"formula","formulas":[],"outputs":[{"beef":"x"}]}"#,
-            "invalid type: string \"x\", expected a sequence",
+            "invalid type: string <1 bytes>, expected a sequence",
         ),
     ] {
         let derived = serde_json::from_str::<DerivedAnswer>(text).expect(text);
@@ -269,7 +269,7 @@ fn an_answer_with_a_member_written_twice_is_refused_where_named_1673() {
         let refused = crate::util::json::from_str::<LookupAnswer>(text).expect_err(text);
         assert!(refused.is_data(), "{text}: {refused}");
         assert!(
-            refused.to_string().starts_with("duplicate field `"),
+            refused.to_string().starts_with("duplicate field <"),
             "{text}: {refused}"
         );
         let derived = serde_json::from_str::<DerivedAnswer>(text);

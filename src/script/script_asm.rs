@@ -136,7 +136,8 @@ fn asm_raw_rest(chunks: &mut [ScriptChunk], token: &str, i: usize, tokens: &[&st
         }
         _ => {
             return Err(crate::Error::ScriptParseError(format!(
-                "{token}: raw bytes only end a script after OP_RETURN"
+                "a raw-bytes token of {} characters: raw bytes only end a script after OP_RETURN",
+                token.chars().count()
             )))
         }
     }

@@ -1,8 +1,145 @@
+//! The rule every `Debug`, every `Display` and every `tracing` event under
+//! `src/` follows (#1671), stated here once; the machines below hold what
+//! they can of it by name, and `tests/secret_debug.rs` and
+//! `tests/secret_debug_content_1671.rs` pin each type's output.
+//!
+//! NEVER PRINTED WHOLE (a length `<N bytes>`, a count `<N items>`, the
+//! names beside `<redacted>`, or a URL through `crate::util::debug_redact::Url`):
+//! (a) a key that signs or decrypts, a credential, and what an application
+//! keeps to spend an output (`custom_instructions`); (b) what a caller or a
+//! peer would keep from a log's reader: a body, a payload, a message, a
+//! stored value, a plaintext or a ciphertext, a certificate's field values,
+//! the attribute values of an identity query, the texts of a record this
+//! crate encrypts before it stores it (a contact's name, notes, tags and
+//! metadata), and a codec's or a transport's raw buffer (`Reader`,
+//! `Writer`, a socket packet's text), and a lookup host's free-form answer
+//! (the length of its JSON text); (c) a URL's user info and query, whatever
+//! the field that holds the URL is named (a storage advertisement's hosted
+//! location). A keyring's values are keys that decrypt a field, under every
+//! name a keyring has (`publicly_revealed_keyring` too).
+//!
+//! PRINTED WHOLE: public keys, txids, scripts and chain data; and the names
+//! and display texts a caller hands a wallet in the clear as an index or a
+//! label: a basket, a label, a tag, an action's description, a payment's
+//! derivation prefix and suffix, an originator; a registry definition's
+//! texts and an identity resolved from published certificates (published
+//! data); a broadcaster's failure description. A service's failure answer
+//! is the service's own text and is written as received within a stated
+//! bound, class (D) below. A type's text form, reached only by a conversion the
+//! caller names, writes the value; no error text or log line of the crate
+//! writes one.
+//!
+//! A TEXT FROM A CALLER OR FROM OUTSIDE, in every error text under `src/`,
+//! in four classes.
+//! (A) A refused text that was wanted as a value (an address, a key in any
+//! text form, a hex, base58 or base64 text, a script's text form or one
+//! token of it, a number's text, a version, a mode or type tag, a URL) is
+//! written as the kind that was wanted and the refused text's length in
+//! characters, never the text; a decoder may name the one character it
+//! could not read and its offset; always so when the text came from outside
+//! (a peer's message, a host's, a service's or a wallet's answer). A typed
+//! read's refusal is held the same way: the crate's one JSON reader writes a
+//! refused string as its length and a refused number, boolean or character
+//! as its kind (`an integer`, `a number`, `a boolean`, `a character`), never
+//! its value, and `TYPED_READ_CUSTOM` below holds every typed read's own
+//! `custom` error. (B) A name may be written: a member, field, header,
+//! flag, service, topic, protocol, basket, key-value key or certificate
+//! field name used as an index, bounded where it comes from outside (a
+//! certificate's field name past its 50 bytes is written as its length).
+//! (C) A public identifier that parsed may be written: a txid, an outpoint,
+//! a public key, a content address, a session nonce. (D) A failure answer
+//! may be written within a stated bound: a service's or a peer's own
+//! description of its failure (its status line's phrase, its body or a
+//! preview of it, a member of its body), since a person reading a log needs
+//! what the service said; and where the URL the request was given and the
+//! URL the answer came from (the HTTP client's own record) differ once
+//! parsed, where either does not parse, or where the URL given holds a
+//! secret part (read by the parser this crate's HTTP client sends it by: a
+//! user name or a password of any length, a query, the whole text after
+//! `?` up to `#`, of 8 bytes or more, or a fragment of as many), the
+//! answer's text is not written at all: in its place stand fixed words with
+//! its length in bytes, and a status line carries the phrase this crate
+//! computes from the number (`crate::util::debug_redact::AnswerText`, the
+//! one place, deciding once from the two URLs alone; nothing of the answer
+//! is searched, since an answer can hold a secret part in an encoding its
+//! sender chooses).
+//! `ANSWER_TEXT_SITES` below enumerates the (D) sites, each with what it
+//! writes and its bound in units, and a function under `src/` that turns an
+//! answer's bytes or status into text is refused until it is a row; a (D)
+//! row's site holds the decision or names the door that does, and no cell
+//! excuses one from it. Every production call of the decision's
+//! constructors reads a `.url` among its arguments, the answer's own by
+//! review (`every_answer_text_decision_reads_the_url_the_answer_came_from_1671`
+//! reads tokens, so a `.url` of another value would pass it).
+//! An unauthenticated answer's status text is written within 128 UTF-16
+//! units and the preview of its body within 512; a broadcaster's, the
+//! storage uploader's and a wallet's failure answer within that door's
+//! response cap in bytes. What the (D) rule cannot see: a member of an
+//! answer read by a typed read and written by a function that holds none of
+//! the three names it reads (each such door is a row by its redaction call,
+//! or stated in its row). The wallet wire's error frame of a success answer
+//! is a row (`error_frame_written`): its message, a wallet's own
+//! description of its failure, is written as the decision says, within the
+//! wallet wire's frame bound of 256 MiB in bytes, an answer past it refused
+//! before it is read. Where an answer's text is withheld, what a
+//! broadcaster's failure writes is what this crate knows: its `code` and
+//! `more`'s `txStatus` only where the service's word is, byte for byte, one
+//! of the broadcaster's fixed status words, a code this crate made as made,
+//! and each id of `more`'s `competingTxs` that parses as a transaction id;
+//! every other text is
+//! withheld. Of the four classes: an authenticated answer's header value, its payment
+//! version and a requested-certificates header's value are (A), written as
+//! `a header value of N characters` and `a version text of N characters`;
+//! an answer's header name is (B), written while it is at most 64 bytes
+//! long and as its length past that, and so is the name a request's
+//! duplicate-header refusal writes; a session nonce that names no session
+//! is (A), a refused text and no identifier that parsed, written as
+//! `a nonce of N characters`; an originator that makes no origin is
+//! (B), a name the caller hands in the clear, on the printed-whole list
+//! above. A JSON text that does not parse is (A): the authenticated
+//! transport's refusal names the one character it could not read, its
+//! position and the text's length in characters, never a sample of the
+//! text (a text that is one of four fixed words is named by that word), and
+//! the crate's one JSON reader names a line and a column. No vector is
+//! edited: where a recorded cell's sentence is not this crate's, the test
+//! that replays the vector names the cell in an enumerated list of pinned
+//! length (`tests/auth_fetch_423_response.rs`,
+//! `tests/auth_fetch_423_payment.rs`,
+//! `tests/auth_transport_refusal_words_410.rs`), or derives this crate's
+//! words from the cell by one stated transform whose count of changed cells
+//! is pinned (`without_sample` of the last, 44 cells).
+//! `tests/secret_error_text.rs` hands each mended door a marker text and
+//! reads the error's `Display` and `Debug`.
+//!
 //! A type that holds secret material never derives `Debug` (the API read of
 //! 2026-11-10, C-DEBUG; widened by the fold of PR #851): a derived `Debug`
 //! prints every field, so a `{:?}` in a dependent's log line or panic writes
 //! the secret. Such a type writes its own `Debug`, naming itself and
 //! redacting (`tests/secret_debug.rs` pins what each prints).
+//!
+//! THE CONTRACT OF THE `Debug` RULES. They hold against what a contributor
+//! writes by habit or by mistake, and refuse the forms they cannot read; a
+//! spelling written to hide a field is review's. In three lists:
+//! - HELD: a derived `Debug` (by `Debug` or any path to it, `fmt::Debug`,
+//!   `std::fmt::Debug`, `::core::fmt::Debug`) of a struct, of an enum's struct
+//!   variants and of a type with a `where` clause, over a field whose name is
+//!   a secret word, ends in a URL or header suffix, or holds a URL word or a
+//!   content word as one of its `_`-separated words (`CONTENT_WORDS`:
+//!   `request_body`, `raw_payload`, `master_keyring`, `auth_headers`); and in
+//!   a hand-written `Debug`, a `.field(..)` whose label or whose value names
+//!   such a field (`.field("anything", &self.body)` names `body`), unless the
+//!   value is one whole call of a redacting wrapper.
+//! - REFUSED UNREAD: a raw identifier; a header the readers cannot follow;
+//!   `Debug` bound under another name (`use std::fmt::Debug as Shown`); a
+//!   hand-written `Debug` that writes a field of `self` through `write!` or
+//!   `writeln!` by a format string with no space (`write!(f, "{}", self.body)`);
+//!   in the `Debug` of a type that holds a URL or a content field, any use of
+//!   the formatter but the chain read.
+//! - REVIEW'S: a field first bound to a local name and then printed
+//!   (`let b = &self.body; f.debug_struct("T").field("n", b)`); content under
+//!   a name with no word of the lists (`data`, `value`, `inner`); a tuple
+//!   struct's fields; a type a macro defines; a format string with a space
+//!   that writes a field (the error-text rule reads it for a URL alone).
 //!
 //! What the rule reads, lexically, in every file under `src/`: a `struct` or
 //! `enum` of any visibility (`pub`, `pub(crate)`, `pub(super)`, `pub(in ..)`,
@@ -114,16 +251,63 @@
 //! source); a body a macro writes from tokens it does not see (`$f`); two
 //! types of one name are one type to it (it holds the `Debug` of both).
 //!
+//! Since #1671 a field named `keyring`, `body` or `payload` on a deriving
+//! type is caught as well: a keyring's values are keys that decrypt a
+//! field, and a body and a payload are a caller's or a peer's content
+//! (`the_rule_catches_a_derived_keyring_body_or_payload_1671`). The word
+//! rule reads each `_`-separated word of a field's name against
+//! `CONTENT_WORDS` (`body`, `bodies`, `payload`, `payloads`, `keyring`,
+//! `keyrings`, `plaintext`, `ciphertext`, `headers`), on a deriving type and
+//! in a hand-written `Debug`'s `.field(..)`, its label and its value; it
+//! newly named 6 fields under `src/`, each a row: `Element`'s `body` (a raw
+//! transaction, chain data) in `ALLOWED`, and in `URL_FIELD_ALLOWED` the
+//! four HTTP shapes' `headers` (through `HeaderList` or `HeaderMap` under
+//! another name), `Digits`' `body` (its length), `UploadInfo`'s
+//! `required_headers` (its type's redacting `Debug`), the exchange's `body`
+//! (`Bytes` inside its `Result`) and `AcquireCertificateArgs`'
+//! `keyring_revealer` (who reveals, no keyring). Content under another name
+//! (`data`, `value`, `fields`, `message`, `text`, `result`, `buffer`,
+//! `notes`, `metadata`) is not read. `tests/secret_debug.rs` and
+//! `tests/secret_debug_content_1671.rs` hold the types they format.
+//!
 //! What it cannot see, stated: a tuple struct is read by its name alone (a
 //! `struct Material(pub [u8; 32])` passes); a field whose name says nothing
 //! (`bytes`, `inner`) passes; a type defined by a macro passes. The reader's
-//! own shape also passes, read by name alone: an enum variant's fields
-//! (`Variant { seed: .. }`, one level deeper than a struct's); a braced body
-//! whose `{` is not on the declaration's line (a `where` clause) or that
-//! closes on it (`struct S { key: u8 }`); a field not exactly four spaces
-//! deeper than its type; a derive naming `Debug` by another path
-//! (`fmt::Debug`); a blank line between the attributes and the type. None of
-//! these held a secret field in `src/` at the rule read of 2026-11-10.
+//! own shape also passes, read by name alone: a braced body that closes on
+//! its declaration's line (`struct S { key: u8 }`); a field not exactly four
+//! spaces deeper than its type (eight in an enum's struct variant); a blank
+//! line between the attributes and the type. An enum's struct variants, a
+//! `where` clause and a derive by any path are read since #1671
+//! (`the_rule_reads_what_habit_writes_1671`).
+//!
+//! The fourth machine reads an error's text (`no_error_text_writes_a_url_or_an_http_error_whole_1671`):
+//! under `src/`, no sentence of a format macro (`format!`, `write!`,
+//! `panic!`, the log macros and their kin) names a place one of whose
+//! `_`-separated words is `url`, `uri`, `host` or `endpoint` (or their
+//! plurals) by its text, as a placeholder or an argument, a constant's
+//! all-capital name aside (it writes through
+//! `crate::util::debug_redact::Url`), and none
+//! writes an HTTP client error without `transport_fault::HttpError`: an
+//! argument of a function whose parameter is typed `reqwest::Error`, a
+//! binding of a variant that holds one, or a `map_err` closure's argument
+//! after a send, a body read or a client build. `SENTENCE_URL_ALLOWED` names
+//! each reviewed exception and an entry naming no site is refused; each
+//! shape is planted (`the_error_text_rule_catches_each_shape_and_passes_the_routed_one_1671`).
+//! What it cannot see, stated: an error passed on by `?` or by a `From`
+//! conversion, held behind a generic or a box, rebound with `let`, or handed
+//! to a closure of a function it does not read; a URL under a name with none
+//! of those words (`target`, `location`), or bound by `let` to such a name;
+//! a sentence a helper function writes from a URL it takes under such a
+//! name; a `Display` impl's or a `thiserror` attribute's text; a format
+//! string with no space (`"{}/upload"`, read as a URL built, not a
+//! sentence). `tests/secret_error_text.rs` holds those at the doors, running
+//! each one's error against a closed port or a mock with `SECRET` in the
+//! URL's user info, query and fragment: the policy fetch, the WhatsOnChain,
+//! ARC and Teranode broadcasters, the two chain trackers, the HTTP wallet
+//! substrates (which refuse such a URL and name a bare origin), the overlay's
+//! lookup and broadcast facilitators, the authenticated transport and its
+//! fallback; the storage downloader's door is crate-private and its four
+//! errors are held by `a_download_error_names_its_host_redacted_1671`.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -197,6 +381,19 @@ const SECRET_FIELD_WORDS: &[&str] = &[
     "plaintext",
     "ciphertext",
     "decrypted_fields",
+    // What an application keeps beside an output to spend it later (#1671):
+    // it can hold a spending secret, so it prints as a length.
+    "custom_instructions",
+    // Two names that say nothing of what they hold (#1671): a keyring
+    // revealed to decrypt a field, and a URL held as a location.
+    "publicly_revealed_keyring",
+    "hosted_file_location",
+    // Three names of a caller's or a peer's content (#1671): a keyring's
+    // values are keys that decrypt a field, and a body and a payload are
+    // what a request, an answer or a message carries.
+    "keyring",
+    "body",
+    "payload",
 ];
 
 /// Field-name suffixes of the same class, so a header set or URL nobody
@@ -211,24 +408,14 @@ const SECRET_FIELD_SUFFIXES: &[&str] = &["_url", "_uri", "_urls", "_headers"];
 /// holds no secret. Each entry must still catch its type.
 const ALLOWED: &[(&str, &str, &str)] = &[
     (
+        "src/auth/utils/payment_transport.rs",
+        "PaymentTransportLimits",
+        "`body` is a byte limit, a number, not a body",
+    ),
+    (
         "src/kvstore/interpreter.rs",
         "KVStoreContext",
         "`key` is the store's key name, public on the token",
-    ),
-    (
-        "src/kvstore/interpreter.rs",
-        "KVStoreFields",
-        "`key` is the store's key name, public on the token",
-    ),
-    (
-        "src/kvstore/token_validation.rs",
-        "AuthenticatedToken",
-        "`key` is the store's key name, public on the token",
-    ),
-    (
-        "src/kvstore/types.rs",
-        "KVStoreEntry",
-        "`key` is the key name, `token` the on-chain token (outpoint, BEEF)",
     ),
     (
         "src/kvstore/types.rs",
@@ -255,19 +442,9 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     // a content address, public on the record, never an endpoint a caller
     // configures with a credential.
     (
-        "src/identity/contacts_record.rs",
-        "ContactRecord",
-        "`avatar_url`, `badge_*_url`: the contact record's published image and link",
-    ),
-    (
         "src/identity/types.rs",
         "DisplayableIdentity",
         "`avatar_url`, `badge_*_url`: an identity's published image and link",
-    ),
-    (
-        "src/identity/types.rs",
-        "Contact",
-        "`avatar_url`, `badge_*_url`: the contact record's published image and link",
     ),
     (
         "src/wallet/types/certificates.rs",
@@ -304,6 +481,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "UploadMetadata",
         "`uhrp_url`: a content address, `uhrp://` and the file's hash",
     ),
+    (
+        "src/transaction/beef_stream/element.rs",
+        "Element",
+        "`body` of the `Tx` variant is a raw transaction read from a BEEF, chain data",
+    ),
 ];
 
 fn snake(name: &str) -> String {
@@ -321,144 +503,161 @@ fn snake(name: &str) -> String {
     out
 }
 
-fn field_name(line: &str) -> Option<&str> {
-    let t = strip_visibility(line.trim_start());
-    let (name, rest) = t.split_once(':')?;
-    let name = name.trim();
-    (!rest.starts_with(':')
-        && !name.is_empty()
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-    .then_some(name)
+/// The open delimiter of a macro call at `tokens[at]` (`name!(..)`,
+/// `name![..]`, `name! {..}`): the index of its group's first token.
+fn macro_group(tokens: &[Token<'_>], at: usize) -> Option<usize> {
+    (!tokens[at].literal
+        && tokens.get(at + 1).is_some_and(|t| t.text == "!")
+        && tokens
+            .get(at + 2)
+            .is_some_and(|t| matches!(t.text, "(" | "[" | "{")))
+    .then_some(at + 2)
 }
 
-/// `t` without a leading `pub`, `pub(crate)`, `pub(super)` or `pub(in ..)`.
-fn strip_visibility(t: &str) -> &str {
-    if let Some(rest) = t.strip_prefix("pub(") {
-        return rest.split_once(')').map_or(t, |(_, r)| r.trim_start());
-    }
-    t.strip_prefix("pub ").unwrap_or(t)
-}
-
-/// The bracket depth an attribute line leaves open.
-fn depth(line: &str) -> i32 {
-    line.chars().fold(0, |d, c| match c {
-        '[' | '(' => d + 1,
-        ']' | ')' => d - 1,
-        _ => d,
+/// Whether an attribute's tokens (inside its `[..]`) derive `Debug`: a
+/// `derive(..)` list, at the top or inside a `cfg_attr(..)`, one of whose
+/// members is `Debug` by any path (`fmt::Debug`, `std::fmt::Debug`,
+/// `::core::fmt::Debug`).
+fn derives_debug(attribute: &[Token<'_>]) -> bool {
+    (0..attribute.len()).any(|at| {
+        if attribute[at].literal
+            || attribute[at].text != "derive"
+            || attribute.get(at + 1).is_none_or(|t| t.text != "(")
+        {
+            return false;
+        }
+        let end = arch_support::group_end(attribute, at + 1);
+        let list = &attribute[at + 2..end.saturating_sub(1).max(at + 2)];
+        list.split(|t| t.text == ",")
+            .any(|member| member.last().is_some_and(|t| t.text == "Debug"))
     })
 }
 
-/// The attribute starting at line `i`, joined over its lines, and the index
-/// of the line after it.
-fn attribute(lines: &[&str], i: usize) -> (String, usize) {
-    let mut text = lines[i].trim().to_owned();
-    let mut open = depth(lines[i]);
-    let mut j = i + 1;
-    while open > 0 && j < lines.len() {
-        text.push(' ');
-        text.push_str(lines[j].trim());
-        open += depth(lines[j]);
-        j += 1;
-    }
-    (text, j)
+/// The named fields of the braced body that opens at `tokens[open]`, at any
+/// depth (an enum's struct variants too): each identifier that stands before
+/// a `:` after `{`, `,`, a visibility or an attribute.
+fn body_fields<'a>(tokens: &[Token<'a>], open: usize) -> Vec<(usize, &'a str)> {
+    let body = &tokens[open..arch_support::group_end(tokens, open)];
+    (1..body.len().saturating_sub(1))
+        .filter(|&k| {
+            body[k + 1].text == ":"
+                && !body[k].literal
+                && is_identifier(body[k].text)
+                && matches!(body[k - 1].text, "{" | "," | "pub" | ")" | "]")
+        })
+        .map(|k| (body[k].line, body[k].text))
+        .collect()
 }
 
-/// Whether an attribute's text derives `Debug`: a `derive(..)` list, at the
-/// top or inside a `cfg_attr(..)`, naming `Debug` or a path to it.
-fn derives_debug(attr: &str) -> bool {
-    let mut rest = attr;
-    while let Some(at) = rest.find("derive(") {
-        let list = &rest[at + "derive(".len()..];
-        let end = list.find(')').unwrap_or(list.len());
-        if list[..end]
-            .split(',')
-            .any(|d| matches!(d.trim(), "Debug" | "std::fmt::Debug" | "core::fmt::Debug"))
-        {
-            return true;
-        }
-        rest = &list[end..];
-    }
-    false
-}
+/// A derive of `Debug` this rule cannot read: on an item that is no
+/// `struct` or `enum` the reader follows.
+const DERIVE_NOT_READ: &str = "a derive of `Debug` on an item this rule does not read";
 
 /// `(line, type, reasons)` of every type in `text` that derives `Debug` and
-/// matches the secret list.
+/// matches the secret list, read by tokens (comments and strings are never
+/// code); a derive the reader cannot follow to a `struct` or an `enum` is
+/// `(line, "", [DERIVE_NOT_READ])`. A type a macro defines (`struct $name`)
+/// is review's.
 fn findings(text: &str) -> Vec<(usize, String, Vec<String>)> {
-    let lines: Vec<&str> = text.lines().collect();
+    let source = Source {
+        path: String::new(),
+        text: text.to_owned(),
+    };
+    let tokens = source.raw_tokens();
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        if !lines[i].trim_start().starts_with("#[") {
-            i += 1;
+    let mut at = 0;
+    while at < tokens.len() {
+        if tokens[at].literal || tokens[at].text != "#" {
+            at += 1;
             continue;
         }
-        // The attributes and comments above one declaration, read whole.
-        let mut debug = false;
-        let mut j = i;
-        while j < lines.len() {
-            let u = lines[j].trim_start();
-            if u.starts_with("#[") {
-                let (attr, next) = attribute(&lines, j);
-                debug |= derives_debug(&attr);
-                j = next;
-            } else if u.starts_with("//") {
-                j += 1;
-            } else {
+        // The attributes above one item, read whole.
+        let (first, mut k, mut debug) = (tokens[at].line, at, false);
+        while tokens.get(k).is_some_and(|t| !t.literal && t.text == "#") {
+            let open = k + 1 + usize::from(tokens.get(k + 1).is_some_and(|t| t.text == "!"));
+            if tokens.get(open).is_none_or(|t| t.text != "[") {
                 break;
             }
+            let end = arch_support::group_end(&tokens, open);
+            debug |= derives_debug(&tokens[open + 1..end.saturating_sub(1).max(open + 1)]);
+            k = end;
         }
-        i = j.max(i + 1);
+        at = k.max(at + 1);
         if !debug {
             continue;
         }
-        let Some(decl) = lines.get(j).map(|l| l.trim_start()) else {
+        if tokens.get(k).is_some_and(|t| t.text == "pub") {
+            k += 1;
+            if tokens.get(k).is_some_and(|t| t.text == "(") {
+                k = arch_support::group_end(&tokens, k);
+            }
+        }
+        let keyword = tokens.get(k).map_or("", |t| t.text);
+        let name = tokens.get(k + 1).map_or("", |t| t.text);
+        if name.starts_with('$') || keyword.starts_with('$') {
             continue;
-        };
-        let item = strip_visibility(decl);
-        let Some(rest) = item
-            .strip_prefix("struct ")
-            .or_else(|| item.strip_prefix("enum "))
-        else {
+        }
+        if !matches!(keyword, "struct" | "enum") || !is_identifier(name) {
+            out.push((first, String::new(), vec![DERIVE_NOT_READ.to_owned()]));
             continue;
-        };
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
+        }
         let mut reasons = Vec::new();
-        let snake_name = snake(&name);
+        let snake_name = snake(name);
         for word in SECRET_TYPE_WORDS {
             if snake_name.contains(word) {
                 reasons.push(format!("name has `{word}`"));
             }
         }
-        // A braced body: the fields until the closing brace at the
-        // declaration's indentation. A unit or tuple struct has none.
-        if decl.trim_end().ends_with('{') {
-            let indent = lines[j].len() - decl.len();
-            for body in &lines[j + 1..] {
-                let b = body.trim_start();
-                if b.starts_with('}') && body.len() - b.len() == indent {
-                    break;
-                }
-                if body.len() - b.len() != indent + 4 {
-                    continue;
-                }
-                if let Some(field) = field_name(body) {
-                    if SECRET_FIELD_WORDS.contains(&field)
-                        || SECRET_FIELD_SUFFIXES.iter().any(|s| field.ends_with(s))
-                        || is_url_field(field)
-                    {
-                        reasons.push(format!("field `{field}`"));
-                    }
+        if let Some(open) = type_body(&tokens, k + 2) {
+            for (_, field) in body_fields(&tokens, open) {
+                if is_guarded_field(field) {
+                    reasons.push(format!("field `{field}`"));
                 }
             }
         }
         if !reasons.is_empty() {
-            out.push((j + 1, name, reasons));
+            out.push((tokens[k].line, name.to_owned(), reasons));
         }
     }
     out
+}
+
+/// Words of a content field and of a header set: a field one of whose
+/// `_`-separated words is one of these, in any letter case, holds a
+/// caller's or a peer's content (`request_body`, `raw_payload`,
+/// `master_keyring`, `auth_headers`), as a URL word marks a URL field.
+const CONTENT_WORDS: &[&str] = &[
+    "body",
+    "bodies",
+    "payload",
+    "payloads",
+    "keyring",
+    "keyrings",
+    "plaintext",
+    "ciphertext",
+    "headers",
+];
+
+/// Whether one of a name's `_`-separated words is a content word.
+fn has_content_word(name: &str) -> bool {
+    name.split('_')
+        .any(|word| CONTENT_WORDS.iter().any(|w| word.eq_ignore_ascii_case(w)))
+}
+
+/// THE ONE PREDICATE of every `Debug` rule here: whether a field is
+/// guarded. A name of `SECRET_FIELD_WORDS`, a name ending in a suffix of
+/// `SECRET_FIELD_SUFFIXES`, a name with a URL word (`is_url_field`) or a
+/// content word (`has_content_word`), or a name of `CONTENT_FIELDS`. The
+/// derived rule, the hand-written field rule, the form rule's holders and
+/// the wrapper-name rule each read this alone, and
+/// `every_word_of_every_list_is_refused_in_every_form_1671` holds each word
+/// of each list against each form.
+fn is_guarded_field(field: &str) -> bool {
+    SECRET_FIELD_WORDS.contains(&field)
+        || SECRET_FIELD_SUFFIXES.iter().any(|s| field.ends_with(s))
+        || is_url_field(field)
+        || has_content_word(field)
+        || CONTENT_FIELDS.contains(&field)
 }
 
 #[test]
@@ -542,6 +741,8 @@ pub enum PrivateKeyForm {
                 vec!["name has `mnemonic`".to_owned(), "field `words`".to_owned()]
             ),
             ("Options".to_owned(), vec!["field `seed`".to_owned()]),
+            // A field is read at any depth of the body's braces.
+            ("Plain".to_owned(), vec!["field `seed`".to_owned()]),
             (
                 "PrivateKeyForm".to_owned(),
                 vec!["name has `private_key`".to_owned()]
@@ -643,6 +844,8 @@ fn the_rule_catches_a_derived_content_or_host_field_1669() {
         "plaintext: Vec<u8>",
         "ciphertext: Vec<u8>",
         "decrypted_fields: IndexMap<String, String>",
+        "publicly_revealed_keyring: IndexMap<String, String>",
+        "hosted_file_location: String",
     ];
     let missed: Vec<&str> = planted
         .iter()
@@ -666,6 +869,154 @@ fn the_rule_catches_a_derived_content_or_host_field_1669() {
             std::vec::Vec<std::string::String>
         ); 0]
     );
+}
+
+/// An output's `custom_instructions` on the derived-type rule (#1671): what an
+/// application keeps to spend an output, derived whole on a type, is caught.
+#[test]
+fn the_rule_catches_derived_custom_instructions_1671() {
+    let planted = "#[derive(Debug, Clone)]\npub struct Planted {\n    pub custom_instructions: Option<String>,\n}\n";
+    assert!(findings(planted).iter().any(|f| f.1 == "Planted"));
+}
+
+/// A `keyring`, a `body` and a `payload` on the derived-type rule (#1671):
+/// each derived whole on a type is caught, and a name that only holds one
+/// of the words (`body_bytes`, `payload_length`) is not.
+#[test]
+fn the_rule_catches_a_derived_keyring_body_or_payload_1671() {
+    for field in [
+        "keyring: IndexMap<String, String>",
+        "body: Vec<u8>",
+        "payload: Option<Vec<u8>>",
+    ] {
+        let text =
+            format!("#[derive(Debug, Clone)]\npub struct Planted {{\n    pub {field},\n}}\n");
+        assert!(
+            findings(&text).iter().any(|f| f.1 == "Planted"),
+            "not caught: {field}"
+        );
+    }
+    // Since the word rule, a name that holds a content word beside another
+    // is caught too; a word that merely begins with one is not.
+    for field in [
+        "body_bytes: usize",
+        "raw_payload: Vec<u8>",
+        "master_keyring: Keyring",
+    ] {
+        let text = format!("#[derive(Debug)]\npub struct Planted {{\n    pub {field},\n}}\n");
+        assert!(
+            findings(&text).iter().any(|f| f.1 == "Planted"),
+            "not caught: {field}"
+        );
+    }
+    let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub bodyguard: u8,\n    pub payloadish: u32,\n}\n";
+    assert!(findings(unseen).is_empty());
+}
+
+/// What habit writes, each planted and caught (#1671): a derive spelled by
+/// a path, the fields of an enum's struct variants (over several lines and
+/// on the variant's line), the fields of a type with a `where` clause, a
+/// content word beside another in a field's name, and in a hand-written
+/// `Debug` a content field handed under another label.
+#[test]
+fn the_rule_reads_what_habit_writes_1671() {
+    let derived = [
+        "#[derive(fmt::Debug)]\npub struct Planted {\n    seed: [u8; 32],\n}\n",
+        "#[derive(Clone, std::fmt::Debug)]\npub struct Planted {\n    seed: [u8; 32],\n}\n",
+        "#[derive(::core::fmt::Debug)]\npub struct Planted {\n    seed: [u8; 32],\n}\n",
+        "#[derive(Debug)]\npub enum Planted {\n    Plain,\n    Held {\n        seed: [u8; 32],\n    },\n}\n",
+        "#[derive(Debug)]\npub enum Planted {\n    Held { id: u8, password: String },\n}\n",
+        "#[derive(Debug)]\npub struct Planted<X>\nwhere\n    X: Copy,\n{\n    pub body: X,\n}\n",
+        "#[derive(Debug)]\npub struct Planted {\n    pub request_body: Vec<u8>,\n}\n",
+        "#[derive(Debug)]\npub struct Planted {\n    pub auth_headers: Vec<u8>,\n}\n",
+        "#[derive(Debug)]\npub struct Planted {\n    pub api_key: String,\n}\n",
+    ];
+    for text in derived {
+        assert!(
+            findings(text).iter().any(|f| f.1 == "Planted"),
+            "not caught: {text}"
+        );
+    }
+    let passed =
+        "#[derive(Debug)]\npub struct Plain<X>\nwhere\n    X: Copy,\n{\n    pub count: X,\n}\n";
+    assert!(findings(passed).is_empty());
+    for (label, value) in [
+        ("anything", "&self.body"),
+        ("n", "&self.raw_payload"),
+        ("k", "&self.keyring"),
+    ] {
+        let source = planted("", &format!(".field(\"{label}\", {value}).finish()"));
+        assert_eq!(raw_names(&source), [label], "not caught: {value}");
+    }
+    let routed = planted(
+        "",
+        ".field(\"anything\", &crate::util::debug_redact::Bytes(&self.body)).finish()",
+    );
+    assert!(raw_names(&routed).is_empty());
+}
+
+/// What the readers cannot read, refused unread (#1671): `Debug` bound
+/// under another name, and a hand-written `Debug` that writes a field of
+/// `self` by a format string with no space; a method's answer so written,
+/// and a format string with a space, pass this rule.
+#[test]
+fn the_readers_refuse_a_renamed_debug_and_a_spaceless_write_of_a_field_1671() {
+    for text in [
+        "use std::fmt::Debug as Shown;",
+        "use core::fmt::{Debug as D, Formatter};",
+    ] {
+        let source = Source {
+            path: "planted.rs".to_owned(),
+            text: text.to_owned(),
+        };
+        assert_eq!(
+            renamed_debug(&source.tokens()).len(),
+            1,
+            "not refused: {text}"
+        );
+    }
+    let body = |write: &str| Source {
+        path: "planted.rs".to_owned(),
+        text: format!(
+            "impl std::fmt::Debug for T {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) \
+             -> std::fmt::Result {{\n        {write}\n    }}\n}}\n"
+        ),
+    };
+    for write in [
+        "write!(f, \"{}\", self.body)",
+        "writeln!(f, \"T({})\", self.payload)",
+    ] {
+        assert_eq!(
+            spaceless_field_writes(&body(write).tokens()).len(),
+            1,
+            "not refused: {write}"
+        );
+    }
+    for write in [
+        "write!(f, \"T({})\", self.to_hex())",
+        "write!(f, \"T of {}\", self.body)",
+    ] {
+        assert!(
+            spaceless_field_writes(&body(write).tokens()).is_empty(),
+            "refused: {write}"
+        );
+    }
+}
+
+/// An output's `custom_instructions` on the hand-written rule (#1671):
+/// printed whole it is caught, through `OptBytes` it passes.
+#[test]
+fn the_hand_written_rule_catches_raw_custom_instructions_1671() {
+    let raw = planted(
+        "",
+        ".field(\"custom_instructions\", &self.custom_instructions).finish()",
+    );
+    assert_eq!(raw_names(&raw), ["custom_instructions"]);
+    let routed = planted(
+        "",
+        ".field(\"custom_instructions\", &crate::util::debug_redact::OptBytes(&self.custom_instructions)).finish()",
+    );
+    assert!(raw_names(&routed).is_empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -694,10 +1045,20 @@ fn is_url_field(name: &str) -> bool {
         .any(|word| URL_WORDS.iter().any(|w| word.eq_ignore_ascii_case(w)))
 }
 
-/// The field names of the content class: the caller's cryptographic content,
-/// printed through `Bytes`/`OptBytes` (a payload) or `RedactedMap`/
-/// `OptionRedactedMap` (a certificate's decrypted fields).
-const CONTENT_FIELDS: &[&str] = &["plaintext", "ciphertext", "decrypted_fields"];
+/// The field names of the content class: the caller's cryptographic content
+/// and an output's `custom_instructions` (#1671), printed through
+/// `Bytes`/`OptBytes` (a payload, a text) or `RedactedMap`/
+/// `OptionRedactedMap` (a certificate's decrypted fields); and two names
+/// that say nothing of what they hold, a keyring revealed to decrypt a field
+/// (`RedactedMap`) and a URL held as a location (`Url`).
+const CONTENT_FIELDS: &[&str] = &[
+    "plaintext",
+    "ciphertext",
+    "decrypted_fields",
+    "custom_instructions",
+    "publicly_revealed_keyring",
+    "hosted_file_location",
+];
 
 /// Whether a field must be redacted in a hand-written `Debug`: a URL field, the
 /// overlay `host` (a URL, routed through `Url`), or a content field. A
@@ -706,7 +1067,15 @@ const CONTENT_FIELDS: &[&str] = &["plaintext", "ciphertext", "decrypted_fields"]
 /// is not a content field for this reader; outside that macro `data` is a
 /// field that says nothing of its own.
 fn must_redact(name: &str) -> bool {
-    is_url_field(name) || name == "host" || CONTENT_FIELDS.contains(&name)
+    is_guarded_field(name)
+}
+
+/// Whether a `.field(..)`'s name or an identifier of its value names a field
+/// the field rule requires routed: one `must_redact` takes, or one with a
+/// content word (`has_content_word`: `body`, `request_body`, `headers`).
+/// The form and wrapper-name rules read `must_redact` alone.
+fn printed_must_redact(name: &str) -> bool {
+    is_guarded_field(name)
 }
 
 /// The redacting wrappers of `crate::util::debug_redact`: a field that must be
@@ -1005,13 +1374,18 @@ struct UrlField {
 /// (`.field("endpoint", &self.base_url)`), each with whether the value is
 /// routed through `crate::util::debug_redact`.
 fn hand_written_url_fields(source: &Source) -> Vec<UrlField> {
+    hand_written_fields(source, must_redact)
+}
+
+/// Every `.field("<name>", <value>)` in `source` whose name, or an
+/// identifier of whose value, `takes` (`.field("anything", &self.body)`
+/// names the field `body`), each with whether the value is routed.
+fn hand_written_fields(source: &Source, takes: fn(&str) -> bool) -> Vec<UrlField> {
     let tokens = source.tokens();
     let in_scope = wrappers_in_scope(&tokens);
     (0..tokens.len())
         .filter_map(|at| named_field(&tokens, at))
-        .filter(|(name, _, value)| {
-            must_redact(name) || value.iter().any(|t| !t.literal && must_redact(t.text))
-        })
+        .filter(|(name, _, value)| takes(name) || value.iter().any(|t| !t.literal && takes(t.text)))
         .map(|(name, line, value)| UrlField {
             line,
             name: name.to_owned(),
@@ -1022,18 +1396,89 @@ fn hand_written_url_fields(source: &Source) -> Vec<UrlField> {
 
 /// `(line, field name)` of every URL field of `source` printed raw.
 fn hand_written_url_fields_printed_raw(source: &Source) -> Vec<(usize, String)> {
-    hand_written_url_fields(source)
+    hand_written_fields(source, printed_must_redact)
         .into_iter()
         .filter(|field| !field.routed)
         .map(|field| (field.line, field.name))
         .collect()
 }
 
-/// `(path, field name)`: a hand-written `Debug` that prints a URL field raw
-/// and was reviewed as a published-record URL that may print whole. Each
-/// entry must still match a site. Empty today: every site routes its URL
-/// through `crate::util::debug_redact`.
-const URL_FIELD_ALLOWED: &[(&str, &str)] = &[];
+/// `(path, field name, reason)`: a hand-written `Debug` that prints a field
+/// the field rule takes, other than through one whole wrapper call, and was
+/// reviewed. Each entry must still match a site. No URL is among them:
+/// every URL routes through `crate::util::debug_redact`.
+const URL_FIELD_ALLOWED: &[(&str, &str, &str)] = &[
+    (
+        "src/kvstore/interpreter.rs",
+        "key",
+        "a key-value store's key: the lookup name a caller chooses, written in the token's public fields",
+    ),
+    (
+        "src/kvstore/token_validation.rs",
+        "key",
+        "a key-value store's key: the lookup name a caller chooses, written in the token's public fields",
+    ),
+    (
+        "src/kvstore/types.rs",
+        "key",
+        "a key-value store's key: the lookup name a caller chooses, written in the token's public fields",
+    ),
+    (
+        "src/kvstore/types.rs",
+        "token",
+        "an entry's token: its txid, output index, satoshis and BEEF, public on chain",
+    ),
+    (
+        "src/primitives/bsv/polynomial.rs",
+        "y",
+        "a share's y printed as `<redacted>` by `format_args!`",
+    ),
+    (
+        "src/primitives/bsv/shamir.rs",
+        "shares",
+        "the count of the shares alone (`self.points.len()`)",
+    ),
+    (
+        "src/primitives/symmetric.rs",
+        "key",
+        "printed as the literal `[REDACTED]`",
+    ),
+    (
+        "src/transaction/credential_debug.rs",
+        "api_key",
+        "printed through the file's `Credential`: `Some(<redacted>)` or `None`",
+    ),
+    (
+        "src/transaction/credential_debug.rs",
+        "auth_token",
+        "printed through the file's `Credential`: `Some(<redacted>)` or `None`",
+    ),
+    (
+        "src/auth/header_debug.rs",
+        "headers",
+        "printed through `debug_redact::HeaderList` or `HeaderMap`, bound under another name: every value redacted but a public name's",
+    ),
+    (
+        "src/primitives/number/large/text.rs",
+        "body",
+        "a number's digits printed as `<N bytes>` by `format_args!`; `debug_redact` is built with `transaction` alone",
+    ),
+    (
+        "src/storage/types.rs",
+        "required_headers",
+        "`RequiredHeaders`' own `Debug` redacts every value but a public name's",
+    ),
+    (
+        "src/util/idle_gap.rs",
+        "body",
+        "an answer's body or its failure: the bytes through `debug_redact::Bytes` inside the `Result`",
+    ),
+    (
+        "src/wallet/url_debug.rs",
+        "keyring_revealer",
+        "names who reveals a keyring, the certifier or a public key; no keyring value",
+    ),
+];
 
 /// `(path, field name)`: two sites the rule must read as routed, so a reader
 /// gone blind fails here and not in silence.
@@ -1053,7 +1498,7 @@ fn no_hand_written_debug_prints_a_url_field_without_redacting_1624() {
         for (line, name) in hand_written_url_fields_printed_raw(source) {
             if URL_FIELD_ALLOWED
                 .iter()
-                .any(|(p, n)| *p == source.path && *n == name)
+                .any(|(p, n, _)| *p == source.path && *n == name)
             {
                 continue;
             }
@@ -1065,7 +1510,7 @@ fn no_hand_written_debug_prints_a_url_field_without_redacting_1624() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
-    for (path, name) in URL_FIELD_ALLOWED {
+    for (path, name, _) in URL_FIELD_ALLOWED {
         assert!(
             sources.iter().any(|s| s.path == *path
                 && hand_written_url_fields_printed_raw(s)
@@ -1711,19 +2156,42 @@ fn held_debug_impls(source: &Source, holders: &BTreeSet<String>) -> Vec<(usize, 
 
 /// `(path, type, count, reason)`: a hand-written `Debug` the form rule holds
 /// that uses a form the rule cannot read, reviewed. An entry whose count is
-/// not the count the tree has is refused as stale. One today: the `key_args!`
+/// not the count the tree has is refused as stale. Two today: the `key_args!`
 /// macro's `impl Debug for $name` (a type a macro's parameter names, read as
 /// `<no plain path>`) names each field by `::core::stringify!($field)`, which
 /// the field rule cannot read; every content field a `key_args!` struct
 /// carries is marked `redact`
 /// (`every_key_args_content_field_is_marked_redact_1669`), so its value is
-/// printed through `debug_redact` and never its bytes.
-const FORM_ALLOWED: &[(&str, &str, usize, &str)] = &[(
-    "src/wallet/key_args.rs",
-    "<no plain path>",
-    1,
-    "the key_args! macro names each field by stringify!; every content field is marked redact",
-)];
+/// printed through `debug_redact` and never its bytes; and `output_debug!`
+/// (#1671), the `Debug` of the six records that carry `custom_instructions`,
+/// which names its type and every other field by `stringify!` and prints
+/// `custom_instructions` through `OptBytes`, a `.field` the field rule reads.
+const FORM_ALLOWED: &[(&str, &str, usize, &str)] = &[
+    (
+        "src/compat/bip39/redact.rs",
+        "Mnemonic",
+        1,
+        "writes the word count and the language through `write!`, never a word",
+    ),
+    (
+        "src/util/json.rs",
+        "Refusal",
+        1,
+        "a tuple type with no field, its `Debug` the inner error's; another type named `Refusal` holds a guarded field",
+    ),
+    (
+        "src/wallet/key_args.rs",
+        "<no plain path>",
+        1,
+        "the key_args! macro names each field by stringify!; every content field is marked redact",
+    ),
+    (
+        "src/wallet/output_debug.rs",
+        "<no plain path>",
+        1,
+        "output_debug! names its type and its other fields by stringify!; custom_instructions prints through OptBytes",
+    ),
+];
 
 #[test]
 fn a_hand_written_debug_of_a_url_holding_type_uses_no_form_the_rule_cannot_read_1624() {
@@ -2268,6 +2736,62 @@ fn unfollowed_headers(tokens: &[Token<'_>]) -> Vec<(usize, String)> {
     out
 }
 
+/// `(line, form)` of each `Debug` bound under another name
+/// (`use std::fmt::Debug as Shown;`, `use core::fmt::{Debug as D}`): the
+/// readers find a hand-written `Debug` by the name `Debug` before `for`, so
+/// an `impl Shown for T` is not read (#1671).
+fn renamed_debug(tokens: &[Token<'_>]) -> Vec<(usize, String)> {
+    tokens
+        .windows(2)
+        .filter(|w| !w[0].literal && w[0].text == "Debug" && w[1].text == "as")
+        .map(|w| {
+            (
+                w[0].line,
+                format!("{NOT_READ}: `Debug` bound under another name"),
+            )
+        })
+        .collect()
+}
+
+/// `(line, form)` of each `write!` or `writeln!` in a hand-written `Debug`
+/// whose format string holds a placeholder and no space and which is handed
+/// a named field of `self` (`write!(f, "{}", self.body)`): the error-text
+/// rule reads a format string with no space as a URL built, not a sentence,
+/// and the field rule reads `.field(..)` alone, so neither reads it (#1671).
+fn spaceless_field_writes(tokens: &[Token<'_>]) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for found in hand_written_debug_impls(tokens) {
+        let body = found.body;
+        for at in 0..body.len() {
+            let Some(open) =
+                macro_group(body, at).filter(|_| matches!(body[at].text, "write" | "writeln"))
+            else {
+                continue;
+            };
+            let call = &body[open..arch_support::group_end(body, open)];
+            let spaceless = call
+                .iter()
+                .find(|t| t.literal)
+                .is_some_and(|t| t.text.contains('{') && !t.text.contains(' '));
+            // `self.<name>` not called: a field, not a method's answer.
+            let named = call.windows(4).any(|w| {
+                w[0].text == "self"
+                    && w[1].text == "."
+                    && !w[2].literal
+                    && is_identifier(w[2].text)
+                    && w[3].text != "("
+            });
+            if spaceless && named {
+                out.push((
+                    body[at].line,
+                    format!("{NOT_READ}: a `Debug` that writes a field of `self` by a format string with no space"),
+                ));
+            }
+        }
+    }
+    out
+}
+
 #[test]
 fn no_source_writes_a_raw_identifier_or_a_header_the_readers_cannot_follow_1624() {
     let mut bad = Vec::new();
@@ -2276,6 +2800,8 @@ fn no_source_writes_a_raw_identifier_or_a_header_the_readers_cannot_follow_1624(
         for (line, form) in raw_identifiers(&tokens)
             .into_iter()
             .chain(unfollowed_headers(&tokens))
+            .chain(renamed_debug(&tokens))
+            .chain(spaceless_field_writes(&tokens))
         {
             bad.push(format!(
                 "{}:{line}: {form}; the Debug readers of this file would skip it",
@@ -2424,4 +2950,1121 @@ fn every_key_args_content_field_is_marked_redact_1669() {
         "expected six key_args content fields, found {}: {fields:?}",
         fields.len()
     );
+}
+
+// ---------------------------------------------------------------------------
+// The fourth machine: an error's text. A sentence a format macro writes (its
+// format string holds a space) names no URL by its text whole, and no HTTP
+// client error is written by its own `Display`, whose ` for url (<url>)`
+// carries the request URL whole: such a URL is written through
+// `crate::util::debug_redact::Url` and such an error through
+// `transport_fault::HttpError`, which prints its URL through `Url`.
+// ---------------------------------------------------------------------------
+
+/// The macros that write a format string.
+const FORMAT_MACROS: &[&str] = &[
+    "format",
+    "format_args",
+    "write",
+    "writeln",
+    "print",
+    "println",
+    "eprint",
+    "eprintln",
+    "panic",
+    "unreachable",
+    "todo",
+    "unimplemented",
+    "trace",
+    "debug",
+    "info",
+    "warn",
+    "error",
+];
+
+/// The sentences that name a URL by its text and stay so, each with the
+/// reason it was reviewed: (file, the URL's name, reason). An entry naming no
+/// site the rule finds is refused.
+const SENTENCE_URL_ALLOWED: &[(&str, &str, &str)] = &[(
+    "src/storage/downloader.rs",
+    "uhrp_url",
+    "a UHRP content address (`uhrp://<hash>`), the hash of public content, no credential",
+)];
+
+/// The format macro calls of `tokens`: (the macro's opening paren, its end).
+fn format_calls(tokens: &[Token<'_>]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for at in 0..tokens.len() {
+        if let Some(open) =
+            macro_group(tokens, at).filter(|_| FORMAT_MACROS.contains(&tokens[at].text))
+        {
+            out.push((open, arch_support::group_end(tokens, open)));
+        }
+    }
+    out
+}
+
+/// A call's arguments, split at the commas of its own depth.
+fn arguments<'t, 'a>(tokens: &'t [Token<'a>], open: usize, end: usize) -> Vec<&'t [Token<'a>]> {
+    let mut out = Vec::new();
+    let (mut depth, mut start) = (0i32, open + 1);
+    for k in open + 1..end.saturating_sub(1) {
+        let t = &tokens[k];
+        if t.literal {
+            continue;
+        }
+        match t.text {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth -= 1,
+            "," if depth == 0 => {
+                out.push(&tokens[start..k]);
+                start = k + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < end.saturating_sub(1) {
+        out.push(&tokens[start..end - 1]);
+    }
+    out
+}
+
+/// The names a format string's inline placeholders name (`{name}`,
+/// `{name:?}`), an escaped `{{` skipped.
+fn placeholders(literal: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let bytes = literal.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'{' {
+            if bytes.get(i + 1) == Some(&b'{') {
+                i += 2;
+                continue;
+            }
+            let rest = &literal[i + 1..];
+            let end = rest.find(['}', ':']).unwrap_or(rest.len());
+            let name = &rest[..end];
+            if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                out.push(name.to_owned());
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The last identifier of an argument that is a bare place (`url`,
+/// `&self.base_url`, `name = url`), else `None` (a call, a literal).
+fn bare_place<'a>(argument: &[Token<'a>]) -> Option<&'a str> {
+    let mut rest = argument;
+    if rest.len() > 2 && rest[1].text == "=" {
+        rest = &rest[2..];
+    }
+    while rest.first().is_some_and(|t| t.text == "&") {
+        rest = &rest[1..];
+    }
+    let place = !rest.is_empty()
+        && rest.iter().enumerate().all(|(k, t)| {
+            !t.literal
+                && if k % 2 == 0 {
+                    t.text.chars().all(|c| c.is_alphanumeric() || c == '_')
+                } else {
+                    t.text == "."
+                }
+        });
+    place.then(|| rest[rest.len() - 1].text)
+}
+
+/// The words of a place a sentence names that hold a request URL beside a
+/// URL field's own (`is_url_field`): a host or an endpoint is the URL asked
+/// (`host`, `hosts`, `endpoint`, `host_url`; the storage downloader's and the
+/// overlay's hosts are URLs whole, their query among them).
+const SENTENCE_URL_WORDS: &[&str] = &["host", "hosts", "endpoint", "endpoints"];
+
+/// Whether a place a sentence names holds a URL: a URL field's name, or a
+/// name one of whose `_`-separated words is in `SENTENCE_URL_WORDS`; a
+/// constant's name (no lower-case letter, `MAX_QUERY_HOSTS`) is a count, no
+/// place.
+fn is_sentence_url(name: &str) -> bool {
+    let constant = !name.chars().any(|c| c.is_ascii_lowercase());
+    !constant
+        && (is_url_field(name)
+            || name.split('_').any(|word| {
+                SENTENCE_URL_WORDS
+                    .iter()
+                    .any(|w| word.eq_ignore_ascii_case(w))
+            }))
+}
+
+/// Every sentence of `source` that names a URL by its text: (line, name).
+fn sentence_urls(source: &Source) -> Vec<(usize, String)> {
+    let tokens = source.tokens();
+    let mut out = Vec::new();
+    for (open, end) in format_calls(&tokens) {
+        let args = arguments(&tokens, open, end);
+        let Some(format) = args
+            .iter()
+            .position(|a| a.len() == 1 && a[0].literal && a[0].text.contains('"'))
+        else {
+            continue;
+        };
+        let text = args[format][0].text;
+        if !text.contains(' ') {
+            continue;
+        }
+        for name in placeholders(text) {
+            if is_sentence_url(&name) {
+                out.push((args[format][0].line, name));
+            }
+        }
+        for argument in &args[format + 1..] {
+            if let Some(name) = bare_place(argument).filter(|n| is_sentence_url(n)) {
+                out.push((argument[0].line, name.to_owned()));
+            }
+        }
+    }
+    out
+}
+
+/// The names of the functions under `src/` that take an HTTP client error
+/// (a parameter typed `reqwest::Error` or `&reqwest::Error`), and the enum
+/// variants that hold one (`Read(reqwest::Error)`).
+fn http_error_holders(sources: &[Source]) -> (BTreeSet<String>, BTreeSet<String>) {
+    let (mut functions, mut variants) = (BTreeSet::new(), BTreeSet::new());
+    for source in sources {
+        let tokens = source.tokens();
+        for at in 0..tokens.len() {
+            let typed = tokens[at].text == "reqwest"
+                && tokens.get(at + 1).is_some_and(|t| t.text == "::")
+                && tokens.get(at + 2).is_some_and(|t| t.text == "Error");
+            if !typed {
+                continue;
+            }
+            let mut back = at;
+            while back > 0 && tokens[back - 1].text == "&" {
+                back -= 1;
+            }
+            if back >= 2 && tokens[back - 1].text == "(" {
+                // A variant `Name(reqwest::Error)`.
+                variants.insert(tokens[back - 2].text.to_owned());
+            }
+            if back >= 2 && tokens[back - 1].text == ":" {
+                // A parameter: the function is the nearest `fn <name>` before it.
+                if let Some(f) = (0..back).rev().find(|&k| tokens[k].text == "fn") {
+                    functions.insert(tokens[f + 1].text.to_owned());
+                }
+            }
+        }
+    }
+    (functions, variants)
+}
+
+/// The scope that ends where the group around `at` ends.
+fn enclosing_end(tokens: &[Token<'_>], at: usize) -> usize {
+    let mut depth = 0i32;
+    for k in (0..at).rev() {
+        if tokens[k].literal {
+            continue;
+        }
+        match tokens[k].text {
+            ")" | "]" | "}" => depth += 1,
+            "(" | "[" | "{" if depth == 0 => return arch_support::group_end(tokens, k),
+            "(" | "[" | "{" => depth -= 1,
+            _ => {}
+        }
+    }
+    tokens.len()
+}
+
+/// Whether the statement a `map_err` at `at` closes sends a request or reads
+/// a body (`.send()`, `.chunk()`, `.bytes()`, `.text()`, `.json(..)`,
+/// `.build()`, each a method call after a `.`, never a path's segment such
+/// as `util::json::from_slice`): its closure's parameter is an HTTP client
+/// error.
+fn after_an_http_call(tokens: &[Token<'_>], at: usize) -> bool {
+    let mut depth = 0i32;
+    for k in (0..at).rev() {
+        match tokens[k].text {
+            ")" | "]" | "}" => depth += 1,
+            "(" | "[" | "{" if depth == 0 => return false,
+            "(" | "[" | "{" => depth -= 1,
+            ";" if depth == 0 => return false,
+            _ => {}
+        }
+        if depth == 0
+            && k > 0
+            && tokens[k - 1].text == "."
+            && arch_support::is_call(
+                tokens,
+                k,
+                &["send", "chunk", "bytes", "text", "json", "build"],
+            )
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Every HTTP client error of `source` that its own `Display` writes into a
+/// text: (line, the binding's name).
+fn http_errors_written_whole(
+    source: &Source,
+    functions: &BTreeSet<String>,
+    variants: &BTreeSet<String>,
+) -> Vec<(usize, String)> {
+    let tokens = source.tokens();
+    // (binding, scope start, scope end)
+    let mut bindings: Vec<(&str, usize, usize)> = Vec::new();
+    for at in 0..tokens.len() {
+        let t = tokens[at].text;
+        // A parameter `name: &reqwest::Error`: the function's body.
+        if t == ":"
+            && at >= 1
+            && tokens[at + 1..]
+                .iter()
+                .skip_while(|t| t.text == "&")
+                .take(3)
+                .map(|t| t.text)
+                .eq(["reqwest", "::", "Error"])
+        {
+            if let Some(body) = (at..tokens.len()).find(|&k| tokens[k].text == "{") {
+                bindings.push((
+                    tokens[at - 1].text,
+                    body,
+                    arch_support::group_end(&tokens, body),
+                ));
+            }
+        }
+        // A closure `|name|` after `(` or `,`.
+        if t == "|"
+            && at >= 1
+            && matches!(tokens[at - 1].text, "(" | ",")
+            && tokens.get(at + 2).is_some_and(|t| t.text == "|")
+        {
+            let name = tokens[at + 1].text;
+            let end = enclosing_end(&tokens, at);
+            let body = &tokens[at + 3..end.min(tokens.len())];
+            let mapped =
+                at >= 2 && tokens[at - 2].text == "map_err" && after_an_http_call(&tokens, at - 2);
+            let handed = body.windows(4).any(|w| {
+                functions.contains(w[0].text)
+                    && w[1].text == "("
+                    && (w[2].text == name || (w[2].text == "&" && w[3].text == name))
+            });
+            if mapped || handed {
+                bindings.push((name, at + 3, end));
+            }
+        }
+        // A pattern `Variant(name) =>`.
+        if variants.contains(t)
+            && tokens.get(at + 1).is_some_and(|t| t.text == "(")
+            && tokens.get(at + 3).is_some_and(|t| t.text == ")")
+            && tokens.get(at + 4).is_some_and(|t| t.text == "=")
+            && tokens.get(at + 5).is_some_and(|t| t.text == ">")
+        {
+            bindings.push((tokens[at + 2].text, at + 6, enclosing_end(&tokens, at)));
+        }
+    }
+    let calls = format_calls(&tokens);
+    let mut out = Vec::new();
+    for (name, start, end) in bindings {
+        for k in start..end {
+            if tokens[k].text == name
+                && tokens.get(k + 1).is_some_and(|t| t.text == ".")
+                && tokens.get(k + 2).is_some_and(|t| t.text == "to_string")
+            {
+                out.push((tokens[k].line, name.to_owned()));
+            }
+        }
+        for &(open, close) in calls.iter().filter(|(o, _)| (start..end).contains(o)) {
+            for argument in arguments(&tokens, open, close) {
+                if argument.len() == 1 && argument[0].literal {
+                    if placeholders(argument[0].text).iter().any(|p| p == name) {
+                        out.push((argument[0].line, name.to_owned()));
+                    }
+                } else if bare_place(argument) == Some(name) && argument.len() <= 2 {
+                    out.push((argument[0].line, name.to_owned()));
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn production(sources: &[Source]) -> impl Iterator<Item = &Source> {
+    sources.iter().filter(|s| !s.path.ends_with("_tests.rs"))
+}
+
+#[test]
+fn no_error_text_writes_a_url_or_an_http_error_whole_1671() {
+    let sources = arch_support::sources();
+    let mut refused = Vec::new();
+    let mut allowed_seen = BTreeSet::new();
+    for source in production(&sources) {
+        for (line, name) in sentence_urls(source) {
+            if let Some(entry) = SENTENCE_URL_ALLOWED
+                .iter()
+                .find(|(file, n, _)| *file == source.path && *n == name)
+            {
+                allowed_seen.insert(entry.0.to_owned() + ":" + entry.1);
+                continue;
+            }
+            refused.push(format!(
+                "{}:{line}: a sentence names the URL `{name}` by its text (write it through \
+                 crate::util::debug_redact::Url): {}",
+                source.path,
+                source.line(line)
+            ));
+        }
+    }
+    let (functions, variants) = http_error_holders(&sources);
+    for source in production(&sources) {
+        for (line, name) in http_errors_written_whole(source, &functions, &variants) {
+            refused.push(format!(
+                "{}:{line}: the HTTP client error `{name}` is written by its own Display, its \
+                 request URL whole (write it through transport_fault::HttpError): {}",
+                source.path,
+                source.line(line)
+            ));
+        }
+    }
+    for (file, name, _) in SENTENCE_URL_ALLOWED {
+        if !allowed_seen.contains(&format!("{file}:{name}")) {
+            refused.push(format!("SENTENCE_URL_ALLOWED names no site: {file} {name}"));
+        }
+    }
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+    // The readers are not blind: the doors that take an HTTP client error
+    // are found, and so are the variants that hold one.
+    for f in [
+        "auth_error",
+        "overlay_error",
+        "send_failure",
+        "tracker_send_error",
+    ] {
+        assert!(
+            functions.contains(f),
+            "{f} not read as taking an HTTP client error"
+        );
+    }
+    for v in ["Read", "NotSent"] {
+        assert!(
+            variants.contains(v),
+            "{v} not read as holding an HTTP client error"
+        );
+    }
+}
+
+fn planted_error_text(body: &str) -> Vec<String> {
+    let source = Source {
+        path: "src/planted.rs".to_owned(),
+        text: format!(
+            "enum Failure {{ Read(reqwest::Error) }}\n\
+             fn takes(e: &reqwest::Error) -> bool {{ e.is_timeout() }}\n\
+             fn planted(url: &str, base_url: String, response: R) {{\n{body}\n}}\n"
+        ),
+    };
+    let (functions, variants) = http_error_holders(std::slice::from_ref(&source));
+    sentence_urls(&source)
+        .into_iter()
+        .chain(http_errors_written_whole(&source, &functions, &variants))
+        .map(|(_, name)| name)
+        .collect()
+}
+
+#[test]
+fn the_error_text_rule_catches_each_shape_and_passes_the_routed_one_1671() {
+    for (shape, body) in [
+        ("inline", r#"let _ = format!("refused by {url}");"#),
+        ("positional", r#"let _ = format!("refused by {}", url);"#),
+        (
+            "a field",
+            r#"let _ = format!("from {} now", self.base_url);"#,
+        ),
+        (
+            "a reference",
+            r#"let _ = format!("from {} now", &base_url);"#,
+        ),
+        ("named", r#"let _ = format!("from {u} now", u = base_url);"#),
+        (
+            "an error",
+            r#"let _ = response.send().await.map_err(|e| format!("failed: {e}"));"#,
+        ),
+        (
+            "to_string",
+            r#"let _ = response.chunk().await.map_err(|e| e.to_string());"#,
+        ),
+        (
+            "a positional error",
+            r#"let _ = response.send().map_err(|e| format!("failed: {}", e));"#,
+        ),
+        (
+            "handed",
+            r#"let _ = read(|e| if takes(&e) { format!("x {e}") } else { String::new() });"#,
+        ),
+        (
+            "a variant",
+            r#"match r { Failure::Read(e) => format!("read: {e}"), }"#,
+        ),
+        (
+            "a parameter",
+            "}\nfn wrap(e: &reqwest::Error) -> String { format!(\"wrapped: {e}\") ",
+        ),
+        (
+            "a host",
+            r#"let _ = format!("Content hash mismatch from {host}");"#,
+        ),
+        (
+            "a host by position",
+            r#"let _ = format!("HTTP {} from {}", status, host);"#,
+        ),
+        (
+            "an endpoint",
+            r#"let _ = format!("refused by {}", self.endpoint);"#,
+        ),
+    ] {
+        assert!(
+            !planted_error_text(body).is_empty(),
+            "the shape `{shape}` was not refused: {body}"
+        );
+    }
+    for body in [
+        r#"let _ = format!("refused by {}", crate::util::debug_redact::Url(url));"#,
+        r#"let _ = format!("{}/upload", base_url);"#,
+        r#"let _ = response.send().await.map_err(|e| format!("failed: {}", HttpError(&e)));"#,
+        r#"let _ = response.send().await.map_err(|e| fault::auth_error(&e, "failed"));"#,
+        r#"match r { Failure::Read(e) => wrap(&e), }"#,
+        r#"let _ = crate::util::json::from_slice(m).map_err(|e| e.to_string());"#,
+        r#"let _ = format!("from {} now", crate::util::debug_redact::Url(host));"#,
+        r#"let _ = format!("at most {MAX_QUERY_HOSTS} hosts");"#,
+    ] {
+        assert_eq!(planted_error_text(body), Vec::<String>::new(), "{body}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A typed read's own refusal (#1671). What a typed read surfaces carries no
+// excerpt of its input beyond one character a decoder names. A `custom` error raised under `src/`
+// inside a typed read (a serde `Deserialize` or `Visitor` of the crate)
+// writes the kind of text it wanted and the refused text's length, never the
+// text. The crate's one JSON reader (`src/util/json.rs`) writes the refusals
+// serde makes as lengths, or as a number's or a boolean's kind, and is held
+// by its unit tests; every other site is a
+// row of `TYPED_READ_CUSTOM` below by its file and its statement's tokens, so
+// a new site, or a site whose words change (a refused text formatted in), is
+// refused until its row is written and reviewed. A site that hands on
+// another door's error (`.map_err(..::custom)`) is classed by what that door
+// writes, and the test named in its class holds those words.
+// ---------------------------------------------------------------------------
+
+/// No input text: the site writes fixed words, a length, a field's name or
+/// a door's error that writes none (`Outpoint::from_string` and
+/// `parse_wallet_outpoint` write a refused text's length in characters, held
+/// by `tests/secret_error_text.rs`).
+const NO_INPUT_TEXT: &str = "writes no input text";
+
+/// A hex or base64 decoder's error: the one character it could not read and
+/// its offset, never the text.
+const DECODER_CHARACTER: &str =
+    "writes no input text but the one character a decoder could not read";
+
+/// Every `custom` error raised in a typed read under `src/` outside the
+/// reader: (file, the statement's tokens up to the site, class).
+const TYPED_READ_CUSTOM: &[(&str, &str, &str)] = &[
+    ("src/auth/certificates/certificate_json.rs", "CertificateType :: from_base64 ( & text ) . map_err ( serde :: de :: Error :: custom", NO_INPUT_TEXT),
+    ("src/auth/certificates/certificate_json.rs", "serde :: de :: Error :: custom ( \"Invalid certificate serial number: expected canonical base64\" )", NO_INPUT_TEXT),
+    ("src/auth/certificates/certificate_json.rs", "return Err ( serde :: de :: Error :: custom ( format ! ( \"Invalid certificate serial number length: expected 32 bytes, received {}\" , bytes . len ( ) ) )", NO_INPUT_TEXT),
+    ("src/auth/certificates/certificate_json.rs", "super :: revocation_outpoint_from_str ( text ) . map ( Some ) . map_err ( de :: Error :: custom", NO_INPUT_TEXT),
+    ("src/auth/certificates/certificate_json.rs", "Option :: < String > :: deserialize ( deserializer ) ? . map ( | hex | crate :: primitives :: from_hex ( & hex ) . map_err ( serde :: de :: Error :: custom", DECODER_CHARACTER),
+    ("src/auth/types.rs", "Some ( text ) = > Some ( json :: from_str ( text . get ( ) ) . map_err ( | e | serde :: de :: Error :: custom ( format_args ! ( \"certificates: {e}\" ) )", NO_INPUT_TEXT),
+    ("src/auth/types.rs", "serde :: de :: Error :: custom ( format_args ! ( \"requestedCertificates: {e}\" ) )", NO_INPUT_TEXT),
+    ("src/primitives/ec/public_key.rs", "PublicKey :: from_strict_hex ( v ) . map_err ( serde :: de :: Error :: custom", DECODER_CHARACTER),
+    ("src/registry/types/wire.rs", "return Err ( serde_json :: Error :: custom ( NO_VARIANT )", NO_INPUT_TEXT),
+    ("src/wallet/types.rs", "hex :: decode ( & s ) . map_err ( serde :: de :: Error :: custom", DECODER_CHARACTER),
+    ("src/wallet/types.rs", "Some ( s ) = > hex :: decode ( & s ) . map ( Some ) . map_err ( serde :: de :: Error :: custom", DECODER_CHARACTER),
+    ("src/wallet/types.rs", "let bytes = hex :: decode ( text ) . map_err ( E :: custom", DECODER_CHARACTER),
+    ("src/wallet/types.rs", "return Err ( E :: custom ( format ! ( \"expected 32 bytes for txid, got {}\" , bytes . len ( ) ) )", NO_INPUT_TEXT),
+    ("src/wallet/types.rs", "Txid :: from_hex ( text ) . map_err ( E :: custom", NO_INPUT_TEXT),
+    ("src/wallet/types.rs", "Outpoint :: from_string ( s ) . map_err ( de :: Error :: custom", NO_INPUT_TEXT),
+    ("src/wallet/types.rs", "let bytes = crate :: primitives :: from_hex ( & hex ) . map_err ( de :: Error :: custom", DECODER_CHARACTER),
+    ("src/wallet/types.rs", "return Err ( de :: Error :: custom ( \"txid must be 32 bytes\" )", NO_INPUT_TEXT),
+    ("src/wallet/types.rs", "txid = Some ( Txid :: from_hex ( & hex ) . map_err ( de :: Error :: custom", NO_INPUT_TEXT),
+    ("src/wallet/types/internalize_output.rs", "return Err ( D :: Error :: custom ( message )", NO_INPUT_TEXT),
+    ("src/wallet/types/internalize_output.rs", "return Err ( D :: Error :: custom ( format ! ( \"The {field} parameter must be a plain object\" ) )", NO_INPUT_TEXT),
+    ("src/wallet/types/json_forms.rs", "crate :: primitives :: from_base64 ( & String :: deserialize ( deserializer ) ? ) . map_err ( serde :: de :: Error :: custom", DECODER_CHARACTER),
+    ("src/wallet/types/json_forms.rs", "\"certifier\" = > Ok ( KeyringRevealer :: Certifier ) , key = > crate :: wallet :: validate_public_key ( key , \"keyringRevealer\" ) . map ( KeyringRevealer :: PublicKey ) . map_err ( serde :: de :: Error :: custom", NO_INPUT_TEXT),
+    ("src/wallet/types/json_forms.rs", "hex :: decode ( text ) . map_err ( E :: custom", DECODER_CHARACTER),
+    ("src/wallet/types/linkage.rs", "let security_level = SecurityLevel :: from_u8 ( level ) . ok_or_else ( | | serde :: de :: Error :: custom ( \"the security level is not 0, 1 or 2\" )", NO_INPUT_TEXT),
+];
+
+/// The `custom` sites of `source`: (line, the statement's tokens from the
+/// token after the last `;`, `{` or `}` before it, up to the site: through
+/// its call's group when it is called, else through the name).
+fn typed_read_custom_sites(source: &Source) -> Vec<(usize, String)> {
+    let tokens = source.tokens();
+    let mut out = Vec::new();
+    for at in 1..tokens.len() {
+        let t = &tokens[at];
+        if t.literal || t.text != "custom" || tokens[at - 1].text != "::" {
+            continue;
+        }
+        // `Policy::custom` is reqwest's redirect policy, no serde error.
+        if at >= 2 && tokens[at - 2].text == "Policy" {
+            continue;
+        }
+        let mut start = at;
+        while start > 0 {
+            let before = &tokens[start - 1];
+            if !before.literal && matches!(before.text, ";" | "{" | "}") {
+                break;
+            }
+            start -= 1;
+        }
+        let end = if tokens.get(at + 1).is_some_and(|n| n.text == "(") {
+            arch_support::group_end(&tokens, at + 1)
+        } else {
+            at + 1
+        };
+        out.push((t.line, arch_support::joined(&tokens[start..end])));
+    }
+    out
+}
+
+/// The sites found that no row names, and the rows that name no site.
+fn typed_read_custom_findings(sources: &[Source], rows: &[(&str, &str, &str)]) -> Vec<String> {
+    let mut refused = Vec::new();
+    let mut seen = BTreeSet::new();
+    for source in production(sources) {
+        if source.path == "src/util/json.rs" {
+            continue;
+        }
+        for (line, key) in typed_read_custom_sites(source) {
+            match rows
+                .iter()
+                .position(|(file, k, _)| *file == source.path && *k == key)
+            {
+                Some(row) => {
+                    seen.insert(row);
+                }
+                None => refused.push(format!(
+                    "{}:{line}: a typed read's `custom` error no row of TYPED_READ_CUSTOM names \
+                     (write a refused text as its length, never the text; then its row): {key}",
+                    source.path
+                )),
+            }
+        }
+    }
+    for (row, (file, key, _)) in rows.iter().enumerate() {
+        if !seen.contains(&row) {
+            refused.push(format!("TYPED_READ_CUSTOM names no site: {file} {key}"));
+        }
+    }
+    refused
+}
+
+#[test]
+fn every_custom_error_of_a_typed_read_is_a_row_and_writes_no_input_text_1671() {
+    let sources = arch_support::sources();
+    let refused = typed_read_custom_findings(&sources, TYPED_READ_CUSTOM);
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+    for (_, _, class) in TYPED_READ_CUSTOM {
+        assert!(
+            [NO_INPUT_TEXT, DECODER_CHARACTER].contains(class),
+            "{class}"
+        );
+    }
+    assert_eq!(TYPED_READ_CUSTOM.len(), 24);
+}
+
+#[test]
+fn the_typed_read_rule_refuses_a_new_site_and_one_that_formats_its_input_1671() {
+    let planted = |body: &str| Source {
+        path: "src/wallet/types.rs".to_owned(),
+        text: format!("fn visit_str<E: de::Error>(s: &str) -> R {{\n{body}\n}}\n"),
+    };
+    let row = [(
+        "src/wallet/types.rs",
+        "return Err ( E :: custom ( format ! ( \"a text of {}\" , s . len ( ) ) )",
+        NO_INPUT_TEXT,
+    )];
+    let held = planted(r#"return Err(E::custom(format!("a text of {}", s.len())));"#);
+    assert_eq!(
+        typed_read_custom_findings(std::slice::from_ref(&held), &row),
+        Vec::<String>::new()
+    );
+    for body in [
+        r#"return Err(E::custom(format!("a text of {}", s)));"#,
+        r#"return Err(E::custom(format!("got '{s}'")));"#,
+        r#"return Err(E::custom(format!("a text of {}", s.len()))); let _ = Outpoint::from_string(s).map_err(E::custom);"#,
+    ] {
+        let found = typed_read_custom_findings(std::slice::from_ref(&planted(body)), &row);
+        assert!(
+            found
+                .iter()
+                .any(|f| f.contains("no row of TYPED_READ_CUSTOM")),
+            "not refused: {body}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Class (D): a failure answer (#1671)
+// ---------------------------------------------------------------------------
+
+/// The names by which bytes or a status from outside become text under
+/// `src/`: a row's function holds at least one.
+const ANSWER_TEXT_READS: &[&str] = &["from_utf8_lossy", "canonical_reason", "ReasonPhrase"];
+
+/// The one decision on an answer's text (`crate::util::debug_redact`'s
+/// `AnswerText` and `withheld`) and the broadcasters' one
+/// call of it over a failure (`broadcasters::answer_redacted`).
+const ANSWER_TEXT_REDACTIONS: &[&str] = &["answer_redacted", "AnswerText", "withheld"];
+
+/// A row's class: a failure answer, written as received within its bound.
+const FAILURE_ANSWER: &str = "D";
+/// A row's class: text read from outside that no error carries as an answer.
+const NO_ANSWER_TEXT: &str = "no answer text in an error";
+
+/// A (D) row's URL cell: the function calls the redaction itself.
+const REDACTED_HERE: &str = "redacted here";
+/// A (D) row's URL cell: the door named after it calls the redaction, in
+/// the same file or, for the broadcasters' shared reader, in each of theirs.
+const REDACTED_AT: &str = "redacted at ";
+/// A cell the (D) rule once took (the request's URL holds no secret part),
+/// refused since a client given by a caller can answer from another URL:
+/// kept named so the rule's test plants it.
+const NOTHING_TO_REDACT: &str = "nothing to redact: ";
+
+/// Every function under `src/` that turns an answer's bytes or status into
+/// text, or calls the redaction: (file, function, class, what it writes and
+/// its bound in units, the request's URL in it). A new such function is
+/// refused until it is a row.
+const ANSWER_TEXT_SITES: &[(&str, &str, &str, &str, &str)] = &[
+    ("src/auth/transports/http/unauthenticated.rs", "head", FAILURE_ANSWER, "decides once, from the URL given and the URL the answer came from, for the status line's phrase and the preview (`AnswerText::for_answer`) and writes neither itself; within the bounds of the two rows below", REDACTED_HERE),
+    ("src/auth/transports/http/unauthenticated.rs", "status_description", FAILURE_ANSWER, "the status line's phrase of an unauthenticated answer; at most 128 UTF-16 units", REDACTED_HERE),
+    ("src/auth/transports/http/unauthenticated.rs", "body_preview", FAILURE_ANSWER, "a preview of an unauthenticated answer's body; at most 512 UTF-16 units of its first 1,024 bytes, the redaction run on the whole text before any cut", REDACTED_HERE),
+    ("src/transaction/broadcasters/request.rs", "submit", FAILURE_ANSWER, "decides once, from the URL given and the URL the answer came from, for every broadcaster's failure (`AnswerText::for_answer`), and hands the decision to the verdict; within the response cap in bytes", REDACTED_HERE),
+    ("src/transaction/broadcasters/transport_fault.rs", "answered", FAILURE_ANSWER, "the body of an answer whose status is a fault of the way, as a broadcast failure's description; at most the broadcaster's response cap in bytes", REDACTED_HERE),
+    ("src/transaction/broadcasters/arc.rs", "submit_to", FAILURE_ANSWER, "a non-2xx answer's detail or title and its extraInfo, as a failure's description and `more`; within the response cap in bytes", REDACTED_HERE),
+    ("src/transaction/broadcasters/arc.rs", "arc_success_verdict", FAILURE_ANSWER, "hands the decision to the failure-set verdict; within the response cap in bytes", REDACTED_HERE),
+    ("src/transaction/broadcasters/arc.rs", "arc_status_verdict", FAILURE_ANSWER, "hands the decision to `arc_failure`; within the response cap in bytes", REDACTED_HERE),
+    ("src/transaction/broadcasters/arc.rs", "arc_failure", FAILURE_ANSWER, "a failure-set answer's status word and extraInfo, as a failure's description and `more`, and its status word (the failure's code) where the decision withholds only when it is one of ARC's fixed words; within the response cap in bytes", REDACTED_HERE),
+    ("src/transaction/broadcasters/teranode.rs", "teranode_rejection", FAILURE_ANSWER, "a rejection's extraInfo, as a failure's description and `more`, and its status word (the failure's code) where the decision withholds only when it is one of the failure set's fixed words; within the response cap in bytes", REDACTED_HERE),
+    ("src/transaction/broadcasters/teranode.rs", "teranode_verdict", FAILURE_ANSWER, "a non-success answer's body as a failure's description; at most the response cap in bytes", REDACTED_HERE),
+    ("src/transaction/broadcasters/teranode.rs", "submit_to", FAILURE_ANSWER, "reads the body as text for the verdict; at most the response cap in bytes", "redacted at teranode_verdict"),
+    ("src/transaction/broadcasters/whatsonchain.rs", "whatsonchain_verdict", FAILURE_ANSWER, "a non-success answer's body as a failure's description; at most the response cap in bytes", REDACTED_HERE),
+    ("src/transaction/broadcasters/whatsonchain.rs", "submit_to", FAILURE_ANSWER, "reads the body as text for the verdict; at most the response cap in bytes", "redacted at whatsonchain_verdict"),
+    ("src/util/idle_gap.rs", "shown", FAILURE_ANSWER, "decides for a storage answer from the URL given and the URL it came from (`AnswerText::for_answer`) and writes nothing itself; within the bounds of the uploader's rows", REDACTED_HERE),
+    ("src/util/idle_gap.rs", "shown_with_public_query", FAILURE_ANSWER, "decides for a `findFile` answer, its query no secret part where it is `uhrpUrl=` and a UHRP URL `is_valid_url` accepts; within the bounds of the uploader's rows", REDACTED_HERE),
+    ("src/storage/uploader_send.rs", "upload_file", FAILURE_ANSWER, "a refused upload's body; at most the uploader's response cap in bytes (1 MiB by default)", REDACTED_HERE),
+    ("src/storage/uploader_send.rs", "answered_error", FAILURE_ANSWER, "the code and the description of a findFile, listUploads or renewFile answer that names an error; within the uploader's response cap in bytes", REDACTED_HERE),
+    ("src/wallet/substrates/http_wire.rs", "exchange", FAILURE_ANSWER, "a wallet's non-success body, and a success's error frame through `error_frame_written`, decided from the URL given and the URL the answer came from; at most the wallet frame cap in bytes", REDACTED_HERE),
+    ("src/wallet/substrates/http_wire.rs", "error_frame_written", FAILURE_ANSWER, "a success's error frame's message; at most the wallet frame cap in bytes", REDACTED_HERE),
+    ("src/wallet/substrates/http_json/answer.rs", "refusal", FAILURE_ANSWER, "decides from the URL given and the URL the answer came from for a wallet's error body, read whole; at most the wallet frame cap in bytes", REDACTED_HERE),
+    ("src/wallet/substrates/http_json/answer.rs", "classified", FAILURE_ANSWER, "a wallet's error body whole, as a detail; at most the wallet frame cap in bytes", REDACTED_HERE),
+    ("src/wallet/substrates/http_json.rs", "wallet_error_from_body", FAILURE_ANSWER, "a wallet's error body's message or description member; at most the wallet frame cap in bytes", REDACTED_HERE),
+    ("src/wallet/substrates/http_json.rs", "wallet_busy_from_response", FAILURE_ANSWER, "a busy answer's message or description member; at most the wallet frame cap in bytes", REDACTED_HERE),
+    ("src/auth/transports/http/unauthenticated.rs", "header_text", NO_ANSWER_TEXT, "the content type, read to judge the preview and never written", ""),
+    ("src/auth/transports/http/handshake.rs", "send_auth_message", NO_ANSWER_TEXT, "a body read as JSON, its refusal written as a length", ""),
+    ("src/auth/utils/nonce.rs", "reference_key_id", NO_ANSWER_TEXT, "a key id made of this peer's own random bytes", ""),
+];
+
+/// The functions of `source` that hold a read or a redaction: (function,
+/// whether it holds a read, whether it holds a redaction, first line). A
+/// function is the nearest `fn <name>` before the token; the redaction's own
+/// definitions are no site.
+fn answer_text_sites(source: &Source) -> Vec<(String, bool, bool, usize)> {
+    let tokens = source.tokens();
+    let mut out: Vec<(String, bool, bool, usize)> = Vec::new();
+    let mut function = "";
+    for at in 0..tokens.len() {
+        let t = &tokens[at];
+        if t.literal {
+            continue;
+        }
+        if at > 0 && tokens[at - 1].text == "fn" {
+            // `fn(&str) -> bool`, a type, names no function.
+            if t.text != "(" {
+                function = t.text;
+            }
+            continue;
+        }
+        // A token outside any function (an import, a field's type) is no
+        // site: what reads or writes an answer is a function.
+        if function.is_empty() {
+            continue;
+        }
+        let read = ANSWER_TEXT_READS.contains(&t.text);
+        let redaction = ANSWER_TEXT_REDACTIONS.contains(&t.text);
+        if !(read || redaction) || ANSWER_TEXT_REDACTIONS.contains(&function) {
+            continue;
+        }
+        match out.iter_mut().find(|(name, ..)| name == function) {
+            Some(site) => {
+                site.1 |= read;
+                site.2 |= redaction;
+            }
+            None => out.push((function.to_owned(), read, redaction, t.line)),
+        }
+    }
+    out
+}
+
+/// The sites no row names, the rows that name no site, and the (D) rows
+/// whose URL cell is not what the function does.
+fn answer_text_findings(
+    sources: &[Source],
+    rows: &[(&str, &str, &str, &str, &str)],
+) -> Vec<String> {
+    let mut refused = Vec::new();
+    let mut seen = BTreeSet::new();
+    for source in production(sources) {
+        if source.path == "src/util/debug_redact.rs" {
+            continue;
+        }
+        for (function, _, redaction, line) in answer_text_sites(source) {
+            let Some(row) = rows
+                .iter()
+                .position(|(file, name, ..)| *file == source.path && *name == function)
+            else {
+                refused.push(format!(
+                    "{}:{line}: `{function}` reads an answer as text or redacts one and is no row \
+                     of ANSWER_TEXT_SITES (a failure answer is class (D): bound it, decide its text with \
+                     `debug_redact::AnswerText` from the request's URL, then its row)",
+                    source.path
+                ));
+                continue;
+            };
+            seen.insert(row);
+            let (file, _, class, bound, url) = rows[row];
+            let here = |door: &str| {
+                rows.iter().any(|(f, name, _, _, cell)| {
+                    *name == door
+                        && *cell == REDACTED_HERE
+                        && (*f == file || file.ends_with("/transport_fault.rs"))
+                })
+            };
+            let held = match class {
+                FAILURE_ANSWER if bound.is_empty() => false,
+                FAILURE_ANSWER if url == REDACTED_HERE => redaction,
+                // A (D) site holds the decision or names the door that
+                // does; no cell excuses one from it (#1671: a client given
+                // by the caller can answer from a URL the site never chose).
+                FAILURE_ANSWER => !redaction && url.strip_prefix(REDACTED_AT).is_some_and(here),
+                NO_ANSWER_TEXT => !redaction && url.is_empty(),
+                _ => false,
+            };
+            if !held {
+                refused.push(format!(
+                    "{}:{line}: the ANSWER_TEXT_SITES row of `{function}` does not say what it \
+                     does with the request's URL (class {class}, `{url}`)",
+                    source.path
+                ));
+            }
+        }
+    }
+    for (row, (file, function, ..)) in rows.iter().enumerate() {
+        if !seen.contains(&row) {
+            refused.push(format!(
+                "ANSWER_TEXT_SITES names no site: {file} {function}"
+            ));
+        }
+    }
+    refused
+}
+
+#[test]
+fn every_answer_written_into_an_error_is_a_row_with_its_bound_1671() {
+    let sources = arch_support::sources();
+    let refused = answer_text_findings(&sources, ANSWER_TEXT_SITES);
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+    let failure_answers = ANSWER_TEXT_SITES
+        .iter()
+        .filter(|(_, _, class, ..)| *class == FAILURE_ANSWER)
+        .count();
+    assert_eq!(failure_answers, 24);
+    assert_eq!(ANSWER_TEXT_SITES.len(), 27);
+}
+
+#[test]
+fn the_answer_text_rule_refuses_a_new_site_and_a_row_that_misstates_its_url_1671() {
+    let planted = |body: &str| Source {
+        path: "src/storage/uploader_send.rs".to_owned(),
+        text: format!(
+            "fn upload_file(answer: &Answer, upload_url: &str) -> Error {{\n{body}\n}}\n"
+        ),
+    };
+    let row = |url: &'static str| {
+        [(
+            "src/storage/uploader_send.rs",
+            "upload_file",
+            FAILURE_ANSWER,
+            "a refused upload's body; at most the response cap in bytes",
+            url,
+        )]
+    };
+    let redacting = "let body = String::from_utf8_lossy(&answer.body); \
+                     let shown = AnswerText::for_answer(upload_url, answer.url.as_str()); \
+                     refuse(shown.of(&body))";
+    let raw = "let body = String::from_utf8_lossy(&answer.body); refuse(body)";
+    let findings = |body: &str, rows: &[(&str, &str, &str, &str, &str)]| {
+        answer_text_findings(std::slice::from_ref(&planted(body)), rows)
+    };
+    assert_eq!(
+        findings(redacting, &row(REDACTED_HERE)),
+        Vec::<String>::new()
+    );
+    // A site no row names: a second function that reads an answer as text,
+    // by each of the three names, and one that calls the redaction.
+    for site in [
+        "String::from_utf8_lossy(&answer.body)",
+        "status.canonical_reason()",
+        "response.extensions().get::<hyper::ext::ReasonPhrase>()",
+        "AnswerText::for_answer(url, response.url().as_str()).of(text)",
+    ] {
+        let two = format!("{redacting}\n}}\nfn a_new_door(answer: &Answer) -> String {{\n{site}");
+        let found = findings(&two, &row(REDACTED_HERE));
+        assert!(
+            found.len() == 1 && found[0].contains("`a_new_door` reads an answer as text"),
+            "not refused: {site}: {found:?}"
+        );
+    }
+    // A row that says the URL is redacted where the function redacts none,
+    // one that names a door holding no redaction, one with no reason, one
+    // with no bound, and one that calls a redacting function no answer text.
+    for (body, rows) in [
+        (raw, row(REDACTED_HERE)),
+        (raw, row("redacted at broadcast")),
+        (raw, row(NOTHING_TO_REDACT)),
+        (
+            redacting,
+            [(
+                "src/storage/uploader_send.rs",
+                "upload_file",
+                FAILURE_ANSWER,
+                "",
+                REDACTED_HERE,
+            )],
+        ),
+        (
+            redacting,
+            [(
+                "src/storage/uploader_send.rs",
+                "upload_file",
+                NO_ANSWER_TEXT,
+                "a body",
+                "",
+            )],
+        ),
+    ] {
+        let found = findings(body, &rows);
+        assert!(
+            found.len() == 1 && found[0].contains("does not say what it does"),
+            "not refused: {body}: {found:?}"
+        );
+    }
+    // No cell excuses a (D) site from the decision.
+    let found = findings(raw, &row("nothing to redact: the URL is an origin"));
+    assert!(
+        found.len() == 1 && found[0].contains("does not say what it does"),
+        "not refused: {found:?}"
+    );
+    // A row whose site is gone.
+    let found = findings("refuse(answer.status)", &row(REDACTED_HERE));
+    assert_eq!(
+        found,
+        ["ANSWER_TEXT_SITES names no site: src/storage/uploader_send.rs upload_file"]
+    );
+}
+
+/// The calls of the decision's constructors under `src/` outside
+/// `debug_redact.rs` whose arguments read no answer's URL (no `.url` among
+/// their tokens): (file, line). The decision is taken where an answer is in
+/// hand, from the URL given and the URL the answer came from (#1671).
+fn decisions_without_the_answers_url(sources: &[Source]) -> Vec<(String, usize)> {
+    let mut out = Vec::new();
+    for source in production(sources) {
+        if source.path == "src/util/debug_redact.rs" {
+            continue;
+        }
+        let tokens = source.tokens();
+        for at in 0..tokens.len() {
+            let t = &tokens[at];
+            if t.literal || !matches!(t.text, "for_answer" | "for_answer_with_public_query") {
+                continue;
+            }
+            let mut depth = 0usize;
+            let mut reads = false;
+            for i in at + 1..tokens.len() {
+                match tokens[i].text {
+                    "(" => depth += 1,
+                    ")" if depth <= 1 => break,
+                    ")" => depth -= 1,
+                    "url" if tokens[i - 1].text == "." => reads = true,
+                    _ => {}
+                }
+            }
+            if !reads {
+                out.push((source.path.clone(), t.line));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn every_answer_text_decision_reads_the_url_the_answer_came_from_1671() {
+    let sources = arch_support::sources();
+    let found = decisions_without_the_answers_url(&sources);
+    assert!(
+        found.is_empty(),
+        "a decision on an answer's text taken without the URL the answer came from \
+         (`AnswerText::for_answer(given, response.url().as_str())`): {found:?}"
+    );
+    // The rule refuses a decision from the URL given alone, twice over, and
+    // one from a URL a site chose; it takes one from the answer's own.
+    let planted = |body: &str| Source {
+        path: "src/storage/uploader_send.rs".to_owned(),
+        text: format!("fn door(response: &Response, url: &str) {{\n{body}\n}}\n"),
+    };
+    for body in [
+        "let shown = AnswerText::for_answer(url, url);",
+        "let shown = AnswerText::for_answer_with_public_query(url, &self.base_url, f);",
+    ] {
+        assert_eq!(
+            decisions_without_the_answers_url(&[planted(body)]).len(),
+            1,
+            "not refused: {body}"
+        );
+    }
+    for body in [
+        "let shown = AnswerText::for_answer(url, response.url().as_str());",
+        "let shown = AnswerText::for_answer(url, answer.url.as_str());",
+    ] {
+        assert!(
+            decisions_without_the_answers_url(&[planted(body)]).is_empty(),
+            "refused: {body}"
+        );
+    }
+}
+
+/// Every guarded name the header's lists make, one name a list entry: each
+/// word of `SECRET_FIELD_WORDS` and `CONTENT_FIELDS` itself, each suffix
+/// of `SECRET_FIELD_SUFFIXES` after `x`, each URL word after `a_`, each
+/// content word after `raw_`.
+fn every_guarded_name() -> Vec<String> {
+    SECRET_FIELD_WORDS
+        .iter()
+        .chain(CONTENT_FIELDS)
+        .map(|w| (*w).to_owned())
+        .chain(SECRET_FIELD_SUFFIXES.iter().map(|s| format!("x{s}")))
+        .chain(URL_WORDS.iter().map(|w| format!("a_{w}")))
+        .chain(CONTENT_WORDS.iter().map(|w| format!("raw_{w}")))
+        .collect()
+}
+
+/// THE MATRIX (#1671): every name of every list against every form the
+/// header says is held, generated from the lists themselves, each refused,
+/// so a list and a rule cannot disagree: a derived `Debug` over the name, a
+/// hand-written `.field(..)` that names it by its label and one that names
+/// it by its value, and a hand-written `Debug` of a type that holds it and
+/// uses the formatter outside the chain.
+#[test]
+fn every_word_of_every_list_is_refused_in_every_form_1671() {
+    let names = every_guarded_name();
+    let mut cells = 0;
+    let mut passed = Vec::new();
+    for name in &names {
+        let derived = format!("#[derive(Debug)]\npub struct T {{\n    pub {name}: u8,\n}}\n");
+        let prelude = format!("pub struct T {{ pub n: u8, pub {name}: u8 }}");
+        let forms = [
+            ("derived", !findings(&derived).is_empty()),
+            (
+                "by label",
+                !raw_names(&planted(
+                    &prelude,
+                    &format!(".field(\"{name}\", &self.n).finish()"),
+                ))
+                .is_empty(),
+            ),
+            (
+                "by value",
+                !raw_names(&planted(
+                    &prelude,
+                    &format!(".field(\"n\", &self.{name}).finish()"),
+                ))
+                .is_empty(),
+            ),
+            (
+                "formatter outside the chain",
+                !refused_forms(&planted_type(name, "write!(f, \"T\")")).is_empty(),
+            ),
+        ];
+        for (form, refused) in forms {
+            cells += 1;
+            if !refused {
+                passed.push(format!("{name}: {form}"));
+            }
+        }
+    }
+    assert!(passed.is_empty(), "passed: {passed:?}");
+    assert_eq!(cells, names.len() * 4);
+    assert_eq!(names.len(), 65);
+}
+
+/// The first of four forms the rule let through before it read one
+/// predicate and tokens (#1671): a hand-written `.field` of a secret word
+/// (`api_key`, `seed`), refused.
+#[test]
+fn a_hand_written_field_of_a_secret_word_is_refused_1671() {
+    for word in ["api_key", "seed"] {
+        let prelude = format!("pub struct T {{ pub {word}: String }}");
+        let source = planted(
+            &prelude,
+            &format!(".field(\"{word}\", &self.{word}).finish()"),
+        );
+        assert_eq!(raw_names(&source), [word], "{word}");
+    }
+}
+
+/// The second (#1671): the `Debug` of a type that holds a content field
+/// and uses the formatter outside the chain, refused.
+#[test]
+fn a_content_holders_debug_outside_the_chain_is_refused_1671() {
+    let content = planted_type("request_body", "write!(f, \"T\")");
+    assert_eq!(refused_forms(&content).len(), 1);
+}
+
+/// The third (#1671): a derived type whose opening line ends in a comment
+/// is read, its fields caught.
+#[test]
+fn a_derived_type_whose_opening_line_ends_in_a_comment_is_read_1671() {
+    let commented = "#[derive(Debug)]\npub struct T { // a note\n    pub seed: u8,\n}\n";
+    assert_eq!(
+        findings(commented),
+        [(2, "T".to_owned(), vec!["field `seed`".to_owned()])]
+    );
+}
+
+/// The fourth (#1671): a `write!` or `writeln!` of a field of `self` by
+/// `[..]` or `{..}`, refused as `(..)` is.
+#[test]
+fn a_write_by_any_delimiter_is_read_1671() {
+    for call in [
+        "write![f, \"{}\", self.body]",
+        "writeln! {f, \"{}\", self.body}",
+    ] {
+        let source = Source {
+            path: "planted.rs".to_owned(),
+            text: format!(
+                "impl std::fmt::Debug for T {{\n    \
+                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        \
+                 {call}\n    }}\n}}\n"
+            ),
+        };
+        assert_eq!(spaceless_field_writes(&source.tokens()).len(), 1, "{call}");
+    }
 }

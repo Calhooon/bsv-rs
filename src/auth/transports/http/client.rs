@@ -91,7 +91,8 @@ pub(super) fn refuse_redirect(url: &str, response: &Response) -> Result<()> {
         return Ok(());
     }
     Err(Error::AuthError(format!(
-        "Network error while sending authenticated request to {url}: fetch failed"
+        "Network error while sending authenticated request to {}: fetch failed",
+        crate::util::debug_redact::Url(url)
     )))
 }
 

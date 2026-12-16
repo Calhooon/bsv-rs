@@ -13,5 +13,5 @@ exclude_re = [
   # cold read with lengths 70 to 80 in five ASM shapes (0.97), the adversarial read with every
   # length 0 to 80 and 255, 256, 65535, 65536 through from_asm, to_binary, to_asm and the
   # interpreter byte-identical (EQUIVALENT, 0.99), the rule read (EQUIVALENT, 0.97).
-  '^src/script/script_asm\.rs:163:21: replace < with <= in asm_hex_push$',
+  '^src/script/script_asm\.rs:164:21: replace < with <= in asm_hex_push$',
 ]

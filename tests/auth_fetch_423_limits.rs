@@ -31,8 +31,8 @@ async fn a_small_client_limit_refuses_at_the_transport_before_parsing_423() {
         assert_eq!(
             client.fetch(&env.url(), AuthFetchOptions::default()).await,
             Err(Error::AuthError(format!(
-                "Authenticated response from {} exceeds 5 bytes",
-                env.url()
+                "Authenticated response from {}/resource?<redacted> exceeds 5 bytes",
+                env.mock.uri()
             )))
         );
         assert_eq!(env.mock.received_requests().await.unwrap().len(), 2);

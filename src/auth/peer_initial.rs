@@ -173,7 +173,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
         let mut manager = self.session_manager.write().await;
         let current = manager
             .get_session_mut(&nonce)
-            .ok_or_else(|| Error::AuthError(format!("Session not found for nonce: {nonce}")))?;
+            .ok_or_else(|| crate::auth::session_manager::session_not_found(&nonce))?;
         current.certificates_validated = true;
         current.touch();
         *session = current.clone();

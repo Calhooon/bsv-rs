@@ -65,13 +65,16 @@ pub(crate) fn read_id(run: &str) -> Result<Option<u64>, CodecError> {
     }
     if !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err(CodecError::Malformed(format!(
-            "socket.io ack id {run:?} is not a number"
+            "socket.io ack id of {} characters is not a number",
+            run.chars().count()
         )));
     }
-    digits
-        .parse()
-        .map(Some)
-        .map_err(|_| CodecError::Malformed(format!("socket.io ack id {digits} exceeds u64::MAX")))
+    digits.parse().map(Some).map_err(|_| {
+        CodecError::Malformed(format!(
+            "socket.io ack id of {} digits exceeds u64::MAX",
+            digits.len()
+        ))
+    })
 }
 
 /// The payload after the id, parsed and judged by the reference's

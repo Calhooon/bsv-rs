@@ -61,15 +61,12 @@ fn a_formula_as_an_array_is_refused_1673() {
 #[test]
 fn a_member_written_twice_in_an_item_or_a_formula_is_refused_1673() {
     let item = r#"{"type":"output-list","outputs":[{"beef":[1],"outputIndex":0,"outputIndex":1}]}"#;
-    assert_eq!(
-        refusal(item),
-        Err("duplicate field `outputIndex`".to_owned())
-    );
+    assert_eq!(refusal(item), Err("duplicate field <11 bytes>".to_owned()));
     let formula =
         r#"{"type":"formula","formulas":[{"outpoint":"a","outpoint":"b","historyFn":"h"}]}"#;
     assert_eq!(
         refusal(formula),
-        Err("duplicate field `outpoint`".to_owned())
+        Err("duplicate field <8 bytes>".to_owned())
     );
 }
 
@@ -156,15 +153,15 @@ fn an_answer_chooses_its_variant_by_its_type_alone_1673() {
         (r#"{"outputs":[]}"#, "missing field `type`"),
         (
             r#"{"type":"list","outputs":[]}"#,
-            "unknown variant `list`, expected one of `output-list`, `freeform`, `formula`",
+            "unknown variant <4 bytes>, expected one of `output-list`, `freeform`, `formula`",
         ),
         (
             r#"{"type":"freeform","type":"freeform","result":1}"#,
-            "duplicate field `type`",
+            "duplicate field <4 bytes>",
         ),
         (
             r#"{"type":"freeform","result":1,"outputs":7}"#,
-            "invalid type: integer `7`, expected a sequence",
+            "invalid type: an integer, expected a sequence",
         ),
     ] {
         assert_eq!(refusal(answer), Err(words.to_owned()), "{answer}");

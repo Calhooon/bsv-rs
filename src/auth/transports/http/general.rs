@@ -23,7 +23,7 @@ impl SimplifiedFetchTransport {
             .await
             .map_err(|error| fault::auth_error(&error, "HTTP request failed"))?;
         client::refuse_redirect(&url, &response)?;
-        let (status, reason, response_headers) = unauthenticated::head(&response);
+        let head = unauthenticated::head(&url, &response);
         let bytes = body::read(
             &url,
             response,
@@ -31,17 +31,11 @@ impl SimplifiedFetchTransport {
             "Failed to read response",
         )
         .await?;
-        unauthenticated::refuse_unauthenticated(
-            &url,
-            status,
-            reason.as_deref(),
-            &response_headers,
-            &bytes,
-        )?;
+        unauthenticated::refuse_unauthenticated(&url, &head, &bytes)?;
         self.invoke_callback(response_message(
             &url,
-            status.as_u16(),
-            &response_headers,
+            head.status.as_u16(),
+            &head.headers,
             &bytes,
         )?)
         .await

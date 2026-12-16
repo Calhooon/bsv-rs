@@ -476,7 +476,12 @@ fn requirements<'a>(
 ) -> Result<(u64, &'a str, &'a str, PaymentTransports)> {
     let version = response.header("x-bsv-payment-version");
     if version != Some("1.0") {
-        return Err(words(&format!("Unsupported x-bsv-payment-version response header. Client version: 1.0, Server version: {}", version.unwrap_or("null"))));
+        // The answer's version is written as its kind and length (#1671).
+        let server = version.map_or_else(
+            || "null".to_owned(),
+            |text| format!("a version text of {} characters", text.chars().count()),
+        );
+        return Err(words(&format!("Unsupported x-bsv-payment-version response header. Client version: 1.0, Server version: {server}")));
     }
     let amount = response
         .header("x-bsv-payment-satoshis-required")

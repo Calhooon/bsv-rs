@@ -1879,3 +1879,149 @@ fn the_stream_holders_name_their_fields_1336() {
         &[],
     );
 }
+
+/// A value held by a type that prints it: a key-value entry's value (a local
+/// store's decrypted text), a general message's payload (a serialized
+/// request, its header values and query among its bytes), a payment read
+/// from a multipart request and the field values a certificate request
+/// carries print their length or `<redacted>`, never themselves.
+#[cfg(all(feature = "kvstore", feature = "auth"))]
+#[test]
+fn a_holder_prints_its_content_as_a_length_or_redacted_1671() {
+    use bsv_rs::auth::{
+        build_multipart_payment, parse_multipart_payment, AuthMessage, MessageType,
+    };
+    use bsv_rs::kvstore::KVStoreEntry;
+    use bsv_rs::wallet::{AcquireCertificateArgs, AcquisitionProtocol};
+
+    let entry = KVStoreEntry::new("k", "SECRET-VALUE", "02aa", "kvstore");
+    let entry = KVStoreEntry {
+        history: Some(vec!["SECRET-OLD".into()]),
+        ..entry
+    };
+    let out = format!("{entry:?}");
+    assert!(!out.contains("SECRET"), "{out}");
+    assert!(out.contains("value: <12 bytes>"), "{out}");
+    assert!(out.contains("history: Some([<10 bytes>])"), "{out}");
+
+    let mut message = AuthMessage::new(
+        MessageType::General,
+        PrivateKey::from_bytes(&[2; 32]).unwrap().public_key(),
+    );
+    message.payload = Some(b"GET /p?api_key=SECRET authorization: Bearer SECRET".to_vec());
+    let out = format!("{message:?}");
+    assert!(
+        !out.contains("SECRET") && !out.contains("83, 69, 67"),
+        "{out}"
+    );
+    assert!(out.contains("payload: Some(<50 bytes>)"), "{out}");
+
+    let (content_type, body) =
+        build_multipart_payment("{\"token\":\"SECRET\"}", None, 4096, "b0undary").unwrap();
+    let payment = parse_multipart_payment(&body, &content_type, 4096, 4096)
+        .unwrap()
+        .unwrap();
+    let out = format!("{payment:?}");
+    assert!(!out.contains("SECRET"), "{out}");
+    assert!(out.contains("payment_json: <18 bytes>"), "{out}");
+
+    let mut fields = bsv_rs::primitives::SeededIndexMap::default();
+    fields.insert("email".to_string(), "SECRET@example.com".to_string());
+    let args = AcquireCertificateArgs {
+        certificate_type: "dHlwZQ==".into(),
+        certifier: "02aa".into(),
+        acquisition_protocol: AcquisitionProtocol::Issuance,
+        fields,
+        serial_number: None,
+        revocation_outpoint: None,
+        signature: None,
+        certifier_url: None,
+        keyring_revealer: None,
+        keyring_for_subject: None,
+        privileged: None,
+        privileged_reason: None,
+    };
+    let out = format!("{args:?}");
+    assert!(!out.contains("SECRET"), "{out}");
+    assert!(out.contains("fields: {\"email\": <redacted>}"), "{out}");
+}
+
+/// A message read from a peer's JSON keeps its `certificates` and
+/// `requestedCertificates` members' text as sent, any member of a
+/// certificate among it (a `decryptedFields` one too): its `Debug` prints
+/// each text's length as `<N bytes>`, never the text. A multipart payment's
+/// body part prints its length the same way.
+#[cfg(feature = "auth")]
+#[test]
+fn a_message_prints_its_carried_texts_as_lengths_1671() {
+    use bsv_rs::auth::{
+        build_multipart_payment, parse_multipart_payment, AuthMessage, Certificate,
+        VerifiableCertificate,
+    };
+
+    let sender = PrivateKey::from_bytes(&[2; 32]).unwrap().public_key();
+    let certifier = PrivateKey::from_bytes(&[3; 32]).unwrap().public_key();
+    let certificate = VerifiableCertificate::new(
+        Certificate::new([3; 32], [9; 32], sender.clone(), certifier),
+        std::iter::empty(),
+    );
+    let mut certificate = serde_json::to_value(&certificate).unwrap();
+    certificate["decryptedFields"] = serde_json::json!({"email": "MARKER-1671@example.com"});
+    let text = serde_json::json!({
+        "version": "0.1",
+        "messageType": "certificateResponse",
+        "identityKey": sender.to_hex(),
+        "certificates": [certificate],
+    })
+    .to_string();
+    let message: AuthMessage = serde_json::from_str(&text).unwrap();
+    assert!(message.certificates_text.is_some());
+    for out in [format!("{message:?}"), format!("{message:#?}")] {
+        assert!(!out.contains("MARKER"), "{out}");
+        assert!(out.contains("bytes>"), "{out}");
+    }
+    let raw = message.certificates_text.as_ref().unwrap().get().len();
+    assert!(
+        format!("{message:?}").contains(&format!("certificates_text: Some(<{raw} bytes>)")),
+        "{message:?}"
+    );
+
+    let (content_type, body) = build_multipart_payment(
+        "{\"token\":\"t\"}",
+        Some((b"MARKER-1671-BODY".as_slice(), "text/plain")),
+        4096,
+        "b0undary",
+    )
+    .unwrap();
+    let payment = parse_multipart_payment(&body, &content_type, 4096, 4096)
+        .unwrap()
+        .unwrap();
+    let out = format!("{payment:?}");
+    assert!(
+        !out.contains("MARKER") && !out.contains("77, 65, 82"),
+        "{out}"
+    );
+    assert!(out.contains("body: Some(<16 bytes>)"), "{out}");
+}
+
+/// A contact's own content (its name, notes and metadata), which the
+/// contacts manager encrypts on chain, prints as `<N bytes>`, and its tags as
+/// a count, never their text.
+#[cfg(feature = "identity")]
+#[test]
+fn a_contact_prints_its_notes_tags_and_metadata_as_lengths_1671() {
+    let contact = bsv_rs::identity::Contact::new("Alice", "02aa")
+        .with_notes("SECRET-NOTE")
+        .with_tags(["SECRET-TAG"])
+        .with_badge_label("SECRET-LABEL")
+        .with_metadata(serde_json::json!({"k": "SECRET"}));
+    for out in [format!("{contact:?}"), format!("{contact:#?}")] {
+        assert!(!out.contains("SECRET"), "{out}");
+    }
+    let out = format!("{contact:?}");
+    assert!(out.contains("badge_label: <12 bytes>"), "{out}");
+    assert!(out.contains("notes: Some(<11 bytes>)"), "{out}");
+    assert!(out.contains("tags: <1 items>"), "{out}");
+    assert!(out.contains("metadata: Some(<14 bytes>)"), "{out}");
+    assert!(out.contains("name: <5 bytes>"), "{out}");
+}

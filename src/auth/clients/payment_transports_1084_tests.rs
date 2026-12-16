@@ -175,3 +175,42 @@ async fn a_402_offering_the_header_transport_reaches_the_payment_1084() {
     );
     assert!(!baseline.to_string().contains("transport"), "{baseline}");
 }
+
+/// #1671: the answer's payment version is written as its kind and its length
+/// in characters, in neither form of the error the text; an answer with no
+/// version header keeps `null`, a word of this crate's.
+#[tokio::test]
+async fn a_refused_payment_version_is_named_by_its_kind_and_length_1671() {
+    let wallet = ProtoWallet::new(Some(PrivateKey::from_hex(&format!("{:064x}", 41)).unwrap()));
+    let fetch = AuthFetch::with_transport_factory(wallet, None, None, |_| MockTransport::new());
+    for (version, words) in [
+        (
+            Some("MARKERVERSION-1671"),
+            "Client version: 1.0, Server version: a version text of 18 characters",
+        ),
+        (None, "Client version: 1.0, Server version: null"),
+    ] {
+        let mut response = payment_required(None);
+        response.headers.shift_remove("x-bsv-payment-version");
+        if let Some(version) = version {
+            response
+                .headers
+                .insert("x-bsv-payment-version".to_owned(), version.to_owned());
+        }
+        let error = fetch
+            .pay_and_retry(
+                "https://payment-1671.invalid/resource",
+                AuthFetchOptions::default(),
+                response,
+                None,
+                RetryBudget::new(None),
+            )
+            .await
+            .map(|answer| answer.response)
+            .unwrap_err();
+        for out in [error.to_string(), format!("{error:?}")] {
+            assert!(!out.contains("MARKER"), "{out}");
+            assert!(out.contains(words), "{out}");
+        }
+    }
+}

@@ -11,10 +11,12 @@
 
 use super::Contact;
 use crate::primitives::PublicKey;
+use crate::util::debug_redact::{Bytes, OptBytes};
 use crate::util::is_js_whitespace;
 use crate::util::json;
 use crate::{Error, Result};
 use serde_json::{Map, Value};
+use std::fmt;
 
 /// `MAX_CONTACT_PLAINTEXT_BYTES` and `MAX_CONTACT_CIPHERTEXT_BYTES`
 /// (`ContactsManager.ts:32-33`).
@@ -170,7 +172,9 @@ fn metadata(value: &Value) -> Result<Map<String, Value>> {
 
 /// The record `validateContact` returns, its members in the reference's
 /// order, as `JSON.stringify` writes it.
-#[derive(serde::Serialize, Debug, Clone, PartialEq)]
+///
+/// Its `Debug` prints the metadata as `<N bytes>`, never its text.
+#[derive(serde::Serialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ContactRecord {
     pub name: String,
@@ -185,6 +189,18 @@ pub(super) struct ContactRecord {
     pub badge_click_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Map<String, Value>>,
+}
+
+impl fmt::Debug for ContactRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let metadata = self.metadata.as_ref();
+        let metadata = metadata.map(|m| Value::Object(m.clone()).to_string().into_bytes());
+        f.debug_struct("ContactRecord")
+            .field("name", &Bytes(self.name.as_bytes()))
+            .field("identity_key", &self.identity_key)
+            .field("metadata", &OptBytes(&metadata))
+            .finish_non_exhaustive()
+    }
 }
 
 /// `validateContact` (`ContactsManager.ts:171-198`) on a parsed record: an
@@ -329,4 +345,30 @@ pub(super) fn read_key_id(instructions: Option<&str>) -> Result<String> {
         .as_str()
         .ok_or_else(|| invalid("Invalid contact keyID"))?;
     crate::identity::reveal::base64_parameter(key_id, "contact keyID", 32, 32)
+}
+
+#[cfg(test)]
+mod debug_tests {
+    use super::ContactRecord;
+    use serde_json::{Map, Value};
+
+    #[test]
+    fn a_contact_record_prints_its_name_and_metadata_as_lengths_1671() {
+        let mut metadata = Map::new();
+        metadata.insert("notes".into(), Value::String("SECRET".into()));
+        let record = ContactRecord {
+            name: "SECRET-NAME".into(),
+            avatar_url: "https://a.example/i.png?sig=SECRET".into(),
+            abbreviated_key: "02aa...".into(),
+            identity_key: "02aa".into(),
+            badge_icon_url: String::new(),
+            badge_label: String::new(),
+            badge_click_url: String::new(),
+            metadata: Some(metadata),
+        };
+        let out = format!("{record:?}");
+        assert!(!out.contains("SECRET"), "{out}");
+        assert!(out.contains("metadata: Some(<18 bytes>)"), "{out}");
+        assert!(out.contains("name: <11 bytes>"), "{out}");
+    }
 }

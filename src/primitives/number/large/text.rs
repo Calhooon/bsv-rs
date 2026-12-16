@@ -175,7 +175,7 @@ impl Radix {
 /// A text judged to be a number: made by [`unsigned_digits`] and
 /// [`signed_digits`] alone, so [`from_digits`] reads no text that was not
 /// judged.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(in crate::primitives::number) struct Digits<'a> {
     /// The digits, a `_` among them or after them.
     body: &'a str,
@@ -185,6 +185,19 @@ pub(in crate::primitives::number) struct Digits<'a> {
     radix: Radix,
     /// Whether a `-` stood before them.
     negative: bool,
+}
+
+/// The digits print as their length: a number's text can be a secret
+/// scalar's (#1671).
+impl core::fmt::Debug for Digits<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Digits")
+            .field("body", &format_args!("<{} bytes>", self.body.len()))
+            .field("count", &self.count)
+            .field("radix", &self.radix)
+            .field("negative", &self.negative)
+            .finish()
+    }
 }
 
 /// The value of a digit character of `radix`, `None` for any other byte (a

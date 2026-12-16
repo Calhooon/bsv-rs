@@ -99,12 +99,22 @@ impl NetworkPreset {
 ///
 /// Contains the service identifier and a query payload that is
 /// service-specific.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Serialize, Deserialize)]
 pub struct LookupQuestion {
     /// Service identifier (e.g., `"ls_slap"`, `"ls_ship"`, `"ls_myservice"`).
     pub service: String,
     /// Service-specific query payload.
     pub query: serde_json::Value,
+}
+
+impl std::fmt::Debug for LookupQuestion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LookupQuestion")
+            .field("service", &self.service)
+            .field("query", &crate::util::debug_redact::JsonBytes(&self.query))
+            .finish()
+    }
 }
 
 impl LookupQuestion {
@@ -150,7 +160,8 @@ pub enum LookupAnswerType {
 ///     value
 /// }
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct OutputListItem {
     /// BEEF-encoded transaction.
@@ -183,6 +194,20 @@ pub struct OutputListItem {
 }
 
 crate::util::non_exhaustive::assert_no_drop!(OutputListItem, bsv_rs::overlay::OutputListItem);
+
+impl std::fmt::Debug for OutputListItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OutputListItem")
+            .field("beef", &self.beef)
+            .field("output_index", &self.output_index)
+            .field(
+                "context",
+                &crate::util::debug_redact::OptBytes(&self.context),
+            )
+            .field("txid", &self.txid)
+            .finish()
+    }
+}
 
 impl OutputListItem {
     /// The output at `output_index` of the transaction `beef` carries; no
@@ -231,7 +256,7 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
 /// variant its `type` names, whose members are written. This crate's own
 /// JSON reader reads that struct from an object alone; a reader a caller
 /// brings reads it by that reader's own rule for a plain struct.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", try_from = "AnswerWire")]
 #[non_exhaustive]
 pub enum LookupAnswer {
@@ -254,6 +279,27 @@ pub enum LookupAnswer {
         formulas: Vec<LookupFormula>,
     },
 }
+}
+
+// Hand-written so a free-form answer, a host's own content, prints as the
+// length of its JSON text and nothing of itself.
+impl std::fmt::Debug for LookupAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OutputList { outputs } => f
+                .debug_struct("OutputList")
+                .field("outputs", outputs)
+                .finish(),
+            Self::Freeform { result } => f
+                .debug_struct("Freeform")
+                .field("result", &crate::util::debug_redact::JsonBytes(result))
+                .finish(),
+            Self::Formula { formulas } => f
+                .debug_struct("Formula")
+                .field("formulas", formulas)
+                .finish(),
+        }
+    }
 }
 
 /// Every member a lookup answer of any variant is written with (#1673): a
@@ -304,7 +350,7 @@ impl TryFrom<AnswerWire> for LookupAnswer {
                 .formulas
                 .map(|formulas| Self::Formula { formulas })
                 .ok_or_else(|| missing("formulas")),
-            other => Err(serde_json::Error::unknown_variant(
+            other => Err(crate::util::json::unknown_variant(
                 other,
                 &["output-list", "freeform", "formula"],
             )),
@@ -335,7 +381,8 @@ impl LookupAnswer {
 /// BEEF transaction tagged with topics.
 ///
 /// Used when broadcasting transactions to overlay services.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Serialize, Deserialize)]
 pub struct TaggedBEEF {
     /// BEEF-encoded transaction.
     pub beef: Vec<u8>,
@@ -344,6 +391,19 @@ pub struct TaggedBEEF {
     /// Optional off-chain values.
     #[serde(rename = "offChainValues", skip_serializing_if = "Option::is_none")]
     pub off_chain_values: Option<Vec<u8>>,
+}
+
+impl std::fmt::Debug for TaggedBEEF {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TaggedBEEF")
+            .field("beef", &self.beef)
+            .field("topics", &self.topics)
+            .field(
+                "off_chain_values",
+                &crate::util::debug_redact::OptBytes(&self.off_chain_values),
+            )
+            .finish()
+    }
 }
 
 impl TaggedBEEF {

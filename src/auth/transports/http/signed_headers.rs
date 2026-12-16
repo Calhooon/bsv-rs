@@ -234,11 +234,29 @@ fn refuse_repeated_name(ordered: &[(String, String)]) -> Result<()> {
         _ => None,
     });
     match repeated {
-        Some(name) => Err(Error::AuthError(format!(
-            "Authenticated request contains duplicate header: {name}"
-        ))),
+        Some(name) => Err(duplicate_header(name)),
         None => Ok(()),
     }
+}
+
+/// The longest header name an error writes whole, in bytes (#1671): a name
+/// is written as a name used as an index while it is within this, and as
+/// its length past it, on the request side and the answer side alike.
+pub(crate) const WRITTEN_HEADER_NAME_BYTES: usize = 64;
+
+/// `Authenticated request contains duplicate header: <name>`, the name
+/// written within [`WRITTEN_HEADER_NAME_BYTES`] and as `a header name of N
+/// characters` past it. The one place the sentence is built.
+pub(super) fn duplicate_header(name: &str) -> Error {
+    if name.len() > WRITTEN_HEADER_NAME_BYTES {
+        return Error::AuthError(format!(
+            "Authenticated request contains duplicate header: a header name of {} characters",
+            name.chars().count()
+        ));
+    }
+    Error::AuthError(format!(
+        "Authenticated request contains duplicate header: {name}"
+    ))
 }
 
 /// The pairs ordered by name under the reference's `localeCompare`

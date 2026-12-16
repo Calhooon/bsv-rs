@@ -410,7 +410,7 @@ impl LivePolicy {
                 fault::fault_or(
                     fault::error_fault(&e),
                     None,
-                    format!("Policy fetch failed: {e}"),
+                    format!("Policy fetch failed: {}", fault::HttpError(&e)),
                     crate::Error::FeeModelError,
                 )
             })?;
@@ -441,7 +441,7 @@ impl LivePolicy {
                 fault::fault_or(
                     fault::error_fault(&e),
                     None,
-                    format!("Failed to parse policy: {e}"),
+                    format!("Failed to parse policy: {}", fault::HttpError(&e)),
                     crate::Error::FeeModelError,
                 )
             },

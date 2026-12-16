@@ -26,6 +26,13 @@ use crate::primitives::encoding::{from_base58_check, to_base58_check};
 use crate::primitives::hash::hash160;
 use crate::{Error, Result};
 
+/// A refused address text for an error: `an address text of N characters`,
+/// its length and never the text (a private key's WIF passes the same
+/// alphabet and checksum, and an error's text is logged).
+fn refused_text(address: &str) -> String {
+    format!("an address text of {} characters", address.chars().count())
+}
+
 /// Mainnet P2PKH address version byte.
 const MAINNET_PREFIX: u8 = 0x00;
 
@@ -87,19 +94,23 @@ impl Address {
 
         let &[prefix] = version.as_slice() else {
             return Err(Error::InvalidAddress(format!(
-                "invalid address version length for '{address}'"
+                "invalid address version length for {}",
+                refused_text(address)
             )));
         };
 
         match prefix {
             MAINNET_PREFIX | TESTNET_PREFIX => {}
             _ => {
-                return Err(Error::UnsupportedAddress(address.to_string()));
+                return Err(Error::UnsupportedAddress(format!(
+                    "{} with the version byte 0x{prefix:02x}",
+                    refused_text(address)
+                )));
             }
         }
 
         if payload.len() != 20 {
-            return Err(Error::InvalidAddressLength(address.to_string()));
+            return Err(Error::InvalidAddressLength(refused_text(address)));
         }
 
         let mut pub_key_hash = [0u8; 20];

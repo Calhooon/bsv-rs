@@ -265,3 +265,47 @@ async fn a_download_body_cut_on_the_way_may_have_been_received_98() {
         "{err:?}"
     );
 }
+
+// Each error of a download names the host's URL redacted (#1671): a host
+// whose URL carries `SECRET` in its user info, its query and its fragment
+// answers a 404, a body over the cap, a stall past the idle gap and a body
+// whose hash is not the URL's; no error's text or `Debug` carries `SECRET`,
+// and each names the host as `http://<redacted>@127.0.0.1:<port>/file?<redacted>#<redacted>`.
+#[tokio::test(start_paused = true)]
+async fn a_download_error_names_its_host_redacted_1671() {
+    hold_to_wall_pace();
+    let d = downloader(300).with_max_download_bytes(2).expect("cap");
+    let client =
+        build_downloader_client(d.allow_http, d.idle_timeout_ms, d.timeout_ms).expect("client");
+    let secret = |url: String| {
+        let at = url.replacen("http://", "http://user:SECRET@", 1);
+        (
+            format!("{at}?key=SECRET#SECRET"),
+            url.replacen("http://", "http://<redacted>@", 1) + "?<redacted>#<redacted>",
+        )
+    };
+    let answer = |head: &'static str, hold: bool| {
+        serve(move |mut s| async move {
+            let _ = s.write_all(head.as_bytes()).await;
+            let _ = s.flush().await;
+            if hold {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        })
+    };
+    for (head, hold) in [
+        ("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n", false),
+        ("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc", false),
+        ("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\na", true),
+        ("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nab", false),
+    ] {
+        let (url, shown) = secret(answer(head, hold).await);
+        let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
+        let (text, debug) = (err.to_string(), format!("{err:?}"));
+        assert!(
+            !text.contains("SECRET") && !debug.contains("SECRET"),
+            "{debug}"
+        );
+        assert!(text.contains(&shown), "{shown} not in {text}");
+    }
+}

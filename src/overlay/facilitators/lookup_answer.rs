@@ -71,7 +71,10 @@ pub(super) fn parse_answer_streaming(text: &str, max_outputs: usize) -> Result<L
                 .unwrap_or_default();
             Ok(LookupAnswer::Formula { formulas })
         }
-        other => Err(Error::OverlayError(format!("Unknown answer type: {other}"))),
+        other => Err(Error::OverlayError(format!(
+            "Unknown answer type: a text of {} characters",
+            other.chars().count()
+        ))),
     }
 }
 

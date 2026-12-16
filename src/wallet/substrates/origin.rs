@@ -177,7 +177,12 @@ pub(super) fn default_client_with_connect_timeout(
         .tcp_keepalive_interval(Duration::from_millis(WALLET_HTTP_KEEPALIVE_INTERVAL_MS))
         .tcp_keepalive_retries(WALLET_HTTP_KEEPALIVE_RETRIES)
         .build()
-        .map_err(|e| Error::WalletError(format!("failed to build the HTTP client: {e}")))
+        .map_err(|e| {
+            Error::WalletError(format!(
+                "failed to build the HTTP client: {}",
+                crate::transaction::broadcasters::transport_fault::HttpError(&e)
+            ))
+        })
 }
 
 /// The runtimes whose pooled client the process keeps at one time. A process

@@ -210,7 +210,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         // public_key is already a hex string
         let controller = pubkey_result.public_key;
 
-        let mut entry = KVStoreEntry::new(&value, &value, &controller, protocol_id);
+        let mut entry = KVStoreEntry::new(key, &value, &controller, protocol_id);
 
         // Include token if requested
         if options.include_token && !result.outpoints.is_empty() {

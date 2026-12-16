@@ -114,6 +114,10 @@ impl StorageUploader {
                 .as_ref()
                 .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
                 .unwrap_or_default();
+            // The answer's words, withheld where the presigned URL holds a
+            // secret part or the URL the answer came from is not it (#1671).
+            let shown: crate::util::debug_redact::AnswerText = answer.shown(upload_url);
+            let body = shown.of(&body);
             let detail = format!("File upload failed: HTTP {} - {}", answer.status, body);
             return Err(status_error(&answer, detail));
         }
@@ -122,6 +126,18 @@ impl StorageUploader {
         let uhrp_url = get_url_for_file(&file.data)?;
 
         Ok(UploadFileResult::new(uhrp_url, true))
+    }
+
+    /// Whether a `findFile` query, as its URL writes it (percent-encoded),
+    /// is the one this crate wrote: `uhrpUrl=` and a public lookup key, a
+    /// UHRP URL this crate's reader accepts once decoded (`is_valid_url`).
+    /// Any other query is decided as a secret part may be
+    /// (`debug_redact::AnswerText::for_answer_with_public_query`, #1671).
+    #[cfg(feature = "http")]
+    pub(super) fn uhrp_lookup_key(query: &str) -> bool {
+        query.strip_prefix("uhrpUrl=").is_some_and(|value| {
+            urlencoding::decode(value).is_ok_and(|text| crate::storage::is_valid_url(&text))
+        })
     }
 
     /// The presigned `PUT` of the file, its body through the idle clock.
@@ -156,4 +172,24 @@ impl StorageUploader {
             .any(|(name, _)| name == "content-length");
         crate::util::idle_gap::with_body(request, file.data.clone(), activity, length_named)
     }
+}
+
+/// A service's answer that names an error, in its own words (its code and
+/// its description, within the response bound), those words written as
+/// `shown` decides, the decision taken by the caller from the URL it sent
+/// and the URL the answer came from (`debug_redact::AnswerText`, #1671).
+#[cfg(feature = "http")]
+pub(super) fn answered_error(
+    what: &str,
+    code: Option<String>,
+    description: Option<String>,
+    shown: crate::util::debug_redact::AnswerText,
+) -> Error {
+    let words = format!(
+        "{} - {}",
+        code.unwrap_or_else(|| "unknown-code".to_string()),
+        description.unwrap_or_else(|| "no-description".to_string())
+    );
+    let words = shown.of(&words);
+    Error::OverlayError(format!("{what} returned an error: {words}"))
 }

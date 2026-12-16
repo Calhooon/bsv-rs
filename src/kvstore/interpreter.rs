@@ -384,7 +384,8 @@ impl KVStoreInterpreter {
 }
 
 /// Raw field data extracted from a `KVStore` token.
-#[derive(Debug, Clone)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone)]
 pub struct KVStoreFields {
     /// Protocol ID (field 0).
     pub protocol_id: Vec<u8>,
@@ -400,6 +401,20 @@ pub struct KVStoreFields {
     pub signature: Option<Vec<u8>>,
     /// The locking public key from PushDrop.
     pub locking_public_key: PublicKey,
+}
+
+impl std::fmt::Debug for KVStoreFields {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KVStoreFields")
+            .field("protocol_id", &self.protocol_id)
+            .field("key", &self.key)
+            .field("value", &crate::util::debug_redact::Bytes(&self.value))
+            .field("controller", &self.controller)
+            .field("tags", &self.tags)
+            .field("signature", &self.signature)
+            .field("locking_public_key", &self.locking_public_key)
+            .finish()
+    }
 }
 
 impl KVStoreFields {

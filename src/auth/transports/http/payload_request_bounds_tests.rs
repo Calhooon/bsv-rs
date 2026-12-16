@@ -235,6 +235,26 @@ fn a_duplicate_header_name_is_refused_1489() {
     );
 }
 
+/// A repeated name past 64 bytes is written as its length, never itself,
+/// and one of 64 bytes whole (#1671).
+#[test]
+fn a_duplicate_header_name_past_its_bound_is_written_as_its_length_1671() {
+    for (length, shown) in [
+        (64, "m".repeat(64)),
+        (65, "a header name of 65 characters".to_owned()),
+    ] {
+        let name = "m".repeat(length);
+        let request = HttpRequest {
+            headers: vec![(name.clone(), "a".into()), (name, "b".into())],
+            ..base()
+        };
+        assert_eq!(
+            words(HttpRequest::from_payload(&request.to_payload())),
+            format!("Authenticated request contains duplicate header: {shown}")
+        );
+    }
+}
+
 #[test]
 fn a_body_over_its_cap_is_refused_1489() {
     let mut payload = vec![0u8; 32];

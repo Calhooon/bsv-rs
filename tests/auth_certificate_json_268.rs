@@ -288,7 +288,9 @@ fn refusal_of(outpoint: serde_json::Value) -> String {
 fn a_dotless_outpoint_not_a_txid_keeps_the_outpoint_words() {
     let words = refusal_of("garbage".into());
     assert!(
-        words.contains("Invalid outpoint format: expected 'txid.vout', got 'garbage'"),
+        words.contains(
+            "Invalid outpoint format: expected 'txid.vout', got an outpoint text of 7 characters"
+        ) && !words.contains("garbage"),
         "{words}"
     );
 }
@@ -300,9 +302,9 @@ fn a_dotless_outpoint_of_64_non_hex_characters_keeps_the_outpoint_words() {
     let text = "z".repeat(64);
     let words = refusal_of(text.clone().into());
     assert!(
-        words.contains(&format!(
-            "Invalid outpoint format: expected 'txid.vout', got '{text}'"
-        )),
+        words.contains(
+            "Invalid outpoint format: expected 'txid.vout', got an outpoint text of 64 characters"
+        ) && !words.contains(&text),
         "{words}"
     );
 }
@@ -312,7 +314,9 @@ fn a_dotless_outpoint_of_64_non_hex_characters_keeps_the_outpoint_words() {
 fn an_empty_outpoint_keeps_the_outpoint_words() {
     let words = refusal_of("".into());
     assert!(
-        words.contains("Invalid outpoint format: expected 'txid.vout', got ''"),
+        words.contains(
+            "Invalid outpoint format: expected 'txid.vout', got an outpoint text of 0 characters"
+        ),
         "{words}"
     );
 }

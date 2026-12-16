@@ -465,19 +465,22 @@ fn validate_base64_padding(len: usize, padding_count: usize, name: &str) -> Resu
 ///
 /// [`Error::WalletError`] for a text that is not two parts joined by one `.`,
 /// for a txid that is not 64 hex digits (as [`validate_hex_string`] refuses
-/// it), and for a vout that is not a decimal `u32`.
+/// it), and for a vout that is not a decimal `u32`. A refusal names the
+/// length of the text it refused in characters, never the text.
 pub fn parse_wallet_outpoint(outpoint: &str) -> Result<Outpoint> {
     let parts: Vec<&str> = outpoint.split('.').collect();
     let [txid, vout] = parts[..] else {
         return Err(Error::WalletError(format!(
-            "Invalid outpoint: expected format 'txid.vout', got '{outpoint}'"
+            "Invalid outpoint: expected format 'txid.vout', got an outpoint text of {} characters",
+            outpoint.chars().count()
         )));
     };
 
     let txid = validate_hex_string(txid, "outpoint txid", Some(64), Some(64))?;
     let vout: u32 = vout.parse().map_err(|_| {
         Error::WalletError(format!(
-            "Invalid outpoint vout: '{vout}' is not a valid integer"
+            "Invalid outpoint vout: a vout text of {} characters is not a valid integer",
+            vout.chars().count()
         ))
     })?;
 

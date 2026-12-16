@@ -326,7 +326,9 @@ impl<W: WalletInterface> ContactsManager<W> {
             self.ensure_loaded().await?;
         }
         if self.cache.read().await.get(identity_key).is_none() {
-            return Err(Error::ContactNotFound(identity_key.to_string()));
+            return Err(Error::ContactNotFound(
+                "no contact for the identity key given".to_string(),
+            ));
         }
         // `add_contact` finds the existing output by tag and replaces it.
         self.add_contact(updates).await
