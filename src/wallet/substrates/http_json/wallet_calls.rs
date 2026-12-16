@@ -287,8 +287,8 @@ impl HttpWalletJson {
             "mainnet" => Ok(Network::Mainnet),
             "testnet" => Ok(Network::Testnet),
             _ => Err(Error::WalletError(format!(
-                "unknown network: {}",
-                response.network
+                "unknown network: a network name of {} characters",
+                response.network.chars().count()
             ))),
         }
     }

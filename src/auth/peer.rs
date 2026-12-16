@@ -498,8 +498,9 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
         // Validate message structure
         if message.version != AUTH_VERSION {
             return Err(Error::AuthError(format!(
-                "Invalid auth version: expected {}, got {}",
-                AUTH_VERSION, message.version
+                "Invalid auth version: expected {}, got a version text of {} characters",
+                AUTH_VERSION,
+                message.version.chars().count()
             )));
         }
         check_received_requested_certificates(&message)?; // before any handler (#294)

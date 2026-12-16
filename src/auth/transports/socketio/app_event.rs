@@ -25,7 +25,8 @@ use serde_json::Value;
 ///     value
 /// }
 /// ```
-#[derive(Debug, Clone, PartialEq)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AppEvent {
     /// The signing identity from the inbound General's `identity_key`
@@ -42,6 +43,16 @@ pub struct AppEvent {
 }
 
 crate::util::non_exhaustive::assert_no_drop!(AppEvent, bsv_rs::auth::AppEvent);
+
+impl std::fmt::Debug for AppEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppEvent")
+            .field("sender", &self.sender)
+            .field("event_name", &self.event_name)
+            .field("data", &crate::util::debug_redact::JsonBytes(&self.data))
+            .finish()
+    }
+}
 
 impl AppEvent {
     /// The event `event_name` carrying `data`, signed by `sender`.
@@ -135,6 +146,15 @@ mod tests {
             event_name: name.to_string(),
             data: json!({ "n": name }),
         }
+    }
+
+    #[test]
+    fn an_app_event_prints_its_data_as_a_length_1671() {
+        let mut marked = event("ev");
+        marked.data = json!({ "secret": "MARKER" });
+        let out = format!("{marked:?}{marked:#?}");
+        assert!(!out.contains("MARKER"), "{out}");
+        assert!(out.contains("data: <19 bytes>"), "{out}");
     }
 
     fn queue() -> (UnboundedSender<AppEvent>, AppEventReceiver) {

@@ -456,7 +456,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
 
     async fn stale(error: &Error, state: &PeerState<W, T>) -> bool {
         let text = error.to_string();
-        text.contains("Session not found for nonce")
+        crate::auth::session_manager::names_no_session(&text)
             || (text.contains("without valid BSV authentication")
                 && state.identity.read().await.is_some()
                 && text.contains("HTTP 401 "))

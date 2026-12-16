@@ -1,5 +1,8 @@
 //! #410: replay the reference transport's refusal words, recorded under
 //! Node 22.18.0 with fake fetch (native fetch + `MockAgent` for redirects).
+//! Where a recorded sentence holds a sample of the refused text, this
+//! crate's words are the sentence by one stated transform (`without_sample`,
+//! #1671); the vector is not edited.
 //! All HTTP here uses wiremock's ephemeral listeners, never a default URL.
 #![cfg(all(feature = "auth", feature = "http"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -35,6 +38,8 @@ struct Case {
     redirect: bool,
     status: u16,
     headers: BTreeMap<String, String>,
+    #[serde(default)]
+    body: String,
     body_hex: String,
     error: Option<Vec<RecordedError>>,
     reached_on_data: bool,
@@ -149,11 +154,172 @@ async fn replay(case: &Case) -> (Error, String) {
     (result.expect_err(&case.name), origin)
 }
 
+/// The header whose value a stated difference names.
+const CERTIFICATES: &str = "x-bsv-auth-requested-certificates";
+
+/// The recorded cells where this crate names a requested-certificates
+/// header that does not parse as `a header value of N characters`, its kind
+/// and its length (#1671), by the cell's name, each recorded once under each
+/// of the two references (12 cells), beside this crate's whole sentence at
+/// the cell.
+const STATED_DIFFERENCES: [(&str, &str); 6] = [
+    ("header_0", "Failed to parse x-bsv-auth-requested-certificates returned by {url}/sendMessage: a header value of 8 characters. Unexpected token 'o' at position 1, a text of 8 characters is not valid JSON"),
+    ("header_1", "Failed to parse x-bsv-auth-requested-certificates returned by {url}/sendMessage: a header value of 1 characters. Expected property name or '}' in JSON at position 1 (line 1 column 2)"),
+    ("header_2", "Failed to parse x-bsv-auth-requested-certificates returned by {url}/sendMessage: a header value of 8 characters. Expected double-quoted property name in JSON at position 7 (line 1 column 8)"),
+    ("header_3", "Failed to parse x-bsv-auth-requested-certificates returned by {url}/sendMessage: a header value of 1 characters. Unexpected token 'é' at position 0, a text of 1 characters is not valid JSON"),
+    ("header_4", "Failed to parse x-bsv-auth-requested-certificates returned by {url}/sendMessage: a header value of 0 characters. Unexpected end of JSON input"),
+    ("header_on_general", "Failed to parse x-bsv-auth-requested-certificates returned by {url}/sendMessage: a header value of 8 characters. Unexpected token 'o' at position 1, a text of 8 characters is not valid JSON"),
+];
+
+/// The cells the sample transform changes, both references counted: every
+/// recorded sentence that holds a sample of the refused text (#1671).
+const SAMPLE_CELLS: usize = 44;
+/// Of those, the cells that are stated differences too (`header_0`,
+/// `header_3` and `header_on_general`, each recorded twice).
+const SAMPLE_CELLS_STATED: usize = 6;
+/// The recorded cells whose text is one of the four fixed words, named by
+/// that word in the recorded sentence and in this crate's: equal byte for
+/// byte, no sample (`body_5`, `body_6`, `body_7`, each recorded twice).
+const FIXED_WORD_CELLS: usize = 6;
+
+/// The text a cell's JSON refusal is about: the header's value at a cell
+/// that refuses the header, else the body without a leading byte order mark.
+fn refused_text(case: &Case) -> &str {
+    let recorded = &case.error.as_ref().unwrap()[0].message;
+    if recorded.starts_with(&format!("Failed to parse {CERTIFICATES} returned by ")) {
+        case.headers.get(CERTIFICATES).map_or("", String::as_str)
+    } else {
+        case.body.strip_prefix('\u{feff}').unwrap_or(&case.body)
+    }
+}
+
+/// The sample a recorded sentence holds for a character at `at` of `units`:
+/// the whole text when it is at most 20 UTF-16 units long, else the ten
+/// units before the character and the ten from it, `...` on a side that is
+/// cut.
+fn recorded_sample(units: &[u16], at: usize) -> String {
+    let (start, end, before) = if units.len() <= 20 {
+        (0, units.len(), "")
+    } else {
+        let before = if at >= 10 { "..." } else { "" };
+        (at.saturating_sub(10), units.len().min(at + 10), before)
+    };
+    let after = if end < units.len() { "..." } else { "" };
+    format!(
+        "{before}\"{}\"{after}",
+        String::from_utf16_lossy(&units[start..end])
+    )
+}
+
+/// THE ONE TRANSFORM (#1671): a recorded sentence that names a character it
+/// could not read beside a sample of the text, with the sample replaced as
+/// this crate writes it: the character's position in UTF-16 units and the
+/// text's length in characters, every other word kept. The position is read
+/// from the recorded cell alone: the first place of the cell's text where
+/// the recorded character stands and the recorded sample is the sample of
+/// that place (one place at every cell but `body_46`, whose two halves of
+/// one pair print alike). `None` for a sentence that holds no sample.
+fn without_sample(recorded: &str, text: &str) -> Option<String> {
+    let (head, rest) = recorded.split_once("Unexpected token '")?;
+    let (token, sample) = rest.strip_suffix(" is not valid JSON")?.split_once("', ")?;
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let place = (0..units.len()).find(|&at| {
+        String::from_utf16_lossy(&units[at..=at]) == token && recorded_sample(&units, at) == sample
+    });
+    Some(format!(
+        "{head}Unexpected token '{token}' at position {}, a text of {} characters is not valid JSON",
+        place.unwrap_or_else(|| panic!("{recorded}: no place holds the recorded sample")),
+        text.chars().count()
+    ))
+}
+
+/// A stated difference's first step: the header's value replaced by its
+/// kind and its length in characters.
+fn without_header_value(case: &Case) -> String {
+    let recorded = &case.error.as_ref().unwrap()[0].message;
+    if !STATED_DIFFERENCES
+        .iter()
+        .any(|(name, _)| *name == case.name)
+    {
+        return recorded.clone();
+    }
+    let value = &case.headers[CERTIFICATES];
+    let ours = recorded.replacen(
+        &format!("sendMessage: {value}. "),
+        &format!(
+            "sendMessage: a header value of {} characters. ",
+            value.chars().count()
+        ),
+        1,
+    );
+    assert_ne!(&ours, recorded, "{}", case.name);
+    ours
+}
+
+/// The words a cell is held to: the recorded sentence, its header value
+/// replaced at a stated difference, its sample replaced where it holds one.
+fn expected_words(case: &Case) -> String {
+    let words = without_header_value(case);
+    without_sample(&words, refused_text(case)).unwrap_or(words)
+}
+
+/// Each stated difference names a recorded cell of both references, and
+/// this crate's words at it are the cell's with the header's value written
+/// as its kind and length and its sample, where it holds one, replaced
+/// (#1671).
+#[test]
+fn every_stated_difference_names_a_recorded_cell_of_both_references_1671() {
+    let mut cells = 0;
+    for reference in references() {
+        for (name, ours) in STATED_DIFFERENCES {
+            let case = reference.cases.iter().find(|c| c.name == name).unwrap();
+            assert_eq!(expected_words(case), ours, "{name}");
+            cells += 1;
+        }
+    }
+    assert_eq!(cells, 12);
+}
+
+/// The sample transform changes a pinned count of recorded cells, each a
+/// sentence that held a sample and holds none after; the cells whose text is
+/// a fixed word and every other cell are equal byte for byte, beside the
+/// stated differences (#1671).
+#[test]
+fn the_sample_transform_changes_a_pinned_count_of_recorded_cells_1671() {
+    let (mut changed, mut changed_and_stated, mut fixed_words, mut differing) = (0, 0, 0, 0);
+    for reference in references() {
+        for case in reference.cases.iter().filter(|case| case.error.is_some()) {
+            let recorded = &case.error.as_ref().unwrap()[0].message;
+            let stated = STATED_DIFFERENCES
+                .iter()
+                .any(|(name, _)| *name == case.name);
+            let ours = expected_words(case);
+            if &ours != recorded {
+                differing += 1;
+            }
+            if let Some(mended) = without_sample(recorded, refused_text(case)) {
+                assert_ne!(&mended, recorded, "{}", case.name);
+                assert!(ours.ends_with(" characters is not valid JSON"), "{ours}");
+                changed += 1;
+                changed_and_stated += usize::from(stated);
+            } else {
+                assert_eq!(stated, &ours != recorded, "{}", case.name);
+                if recorded.ends_with(" is not valid JSON") {
+                    assert_eq!(recorded, &format!("\"{}\" is not valid JSON", case.body));
+                    fixed_words += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(changed, SAMPLE_CELLS);
+    assert_eq!(changed_and_stated, SAMPLE_CELLS_STATED);
+    assert_eq!(fixed_words, FIXED_WORD_CELLS);
+    assert_eq!(differing, SAMPLE_CELLS + 12 - SAMPLE_CELLS_STATED);
+}
+
 async fn assert_words(case: &Case) {
     let (error, origin) = replay(case).await;
-    let expected = case.error.as_ref().unwrap()[0]
-        .message
-        .replace("{url}", &origin);
+    let expected = expected_words(case).replace("{url}", &origin);
     let fault = match case.status {
         429 => Some(TransportFault::RateLimited {
             retry_after_ms: Some(7000),
@@ -209,7 +375,7 @@ async fn issue_410_well_formed_non_auth_json_keeps_the_documented_typed_refusal(
         assert!(case.error.is_none() && case.reached_on_data);
         let (error, _) = replay(case).await;
         assert_eq!(error, Error::AuthError(
-            "Failed to parse auth response: missing field `version` at line 1 column 11 - body: {\"ok\":true}".into()
+            "Failed to parse auth response: missing field `version` at line 1 column 11 - body: 11 bytes".into()
         ));
     }
 }
@@ -275,7 +441,7 @@ async fn issue_410_replays_every_recorded_json_syntax_error() {
         .filter(|case| case.name.starts_with("body_"))
     {
         let (error, _) = replay(case).await;
-        let expected = &case.error.as_ref().unwrap()[0].message;
+        let expected = expected_words(case);
         if error != Error::AuthError(expected.clone()) {
             mismatches.push(format!(
                 "{}: got {error:?}; expected {expected:?}",

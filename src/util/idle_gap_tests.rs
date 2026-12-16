@@ -544,3 +544,37 @@ async fn a_cut_answers_the_time_that_passed_with_no_byte_idle_drain() {
     let unbounded = within_idle_gap_timed(&activity, None, async { 3 }).await;
     assert_eq!(unbounded, Ok(3));
 }
+
+// An exchange's `Debug` prints the answer's body as its length and an HTTP
+// client error with its request URL redacted (#1671).
+#[cfg(feature = "storage")]
+#[tokio::test]
+async fn an_exchange_prints_its_body_as_a_length_and_its_url_redacted_1671() {
+    let answer = Answer {
+        status: reqwest::StatusCode::OK,
+        url: reqwest::Url::parse("http://127.0.0.1:1/x?key=SECRET").unwrap(),
+        retry_after: None,
+        body: Ok(b"MARKER".to_vec()),
+    };
+    let out = format!("{:?}", Exchanged::Answered(answer));
+    assert!(!out.contains("MARKER") && !out.contains("77, 65"), "{out}");
+    assert!(out.contains("body: Ok(<6 bytes>)"), "{out}");
+    let error = reqwest::Client::new()
+        .get("http://user:SECRET@127.0.0.1:1/x?key=SECRET")
+        .send()
+        .await
+        .unwrap_err();
+    let out = format!(
+        "{:?}{:?}",
+        BodyFailure::Read(
+            reqwest::Client::new()
+                .get("http://127.0.0.1:1/y?key=SECRET")
+                .send()
+                .await
+                .unwrap_err()
+        ),
+        Exchanged::NotSent(error)
+    );
+    assert!(!out.contains("SECRET"), "{out}");
+    assert!(out.contains("127.0.0.1:1/x?<redacted>"), "{out}");
+}

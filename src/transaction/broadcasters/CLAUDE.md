@@ -16,4 +16,4 @@ Reference: `~/bsv/ts-stack/packages/sdk/src/transaction/broadcasters/` (ARC.ts, 
 7. ARC is deprecated and is nowhere a default: each ARC item a caller can name carries `#[deprecated]`, and its wire and tests stay. Held by `tests/arch_arc_deprecated.rs`.
 8. Each default figure lives once, in the configuration, and every constructor builds through it. Held by `src/transaction/broadcasters/arc_tests.rs` and the `_1044` unit tests of `teranode.rs` and `whatsonchain.rs`.
 9. A build without `http` answers a broadcast with the one `NO_HTTP` failure. Held by `src/transaction/broadcasters/without_http_tests.rs`.
-10. A configuration's `Debug` prints no API key and no user info, query or fragment of its URL. Held by `tests/secret_debug.rs` and `tests/arch_secret_debug.rs`.
+10. A configuration's `Debug` prints no API key and no user info, query or fragment of its URL. Held by `tests/secret_debug.rs` and `tests/arch_secret_debug.rs`. An HTTP client error becomes text only through `transport_fault::HttpError`, its request URL through `crate::util::debug_redact::Url`. Held by `tests/secret_error_text.rs` and `tests/arch_secret_debug.rs`.

@@ -383,9 +383,7 @@ fn read_request_headers(payload: &[u8], cursor: &mut usize) -> Result<Vec<(Strin
             ));
         }
         if headers.iter().any(|(existing, _)| existing == &key) {
-            return Err(Error::AuthError(format!(
-                "Authenticated request contains duplicate header: {key}"
-            )));
+            return Err(super::signed_headers::duplicate_header(&key));
         }
         headers.push((key, value));
     }

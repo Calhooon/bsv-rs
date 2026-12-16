@@ -39,13 +39,29 @@ fn refused(words: impl Into<String>) -> Error {
 }
 
 /// A token `decode_and_verify` authenticated.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct AuthenticatedToken {
     pub protocol_id_text: String,
     pub key: String,
     pub value: String,
     pub controller: String,
     pub tags: Option<Vec<String>>,
+}
+
+impl std::fmt::Debug for AuthenticatedToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthenticatedToken")
+            .field("protocol_id_text", &self.protocol_id_text)
+            .field("key", &self.key)
+            .field(
+                "value",
+                &crate::util::debug_redact::Bytes(self.value.as_bytes()),
+            )
+            .field("controller", &self.controller)
+            .field("tags", &self.tags)
+            .finish()
+    }
 }
 
 /// The numbers a protocol's security level may be, each with the level it is:

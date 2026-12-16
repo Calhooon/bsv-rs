@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 ///
 /// In JSON its fields sit flat in the two linkage results, the linkage and
 /// its proof as arrays of byte numbers, as BRC-100's `Byte[]` (#105).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyLinkageResult {
     /// Encrypted linkage data.
@@ -27,6 +28,24 @@ pub struct KeyLinkageResult {
     pub verifier: PublicKey,
     /// The counterparty's public key.
     pub counterparty: PublicKey,
+}
+
+impl std::fmt::Debug for KeyLinkageResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeyLinkageResult")
+            .field(
+                "encrypted_linkage",
+                &crate::util::debug_redact::Bytes(&self.encrypted_linkage),
+            )
+            .field(
+                "encrypted_linkage_proof",
+                &crate::util::debug_redact::Bytes(&self.encrypted_linkage_proof),
+            )
+            .field("prover", &self.prover)
+            .field("verifier", &self.verifier)
+            .field("counterparty", &self.counterparty)
+            .finish()
+    }
 }
 
 /// Result of revealing counterparty key linkage.
@@ -76,9 +95,8 @@ mod protocol_tuple {
         D: Deserializer<'de>,
     {
         let (level, name) = <(u8, String)>::deserialize(deserializer)?;
-        let security_level = SecurityLevel::from_u8(level).ok_or_else(|| {
-            serde::de::Error::custom(format!("security level {level} is not 0, 1 or 2"))
-        })?;
+        let security_level = SecurityLevel::from_u8(level)
+            .ok_or_else(|| serde::de::Error::custom("the security level is not 0, 1 or 2"))?;
         Ok(Protocol::new(security_level, name))
     }
 }

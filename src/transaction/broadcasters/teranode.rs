@@ -77,7 +77,9 @@ const MAX_ARC_INFO_BYTES: usize = 8192;
 ///   ECMAScript's `trim`, U+FEFF included, and upper-cased), is a failure whose
 ///   `code` is the word, whose `description` is the word and its `extraInfo`,
 ///   and whose `more` carries the word, the number and the competing list as
-///   they were read;
+///   they were read, what is written of them decided by `shown`
+///   (`answer_redacted`, the word written there only where it is one of
+///   [`ARC_FAILURE_STATUSES`]);
 /// - any other body (an unknown or accepted word, a missing or unreadable
 ///   member) names no failure: the caller keeps its success.
 #[cfg_attr(not(feature = "http"), allow(dead_code))]
@@ -87,6 +89,7 @@ fn teranode_rejection(
     arc_status: Option<i64>,
     competing_txs: Option<&[String]>,
     expected_txid: Txid,
+    shown: crate::util::debug_redact::AnswerText,
 ) -> Option<BroadcastFailure> {
     use crate::transaction::broadcasters::acknowledged::is_txid;
     use crate::transaction::broadcasters::status_word::bounded_text;
@@ -128,13 +131,17 @@ fn teranode_rejection(
     // Teranode.ts:119-129: `more` carries the word, the body's number and the
     // competing list as they were read.
     let more = teranode_more(status_word, arc_status, competing_txs);
-    Some(BroadcastFailure {
-        status: BroadcastStatus::Error,
-        code: status_word.to_string(),
-        txid: Some(expected_txid),
-        description,
-        more: Some(Value::Object(more)),
-    })
+    Some(super::answer_redacted(
+        BroadcastFailure {
+            status: BroadcastStatus::Error,
+            code: status_word.to_string(),
+            txid: Some(expected_txid),
+            description,
+            more: Some(Value::Object(more)),
+        },
+        shown,
+        Some(|word| ARC_FAILURE_STATUSES.contains(&word)),
+    ))
 }
 
 /// A rejection's `more` members (`Teranode.ts:119-129`).
@@ -326,6 +333,21 @@ impl TeranodeBroadcaster {
 impl Broadcaster for TeranodeBroadcaster {
     #[cfg(feature = "http")]
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
+        let url = format!("{}/v1/tx", self.config.url);
+        self.submit_to(&url, tx).await
+    }
+
+    #[cfg(not(feature = "http"))]
+    async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
+        Err(super::http_not_enabled(tx))
+    }
+}
+
+#[cfg(feature = "http")]
+impl TeranodeBroadcaster {
+    /// The broadcast of `tx` to `url`, its failure as the service worded it,
+    /// those words written as the answer's decision says (`teranode_verdict`).
+    async fn submit_to(&self, url: &str, tx: &Transaction) -> BroadcastResult {
         let txid = tx.txid();
 
         // Serialize to Extended Format (EF) binary
@@ -337,39 +359,40 @@ impl Broadcaster for TeranodeBroadcaster {
             more: None,
         })?;
 
-        let url = format!("{}/v1/tx", self.config.url);
-
         let request = self
             .http
-            .post(&url)
+            .post(url)
             .header("Content-Type", "application/octet-stream")
             .body(ef_bytes);
         let request = request::with_bearer(request, self.config.api_key.as_deref());
 
-        let (status_code, bytes) = self
+        let (status_code, bytes, shown) = self
             .http
             .submit(
                 request,
                 self.config.timeout_ms,
                 txid,
                 "Failed to read response",
+                url,
             )
             .await?;
         let body = String::from_utf8_lossy(&bytes).into_owned();
 
-        teranode_verdict(body, status_code, txid)
-    }
-
-    #[cfg(not(feature = "http"))]
-    async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
-        Err(super::http_not_enabled(tx))
+        teranode_verdict(body, status_code, txid, shown)
     }
 }
 
 /// The verdict on a Teranode answer once its body is read: a 2xx is a success
-/// unless its body names a rejection; any other status is a failure.
+/// unless its body names a rejection; any other status is a failure. An
+/// answer's words in a failure are written as `shown` decides
+/// (`debug_redact::AnswerText`).
 #[cfg(feature = "http")]
-fn teranode_verdict(body: String, status_code: reqwest::StatusCode, txid: Txid) -> BroadcastResult {
+fn teranode_verdict(
+    body: String,
+    status_code: reqwest::StatusCode,
+    txid: Txid,
+    shown: crate::util::debug_redact::AnswerText,
+) -> BroadcastResult {
     if status_code.is_success() {
         // Teranode.ts:100-121 at ts-stack@57c5f13: an ARC-style body's
         // status word, number and competing list (#1065); a bare 2xx
@@ -382,9 +405,14 @@ fn teranode_verdict(body: String, status_code: reqwest::StatusCode, txid: Txid) 
         // rejection (Teranode.ts:100-135 at ts-stack@57c5f13, #1161); an
         // unknown or unreadable body stays a success.
         if let (Some(members), Some(word)) = (members.as_ref(), tx_status.as_deref()) {
-            if let Some(failure) =
-                teranode_rejection(members, word, arc_status, competing_txs.as_deref(), txid)
-            {
+            if let Some(failure) = teranode_rejection(
+                members,
+                word,
+                arc_status,
+                competing_txs.as_deref(),
+                txid,
+                shown,
+            ) {
                 return Err(failure);
             }
         }
@@ -408,7 +436,7 @@ fn teranode_verdict(body: String, status_code: reqwest::StatusCode, txid: Txid) 
             description: if body.is_empty() {
                 format!("HTTP {status_code}")
             } else {
-                body
+                shown.of(&body).into_owned()
             },
             more: None,
         })
@@ -488,6 +516,10 @@ mod tests {
             arc_status,
             competing_txs,
             Txid::from_hex(expected_txid).unwrap(),
+            crate::util::debug_redact::AnswerText::for_answer(
+                "https://teranode.invalid/v1/tx",
+                "https://teranode.invalid/v1/tx",
+            ),
         )
     }
 

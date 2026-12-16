@@ -15,6 +15,8 @@ use super::utils::is_valid_url;
 use super::utils::get_hash_from_url;
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
+#[cfg(feature = "http")]
+use crate::util::debug_redact::Url;
 
 /// The default cap on a UHRP host's file body before the downloader buffers it
 /// (`StorageDownloader::try_download`). A host is named by a signed advertisement
@@ -506,7 +508,7 @@ impl StorageDownloader {
             activity.touch();
 
             if !response.status().is_success() {
-                let detail = format!("HTTP {} from {}", response.status(), host);
+                let detail = format!("HTTP {} from {}", response.status(), Url(host));
                 return Err(fault::overlay_status_error(&response, detail));
             }
 
@@ -524,11 +526,7 @@ impl StorageDownloader {
             // cap whatever the file's advertisement declares, as the
             // reference reads every download (`StorageDownloader.ts:9`).
             let max = self.max_download_bytes;
-            let over = || {
-                Error::OverlayError(format!(
-                    "Response from {host} exceeds the {max}-byte download limit"
-                ))
-            };
+            let over = || over_the_cap(host, max);
             if response
                 .content_length()
                 .is_some_and(|length| length > max as u64)
@@ -571,7 +569,8 @@ impl StorageDownloader {
                 status: None,
                 detail: format!(
                     "HTTP request to {} sent or received no byte for {} ms",
-                    host, self.idle_timeout_ms
+                    Url(host),
+                    self.idle_timeout_ms
                 ),
             })
         })?;
@@ -601,9 +600,21 @@ fn build_downloader_client(
         Some(total) => builder.timeout(std::time::Duration::from_millis(total)),
         None => builder,
     };
-    builder
-        .build()
-        .map_err(|e| Error::OverlayError(format!("Failed to create HTTP client: {e}")))
+    builder.build().map_err(|e| {
+        Error::OverlayError(format!(
+            "Failed to create HTTP client: {}",
+            crate::transaction::broadcasters::transport_fault::HttpError(&e)
+        ))
+    })
+}
+
+/// The refusal of a host's body over the cap, the host named redacted.
+#[cfg(feature = "http")]
+fn over_the_cap(host: &str, max: usize) -> Error {
+    Error::OverlayError(format!(
+        "Response from {} exceeds the {max}-byte download limit",
+        Url(host)
+    ))
 }
 
 /// Verify the downloaded bytes hash to the content the UHRP URL names, in the
@@ -615,7 +626,8 @@ fn verify_content_hash(data: &[u8], expected_hash: &[u8; 32], host: &str) -> Res
     let content_hash: [u8; 32] = Sha256::digest(data).into();
     if &content_hash != expected_hash {
         return Err(Error::OverlayError(format!(
-            "Content hash mismatch from {host}"
+            "Content hash mismatch from {}",
+            Url(host)
         )));
     }
     Ok(())

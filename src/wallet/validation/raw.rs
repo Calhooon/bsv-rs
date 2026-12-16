@@ -97,7 +97,7 @@ impl CreateActionInputRaw {
 ///     value
 /// }
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct CreateActionOutputRaw {
     /// The locking script (hex).

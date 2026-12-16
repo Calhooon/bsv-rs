@@ -185,9 +185,18 @@ async fn message(p: &mut Pair, kind: MessageType) -> AuthMessage {
     }
     p.b.sent.recv().await.unwrap()
 }
+/// The recorded cells whose sentence holds a nonce (#1671), a stated
+/// difference: this crate writes `a nonce of N characters` where the cell
+/// holds `<nonce>`, a nonce that names no session being a refused text. The
+/// vector is not edited; `every_cell_that_holds_a_nonce_is_listed_1671`
+/// holds the list to the vector.
+const NONCE_AS_LENGTH: [&str; 2] = [
+    "certificateRequest_unknown_session",
+    "certificateResponse_unknown_session",
+];
 fn words(id: &str, nonce: &str) -> String {
     let v: Value = serde_json::from_str(VECTOR).unwrap();
-    v["cases"]
+    let recorded = v["cases"]
         .as_array()
         .unwrap()
         .iter()
@@ -195,7 +204,24 @@ fn words(id: &str, nonce: &str) -> String {
         .unwrap()["error"]
         .as_str()
         .unwrap()
-        .replace("<nonce>", nonce)
+        .to_owned();
+    if NONCE_AS_LENGTH.contains(&id) {
+        let length = format!("a nonce of {} characters", nonce.chars().count());
+        return recorded.replace("<nonce>", &length);
+    }
+    recorded
+}
+#[test]
+fn every_cell_that_holds_a_nonce_is_listed_1671() {
+    let v: Value = serde_json::from_str(VECTOR).unwrap();
+    let holding: Vec<&str> = v["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["error"].as_str().is_some_and(|e| e.contains("<nonce>")))
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(holding, NONCE_AS_LENGTH);
 }
 fn assert_ref(result: &Result<()>, id: &str, nonce: &str) {
     assert_eq!(*result, Err(Error::AuthError(words(id, nonce))), "{id}");

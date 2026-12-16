@@ -104,7 +104,12 @@ impl std::fmt::Display for MessageType {
 /// number and property-order rules. Requests retain extra properties; responses
 /// restore the certificate class layout, including decryptedFields (#400).
 /// The serde representation is JSON's (`serde_json` raw values).
-#[derive(Debug, Clone)]
+///
+/// Its `Debug` prints the payload's length as `<N bytes>`: a general
+/// message's payload is a serialized request or response, its header values
+/// and query among its bytes. The two carried JSON texts print their lengths
+/// the same way, since they hold the members as the peer sent them.
+#[derive(Clone)]
 pub struct AuthMessage {
     /// Protocol version (e.g., "0.1").
     pub version: String,
@@ -144,6 +149,40 @@ pub struct AuthMessage {
     /// this crate sends it. The certificateRequest signature covers its
     /// parsed object's JSON.stringify form (#426), preserving property order.
     pub requested_certificates_text: Option<Box<RawValue>>,
+}
+
+impl std::fmt::Debug for AuthMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthMessage")
+            .field("version", &self.version)
+            .field("message_type", &self.message_type)
+            .field("identity_key", &self.identity_key)
+            .field("nonce", &self.nonce)
+            .field("initial_nonce", &self.initial_nonce)
+            .field("your_nonce", &self.your_nonce)
+            .field("certificates", &self.certificates)
+            .field("requested_certificates", &self.requested_certificates)
+            .field(
+                "payload",
+                &crate::util::debug_redact::OptBytes(&self.payload),
+            )
+            .field("signature", &self.signature)
+            .field(
+                "certificates_text",
+                &raw_len(self.certificates_text.as_deref()),
+            )
+            .field(
+                "requested_certificates_text",
+                &raw_len(self.requested_certificates_text.as_deref()),
+            )
+            .finish()
+    }
+}
+
+/// A carried JSON text for `Debug`: its length as `<N bytes>`, never the
+/// text, which holds a peer's certificates as sent, any member among them.
+fn raw_len(text: Option<&RawValue>) -> Option<crate::util::debug_redact::Bytes<'_>> {
+    text.map(|t| crate::util::debug_redact::Bytes(t.get().as_bytes()))
 }
 
 impl AuthMessage {
@@ -302,8 +341,9 @@ impl AuthMessage {
         // Check version
         if self.version != AUTH_VERSION {
             return Err(crate::Error::AuthError(format!(
-                "Invalid auth version: expected {}, got {}",
-                AUTH_VERSION, self.version
+                "Invalid auth version: expected {}, got a version text of {} characters",
+                AUTH_VERSION,
+                self.version.chars().count()
             )));
         }
 

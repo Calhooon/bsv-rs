@@ -10,7 +10,7 @@ use super::{hex_bytes_option, Outpoint, OutputInclude, QueryMode, SatoshiValue};
 // =============================================================================
 
 /// A spendable wallet output.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WalletOutput {
     /// The satoshi value.

@@ -71,7 +71,10 @@ async fn test_uploader_find_file_error_status_in_json() {
     let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
-    let result = uploader.find_file("uhrp://unknown-hash").await;
+    // A key this crate's UHRP reader accepts: a query of another form
+    // withholds the answer's words (#1671).
+    let key = crate::storage::get_url_for_file(b"unknown file").unwrap();
+    let result = uploader.find_file(&key).await;
     assert!(result.is_err(), "Expected failure, got: {result:?}");
 
     let err = result.unwrap_err();

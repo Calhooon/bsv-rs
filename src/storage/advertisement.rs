@@ -35,11 +35,26 @@ fn refused(words: impl Into<String>) -> Error {
 }
 
 /// An advertisement `decode_and_verify` authenticated.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Advertisement {
     pub hash: Vec<u8>,
     pub hosted_file_location: String,
     pub expiry_time: u64,
+}
+
+// Hand-written so the hosted location, a URL, prints without its user info,
+// query or fragment.
+impl std::fmt::Debug for Advertisement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Advertisement")
+            .field("hash", &self.hash)
+            .field(
+                "hosted_file_location",
+                &crate::util::debug_redact::Url(&self.hosted_file_location),
+            )
+            .field("expiry_time", &self.expiry_time)
+            .finish()
+    }
 }
 
 /// The host's identity key (`:46-53`).
@@ -151,6 +166,26 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
     use super::*;
     use crate::script::templates::PushDrop;
+
+    /// The hosted location is a URL: `Debug` writes it without its user
+    /// info, query or fragment (#1671).
+    #[test]
+    fn an_advertisement_prints_its_location_redacted_1671() {
+        let advertisement = Advertisement {
+            hash: vec![1, 2, 3],
+            hosted_file_location:
+                "https://MARKERUSER:MARKERPASS@host.example/file?sig=MARKER#MARKER".to_string(),
+            expiry_time: 7,
+        };
+        for out in [format!("{advertisement:?}"), format!("{advertisement:#?}")] {
+            assert!(!out.contains("MARKER"), "{out}");
+            assert!(
+                out.contains("https://<redacted>@host.example/file?<redacted>#<redacted>"),
+                "{out}"
+            );
+            assert!(out.contains("expiry_time: 7"), "{out}");
+        }
+    }
 
     /// The reader's verdicts and words on the storage cases of
     /// `tests/vectors/token_envelope_544.json`, each the reference's

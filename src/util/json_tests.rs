@@ -5,7 +5,8 @@
 //! own reader, and a walk of the value by the fixture's shape that finds an
 //! array where a struct is read. On every generated value the reader answers
 //! the refusal where the walk finds one, and `serde_json`'s answer (the same
-//! value, the same words) everywhere else.
+//! value, the same words) everywhere else, a refused text written as its
+//! length (`agrees`).
 
 use super::{from_slice, from_str, from_value};
 use serde::Deserialize;
@@ -198,6 +199,163 @@ fn kind(rng: &mut Rng, depth: u32) -> Value {
     }
 }
 
+/// The five kinds of refusal that name a refused text.
+const QUOTING: [&str; 5] = [
+    "invalid type: string ",
+    "invalid value: string ",
+    "unknown variant ",
+    "unknown field ",
+    "duplicate field ",
+];
+
+/// The reader's refusal against `serde_json`'s: the same category, line and
+/// column, and the same words, but where the oracle's hold a refused text
+/// (between `"` or `` ` ``, no escape in this corpus) the reader's hold its
+/// length as `<N bytes>`.
+fn agrees(here: &serde_json::Error, plain: &serde_json::Error) -> bool {
+    let place = |e: &serde_json::Error| (e.classify(), e.line(), e.column());
+    if place(here) != place(plain) {
+        return false;
+    }
+    let (here, plain) = (here.to_string(), plain.to_string());
+    if let Some(agreed) = kind_agrees(&here, &plain) {
+        return agreed;
+    }
+    if here == plain {
+        return !QUOTING.iter().any(|kind| plain.starts_with(kind));
+    }
+    QUOTING.iter().any(|kind| {
+        let (Some(quoted), Some(written)) = (plain.strip_prefix(kind), here.strip_prefix(kind))
+        else {
+            return false;
+        };
+        let Some(mark) = quoted.chars().next().filter(|c| matches!(c, '"' | '`')) else {
+            return false;
+        };
+        let Some((text, after)) = quoted[1..].split_once(mark) else {
+            return false;
+        };
+        written == format!("<{} bytes>{after}", text.len())
+    })
+}
+
+/// Where the oracle's words hold a refused number, boolean or character
+/// (between backticks after its kind), whether the reader's hold the kind's
+/// name in its place and every other word as the oracle's; `None` where the
+/// oracle's hold none.
+fn kind_agrees(here: &str, plain: &str) -> Option<bool> {
+    for kind in ["invalid type: ", "invalid value: "] {
+        for (opening, named) in [
+            ("integer `", "an integer"),
+            ("floating point `", "a number"),
+            ("boolean `", "a boolean"),
+            ("character `", "a character"),
+        ] {
+            let Some(value) = plain
+                .strip_prefix(kind)
+                .and_then(|rest| rest.strip_prefix(opening))
+            else {
+                continue;
+            };
+            let (_, after) = value.split_once('`')?;
+            return Some(here == format!("{kind}{named}{after}"));
+        }
+    }
+    None
+}
+
+/// A refused number, boolean or character is written as its kind, never its
+/// value (#1671): through the reader's own error type (a `Value`, a struct's
+/// member) and below it (a bare value read from text).
+#[test]
+fn a_refusal_writes_a_refused_number_or_boolean_as_its_kind_1671() {
+    #[derive(Debug, Deserialize)]
+    struct Texts {
+        #[allow(dead_code)]
+        label: Option<String>,
+        #[allow(dead_code)]
+        a: Option<u8>,
+        #[allow(dead_code)]
+        b: Option<bool>,
+    }
+    for (text, words, value) in [
+        (
+            r#"{"label":12345678901234}"#,
+            "invalid type: an integer, expected a string",
+            "12345678901234",
+        ),
+        (
+            r#"{"label":-12345678901234}"#,
+            "invalid type: an integer, expected a string",
+            "12345678901234",
+        ),
+        (
+            r#"{"label":1234567.890625}"#,
+            "invalid type: a number, expected a string",
+            "1234567",
+        ),
+        (
+            r#"{"label":true}"#,
+            "invalid type: a boolean, expected a string",
+            "true",
+        ),
+        (
+            r#"{"a":999999999999}"#,
+            "invalid value: an integer, expected u8",
+            "999999999999",
+        ),
+        (
+            r#"{"a":-999999999999}"#,
+            "invalid value: an integer, expected u8",
+            "999999999999",
+        ),
+        (
+            r#"{"a":1e20}"#,
+            "invalid type: a number, expected u8",
+            "1e+20",
+        ),
+        (
+            r#"{"b":12345678901234}"#,
+            "invalid type: an integer, expected a boolean",
+            "12345678901234",
+        ),
+    ] {
+        let here = from_str::<Texts>(text).unwrap_err();
+        let plain = serde_json::from_str::<Texts>(text).unwrap_err();
+        assert!(plain.to_string().contains(value), "{text}: {plain}");
+        assert!(here.to_string().starts_with(words), "{text}: {here}");
+        assert!(!here.to_string().contains(value), "{text}: {here}");
+        assert!(!format!("{here:?}").contains(value), "{text}: {here:?}");
+        assert!(agrees(&here, &plain), "{text}: {here} / {plain}");
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        let here = from_value::<Texts>(parsed.clone()).unwrap_err();
+        let plain = serde_json::from_value::<Texts>(parsed).unwrap_err();
+        assert_eq!(here.to_string(), words, "{text}");
+        assert!(agrees(&here, &plain), "{text}: {here} / {plain}");
+    }
+    // A bare value, refused below the reader's own error type.
+    for (text, words, value) in [
+        (
+            "12345678901234",
+            "invalid type: an integer, expected a string",
+            "1234567",
+        ),
+        (
+            "1234567.890625",
+            "invalid type: a number, expected a string",
+            "1234567",
+        ),
+        ("true", "invalid type: a boolean, expected a string", "true"),
+    ] {
+        let here = from_str::<String>(text).unwrap_err();
+        let plain = serde_json::from_str::<String>(text).unwrap_err();
+        assert!(plain.to_string().contains(value), "{text}: {plain}");
+        assert!(here.to_string().starts_with(words), "{text}: {here}");
+        assert!(!here.to_string().contains(value), "{text}: {here}");
+        assert!(agrees(&here, &plain), "{text}: {here} / {plain}");
+    }
+}
+
 /// One value through the three readers, each against the oracle.
 fn judge(value: &Value) -> bool {
     let refused = array_in_struct_place(value, Shape::Outer);
@@ -223,13 +381,11 @@ fn judge(value: &Value) -> bool {
             // read before the array is reached.
             (Err(e), _, true) => assert!(
                 e.to_string().contains("invalid type: sequence, expected")
-                    || plain
-                        .as_ref()
-                        .is_err_and(|p| p.to_string() == e.to_string()),
+                    || plain.as_ref().is_err_and(|p| agrees(e, p)),
                 "{door} {text}: {e}"
             ),
             (Ok(a), Ok(b), false) => assert_eq!(a, b, "{door} {text}"),
-            (Err(a), Err(b), false) => assert_eq!(a.to_string(), b.to_string(), "{door} {text}"),
+            (Err(a), Err(b), false) => assert!(agrees(a, b), "{door} {text}: {a} / {b}"),
             _ => panic!("{door} {text}: here {here:?}, serde_json {plain:?}, refused {refused}"),
         }
     }
@@ -309,7 +465,7 @@ fn a_raw_value_is_read_through_the_reader_1670() {
 fn every_variant_kind_answers_as_serde_json_answers_1670() {
     // Each variant kind as a bare name, with content of every form but an
     // array where a struct variant is read: through text, bytes and a
-    // `Value`, the verdict and the words are `serde_json`'s own.
+    // `Value`, the verdict is `serde_json`'s own and the refusal `agrees`.
     let mut cells = Vec::new();
     for name in ["Unit", "New", "Pair", "Fields", "Other"] {
         cells.push(json!({ "kind": name }));
@@ -334,14 +490,23 @@ fn every_variant_kind_answers_as_serde_json_answers_1670() {
     cells.push(json!({ "kind": { "Unit": null, "Pair": [1, 2] } }));
     for value in cells {
         let text = value.to_string();
-        let plain_text = serde_json::from_str::<Outer>(&text).map_err(|e| e.to_string());
-        let plain_value = serde_json::from_value::<Outer>(value.clone()).map_err(|e| e.to_string());
-        let here_text = from_str::<Outer>(&text).map_err(|e| e.to_string());
-        let here_bytes = from_slice::<Outer>(text.as_bytes()).map_err(|e| e.to_string());
-        let here_value = from_value::<Outer>(value).map_err(|e| e.to_string());
-        assert_eq!(here_text, plain_text, "from_str {text}");
-        assert_eq!(here_bytes, plain_text, "from_slice {text}");
-        assert_eq!(here_value, plain_value, "from_value {text}");
+        let plain_text = serde_json::from_str::<Outer>(&text);
+        let plain_value = serde_json::from_value::<Outer>(value.clone());
+        for (door, here, plain) in [
+            ("from_str", from_str::<Outer>(&text), &plain_text),
+            (
+                "from_slice",
+                from_slice::<Outer>(text.as_bytes()),
+                &plain_text,
+            ),
+            ("from_value", from_value::<Outer>(value), &plain_value),
+        ] {
+            match (&here, plain) {
+                (Ok(a), Ok(b)) => assert_eq!(a, b, "{door} {text}"),
+                (Err(a), Err(b)) => assert!(agrees(a, b), "{door} {text}: {a} / {b}"),
+                _ => panic!("{door} {text}: here {here:?}, serde_json {plain:?}"),
+            }
+        }
     }
     // A struct variant's content as an array: refused through every entry.
     let value = json!({ "kind": { "Fields": [1] } });
@@ -356,5 +521,90 @@ fn every_variant_kind_answers_as_serde_json_answers_1670() {
                 .starts_with("invalid type: sequence, expected"),
             "{e}"
         );
+    }
+}
+
+#[test]
+fn a_refusal_writes_a_refused_text_as_its_length_1671() {
+    // The five kinds, each through text and a `Value`: the text's length in
+    // its place, `serde_json`'s category, line and column, no run of the text.
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Strict {
+        #[allow(dead_code)]
+        n: Option<u32>,
+        #[allow(dead_code)]
+        k: Option<Kind>,
+        #[allow(dead_code)]
+        c: Option<char>,
+    }
+    for (text, words) in [
+        (
+            r#"{"n":"SECRETVALUE"}"#,
+            "invalid type: string <11 bytes>, expected u32",
+        ),
+        (
+            r#"{"c":"SECRETVALUE"}"#,
+            "invalid value: string <11 bytes>, expected a character",
+        ),
+        (
+            r#"{"k":"SECRETVALUE"}"#,
+            "unknown variant <11 bytes>, expected one of `Unit`, `New`, `Pair`, `Fields`",
+        ),
+        (
+            r#"{"SECRETVALUE":1}"#,
+            "unknown field <11 bytes>, expected one of `n`, `k`, `c`",
+        ),
+        (r#"{"n":1,"n":2}"#, "duplicate field <1 bytes>"),
+    ] {
+        let here = from_str::<Strict>(text).unwrap_err();
+        let plain = serde_json::from_str::<Strict>(text).unwrap_err();
+        assert!(here.to_string().starts_with(words), "{text}: {here}");
+        assert!(!here.to_string().contains("SECR"), "{text}: {here}");
+        assert!(agrees(&here, &plain), "{text}: {here} / {plain}");
+        if !text.contains(r#""n":2"#) {
+            let value: Value = serde_json::from_str(text).unwrap();
+            let here = from_value::<Strict>(value.clone()).unwrap_err();
+            let plain = serde_json::from_value::<Strict>(value).unwrap_err();
+            assert_eq!(here.to_string(), words, "{text}");
+            assert!(agrees(&here, &plain), "{text}: {here} / {plain}");
+        }
+    }
+    // An escaped text is counted as its bytes, not its escapes.
+    let here = from_str::<Strict>(r#"{"n":"a\"\\\n\u0001é"}"#).unwrap_err();
+    assert!(
+        here.to_string()
+            .starts_with("invalid type: string <7 bytes>, expected u32"),
+        "{here}"
+    );
+}
+
+/// A text that is no JSON is refused without a sample of it (#1671): a
+/// marker stands on each side of the place each text breaks, and neither
+/// form of the refusal carries it, through the reader's text and byte
+/// entries, which every typed read of the crate goes through.
+#[test]
+fn a_syntax_refusal_carries_no_sample_of_its_text_1671() {
+    for text in [
+        r#"{"a":xMARKER1671}"#,
+        r#"{"a":"MARKER1671" MARKER1671}"#,
+        r#"{"MARKER1671" "MARKER1671"}"#,
+        r#"["MARKER1671",MARKER1671]"#,
+        r#"{"a":"MARKER1671"#,
+        r#"{"a":"MARKER1671\qMARKER1671"}"#,
+        r#"{"a":tMARKER1671}"#,
+        r#"{"a":1.MARKER1671}"#,
+        "\"MARKER1671\u{1}MARKER1671\"",
+        r#"{"a":"MARKER1671"}MARKER1671"#,
+        "MARKER1671",
+    ] {
+        let by_text = from_str::<Value>(text).unwrap_err();
+        let by_bytes = from_slice::<Value>(text.as_bytes()).unwrap_err();
+        for error in [by_text, by_bytes] {
+            assert!(error.is_syntax() || error.is_eof(), "{text}: {error}");
+            for out in [error.to_string(), format!("{error:?}")] {
+                assert!(!out.contains("MARKER"), "{text}: {out}");
+            }
+        }
     }
 }

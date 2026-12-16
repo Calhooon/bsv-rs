@@ -473,15 +473,18 @@ impl StorageUploader {
             ));
         }
 
+        // The query is no secret part where it is `uhrpUrl=` and a UHRP URL
+        // (#1671).
+        let shown = answer.shown_with_public_query(&url, Self::uhrp_lookup_key);
         let resp: FindResponse = parse_json(answer.body, "Failed to parse findFile response")?;
 
         if resp.status == STATUS_ERROR {
-            return Err(Error::OverlayError(format!(
-                "findFile returned an error: {} - {}",
-                resp.code.unwrap_or_else(|| "unknown-code".to_string()),
-                resp.description
-                    .unwrap_or_else(|| "no-description".to_string())
-            )));
+            return Err(send::answered_error(
+                "findFile",
+                resp.code,
+                resp.description,
+                shown,
+            ));
         }
 
         Ok(resp.data)
@@ -542,15 +545,16 @@ impl StorageUploader {
             ));
         }
 
+        let shown = answer.shown(&url);
         let resp: ListResponse = parse_json(answer.body, "Failed to parse listUploads response")?;
 
         if resp.status == STATUS_ERROR {
-            return Err(Error::OverlayError(format!(
-                "listUploads returned an error: {} - {}",
-                resp.code.unwrap_or_else(|| "unknown-code".to_string()),
-                resp.description
-                    .unwrap_or_else(|| "no-description".to_string())
-            )));
+            return Err(send::answered_error(
+                "listUploads",
+                resp.code,
+                resp.description,
+                shown,
+            ));
         }
 
         Ok(resp.uploads.unwrap_or(serde_json::Value::Array(vec![])))
@@ -631,15 +635,16 @@ impl StorageUploader {
             ));
         }
 
+        let shown = answer.shown(&url);
         let resp: RenewResponse = parse_json(answer.body, "Failed to parse renewFile response")?;
 
         if resp.status == STATUS_ERROR {
-            return Err(Error::OverlayError(format!(
-                "renewFile returned an error: {} - {}",
-                resp.code.unwrap_or_else(|| "unknown-code".to_string()),
-                resp.description
-                    .unwrap_or_else(|| "no-description".to_string())
-            )));
+            return Err(send::answered_error(
+                "renewFile",
+                resp.code,
+                resp.description,
+                shown,
+            ));
         }
 
         Ok(RenewFileResult {

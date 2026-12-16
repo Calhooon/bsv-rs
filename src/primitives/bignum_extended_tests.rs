@@ -403,7 +403,8 @@ fn a_refused_text_is_refused_in_the_same_words_on_either_engine_514() {
         assert_eq!(
             BigNumber::from_hex(text),
             Err(crate::Error::InvalidHex(format!(
-                "Invalid hex string: {digits}"
+                "Invalid hex string of {} characters",
+                digits.chars().count()
             )))
         );
     }

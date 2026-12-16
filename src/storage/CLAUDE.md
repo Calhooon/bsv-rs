@@ -25,8 +25,11 @@ Reference: the TypeScript SDK's storage folder at the pin (`StorageDownloader.ts
    `src/storage/uploader_content_type_1068_tests.rs`).
 7. `StorageUploader::new` takes a public https: origin alone, held as its origin
    (`tests/storage_host_table_1066.rs`).
-8. `UploadInfo`'s `Debug` redacts its presigned URL's query and its header values
-   (`src/storage/types.rs`, `an_upload_info_debug_prints_no_signature_and_no_header_value`; its derive refused
+8. `UploadInfo`'s `Debug` redacts its presigned URL's query and its header values, and a failed
+   upload's error names that URL with its query and fragment `<redacted>`, as each download
+   error names its host; `DownloadResult`'s and `UploadableFile`'s `data` print as `<N bytes>`
+   (`src/storage/downloader_tests.rs`, `tests/secret_debug_content_1671.rs`;
+   `src/storage/types.rs`, `an_upload_info_debug_prints_no_signature_and_no_header_value`; its derive refused
    by `tests/arch_secret_debug.rs`).
 
 ## Both

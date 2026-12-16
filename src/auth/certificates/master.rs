@@ -21,7 +21,8 @@ use serde::{Deserialize, Serialize};
 ///
 /// The master keyring contains the encryption keys for all fields,
 /// allowing the subject to create keyrings for specific verifiers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MasterCertificate {
     /// Base certificate.
@@ -37,6 +38,18 @@ pub struct MasterCertificate {
     /// decoded only where the wallet decrypts (#268).
     #[serde(default)]
     pub master_keyring: SeededIndexMap<String, String>,
+}
+
+impl std::fmt::Debug for MasterCertificate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MasterCertificate")
+            .field("certificate", &self.certificate)
+            .field(
+                "master_keyring",
+                &crate::util::debug_redact::RedactedMap(&self.master_keyring),
+            )
+            .finish()
+    }
 }
 
 impl MasterCertificate {

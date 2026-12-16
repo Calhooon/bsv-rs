@@ -256,12 +256,14 @@ impl Outpoint {
     /// two parts joined by one `.`, for a txid part that is not 64 bytes long,
     /// and for a vout that is not a decimal `u32`;
     /// [`Error::InvalidHex`](crate::Error::InvalidHex) for a txid part of 64
-    /// bytes that are not all hex digits.
+    /// bytes that are not all hex digits. A refusal names the length of the
+    /// text it refused in characters, never the text.
     pub fn from_string(s: &str) -> crate::Result<Self> {
         let parts: Vec<&str> = s.split('.').collect();
         let [txid_hex, vout] = parts[..] else {
             return Err(crate::Error::WalletError(format!(
-                "Invalid outpoint format: expected 'txid.vout', got '{s}'"
+                "Invalid outpoint format: expected 'txid.vout', got an outpoint text of {} characters",
+                s.chars().count()
             )));
         };
 
@@ -275,9 +277,12 @@ impl Outpoint {
         crate::primitives::from_hex(txid_hex)?;
         let txid = Txid::from_hex(txid_hex)?;
 
-        let vout: u32 = vout
-            .parse()
-            .map_err(|_| crate::Error::WalletError(format!("Invalid vout: '{vout}'")))?;
+        let vout: u32 = vout.parse().map_err(|_| {
+            crate::Error::WalletError(format!(
+                "Invalid vout: a vout text of {} characters",
+                vout.chars().count()
+            ))
+        })?;
 
         Ok(Self { txid, vout })
     }
@@ -352,7 +357,7 @@ pub struct WalletPayment {
 }
 
 /// Basket insertion remittance information.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BasketInsertion {
     /// Basket to place the output in.

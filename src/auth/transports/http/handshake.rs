@@ -22,7 +22,7 @@ impl SimplifiedFetchTransport {
             .await
             .map_err(|e| fault::auth_error(&e, "HTTP request failed"))?;
         client::refuse_redirect(&url, &response)?;
-        let (status, reason, response_headers) = unauthenticated::head(&response);
+        let head = unauthenticated::head(&url, &response);
         let body = body::read(
             &url,
             response,
@@ -30,17 +30,10 @@ impl SimplifiedFetchTransport {
             "Failed to read auth response",
         )
         .await?;
-        if !status.is_success() {
+        if !head.status.is_success() {
             // The reference supplies no missing-header list here, even when
             // some or all authentication headers are present (:143-151).
-            return Err(unauthenticated::refusal(
-                &url,
-                status,
-                reason.as_deref(),
-                &response_headers,
-                &body,
-                &[],
-            ));
+            return Err(unauthenticated::refusal(&url, &head, &body, &[]));
         }
         // Only an initialRequest must be answered: an empty 2xx reply to any
         // other message completes the send with nothing to dispatch, as both
@@ -52,7 +45,10 @@ impl SimplifiedFetchTransport {
         let text = String::from_utf8_lossy(body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&body));
         let message = json::from_str(&text).map_err(|error| {
             Error::AuthError(json_syntax::diagnostic(&text).unwrap_or_else(|| {
-                format!("Failed to parse auth response: {error} - body: {text}")
+                format!(
+                    "Failed to parse auth response: {error} - body: {} bytes",
+                    text.len()
+                )
             }))
         })?;
         self.invoke_callback(message).await
@@ -82,8 +78,10 @@ pub(super) fn requested_certificates(
     let malformed = |error: serde_json::Error| {
         let cause = json_syntax::diagnostic(&value).unwrap_or_else(|| error.to_string());
         Error::AuthError(format!(
-            "Failed to parse {} returned by {url}: {value}. {cause}",
+            "Failed to parse {} returned by {}: a header value of {} characters. {cause}",
             headers::REQUESTED_CERTIFICATES,
+            crate::util::debug_redact::Url(url),
+            value.chars().count(),
         ))
     };
     let requested_certificates_text: Box<RawValue> = json::from_str(&value).map_err(malformed)?;

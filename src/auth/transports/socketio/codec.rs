@@ -99,8 +99,9 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::auth::transports::socketio::codec::EngineIoPacket;
 /// One Engine.IO packet in decoded form. The payload (when present) is
 /// kept as `String` because the polling/WS transports always speak text
-/// for the `AuthSocket` use-case.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// for the `AuthSocket` use-case. Its `Debug` prints a payload as its
+/// length (`packet_debug.rs`, #1671).
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EngineIoPacket {
     /// Server → client open packet. Payload is the handshake JSON.
@@ -158,7 +159,8 @@ impl EngineIoPacket {
             '5' => {
                 if !rest.is_empty() {
                     return Err(CodecError::Malformed(format!(
-                        "upgrade packet must have no payload, got {rest:?}"
+                        "upgrade packet must have no payload, got {} bytes",
+                        rest.len()
                     )));
                 }
                 EngineIoPacket::Upgrade
@@ -166,7 +168,8 @@ impl EngineIoPacket {
             '6' => {
                 if !rest.is_empty() {
                     return Err(CodecError::Malformed(format!(
-                        "noop packet must have no payload, got {rest:?}"
+                        "noop packet must have no payload, got {} bytes",
+                        rest.len()
                     )));
                 }
                 EngineIoPacket::Noop
@@ -214,8 +217,9 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::auth::transports::socketio::codec::SocketIoPacket;
 /// Decoded Socket.IO packet. `BINARY_EVENT` / `BINARY_ACK` are
 /// intentionally omitted because the `AuthSocket` transport never sends
-/// binary attachments — the JSON payload carries everything.
-#[derive(Debug, Clone, PartialEq)]
+/// binary attachments: the JSON payload carries everything. Its `Debug`
+/// prints the data as its JSON text's length (`packet_debug.rs`, #1671).
+#[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub enum SocketIoPacket {
     /// CONNECT (type 0). Client → server: optional auth payload.

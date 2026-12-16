@@ -32,7 +32,8 @@ impl QueryMode {
 /// Reads `"any"` and `"all"` case for case, as the reference's validators
 /// compare the text (`validationHelpers.ts:1623-1625,1686-1688` at
 /// `ts-stack@edf6e03`) and as serde's reading of this type does; any other
-/// text, another case included, is refused (#819).
+/// text, another case included, is refused (#819), the refusal writing the
+/// text's length in characters, never the text (#1671).
 impl std::str::FromStr for QueryMode {
     type Err = crate::Error;
 
@@ -41,7 +42,8 @@ impl std::str::FromStr for QueryMode {
             "any" => Ok(QueryMode::Any),
             "all" => Ok(QueryMode::All),
             _ => Err(crate::Error::WalletError(format!(
-                "Invalid query mode: expected 'any' or 'all', got '{s}'"
+                "Invalid query mode: expected 'any' or 'all', got a text of {} characters",
+                s.chars().count()
             ))),
         }
     }
@@ -80,7 +82,8 @@ impl OutputInclude {
 /// Reads `"locking scripts"` and `"entire transactions"` case for case, as
 /// the reference's validator compares the text (`validationHelpers.ts:1626-1631`
 /// at `ts-stack@edf6e03`) and as serde's reading of this type does; any other
-/// text, another case included, is refused (#819).
+/// text, another case included, is refused (#819), the refusal writing the
+/// text's length in characters, never the text (#1671).
 impl std::str::FromStr for OutputInclude {
     type Err = crate::Error;
 
@@ -89,7 +92,8 @@ impl std::str::FromStr for OutputInclude {
             "locking scripts" => Ok(OutputInclude::LockingScripts),
             "entire transactions" => Ok(OutputInclude::EntireTransactions),
             _ => Err(crate::Error::WalletError(format!(
-                "Invalid output include mode: expected 'locking scripts' or 'entire transactions', got '{s}'"
+                "Invalid output include mode: expected 'locking scripts' or 'entire transactions', got a text of {} characters",
+                s.chars().count()
             ))),
         }
     }

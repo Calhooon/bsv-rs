@@ -197,7 +197,8 @@ const SPLIT_AT: &[(&str, usize)] = &[
     ("registry/token.rs", 1),
     // a reader's bytes
     ("transaction/beef_stream/decoder.rs", 1),
-    // at a `find` of an ASCII byte: an edge
+    // at a `find` of an ASCII byte or the text's end: an edge (the fourth,
+    // `secret_parts`' split of a URL's authority from its tail, #1671)
     ("util/debug_redact.rs", 3),
     // a compiled table's bytes
     ("wallet/collation.rs", 4),

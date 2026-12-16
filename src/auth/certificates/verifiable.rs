@@ -57,7 +57,10 @@ impl std::fmt::Debug for VerifiableCertificate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VerifiableCertificate")
             .field("certificate", &self.certificate)
-            .field("keyring", &self.keyring)
+            .field(
+                "keyring",
+                &crate::util::debug_redact::RedactedMap(&self.keyring),
+            )
             .field(
                 "decrypted_fields",
                 &crate::util::debug_redact::OptionRedactedMap(&self.decrypted_fields),

@@ -1790,6 +1790,22 @@ async fn test_local_kvstore_set_get_roundtrip() {
     assert_eq!(value.unwrap(), "hello world");
 }
 
+/// `get_entry` answers the key asked for in the entry's `key`, the value
+/// stored in its `value`, and the entry's `Debug` prints the value's length.
+#[tokio::test]
+async fn get_entry_returns_the_key_asked_for_1671() {
+    let wallet = MockWallet::new();
+    let store = LocalKVStore::new(wallet, KVStoreConfig::default()).unwrap();
+    store.set("k", "MARKER-1671-VALUE", None).await.unwrap();
+
+    let entry = store.get_entry("k", None).await.unwrap().unwrap();
+    assert_eq!(entry.key, "k");
+    assert_eq!(entry.value, "MARKER-1671-VALUE");
+    let out = format!("{entry:?}");
+    assert!(!out.contains("MARKER"), "{out}");
+    assert!(out.contains("value: <17 bytes>"), "{out}");
+}
+
 #[tokio::test]
 async fn test_local_kvstore_set_overwrite() {
     let wallet = MockWallet::new();

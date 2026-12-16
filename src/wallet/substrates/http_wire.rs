@@ -6,9 +6,9 @@
 
 use super::origin::CallClient;
 use crate::transaction::broadcasters::transport_fault as fault;
-use crate::util::debug_redact::Url;
+use crate::util::debug_redact::{AnswerText, Url};
 use crate::wallet::validation::validate_originator;
-use crate::wallet::wire::{WalletCall, WalletWire};
+use crate::wallet::wire::{WalletCall, WalletWire, WireReader, WireWriter};
 use crate::{Error, TransportFault};
 use reqwest::{Client, RequestBuilder, StatusCode};
 use std::fmt;
@@ -233,18 +233,22 @@ impl WalletWire for HttpWalletWire {
 
         // The caller's deadline, when set, bounds the whole call (send and
         // answer); off by default (a wallet call waits on its user).
-        super::origin::within_deadline(self.deadline, call_name, exchange(request, call_name)).await
+        super::origin::within_deadline(self.deadline, call_name, exchange(request, &url, call_name))
+            .await
     }
 }
 
 /// The call's exchange: the request sent, a redirect refused, an error status
 /// read as its fault before its body, and a success answer's bytes, each body
-/// bounded before it is buffered.
-async fn exchange(request: RequestBuilder, call_name: &str) -> Result<Vec<u8>, Error> {
-    let response = request
-        .send()
-        .await
-        .map_err(|e| fault::wallet_error(&e, format!("HTTP request failed: {e}")))?;
+/// bounded before it is buffered. What an error writes of the answer's words
+/// (an error status's body, a success's error frame's message) is decided
+/// from `url`, the URL the request was given, and the URL the answer came
+/// from (`AnswerText`, #1671).
+async fn exchange(request: RequestBuilder, url: &str, call_name: &str) -> Result<Vec<u8>, Error> {
+    let response = request.send().await.map_err(|e| {
+        fault::wallet_error(&e, format!("HTTP request failed: {}", fault::HttpError(&e)))
+    })?;
+    let shown = AnswerText::for_answer(url, response.url().as_str());
     if response.status().is_redirection() {
         return Err(super::origin::redirect_refused(
             response.status(),
@@ -267,7 +271,7 @@ async fn exchange(request: RequestBuilder, call_name: &str) -> Result<Vec<u8>, E
         .await
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default();
-        let detail = format!("HTTP {code} for {call_name}: {body}");
+        let detail = format!("HTTP {code} for {call_name}: {}", shown.of(&body));
         let status = Some(code.as_u16());
         return Err(match (fault, code) {
             (Some(fault @ TransportFault::RateLimited { .. }), StatusCode::TOO_MANY_REQUESTS) => {
@@ -293,7 +297,39 @@ async fn exchange(request: RequestBuilder, call_name: &str) -> Result<Vec<u8>, E
     )
     .await?;
 
-    Ok(bytes)
+    Ok(error_frame_written(bytes, shown))
+}
+
+/// A success answer's bytes with an error frame's message written as `shown`
+/// decides (#1671): where the answer's words are withheld, an error frame
+/// (a first byte that is not zero) is written again with its code, the
+/// fixed words with its message's length in its message's place and an
+/// empty stack (the transceiver reads the code and the message alone). A
+/// result frame, and an error frame that does not read, are returned as
+/// they came: the transceiver judges them as before.
+fn error_frame_written(bytes: Vec<u8>, shown: AnswerText) -> Vec<u8> {
+    if !shown.withheld() || bytes.first().is_none_or(|code| *code == 0) {
+        return bytes;
+    }
+    let Ok((code, message)) = read_error_frame(&bytes) else {
+        return bytes;
+    };
+    let mut writer = WireWriter::new();
+    writer.write_u8(code);
+    writer.write_string(&shown.of(&message));
+    writer.write_var_int(0);
+    writer.into_bytes()
+}
+
+/// An error frame's code and message, its stack read past, as the
+/// transceiver reads them.
+fn read_error_frame(bytes: &[u8]) -> Result<(u8, String), Error> {
+    let mut reader = WireReader::new(bytes);
+    let code = reader.read_u8()?;
+    let message = reader.read_string()?;
+    let stack = reader.read_length()?;
+    reader.read_bytes(stack)?;
+    Ok((code, message))
 }
 
 /// The caller deadline (#1388), its own `impl` block so the knob sits apart

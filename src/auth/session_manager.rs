@@ -9,6 +9,7 @@ use crate::{Error, Result};
 
 #[path = "session_nonces.rs"]
 mod nonces;
+pub(super) use nonces::{names_no_session, session_not_found};
 
 /// Manages multiple concurrent sessions per peer identity.
 ///

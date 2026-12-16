@@ -106,11 +106,34 @@ fn signed_claims_follow_the_session_idle_lifetime_and_initial_claims_survive_rem
     manager.add_session(old).unwrap();
     assert_eq!(
         manager.claim_message_nonce("old", "signed"),
-        Err(Error::AuthError("Session not found for nonce: old".into()))
+        Err(Error::AuthError(
+            "Session not found for nonce: a nonce of 3 characters".into()
+        ))
     );
     assert!(!manager.has_session("old"));
     manager.clear();
     assert!(manager
         .claim_initial_request_nonce("alice", "initial")
         .unwrap());
+}
+
+/// A nonce that names no session is written as its length, never itself, at
+/// each of the doors that refuse it, and the stale-session check still
+/// reads the refusal by its first words (#1671).
+#[test]
+fn a_nonce_that_names_no_session_is_written_as_its_length_1671() {
+    let nonce = "MARKER-nonce-\u{e9}";
+    let mut manager = SessionManager::new();
+    let claimed = manager.claim_message_nonce(nonce, "signed").unwrap_err();
+    for error in [claimed, session_not_found(nonce)] {
+        let (display, debug) = (error.to_string(), format!("{error:?}"));
+        assert!(!display.contains("MARKER"), "{display}");
+        assert!(!debug.contains("MARKER"), "{debug}");
+        assert_eq!(
+            error,
+            Error::AuthError("Session not found for nonce: a nonce of 14 characters".into())
+        );
+        assert!(names_no_session(&display));
+    }
+    assert!(!names_no_session("Session nonce is required"));
 }

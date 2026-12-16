@@ -77,7 +77,8 @@ pub(super) async fn read(
         let text = length.as_bytes();
         if text.is_empty() || !text.iter().all(u8::is_ascii_digit) {
             return Err(Error::AuthError(format!(
-                "Invalid Content-Length returned by {url}"
+                "Invalid Content-Length returned by {}",
+                crate::util::debug_redact::Url(url)
             )));
         }
         let declared = length
@@ -104,6 +105,7 @@ pub(super) async fn read(
 
 fn oversized(url: &str, maximum: usize) -> Error {
     Error::AuthError(format!(
-        "Authenticated response from {url} exceeds {maximum} bytes"
+        "Authenticated response from {} exceeds {maximum} bytes",
+        crate::util::debug_redact::Url(url)
     ))
 }

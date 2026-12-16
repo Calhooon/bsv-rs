@@ -397,7 +397,7 @@ async fn test_invalid_auth_version_rejected() {
     // Craft a message with an invalid version and deliver it directly
     let alice_pub = alice_key.public_key();
     let mut bad_msg = AuthMessage::new(MessageType::InitialRequest, alice_pub);
-    bad_msg.version = "99.0".to_string();
+    bad_msg.version = "MARKERVERSION".to_string();
     bad_msg.initial_nonce = Some("test".to_string());
 
     let result = bob.handle_incoming_message(bad_msg).await;
@@ -406,6 +406,11 @@ async fn test_invalid_auth_version_rejected() {
     assert!(
         err_msg.contains("Invalid auth version"),
         "Error should mention invalid version, got: {err_msg}"
+    );
+    // The refused version text is named by its length, never written (#1671).
+    assert!(
+        err_msg.ends_with("got a version text of 13 characters") && !err_msg.contains("MARK"),
+        "{err_msg}"
     );
 }
 
@@ -888,13 +893,17 @@ async fn test_general_message_without_session_fails() {
     msg.payload = Some(b"Hello".to_vec());
     msg.signature = Some(vec![0x30, 0x44]); // Fake DER
 
-    // The reference's words (`Peer.ts:1282-1285`)
+    // The sentence of `Peer.ts:1282-1285`, the nonce written as its length
+    // and never itself (#1671).
+    let error = bob.handle_incoming_message(msg).await.unwrap_err();
     assert_eq!(
-        bob.handle_incoming_message(msg).await,
-        Err(bsv_rs::Error::AuthError(format!(
-            "Session not found for nonce: {your_nonce}"
-        )))
+        error,
+        bsv_rs::Error::AuthError(format!(
+            "Session not found for nonce: a nonce of {} characters",
+            your_nonce.chars().count()
+        ))
     );
+    assert!(!format!("{error} {error:?}").contains(&your_nonce));
 }
 
 // =============================================================================

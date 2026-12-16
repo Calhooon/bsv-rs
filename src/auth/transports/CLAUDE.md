@@ -21,7 +21,9 @@
    `http/general.rs`, which picks the signed names to put on the wire, and a signed name
    given twice is refused; the list held by `tests/auth_signed_headers_1490.rs`.
 6. `Debug` prints `base_url` through `crate::util::debug_redact::Url`, so its user info, query
-   and fragment print `<redacted>`; held by `tests/secret_debug.rs`.
+   and fragment print `<redacted>`; held by `tests/secret_debug.rs`. An error's sentence names
+   the URL it asked through the same `Url`, and an HTTP client error through
+   `transport_fault::HttpError`; held by `tests/secret_error_text.rs` and `tests/arch_secret_debug.rs`.
 
 ## WebSocket
 

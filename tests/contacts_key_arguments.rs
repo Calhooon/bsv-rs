@@ -166,3 +166,23 @@ async fn update_contact_refuses_a_named_text_that_is_no_key_cold_and_warm_959() 
     assert_eq!(got, refusal, "warm");
     assert_eq!(wallet.calls().len(), before);
 }
+
+/// `update_contact` for a key the loaded contacts lack is refused
+/// `ContactNotFound` in words that carry nothing of the key text (#1671).
+#[tokio::test]
+async fn update_contact_for_a_key_not_held_names_no_key_text_1671() {
+    let (manager, _wallet) = fresh();
+    let got = manager
+        .update_contact(ALICE, Contact::new("Alice", ALICE))
+        .await;
+    let Err(error @ Error::ContactNotFound(_)) = got else {
+        panic!("{got:?}");
+    };
+    for out in [error.to_string(), format!("{error:?}")] {
+        assert!(!out.contains(&ALICE[..8]), "{out}");
+        assert!(
+            out.contains("no contact for the identity key given"),
+            "{out}"
+        );
+    }
+}

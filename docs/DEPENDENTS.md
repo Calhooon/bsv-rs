@@ -4,8 +4,8 @@ Snapshot: 2026-10-23 for the features, targets, production cells and app trees; 
 `[D]` means reported, including historical production records. A manifest
 version is not evidence of the version running in production. The source of
 the build matrix is [dependents.lock](dependents.lock); all its revisions were
-default-branch heads when read (on 2026-11-14 since the lock's move of that day, the section before the last), save the toolbox's row, read at the tip of its `beta` line since 2026-12-05 ("The toolbox's row at its 0.9 line"). Consumer captains refresh the lock in each
-pin-move PR. The map and scope come from [#83](https://github.com/Calhooon/bsv-rs/issues/83)
+default-branch heads when read (on 2026-11-14 since the lock's move of that day, the section before the last), save the toolbox's row, read at the tip of its `beta` line since 2026-12-05, and again on 2026-12-15 ("The toolbox's row at its 0.9 line"). Each pin-move pull request
+refreshes the lock. The map and scope come from [#83](https://github.com/Calhooon/bsv-rs/issues/83)
 and [#101](https://github.com/Calhooon/bsv-rs/issues/101).
 
 ## The ledger on crates.io (2026-11-10)
@@ -124,7 +124,7 @@ otherwise.
 | [bsv-wallet-cli](https://github.com/Calhooon/bsv-wallet-cli), alias `bsv-sdk` | `main` `9358665d` (2026-11-18), read 2026-11-28 `[X]` | `=0.8.13` `[X]` | 0.8.13 (`Cargo.lock`) `[X]` | default + `full` | Native, CLI and MCP workspace; an exact pin admits no patch without a pin edit | [D] Unknown | CLI captain |
 | bsv-wallet-cli, beta line | `beta` `6dc14ef5` (2026-11-04), read 2026-11-14 `[X]` | `=0.9.0-beta.6` in the root and in `fuzz/` `[X]` | 0.9.0-beta.6 (`Cargo.lock` and `fuzz/Cargo.lock`) `[X]` | as above | as above | [D] Unknown | CLI captain |
 | [bsv-wallet-toolbox-rs](https://github.com/Calhooon/bsv-wallet-toolbox-rs) | `main` `baaf7c90` (2026-11-28), read 2026-11-28 `[X]` | `0.8.13` `[X]` | no lock committed `[X]` | default + `full,http` | Native, `sqlite`; library and integration tests, the whole selection since 2026-11-28 | [D] Unknown | Toolbox captain, stack keeper |
-| bsv-wallet-toolbox-rs, beta line (the lock's row since 2026-12-05) | `beta` `a73a1a6b` (2026-12-05), read 2026-12-05 `[X]` | `0.9` in the root and in `fuzz/` `[X]` | no lock committed `[X]` | as above | as above | [D] Unknown | Toolbox captain, stack keeper |
+| bsv-wallet-toolbox-rs, beta line (the lock's row since 2026-12-05) | `beta` `926ffb69` (2026-12-15), read 2026-12-15 `[X]` | `0.9` in the root and in `fuzz/` `[X]` | no lock committed `[X]` | as above | as above | [D] Unknown | as above |
 | [bsv-overlay-cloudflare](https://github.com/Calhooon/bsv-overlay-cloudflare), crates `bsv-overlay-engine`, `bsv-overlay-discovery` and `bsv-overlay-cloudflare` | `main` `a2f8c7bc` (2026-11-28), read 2026-11-28 `[X]` | `0.8.12` in the root and in `workers/` (a caret requirement since `2c626f7c`, 2026-11-17; `=0.7.2` before) `[X]` | 0.8.13 (`Cargo.lock` and `workers/Cargo.lock`) `[X]` | default + `overlay`; overlay worker adds `wasm`, app-layer tests add `auth` | Native engine workspace and wasm32 worker workspace (`workers/Cargo.toml`, which `crates/overlay-cloudflare` and `crates/low-app-layer` name by `package.workspace`) | `[D]` 0.5.0 with worker 0.1.3 on 2026-10-13; current unknown | Stack keeper until named |
 | rust-message-box (the relay); not on crates.io's reverse-dependency list on 2026-11-12 | `main` `44a63204` (2026-10-21), read 2026-11-12 `[X]` | `=0.6.0` `[X]` | 0.6.0 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` (read at `44a63204` on 2026-11-29 `[X]`; not read on 2026-10-23 or 2026-11-10); `tests/load_gen/`, a native binary, asks default + `auth,wallet,http,primitives` `[X]` | wasm32 (`crate-type` `cdylib`, `rlib`) `[X]`; test selection not read | [D] Unknown | Stack keeper until named |
 | [bsv-middleware-rs](https://github.com/Calhooon/bsv-middleware-rs) | `main` `4a99c088` (2026-11-28), read 2026-11-28 `[X]` | `0.8.12` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction` | Native with consumer feature `axum`; library and integration tests, the whole selection since `4a99c088` (below) | [D] Unknown | Stack keeper until named |
@@ -432,6 +432,19 @@ The row was run on 2026-12-05 at `a73a1a6b` against `origin/main` (`14ac6ec9`,
 0.9.1) with the moved lock, by `dependents.py run` (macOS arm64, rustc 1.98.1,
 `RUSTFLAGS=-Dwarnings` as the workflow sets it), resolving to the path override
 (`VERIFIED bsv-wallet-toolbox-rs -> bsv-rs 0.9.1 at PR tree`): native check
+passed, tests 2,601 passed, 0 failed, 16 ignored (70 binaries).
+
+The row moved again on 2026-12-15, to the tip of `beta`, `926ffb69`
+(2026-12-15 14:25:18Z), one commit after `a73a1a6b` and none behind it
+(`gh api` `repos/<owner>/<repo>/branches/beta` and
+`compare/a73a1a6b...926ffb69`). That commit changes two issuance tests,
+which asserted the whole text of a refusal of this crate, sample of the
+refused input included, to assert its class and its fixed words in their
+order, and two documents; the manifests, features, target and arguments did
+not move. It was run that day against the tree that writes no excerpt of a
+refused input, by `dependents.py run` (macOS arm64, rustc 1.100.1,
+`RUSTFLAGS=-Dwarnings`), resolving to the path override
+(`VERIFIED bsv-wallet-toolbox-rs -> bsv-rs 0.9.11 at PR tree`): native check
 passed, tests 2,601 passed, 0 failed, 16 ignored (70 binaries).
 
 ## How the checks work

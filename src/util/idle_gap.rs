@@ -37,7 +37,7 @@
 //!
 //! Native-only (`http` is refused on wasm32, `build.rs`).
 
-use hyper::body::{Bytes, Frame};
+use hyper::body::Frame;
 use std::convert::Infallible;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -172,13 +172,16 @@ impl Activity {
 /// `http_body_util`'s `StreamBody` and `map_frame`); the empty body as
 /// `reqwest` writes it. Its length is not its size hint: [`with_body`] names
 /// it in a `Content-Length`.
-pub(crate) fn request_body(bytes: impl Into<Bytes>, activity: &Activity) -> reqwest::Body {
+pub(crate) fn request_body(
+    bytes: impl Into<hyper::body::Bytes>,
+    activity: &Activity,
+) -> reqwest::Body {
     use http_body_util::{BodyExt, StreamBody};
     let bytes = bytes.into();
     if bytes.is_empty() {
         return reqwest::Body::from(bytes);
     }
-    let mut frames: Vec<Result<Frame<Bytes>, Infallible>> = Vec::new();
+    let mut frames: Vec<Result<Frame<hyper::body::Bytes>, Infallible>> = Vec::new();
     let mut start = 0;
     while start < bytes.len() {
         let end = (start + CHUNK_BYTES).min(bytes.len());
@@ -205,7 +208,7 @@ pub(crate) fn request_body(bytes: impl Into<Bytes>, activity: &Activity) -> reqw
 /// already), so the body is sent with its length, never chunked.
 pub(crate) fn with_body(
     request: reqwest::RequestBuilder,
-    bytes: impl Into<Bytes>,
+    bytes: impl Into<hyper::body::Bytes>,
     activity: &Activity,
     length_named: bool,
 ) -> reqwest::RequestBuilder {
@@ -307,18 +310,43 @@ pub(crate) type Request = reqwest::RequestBuilder;
 #[cfg(feature = "storage")]
 /// What one exchange answered: its status, its `Retry-After` text (the one
 /// sent earliest when repeated), read before the body so the one classifier
-/// can read the status (#98), and its whole body.
-#[derive(Debug)]
+/// can read the status (#98), its whole body, and the URL it came from (the
+/// client's own record, `reqwest::Response::url`), read by the decision on
+/// what an error writes of its text (`debug_redact::AnswerText`, #1671).
 pub(crate) struct Answer {
     pub(crate) status: reqwest::StatusCode,
+    pub(crate) url: reqwest::Url,
     pub(crate) retry_after: Option<String>,
     pub(crate) body: Result<Vec<u8>, BodyFailure>,
 }
 
 #[cfg(feature = "storage")]
+impl Answer {
+    /// What an error writes of this answer's text, decided from `given`,
+    /// the URL the request was sent to, and the URL the answer came from
+    /// (`debug_redact::AnswerText`, #1671).
+    pub(crate) fn shown(&self, given: &str) -> crate::util::debug_redact::AnswerText {
+        crate::util::debug_redact::AnswerText::for_answer(given, self.url.as_str())
+    }
+
+    /// [`Answer::shown`] where a query `public` accepts is no secret
+    /// part (`AnswerText::for_answer_with_public_query`).
+    pub(crate) fn shown_with_public_query(
+        &self,
+        given: &str,
+        public: fn(&str) -> bool,
+    ) -> crate::util::debug_redact::AnswerText {
+        crate::util::debug_redact::AnswerText::for_answer_with_public_query(
+            given,
+            self.url.as_str(),
+            public,
+        )
+    }
+}
+
+#[cfg(feature = "storage")]
 /// Why an answer's body was not read whole: longer than the limit, or a
 /// read that failed, kept as its error so its kind is classified (#98).
-#[derive(Debug)]
 pub(crate) enum BodyFailure {
     /// The body, or its declared `Content-Length`, passed the size bound.
     TooLarge,
@@ -328,7 +356,6 @@ pub(crate) enum BodyFailure {
 
 #[cfg(feature = "storage")]
 /// How one exchange under the idle gap ended.
-#[derive(Debug)]
 pub(crate) enum Exchanged {
     /// The answer, read whole.
     Answered(Answer),
@@ -338,6 +365,63 @@ pub(crate) enum Exchanged {
     /// the drain allowance when the cut came after a request body's last
     /// chunk and before any byte of the answer.
     Idle(Duration),
+}
+
+// The `Debug` of an exchange (#1671): the answer's body as its length, and
+// an HTTP client error with its request URL redacted
+// (`debug_redact::url_redacted_in`, as `transport_fault::HttpError` writes
+// it); every other part as the derive printed it.
+#[cfg(feature = "storage")]
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Answer")
+            .field("status", &self.status)
+            .field("url", &crate::util::debug_redact::Url(self.url.as_str()))
+            .field("retry_after", &self.retry_after)
+            .field(
+                "body",
+                &self
+                    .body
+                    .as_ref()
+                    .map(|b| crate::util::debug_redact::Bytes(b)),
+            )
+            .finish()
+    }
+}
+
+#[cfg(feature = "storage")]
+impl std::fmt::Debug for BodyFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BodyFailure::TooLarge => f.write_str("TooLarge"),
+            BodyFailure::Read(e) => f.debug_tuple("Read").field(&HttpErrorText(e)).finish(),
+        }
+    }
+}
+
+#[cfg(feature = "storage")]
+impl std::fmt::Debug for Exchanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Exchanged::Answered(answer) => f.debug_tuple("Answered").field(answer).finish(),
+            Exchanged::NotSent(e) => f.debug_tuple("NotSent").field(&HttpErrorText(e)).finish(),
+            Exchanged::Idle(gap) => f.debug_tuple("Idle").field(gap).finish(),
+        }
+    }
+}
+
+/// An HTTP client error for `Debug`: its text with its request URL redacted,
+/// as `transport_fault::HttpError` writes it, quoted.
+#[cfg(feature = "storage")]
+struct HttpErrorText<'a>(&'a reqwest::Error);
+
+#[cfg(feature = "storage")]
+impl std::fmt::Debug for HttpErrorText<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = self.0.to_string();
+        let url = self.0.url().map(reqwest::Url::as_str);
+        std::fmt::Debug::fmt(&crate::util::debug_redact::url_redacted_in(&text, url), f)
+    }
 }
 
 /// The reference uploader's refusal of a storage service answer past its size
@@ -366,6 +450,7 @@ pub(crate) async fn exchange(
         };
         activity.touch();
         let status = response.status();
+        let url = response.url().clone();
         let retry_after =
             crate::transaction::broadcasters::transport_fault::retry_after(response.headers())
                 .map(str::to_owned);
@@ -374,6 +459,7 @@ pub(crate) async fn exchange(
             .map_err(|e| e.map_or(BodyFailure::TooLarge, BodyFailure::Read));
         Exchanged::Answered(Answer {
             status,
+            url,
             retry_after,
             body,
         })

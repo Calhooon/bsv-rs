@@ -144,7 +144,8 @@ async fn a_client_supplied_through_with_client_is_the_one_used() {
 #[tokio::test]
 async fn a_supplied_client_that_follows_redirects_carries_its_own_policy() {
     // The caller's policy is the caller's: a client that follows has followed
-    // before the transport reads the answer
+    // before the transport reads the answer. The answer came from another URL
+    // than the one given, so its text is withheld, its length written (#1671).
     let other = elsewhere().await;
     let named = redirecting(307, "POST", "/.well-known/auth", &other).await;
     let err = SimplifiedFetchTransport::with_client(&named.uri(), reqwest::Client::new())
@@ -154,7 +155,7 @@ async fn a_supplied_client_that_follows_redirects_carries_its_own_policy() {
     assert_eq!(
         err,
         Error::AuthError(format!(
-            "Received HTTP 401 Unauthorized from {}/.well-known/auth without valid BSV authentication (response lacked required BSV auth headers) - body preview: replayed",
+            "Received HTTP 401 Unauthorized from {}/.well-known/auth without valid BSV authentication (response lacked required BSV auth headers) - body preview: an answer text of 8 bytes is withheld: the answer came from another URL than the one given",
             named.uri()
         ))
     );

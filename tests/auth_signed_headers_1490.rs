@@ -192,6 +192,21 @@ fn a_signed_name_given_twice_is_refused_in_the_request_readers_words_1490() {
         signed_response_headers(given).unwrap_err(),
         Error::AuthError(words.into())
     );
+    // A name past 64 bytes is written as its length, one of 64 bytes whole
+    // (#1671).
+    for (length, shown) in [
+        (64, format!("x-bsv-{}", "m".repeat(58))),
+        (65, "a header name of 65 characters".to_owned()),
+    ] {
+        let name = format!("x-bsv-{}", "m".repeat(length - 6));
+        let twice = [(name.as_str(), "1"), (name.as_str(), "2")];
+        assert_eq!(
+            signed_request_headers(twice).unwrap_err(),
+            Error::AuthError(format!(
+                "Authenticated request contains duplicate header: {shown}"
+            ))
+        );
+    }
     // A content type given twice is a request's refusal and not a response's,
     // which signs none.
     let twice = [("Content-Type", "a/b"), ("content-type", "c/d")];

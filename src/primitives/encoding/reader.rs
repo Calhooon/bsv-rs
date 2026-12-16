@@ -65,10 +65,23 @@ pub(crate) fn fixed_bytes<const N: usize>(bytes: &[u8]) -> Result<[u8; N]> {
 /// assert_eq!(reader.read_u32_le().unwrap(), 0x00000003);
 /// assert!(reader.is_empty());
 /// ```
-#[derive(Debug, Clone)]
+///
+/// Its `Debug` prints the buffer as its length, `<N bytes>`, beside the
+/// position: a codec's buffer carries whatever its caller reads, a frame's
+/// plaintext among it (#1671).
+#[derive(Clone)]
 pub struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
+}
+
+impl core::fmt::Debug for Reader<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Reader")
+            .field("data", &format_args!("<{} bytes>", self.data.len()))
+            .field("pos", &self.pos)
+            .finish()
+    }
 }
 
 impl<'a> Reader<'a> {

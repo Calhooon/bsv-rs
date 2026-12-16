@@ -297,7 +297,8 @@ pub fn validate_certificate_encoding(cert: &crate::auth::certificates::Certifica
         }
         if field_name.len() > 50 {
             return Err(Error::CertificateValidationError(format!(
-                "Field name '{field_name}' exceeds 50 bytes"
+                "Field name of {} bytes exceeds 50 bytes",
+                field_name.len()
             )));
         }
     }
@@ -418,14 +419,15 @@ pub fn validate_requested_certificate_set(requested: &RequestedCertificateSet) -
         // Type ID should be valid base64 decoding to 32 bytes.
         let decoded = crate::primitives::from_base64(trimmed).map_err(|_| {
             Error::CertificateValidationError(format!(
-                "Certificate type '{trimmed}' is not valid base64"
+                "Certificate type of {} characters is not valid base64",
+                trimmed.chars().count()
             ))
         })?;
 
         if decoded.len() != 32 {
             return Err(Error::CertificateValidationError(format!(
-                "Certificate type '{}' decodes to {} bytes, expected 32",
-                trimmed,
+                "Certificate type of {} characters decodes to {} bytes, expected 32",
+                trimmed.chars().count(),
                 decoded.len()
             )));
         }
@@ -439,7 +441,8 @@ pub fn validate_requested_certificate_set(requested: &RequestedCertificateSet) -
             }
             if field_name.len() > 50 {
                 return Err(Error::CertificateValidationError(format!(
-                    "Field name '{field_name}' in type '{trimmed}' exceeds 50 bytes"
+                    "Field name of {} bytes in type '{trimmed}' exceeds 50 bytes",
+                    field_name.len()
                 )));
             }
         }
@@ -462,20 +465,24 @@ fn check_requested_certifiers(requested: &RequestedCertificateSet) -> Result<()>
         // Should be valid hex, 66 chars (33 bytes compressed pubkey).
         if trimmed.len() != 66 {
             return Err(Error::CertificateValidationError(format!(
-                "Certifier '{}' is not a 33-byte compressed public key (expected 66 hex chars, got {})",
-                trimmed,
+                "Certifier of {} characters is not a 33-byte compressed public key (expected 66 hex chars, got {})",
+                trimmed.chars().count(),
                 trimmed.len()
             )));
         }
 
         // Try to parse as a public key.
         let bytes = crate::primitives::from_hex(trimmed).map_err(|_| {
-            Error::CertificateValidationError(format!("Certifier '{trimmed}' is not valid hex"))
+            Error::CertificateValidationError(format!(
+                "Certifier of {} characters is not valid hex",
+                trimmed.chars().count()
+            ))
         })?;
 
         PublicKey::from_bytes(&bytes).map_err(|_| {
             Error::CertificateValidationError(format!(
-                "Certifier '{trimmed}' is not a valid public key"
+                "Certifier of {} characters is not a valid public key",
+                trimmed.chars().count()
             ))
         })?;
     }

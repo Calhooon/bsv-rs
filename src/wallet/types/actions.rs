@@ -86,7 +86,7 @@ pub struct CreateActionInput {
 }
 
 /// Output specification for creating a transaction action.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateActionOutput {
     /// The locking script (serialized, hex encoded).
@@ -375,7 +375,7 @@ pub struct WalletActionInput {
 }
 
 /// A wallet action output.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WalletActionOutput {
     /// The satoshi value.

@@ -5,8 +5,10 @@
 //! These types are designed to be API-compatible with the TypeScript and Go BSV SDKs.
 
 use crate::transaction::{BeefParseBudget, Txid};
+use crate::util::debug_redact::Bytes;
 use crate::util::json;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 // =============================================================================
 // Configuration
@@ -187,7 +189,10 @@ impl KVStoreToken {
 /// content (the controller's signature over the token's fields), not validated
 /// as safe input. Parse, bound and escape it before use, as you would any other
 /// external input.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Its `Debug` prints the value's length, and each historical value's, as
+/// `<N bytes>`, never the value: a local store's value is the decrypted text.
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KVStoreEntry {
     /// The key.
@@ -207,6 +212,26 @@ pub struct KVStoreEntry {
     /// Historical values (oldest first, if requested).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history: Option<Vec<String>>,
+}
+
+impl fmt::Debug for KVStoreEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let history = self.history.as_ref().map(|values| {
+            values
+                .iter()
+                .map(|v| crate::util::debug_redact::Bytes(v.as_bytes()))
+                .collect::<Vec<_>>()
+        });
+        f.debug_struct("KVStoreEntry")
+            .field("key", &self.key)
+            .field("value", &Bytes(self.value.as_bytes()))
+            .field("controller", &self.controller)
+            .field("protocol_id", &self.protocol_id)
+            .field("tags", &self.tags)
+            .field("token", &self.token)
+            .field("history", &history)
+            .finish()
+    }
 }
 
 impl KVStoreEntry {
@@ -423,12 +448,22 @@ pub use super::options::{KVStoreGetOptions, KVStoreRemoveOptions, KVStoreSetOpti
 // =============================================================================
 
 /// JSON envelope for values with TTL expiration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone, Serialize, Deserialize)]
 struct TtlEnvelope {
     /// The actual value.
     v: String,
     /// Expiration timestamp (seconds since UNIX epoch).
     e: u64,
+}
+
+impl std::fmt::Debug for TtlEnvelope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TtlEnvelope")
+            .field("v", &crate::util::debug_redact::Bytes(self.v.as_bytes()))
+            .field("e", &self.e)
+            .finish()
+    }
 }
 
 /// Encode a value with a TTL expiration timestamp.
@@ -513,6 +548,16 @@ impl KvProtocolFields {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ttl_envelope_prints_its_value_as_a_length_1671() {
+        let envelope = TtlEnvelope {
+            v: "MARKER".into(),
+            e: 9,
+        };
+        let out = format!("{envelope:?}");
+        assert_eq!(out, "TtlEnvelope { v: <6 bytes>, e: 9 }");
+    }
 
     #[test]
     fn test_kvstore_config_default() {

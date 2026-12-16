@@ -72,7 +72,8 @@ use crate::{Error, Result};
 ///     value
 /// }
 /// ```
-#[derive(Debug, Clone)]
+// Debug prints its content as a length or `<redacted>` (#1671).
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct Certificate {
     /// Certificate type (identifies the certificate schema): 32 bytes for a
@@ -120,6 +121,27 @@ pub struct Certificate {
 }
 
 crate::util::non_exhaustive::assert_no_drop!(Certificate, bsv_rs::auth::Certificate);
+
+impl std::fmt::Debug for Certificate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Certificate")
+            .field("cert_type", &self.cert_type)
+            .field("serial_number", &self.serial_number)
+            .field("subject", &self.subject)
+            .field("certifier", &self.certifier)
+            .field("revocation_outpoint", &self.revocation_outpoint)
+            .field(
+                "fields",
+                &crate::util::debug_redact::RedactedMap(&self.fields),
+            )
+            .field("signature", &self.signature)
+            .field(
+                "received_unsigned",
+                &crate::util::debug_redact::OptBytes(&self.received_unsigned),
+            )
+            .finish()
+    }
+}
 
 impl Certificate {
     /// Creates a new unsigned certificate. The type is 32 bytes (`[u8; 32]`

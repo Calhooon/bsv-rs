@@ -97,7 +97,7 @@ const BASKET_TWICE: &str = r#""definitionType":"basket","basketID":"a","basketID
 #[test]
 fn a_definition_with_a_member_written_twice_is_refused_1673() {
     let twice = format!("{{{BASKET_TWICE}}}");
-    let words = Err("duplicate field `basketID`".to_owned());
+    let words = Err("duplicate field <8 bytes>".to_owned());
     assert_eq!(refusal::<DefinitionData>(&twice), words);
     assert!(serde_json::from_str::<DefinitionData>(&twice).is_err());
     let record = format!("{{{BASKET_TWICE},{}}}", token());
@@ -115,7 +115,7 @@ fn a_field_descriptor_with_a_member_written_twice_is_refused_1673() {
     let twice = format!("{{{}}}", certificate_definition(descriptor));
     assert_eq!(
         refusal::<DefinitionData>(&twice),
-        Err("duplicate field `friendlyName`".to_owned())
+        Err("duplicate field <12 bytes>".to_owned())
     );
     assert!(serde_json::from_str::<DefinitionData>(&twice).is_err());
     let record = format!("{{{},{}}}", certificate_definition(descriptor), token());

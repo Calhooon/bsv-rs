@@ -90,7 +90,7 @@ const SLACK: usize = 32 * 1024;
 /// row: it is held to `RULES_CEILING` or `ROOT_CEILING` alone.
 const LARGER: &[(&str, usize, &str)] = &[(
     DIVERGENCES,
-    420_951 + 8_192,
+    428_512 + 8_192,
     "the list of every stated cross-SDK divergence, one row a matter",
 )];
 

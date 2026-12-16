@@ -108,9 +108,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
             .await
             .get_session(your_nonce)
             .cloned()
-            .ok_or_else(|| {
-                Error::AuthError(format!("Session not found for nonce: {your_nonce}"))
-            })?;
+            .ok_or_else(|| crate::auth::session_manager::session_not_found(your_nonce))?;
         Self::require_matching_identity(&session, message)?;
         self.require_message_signature(message, &session).await?;
         let nonce = message

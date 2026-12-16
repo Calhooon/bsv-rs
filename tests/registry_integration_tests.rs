@@ -61,8 +61,11 @@ fn a_definition_type_parses_case_for_case_819() {
         let refused = text.parse::<DefinitionType>().unwrap_err();
         assert_eq!(
             refused.to_string(),
-            bsv_rs::Error::InvalidDefinitionData(format!("Unknown definition type: {text}"))
-                .to_string(),
+            bsv_rs::Error::InvalidDefinitionData(format!(
+                "Unknown definition type: a text of {} characters",
+                text.chars().count()
+            ))
+            .to_string(),
             "{text}"
         );
         let json = format!("\"{text}\"");

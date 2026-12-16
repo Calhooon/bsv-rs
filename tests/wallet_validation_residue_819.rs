@@ -33,7 +33,8 @@ fn query_mode_from_str_is_case_exact_as_the_reference_819() {
         assert_eq!(
             refused.parse::<QueryMode>(),
             Err(Error::WalletError(format!(
-                "Invalid query mode: expected 'any' or 'all', got '{refused}'"
+                "Invalid query mode: expected 'any' or 'all', got a text of {} characters",
+                refused.chars().count()
             ))),
             "{refused:?}"
         );
@@ -87,7 +88,7 @@ fn the_query_mode_refusals_keep_this_crates_words_stated_819() {
     assert_eq!(
         validate_query_mode(Some("ALL"), "tagQueryMode"),
         Err(Error::WalletError(
-            "Invalid tagQueryMode: must be 'any' or 'all', got 'ALL'".to_string()
+            "Invalid tagQueryMode: must be 'any' or 'all', got a text of 3 characters".to_string()
         ))
     );
 }
@@ -114,7 +115,8 @@ fn output_include_from_str_is_case_exact_as_the_reference_819() {
         assert_eq!(
             refused.parse::<OutputInclude>(),
             Err(Error::WalletError(format!(
-                "Invalid output include mode: expected 'locking scripts' or 'entire transactions', got '{refused}'"
+                "Invalid output include mode: expected 'locking scripts' or 'entire transactions', got a text of {} characters",
+                refused.chars().count()
             ))),
             "{refused:?}"
         );

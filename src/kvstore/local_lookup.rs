@@ -34,7 +34,8 @@ pub(super) const ENVELOPE: CanonicalPushDrop<'static> = CanonicalPushDrop {
 };
 
 /// Private lookup state, including the wallet's total for removal batches.
-#[derive(Debug, Clone)]
+/// Its `Debug` prints the value's length as `<N bytes>`, never the value.
+#[derive(Clone)]
 pub(crate) struct LookupValueResult {
     pub value: String,
     pub outpoints: Vec<String>,
@@ -42,6 +43,22 @@ pub(crate) struct LookupValueResult {
     pub outputs: Vec<WalletOutput>,
     pub value_exists: bool,
     pub total_outputs: u64,
+}
+
+impl std::fmt::Debug for LookupValueResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LookupValueResult")
+            .field(
+                "value",
+                &crate::util::debug_redact::Bytes(self.value.as_bytes()),
+            )
+            .field("outpoints", &self.outpoints)
+            .field("input_beef", &self.input_beef)
+            .field("outputs", &self.outputs)
+            .field("value_exists", &self.value_exists)
+            .field("total_outputs", &self.total_outputs)
+            .finish()
+    }
 }
 
 impl LookupValueResult {
@@ -338,6 +355,21 @@ pub(super) fn original_error_message(error: &Error) -> String {
 #[cfg(test)]
 #[path = "local_lookup_1328_tests.rs"]
 mod envelope_1328_tests;
+
+#[cfg(test)]
+mod debug_tests {
+    use super::LookupValueResult;
+
+    #[test]
+    fn a_lookup_result_prints_its_value_as_a_length_1671() {
+        let printed = format!(
+            "{:?}",
+            LookupValueResult::not_found("a value never printed".into())
+        );
+        assert!(printed.contains("value: <21 bytes>"), "{printed}");
+        assert!(!printed.contains("never printed"), "{printed}");
+    }
+}
 
 #[cfg(test)]
 mod value_validity_tests {

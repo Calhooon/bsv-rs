@@ -20,7 +20,7 @@
 //! Crate-private; `tests/secret_debug.rs` pins every type that prints
 //! through them, and the unit tests below pin the readings.
 
-use std::fmt::{Debug, Formatter, Result, Write};
+use std::fmt::{Debug, Display, Formatter, Result};
 
 /// Header names whose values are public by their protocol, compared ignoring
 /// ASCII case: three of HTTP's (`content-type`, `content-length`, `accept`:
@@ -105,14 +105,181 @@ pub(crate) struct Url<'a>(pub(crate) &'a str);
 impl Debug for Url<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         match redacted_url(self.0) {
-            Some(text) => {
-                f.write_char('"')?;
-                f.write_str(&text)?;
-                f.write_char('"')
-            }
-            None => f.write_str("<unparsed url>"),
+            Some(text) => write!(f, "\"{text}\""),
+            None => Display::fmt(self, f),
         }
     }
+}
+
+/// A URL in an error's text: the same redacted form, unquoted, or
+/// `<unparsed url>`. A URL a sentence names (`.. request to <url>: ..`)
+/// prints through this, never its text whole.
+impl Display for Url<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        f.write_str(redacted_url(self.0).as_deref().unwrap_or("<unparsed url>"))
+    }
+}
+
+/// An error's text with the request URL it names written as [`Url`]'s
+/// `Display` writes it: every place `url` stands in `text`, replaced. The
+/// one place an HTTP client error's words become text
+/// (`transport_fault::HttpError`, the exchange's `Debug` in `idle_gap`).
+#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+pub(crate) fn url_redacted_in(text: &str, url: Option<&str>) -> String {
+    match url {
+        Some(url) => text.replace(url, &Url(url).to_string()),
+        None => text.to_owned(),
+    }
+}
+
+/// A query or a fragment shorter than this many bytes is no secret part of
+/// a request's URL to [`AnswerText`].
+#[cfg(feature = "transaction")]
+pub(crate) const ANSWER_SECRET_MIN_BYTES: usize = 8;
+
+/// What an error writes of a failure answer's free text (a status line's
+/// phrase, a body or its preview, a member of a body), decided once for an
+/// answer from two URLs (#1671): the URL the request was given and the URL
+/// the answer came from, the HTTP client's own record of where it went
+/// (`reqwest::Response::url`). Each is read by the parser this crate's HTTP
+/// client sends by (`url::Url::parse`). The text is withheld where either
+/// does not parse, where the two differ once parsed, or where the URL given
+/// holds a secret part: a user name or a password of any length, a query
+/// (the whole text after `?` up to `#`, never split) of
+/// [`ANSWER_SECRET_MIN_BYTES`] or more, or a fragment of as many. Whatever
+/// a server reads out of a query is a piece of it, so no reading of a
+/// shorter query finds a value of that length. Then the text is not
+/// written at all: in its place stand the fixed words of
+/// [`AnswerText::words`], with its length in bytes and the reason that
+/// holds, and a status line carries the phrase this crate
+/// computes from the number, never the bytes received. Otherwise the text
+/// is written as received, within its site's bound. Nothing of the text is
+/// searched: an answer can hold a secret in an encoding its sender chooses,
+/// so no search for it can be complete. The one limit of the rule: a chain
+/// of requests that ends again at the very URL given cannot be told from
+/// none; this crate's own clients follow no redirect (`src/CLAUDE.md`,
+/// "Outward requests"). The one way to the decision is
+/// [`AnswerText::for_answer`] (or [`AnswerText::for_answer_with_public_query`]),
+/// called where the answer is in hand; every site that writes an answer's
+/// text into an error holds it (`ANSWER_TEXT_SITES` of
+/// `tests/arch_secret_debug.rs`, and the rule there that every production
+/// call of the constructor reads a `.url` token among its arguments), each
+/// in a build with `transaction`, the feature that brings the parser.
+#[derive(Clone, Copy, Debug)]
+#[cfg(feature = "transaction")]
+#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+pub(crate) struct AnswerText {
+    withheld: Option<Withheld>,
+}
+
+/// Why an answer's text is withheld, the reason its fixed words state
+/// ([`AnswerText::words`]): where both hold, the first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(feature = "transaction")]
+#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+enum Withheld {
+    /// The URL given holds a secret part, or does not parse.
+    SecretPart,
+    /// The answer came from another URL than the one given (or from one
+    /// that does not parse).
+    OtherUrl,
+}
+
+#[cfg(feature = "transaction")]
+#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+impl AnswerText {
+    /// The decision for an answer to a request given `given` that came from
+    /// `answered` (the answer's own `.url()`): withheld where either does
+    /// not parse, where they differ once parsed, or where `given` holds a
+    /// secret part.
+    pub(crate) fn for_answer(given: &str, answered: &str) -> Self {
+        Self::for_answer_with_public_query(given, answered, |_| false)
+    }
+
+    /// [`AnswerText::for_answer`] where a query that `public` accepts
+    /// (handed the whole query as the URL writes it, percent-encoded) is no
+    /// secret part: a door whose query is one this crate wrote itself from
+    /// a value its own reader accepted (the storage uploader's `findFile`
+    /// and its UHRP URL). A query `public` refuses is decided as any other.
+    pub(crate) fn for_answer_with_public_query(
+        given: &str,
+        answered: &str,
+        public: fn(&str) -> bool,
+    ) -> Self {
+        let withheld = match (url::Url::parse(given), url::Url::parse(answered)) {
+            (Ok(given), Ok(answered)) => given != answered || holds_secret_part(&given, public),
+            _ => true,
+        };
+        // The reason the words state, read only where the text is withheld:
+        // a URL given that parses and holds no secret part leaves the other
+        // URL as the reason.
+        let other_url =
+            || url::Url::parse(given).is_ok_and(|given| !holds_secret_part(&given, public));
+        let withheld = if !withheld {
+            None
+        } else if other_url() {
+            Some(Withheld::OtherUrl)
+        } else {
+            Some(Withheld::SecretPart)
+        };
+        Self { withheld }
+    }
+
+    /// Whether the answer's free text is withheld.
+    pub(crate) fn withheld(self) -> bool {
+        self.withheld.is_some()
+    }
+
+    /// `text` as received, or the fixed words with its length.
+    pub(crate) fn of(self, text: &str) -> std::borrow::Cow<'_, str> {
+        match self.words(text.len()) {
+            Some(words) => words.into(),
+            None => text.into(),
+        }
+    }
+
+    /// The fixed words that stand for a withheld answer text of `bytes`
+    /// bytes, `None` where the text is written: the one place that chooses
+    /// the form. Each form is a constant of this crate with the length and
+    /// nothing of the answer or of a URL: `SECRET_PART_WORDS` where the
+    /// URL given holds a secret part, `OTHER_URL_WORDS` where the answer
+    /// came from another URL than the one given.
+    pub(crate) fn words(self, bytes: usize) -> Option<String> {
+        let reason = match self.withheld? {
+            Withheld::SecretPart => SECRET_PART_WORDS,
+            Withheld::OtherUrl => OTHER_URL_WORDS,
+        };
+        Some(format!(
+            "an answer text of {bytes} bytes is withheld: {reason}"
+        ))
+    }
+}
+
+/// The reason the fixed words state where the URL given holds a secret part.
+#[cfg(feature = "transaction")]
+#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+const SECRET_PART_WORDS: &str = "the request URL holds a secret part";
+
+/// The reason the fixed words state where the answer came from another URL
+/// than the one given.
+#[cfg(feature = "transaction")]
+#[cfg_attr(not(feature = "http"), allow(dead_code))] // used with `http`
+const OTHER_URL_WORDS: &str = "the answer came from another URL than the one given";
+
+/// Whether a parsed `url` holds a secret part: a non-empty user name or any
+/// password, a query of [`ANSWER_SECRET_MIN_BYTES`] or more that `public`
+/// does not accept, or a fragment of as many. The query and the fragment
+/// are measured as the parser writes them, percent-encoded: a decoded form
+/// is never longer, so that length decides both.
+#[cfg(feature = "transaction")]
+fn holds_secret_part(url: &url::Url, public: fn(&str) -> bool) -> bool {
+    let long = |text: &str| text.len() >= ANSWER_SECRET_MIN_BYTES;
+    !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some_and(long)
+        || url
+            .query()
+            .is_some_and(|query| long(query) && !public(query))
 }
 
 /// An optional URL for `Debug`: `Some(<url>)` or `None`.
@@ -153,15 +320,21 @@ impl Debug for Bytes<'_> {
     }
 }
 
-/// An optional byte payload for `Debug`: `None`, or `Some(<N bytes>)` for a
-/// value present, as the derive would shape the `Option`.
+/// An optional byte payload or text for `Debug`: `None`, or `Some(<N bytes>)`
+/// for a value present, as the derive would shape the `Option`. A text
+/// (`Option<String>`: an output's `custom_instructions`, a contact's notes)
+/// prints its length in bytes the same way (#1671).
 #[allow(dead_code)] // the content types that use it are gated on `wallet`
-pub(crate) struct OptBytes<'a>(pub(crate) &'a Option<Vec<u8>>);
+pub(crate) struct OptBytes<'a, T: AsRef<ByteSlice>>(pub(crate) &'a Option<T>);
 
-impl Debug for OptBytes<'_> {
+/// The bytes [`OptBytes`] reads, named so its `impl` header carries no `[`
+/// (`tests/arch_secret_debug.rs` reads such a header as one it cannot follow).
+type ByteSlice = [u8];
+
+impl<T: AsRef<ByteSlice>> Debug for OptBytes<'_, T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         match self.0 {
-            Some(bytes) => f.debug_tuple("Some").field(&Bytes(bytes)).finish(),
+            Some(bytes) => f.debug_tuple("Some").field(&Bytes(bytes.as_ref())).finish(),
             None => f.write_str("None"),
         }
     }
@@ -204,6 +377,46 @@ where
             None => f.write_str("None"),
         }
     }
+}
+
+/// A JSON value for `Debug`: the length of its JSON text alone, as
+/// `<N bytes>`, never the text (#1671). A payload a peer or a caller carries
+/// as JSON (an event's data, a packet's arguments, a lookup's query) prints
+/// its size and nothing of itself.
+#[allow(dead_code)] // the content types that use it are feature-gated
+pub(crate) struct JsonBytes<'a, T: ?Sized>(pub(crate) &'a T);
+
+impl<T: serde::Serialize + ?Sized> Debug for JsonBytes<'_, T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match serde_json::to_vec(self.0) {
+            Ok(text) => Debug::fmt(&Bytes(&text), f),
+            Err(_) => f.write_str("<unserializable>"),
+        }
+    }
+}
+
+/// A map's names for `Debug`, each beside `<redacted>`, as
+/// `{name: <redacted>, ..}`, whatever its values' type (#1671): a caller's
+/// metadata prints its names and nothing of its values.
+#[allow(dead_code)] // the content types that use it are feature-gated
+pub(crate) struct Names<'a, K, I>(pub(crate) I, pub(crate) std::marker::PhantomData<&'a K>);
+
+impl<'a, K: Debug + 'a, I: Iterator<Item = &'a K> + Clone> Debug for Names<'a, K, I> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        let mut shown = f.debug_map();
+        for name in self.0.clone() {
+            shown.key(name).value(&Redacted);
+        }
+        shown.finish()
+    }
+}
+
+/// [`Names`] of a map's keys: `names(map.keys())`.
+#[allow(dead_code)] // the content types that use it are feature-gated
+pub(crate) fn names<'a, K: Debug + 'a, I: Iterator<Item = &'a K> + Clone>(
+    keys: I,
+) -> Names<'a, K, I> {
+    Names(keys, std::marker::PhantomData)
 }
 
 /// A value whose `Debug` is `<redacted>` and nothing else.
@@ -313,208 +526,5 @@ fn split_host_port(text: &str) -> Option<(&str, &str)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn url(text: &str) -> String {
-        format!("{:?}", Url(text))
-    }
-
-    #[test]
-    fn host_pairs_print_each_host_redacted_beside_its_value() {
-        let hosts: std::collections::BTreeMap<String, u8> = [
-            ("https://u:p@a.invalid/x?q=1#f".to_owned(), 1),
-            ("https://b.invalid".to_owned(), 2),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(
-            format!("{:?}", host_pairs(&hosts)),
-            "[(\"https://b.invalid\", 2), \
-             (\"https://<redacted>@a.invalid/x?<redacted>#<redacted>\", 1)]"
-        );
-    }
-
-    #[test]
-    fn a_url_prints_its_scheme_host_port_and_path() {
-        assert_eq!(url("https://arc.taal.com"), "\"https://arc.taal.com\"");
-        assert_eq!(
-            url("https://api.example.com:8443/v1/tx"),
-            "\"https://api.example.com:8443/v1/tx\""
-        );
-        assert_eq!(url("ws://[::1]:3000/socket"), "\"ws://[::1]:3000/socket\"");
-        assert_eq!(url("http://localhost:/"), "\"http://localhost:/\"");
-    }
-
-    #[test]
-    fn user_info_a_query_and_a_fragment_are_redacted() {
-        assert_eq!(
-            url("https://user:pass@host.invalid/p?api_key=k#frag"),
-            "\"https://<redacted>@host.invalid/p?<redacted>#<redacted>\""
-        );
-        assert_eq!(
-            url("https://key@h.invalid"),
-            "\"https://<redacted>@h.invalid\""
-        );
-        assert_eq!(
-            url("https://h.invalid?x"),
-            "\"https://h.invalid?<redacted>\""
-        );
-        assert_eq!(
-            url("https://h.invalid/#x?y"),
-            "\"https://h.invalid/#<redacted>\""
-        );
-        assert_eq!(
-            url("https://h.invalid/?"),
-            "\"https://h.invalid/?<redacted>\""
-        );
-        // An `@` in the path is not user info.
-        assert_eq!(url("https://h.invalid/a@b"), "\"https://h.invalid/a@b\"");
-        // User info with `@` inside it: the last `@` ends it.
-        assert_eq!(
-            url("https://a@b:c@h.invalid/"),
-            "\"https://<redacted>@h.invalid/\""
-        );
-    }
-
-    #[test]
-    fn text_that_is_no_url_prints_nothing_of_itself() {
-        for text in [
-            "",
-            "arc.taal.com",
-            "user:pass@host",
-            "mailto:someone@example.com",
-            "https://",
-            "https://host:secret/",
-            "https://user:pa/ss@host/",
-            "https://user:pa?ss@host/",
-            "https://h.invalid/a b",
-            "https://h.invalid/\u{e9}",
-            "https://h.invalid/\"",
-            "https://u:p\\@h.invalid/",
-            "1https://h.invalid",
-            "https://[::1/",
-            "https://[::1]x/",
-            "https://h\u{0}st/",
-        ] {
-            assert_eq!(url(text), "<unparsed url>", "{text:?}");
-        }
-    }
-
-    #[test]
-    fn an_optional_url_prints_as_the_derive_would_shape_it() {
-        assert_eq!(format!("{:?}", OptionUrl(&None)), "None");
-        assert_eq!(
-            format!("{:?}", OptionUrl(&Some("https://u@h.invalid/".into()))),
-            "Some(\"https://<redacted>@h.invalid/\")"
-        );
-    }
-
-    #[test]
-    fn a_byte_payload_prints_its_length_and_nothing_of_itself() {
-        assert_eq!(format!("{:?}", Bytes(b"")), "<0 bytes>");
-        assert_eq!(format!("{:?}", Bytes(b"PLAINTEXT_SECRET")), "<16 bytes>");
-        assert!(!format!("{:?}", Bytes(b"PLAINTEXT_SECRET")).contains("PLAINTEXT"));
-    }
-
-    #[test]
-    fn an_optional_byte_payload_prints_as_the_derive_would_shape_it() {
-        assert_eq!(format!("{:?}", OptBytes(&None)), "None");
-        assert_eq!(
-            format!("{:?}", OptBytes(&Some(b"abcd".to_vec()))),
-            "Some(<4 bytes>)"
-        );
-        assert!(!format!("{:?}", OptBytes(&Some(b"SECRET".to_vec()))).contains("SECRET"));
-    }
-
-    #[test]
-    fn a_content_map_prints_its_names_and_redacts_its_values() {
-        let mut map = std::collections::BTreeMap::new();
-        map.insert("name".to_owned(), "PLAINTEXT_NAME".to_owned());
-        map.insert("email".to_owned(), "PLAINTEXT_EMAIL".to_owned());
-        let printed = format!("{:?}", RedactedMap(&map));
-        assert_eq!(printed, "{\"email\": <redacted>, \"name\": <redacted>}");
-        assert!(!printed.contains("PLAINTEXT"));
-    }
-
-    #[test]
-    fn an_optional_content_map_prints_as_the_derive_would_shape_it() {
-        assert_eq!(
-            format!(
-                "{:?}",
-                OptionRedactedMap::<std::collections::BTreeMap<String, String>>(&None)
-            ),
-            "None"
-        );
-        let mut map = std::collections::BTreeMap::new();
-        map.insert("name".to_owned(), "PLAINTEXT_NAME".to_owned());
-        let printed = format!("{:?}", OptionRedactedMap(&Some(map)));
-        assert_eq!(printed, "Some({\"name\": <redacted>})");
-        assert!(!printed.contains("PLAINTEXT"));
-    }
-
-    #[test]
-    fn every_header_value_is_redacted_but_the_public_names() {
-        let list = vec![
-            ("Cookie".to_owned(), "c=1".to_owned()),
-            ("Content-Type".to_owned(), "text/plain".to_owned()),
-            ("X-BSV-AUTH-NONCE".to_owned(), "bm9uY2U=".to_owned()),
-            ("x-bsv-topic".to_owned(), "t".to_owned()),
-        ];
-        assert_eq!(
-            format!("{:?}", HeaderList(&list)),
-            "[(\"Cookie\", <redacted>), (\"Content-Type\", \"text/plain\"), \
-             (\"X-BSV-AUTH-NONCE\", \"bm9uY2U=\"), (\"x-bsv-topic\", <redacted>)]"
-        );
-        let map: std::collections::HashMap<String, String> =
-            [("Set-Cookie".to_owned(), "s".to_owned())].into();
-        assert_eq!(
-            format!("{:?}", HeaderMap(&map)),
-            "{\"Set-Cookie\": <redacted>}"
-        );
-    }
-
-    #[cfg(feature = "auth")]
-    #[test]
-    fn the_public_bsv_names_are_the_transports_constants() {
-        use crate::auth::transports::http::headers;
-        let constants = [
-            headers::VERSION,
-            headers::IDENTITY_KEY,
-            headers::NONCE,
-            headers::YOUR_NONCE,
-            headers::SIGNATURE,
-            headers::MESSAGE_TYPE,
-            headers::REQUEST_ID,
-            headers::REQUESTED_CERTIFICATES,
-        ];
-        let bsv: Vec<&str> = PUBLIC_HEADERS
-            .iter()
-            .copied()
-            .filter(|n| n.starts_with("x-bsv-"))
-            .collect();
-        assert_eq!(bsv, constants);
-    }
-
-    /// The whole list, not its `x-bsv-` part alone: a name added outside the
-    /// prefix (`x-vendor-auth`), removed or changed fails here.
-    #[cfg(feature = "auth")]
-    #[test]
-    fn the_public_header_names_are_exactly_the_eleven_held() {
-        use crate::auth::transports::http::headers;
-        let expected = [
-            "content-type",
-            "content-length",
-            "accept",
-            headers::VERSION,
-            headers::IDENTITY_KEY,
-            headers::NONCE,
-            headers::YOUR_NONCE,
-            headers::SIGNATURE,
-            headers::MESSAGE_TYPE,
-            headers::REQUEST_ID,
-            headers::REQUESTED_CERTIFICATES,
-        ];
-        assert_eq!(PUBLIC_HEADERS, expected);
-    }
-}
+#[path = "debug_redact_tests.rs"]
+mod tests;

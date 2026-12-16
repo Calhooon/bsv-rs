@@ -86,6 +86,15 @@ async fn exhausted_fetch_counter_cannot_dispatch_a_paid_retry_423() {
     assert_eq!(env.mock.received_requests().await.unwrap().len(), 2);
 }
 
+/// The recorded `cases` cells whose sentence this crate writes otherwise
+/// (#1671), by the cell's name: this crate names the answer's payment
+/// version by its kind and its length in characters (`2.0` is 3). Every
+/// other cell is equal byte for byte.
+const STATED_DIFFERENCES: [(&str, &str); 1] = [(
+    "payment_bad_version",
+    "Unsupported x-bsv-payment-version response header. Client version: 1.0, Server version: a version text of 3 characters",
+)];
+
 #[tokio::test]
 async fn malformed_payment_headers_keep_each_reference_text_423() {
     for name in [
@@ -94,7 +103,14 @@ async fn malformed_payment_headers_keep_each_reference_text_423() {
         "payment_bad_prefix",
     ] {
         let env = Environment::new(name).await;
-        assert_eq!(words(env.fetch().await), env.row["error"]);
+        let said = words(env.fetch().await);
+        match STATED_DIFFERENCES.iter().find(|(cell, _)| *cell == name) {
+            Some((_, ours)) => {
+                assert_ne!(env.row["error"], *ours, "{name}");
+                assert_eq!(said, *ours, "{name}");
+            }
+            None => assert_eq!(said, env.row["error"], "{name}"),
+        }
         assert!(env.actions.lock().unwrap().is_empty());
         env.assert_frames();
     }

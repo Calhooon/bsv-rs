@@ -11,12 +11,27 @@ use super::{
 
 /// A payment read out of a multipart request by [`parse_multipart_payment`]:
 /// the payment JSON and, when the request carried one, its own body part and
-/// that part's content type, left for the host's handler.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// that part's content type, left for the host's handler. Its `Debug` prints
+/// the payment JSON's length and the body part's as `<N bytes>`, never the
+/// payment or the body.
+#[derive(Clone, PartialEq, Eq)]
 pub struct MultipartPayment {
     payment_json: String,
     body: Option<Vec<u8>>,
     content_type: Option<String>,
+}
+
+impl std::fmt::Debug for MultipartPayment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MultipartPayment")
+            .field(
+                "payment_json",
+                &crate::util::debug_redact::Bytes(self.payment_json.as_bytes()),
+            )
+            .field("body", &crate::util::debug_redact::OptBytes(&self.body))
+            .field("content_type", &self.content_type)
+            .finish()
+    }
 }
 
 impl MultipartPayment {

@@ -41,9 +41,7 @@ impl SessionManager {
             self.remove_by_nonce(session_nonce);
         }
         if !self.session_nonce_to_session.contains_key(session_nonce) {
-            return Err(Error::AuthError(format!(
-                "Session not found for nonce: {session_nonce}"
-            )));
+            return Err(session_not_found(session_nonce));
         }
         self.nonce_claims.claim_message(session_nonce, nonce)
     }
@@ -62,6 +60,25 @@ impl SessionManager {
             .nonce_claims
             .claim_initial(identity, nonce, current_time_ms()))
     }
+}
+
+/// The first words of the refusal of a nonce that names no session, the
+/// words `AuthFetch` reads a stale session by.
+const SESSION_NOT_FOUND: &str = "Session not found for nonce";
+
+/// `Session not found for nonce: a nonce of N characters`: a nonce that
+/// names no session is a refused text, written as its length and never
+/// itself (#1671).
+pub(in crate::auth) fn session_not_found(nonce: &str) -> Error {
+    Error::AuthError(format!(
+        "{SESSION_NOT_FOUND}: a nonce of {} characters",
+        nonce.chars().count()
+    ))
+}
+
+/// Whether an error's text is [`session_not_found`]'s, by its first words.
+pub(in crate::auth) fn names_no_session(text: &str) -> bool {
+    text.contains(SESSION_NOT_FOUND)
 }
 
 fn require_nonempty(value: &str, name: &str) -> Result<()> {

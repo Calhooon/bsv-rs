@@ -4,6 +4,7 @@
 //! using JSON-encoded payloads instead of the binary wire protocol.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use crate::util::debug_redact::AnswerText;
 use crate::util::json;
 use crate::wallet::types::{Counterparty, Protocol};
 use crate::wallet::validation::validate_originator;
@@ -214,15 +215,13 @@ impl HttpWalletJson {
         if body.len() > MAX_WALLET_JSON_REQUEST_BYTES {
             return Err(Error::WalletError(REQUEST_TOO_LARGE.to_string()));
         }
-        let request = (self
-            .client
-            .for_call()?
-            .post(format!("{}/{}", self.base_url, method)))
-        .header("Accept", "application/json")
-        .header("Content-Type", "application/json")
-        .header("Origin", &origin)
-        .header("Originator", &origin)
-        .body(body);
+        let url = format!("{}/{}", self.base_url, method);
+        let request = (self.client.for_call()?.post(&url))
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .header("Origin", &origin)
+            .header("Originator", &origin)
+            .body(body);
 
         // The caller's deadline, when set, bounds the whole call (send and
         // answer); off by default (a wallet call waits on its user).
@@ -237,6 +236,7 @@ impl HttpWalletJson {
             if !response.status().is_success() {
                 return Err(answer::refusal(
                     response,
+                    &url,
                     method,
                     review,
                     &binding,
@@ -326,11 +326,18 @@ fn counterparty_to_string(counterparty: &Counterparty) -> String {
 /// built, a redirect refused and a success body that is not the expected
 /// JSON stay [`Error::WalletError`].
 pub(super) fn request_error(e: &reqwest::Error, context: &str) -> Error {
-    fault::wallet_error(e, format!("{context}: {e}"))
+    fault::wallet_error(
+        e,
+        format!(
+            "{context}: {}",
+            crate::transaction::broadcasters::transport_fault::HttpError(e)
+        ),
+    )
 }
 
 /// Creates a wallet error from an error code.
 fn wallet_error_from_code(code: u8, description: &str) -> Error {
+    // `description` is the answer's member as `shown` writes it.
     Error::WalletError(format!("wallet error (code {code}): {description}"))
 }
 
@@ -342,7 +349,10 @@ fn wallet_error_from_code(code: u8, description: &str) -> Error {
 /// before; any other body `None`. The name decides before the number, so
 /// the toolbox's `WERR_INVALID_MERKLE_ROOT` with its JSON code 8 is that
 /// class and a bare 8 the SDK's `abortRefused`.
-fn wallet_error_from_body(body: &str) -> Option<Error> {
+/// Its words (the `message` or `description` member, or a coded error's
+/// description) are written as `shown` decides (#1671); a class's own name
+/// is this crate's.
+fn wallet_error_from_body(body: &str, shown: AnswerText) -> Option<Error> {
     let body = json::from_str::<JsonErrorBody>(body).ok()?;
     let code_name = body.code.as_ref().and_then(serde_json::Value::as_str);
     let code_number = body
@@ -359,21 +369,26 @@ fn wallet_error_from_body(body: &str) -> Option<Error> {
     let Some(class) = class else {
         return Some(wallet_error_from_code(
             code_number?,
-            body.description.as_deref()?,
+            &shown.of(body.description.as_deref()?),
         ));
     };
     let message = body
         .message
         .filter(|m| !m.is_empty())
         .or_else(|| body.description.filter(|d| !d.is_empty()))
-        .unwrap_or_else(|| class.name().to_string());
+        .map_or_else(|| class.name().to_string(), |m| shown.of(&m).into_owned());
     Some(Error::WalletRefusal { class, message })
 }
 
 /// Creates [`Error::WalletBusy`] from an error answer whose body's `code` is
 /// one of [`BUSY_CODES`], at any status; any other body is `None`. The detail
-/// is the body's `message`, else its `description`, else the code.
-fn wallet_busy_from_response(body: &str, retry_after: Option<&str>) -> Option<Error> {
+/// is the body's `message`, else its `description`, each written as `shown`
+/// decides (#1671), else the code (one of [`BUSY_CODES`]).
+fn wallet_busy_from_response(
+    body: &str,
+    retry_after: Option<&str>,
+    shown: AnswerText,
+) -> Option<Error> {
     let busy = json::from_str::<JsonBusyResponse>(body).ok()?;
     if !BUSY_CODES.contains(&busy.code.as_str()) {
         return None;
@@ -382,7 +397,7 @@ fn wallet_busy_from_response(body: &str, retry_after: Option<&str>) -> Option<Er
         .message
         .filter(|m| !m.is_empty())
         .or_else(|| busy.description.filter(|d| !d.is_empty()))
-        .unwrap_or(busy.code);
+        .map_or(busy.code, |d| shown.of(&d).into_owned());
     Some(Error::WalletBusy {
         detail,
         retry_after_ms: retry_after.and_then(parse_retry_after_ms),

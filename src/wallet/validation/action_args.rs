@@ -34,7 +34,7 @@ pub struct ValidCreateActionInput {
 }
 
 /// Validated create action output.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ValidCreateActionOutput {
     /// The locking script (bytes).
     pub locking_script: Vec<u8>,
@@ -296,13 +296,15 @@ pub fn validate_sign_action_spend(spend: &SignActionSpendRaw) -> Result<ValidSig
 ///
 /// # Errors
 ///
-/// [`Error::WalletError`] for a mode other than `any` or `all`.
+/// [`Error::WalletError`] for a mode other than `any` or `all`, naming the
+/// refused text's length in characters, never the text.
 pub fn validate_query_mode(mode: Option<&str>, name: &str) -> Result<QueryMode> {
     match mode {
         None | Some("any") => Ok(QueryMode::Any),
         Some("all") => Ok(QueryMode::All),
         Some(other) => Err(Error::WalletError(format!(
-            "Invalid {name}: must be 'any' or 'all', got '{other}'"
+            "Invalid {name}: must be 'any' or 'all', got a text of {} characters",
+            other.chars().count()
         ))),
     }
 }

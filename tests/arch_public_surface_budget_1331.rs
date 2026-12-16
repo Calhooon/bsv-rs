@@ -69,8 +69,16 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ),
 ];
 
-/// The item lines of `docs/public-surface.txt` on the tip this budget was set on.
-const PUBLIC_ITEMS: usize = 5047;
+/// The item lines of `docs/public-surface.txt` on the tip this budget was set on;
+/// #1671 adds three: the hand-written `Debug` of `Reader` and `Writer`, and
+/// `output_debug!`, which writes it for the six records that carry
+/// `custom_instructions`, each a derive before; and six of the JSON reader's
+/// private error type (its `serde::de::Error`, `Error`, `Debug` and `Display`,
+/// and the `Display` of its length and its expected names), no item a caller
+/// names; and three more hand-written `Debug`, each a derive before:
+/// `LookupAnswer`'s, the crate-private storage `Advertisement`'s and the
+/// crate-private `Digits`' (a number's text under judgment).
+const PUBLIC_ITEMS: usize = 5094;
 
 fn read(path: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

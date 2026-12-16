@@ -12,7 +12,14 @@ mod tests {
 
     /// The verdict for the transaction whose id is `expected`'s text.
     fn arc_success_verdict(body: ArcTxResponse, expected: &str) -> BroadcastResult {
-        super::verdict::arc_success_verdict(body, Txid::from_hex(expected).unwrap())
+        super::verdict::arc_success_verdict(
+            body,
+            Txid::from_hex(expected).unwrap(),
+            crate::util::debug_redact::AnswerText::for_answer(
+                "https://arc.invalid/v1/tx",
+                "https://arc.invalid/v1/tx",
+            ),
+        )
     }
     use serde_json::Value;
 
