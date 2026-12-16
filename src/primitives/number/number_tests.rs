@@ -254,3 +254,53 @@ fn an_int_prints_its_decimal_value_514() {
         format!("Int({wide})")
     );
 }
+
+/// Two small operands whose sum, difference or product leaves the small range
+/// build that result in the engine's form at once: one reservation, the
+/// result's, and no operand widened into a buffer of its own; every answer is
+/// today's, at the small range's edges, each sign and a word either side.
+/// An operation of `Int`'s that can refuse a reservation.
+type Op = fn(Int, Int) -> Result<Int, std::collections::TryReserveError>;
+
+#[test]
+fn a_small_result_past_the_small_range_takes_one_reservation_514() {
+    use super::large::with_engine_grants;
+    let max = i128::MAX;
+    let mut edges = vec![0i128, 1, 2, 3, max, max - 1, max / 2, max / 2 + 1];
+    for k in [32u32, 63, 64, 65, 96, 125, 126] {
+        edges.extend([1i128 << k, (1i128 << k) - 1, (1i128 << k) + 1]);
+    }
+    let mut rng = Rng(0x5140_0000_5140_0001);
+    for _ in 0..64 {
+        let bytes = rng.bytes();
+        if let Some(v) = int(&bytes).as_small() {
+            edges.push(v.abs());
+        }
+    }
+    let values: Vec<i128> = edges.iter().flat_map(|&v| [v, -v]).collect();
+    let mut past = 0;
+    for &a in &values {
+        for &b in &values {
+            let (xa, xb) = (BigInt::from(a), BigInt::from(b));
+            let (ya, yb) = (Int::small(a), Int::small(b));
+            let cases: [(BigInt, Op); 3] = [
+                (&xa + &xb, Int::try_add),
+                (&xa - &xb, Int::try_sub),
+                (&xa * &xb, Int::try_mul),
+            ];
+            for (want, op) in cases {
+                let held = with_engine_grants(1, || op(ya.clone(), yb.clone()));
+                let got = held.unwrap_or_else(|_| panic!("{a} {b}: more than one reservation"));
+                agree(&want, &got);
+                if !got.is_small() {
+                    past += 1;
+                    let refused = with_engine_grants(0, || op(ya.clone(), yb.clone()));
+                    assert!(refused.is_err(), "{a} {b}: a refusal is an Err");
+                }
+            }
+            agree(&(&xa + &xb), &ya.clone().add_ref(&yb));
+            agree(&(&xa - &xb), &ya.sub_ref(&yb));
+        }
+    }
+    assert!(past > 1000, "{past} results past the small range");
+}

@@ -255,9 +255,10 @@ impl Int {
             } else {
                 a.checked_add(b)
             };
-            if let Some(result) = Self::checked(small) {
-                return Ok(result);
-            }
+            return match Self::checked(small) {
+                Some(result) => Ok(result),
+                None => Ok(Self::from_large(large::small_sum(a, b, subtract)?)),
+            };
         }
         let b = other.large_ref()?;
         Ok(Self::from_large(large::add(
@@ -317,7 +318,15 @@ impl Int {
     /// `self * other`: the engine's multiply below the transform's
     /// threshold (step L2), and at and above it the engine's transform (step
     /// L3 on 64-bit pointers, step L4 on 32-bit ones).
+    /// Two small operands whose product leaves the small range take one
+    /// reservation, the product's, and never a buffer each.
     pub(crate) fn try_mul(self, other: Self) -> Result<Self, TryReserveError> {
+        if let (Some(a), Some(b)) = (self.as_small(), other.as_small()) {
+            return match Self::checked(a.checked_mul(b)) {
+                Some(product) => Ok(product),
+                None => Ok(Self::from_large(large::small_product(a, b)?)),
+            };
+        }
         self.try_on_engine(other, i128::checked_mul, large::mul)
     }
 

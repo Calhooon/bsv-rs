@@ -3,6 +3,22 @@
 
 use super::*;
 
+/// The library's split, the products of the small form's edges read first:
+/// a split's recovery takes an inverse, whose loop ends only when each
+/// product it takes is exact, so a wrong product fails here and never runs
+/// that loop without end. Every test of this file splits through it.
+fn split_private_key(key: &PrivateKey, threshold: usize, total: usize) -> Result<KeyShares> {
+    let number = |v: i128| BigNumber::from_dec_str(&v.to_string()).expect("decimal text");
+    for x in [i128::MAX, -(1 << 126), (1 << 64) + 3, 3] {
+        for y in [i128::MAX, (1 << 64) + 3, 3] {
+            let want = num_bigint::BigInt::from(x) * y;
+            let got = number(x).mul(&number(y));
+            assert_eq!(got.to_dec_string(), want.to_string(), "{x} * {y}");
+        }
+    }
+    super::split_private_key(key, threshold, total)
+}
+
 #[test]
 fn test_split_recover_roundtrip() {
     let key = PrivateKey::random();

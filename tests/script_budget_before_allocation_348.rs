@@ -516,9 +516,9 @@ const ISSUE_348_RESERVATIONS: &[Site] = &[
 /// design's steps L3 and L4), recorded the same way: an `OP_MUL` step is
 /// charged seven times its operands' bytes and, where its shorter operand can
 /// reach the transform (fifteen steps here; twenty-three on 32-bit pointers,
-/// whose threshold is half as many bytes), the twiddle tables' bytes beside
-/// them, so three more steps (four on 32-bit pointers) pass the reservation
-/// floor.
+/// whose threshold is a quarter as many bytes under the flag), the twiddle
+/// tables' bytes beside them, so three more steps (four on 32-bit pointers)
+/// pass the reservation floor.
 #[cfg(feature = "a8-numbers")]
 const ISSUE_348_RESERVATIONS: &[Site] = &[
     Site {
@@ -561,11 +561,12 @@ const ISSUE_349_RESERVATIONS: &[Site] = &[
 ];
 
 /// bsv-rs#349's reservation sites under the unstable `a8-numbers`, recorded
-/// as #348's are there: fourteen steps can reach the transform on each width.
+/// as #348's are there: eight steps can reach the transform on 64-bit
+/// pointers (its threshold 1,024 limbs) and fourteen on 32-bit ones (512).
 #[cfg(feature = "a8-numbers")]
 const ISSUE_349_RESERVATIONS: &[Site] = &[
     Site {
-        bytes: 43_348_088 + 14 * TABLES,
+        bytes: 43_348_088 + REACHING_349 * TABLES,
         blocks: 42,
         largest: 5_781_342 + TABLES,
     },
@@ -575,6 +576,15 @@ const ISSUE_349_RESERVATIONS: &[Site] = &[
         largest: 1_238_865,
     },
 ];
+
+/// The steps of bsv-rs#349's input whose shorter operand reaches the
+/// transform's threshold, by pointer width.
+#[cfg(feature = "a8-numbers")]
+const REACHING_349: u64 = if cfg!(target_pointer_width = "64") {
+    8
+} else {
+    14
+};
 
 /// The transform's twiddle tables under the unstable `a8-numbers`, the cap of
 /// each pointer width (`NTT_TABLE_BYTES`).
@@ -590,9 +600,14 @@ const TABLES: u64 = if cfg!(target_pointer_width = "64") {
 /// design's steps L3 and L4).
 fn mul_charge(n: u64) -> u64 {
     if cfg!(feature = "a8-numbers") {
-        // `MUL_NTT_THRESHOLD`, 512 limbs of the target's
+        // `MUL_NTT_THRESHOLD`: 1024 limbs on 64-bit pointers, 512 on 32-bit
         let limb = std::mem::size_of::<usize>() as u64;
-        let tables = if n + limb > 512 * limb { TABLES } else { 0 };
+        let at = if cfg!(target_pointer_width = "64") {
+            1024
+        } else {
+            512
+        };
+        let tables = if n + limb > at * limb { TABLES } else { 0 };
         7 * (n + n) + tables
     } else {
         6 * (n + n)

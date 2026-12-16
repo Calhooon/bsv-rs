@@ -60,18 +60,34 @@ pub(in crate::primitives::number) const SQR_KARATSUBA_THRESHOLD: usize = 52;
 pub(in crate::primitives::number) const SQR_KARATSUBA_THRESHOLD: usize = 104;
 
 /// The shorter operand's limbs from which a product leaves this file's
-/// rungs for the transform (steps L3 and L4): 512 on each width, 4 KiB of
-/// operand on 64-bit pointers and 2 KiB on 32-bit ones, each set by its own
-/// sweep (`docs/a8/sweep-514-l3.md`, `docs/a8/sweep-514-l4.md`: the least
-/// length where the transform won on both attempts), provisional: the host
-/// was not quiet.
+/// rungs for the transform (step L3), on 64-bit pointers: 1024, 8 KiB of
+/// operand. Set by instructions retired, the measure the hosted counts judge
+/// a change by (`docs/a8/sweep-514-l3.md`, "Read again by instructions"): on
+/// an Apple M1 Max (`aarch64-apple-darwin`, rustc 1.100.1, one codegen unit)
+/// each product counted once on a thread of its own, its tables built in
+/// that call, at 512 to 2048 limbs. The rungs read fewer at 512 (1,258,758
+/// against the transform's 1,689,649), 640, 768, 896 and 1536 (the
+/// transform's power-of-two step), the transform from 1024 on but at 1536
+/// (3,535,062 against 3,837,229 at 1024, 7,369,620 against 11,618,148 at
+/// 2048). The time sweep of step L3 had set 512, where its transform won by
+/// less than one percent; the hosted counts read the product of two 4 KiB
+/// operands there 144 percent above `num-bigint`'s (run 49586971211).
+#[cfg(target_pointer_width = "64")]
+pub(in crate::primitives::number) const MUL_NTT_THRESHOLD: usize = 1024;
+/// The product's transform threshold on 32-bit pointers: 512 limbs, 2 KiB of
+/// operand, set by the sweep of step L4 (`docs/a8/sweep-514-l4.md`: the
+/// least length where the transform won on both attempts), provisional: the
+/// host was not quiet.
+#[cfg(target_pointer_width = "32")]
 pub(in crate::primitives::number) const MUL_NTT_THRESHOLD: usize = 512;
 
-/// The operand's limbs from which a square leaves this file's rungs, set by
-/// the sweep of step L3 (`docs/a8/sweep-514-l3.md`: the least length where
-/// the transform's square won on both attempts), provisional as above.
+/// The operand's limbs from which a square leaves this file's rungs, on
+/// 64-bit pointers: 1024, set by the same count as the product's. The rungs'
+/// square won at 512 to 896 limbs (1,260,779 against 1,369,896 at 640), the
+/// transform's from 1024 on (2,513,011 against 2,709,594 at 1024, 5,231,836
+/// against 8,230,821 at 2048); the time sweep of step L3 had set 640.
 #[cfg(target_pointer_width = "64")]
-pub(in crate::primitives::number) const SQR_NTT_THRESHOLD: usize = 640;
+pub(in crate::primitives::number) const SQR_NTT_THRESHOLD: usize = 1024;
 /// The square's transform threshold on 32-bit limbs, set by the sweep of
 /// step L4 (`docs/a8/sweep-514-l4.md`), provisional as above.
 #[cfg(target_pointer_width = "32")]
@@ -105,7 +121,7 @@ const _: () = assert!(MUL_KARATSUBA_THRESHOLD * LIMB_BYTES == 36 * 8);
 const _: () = assert!(SQR_KARATSUBA_THRESHOLD * LIMB_BYTES == 52 * 8);
 #[cfg(target_pointer_width = "64")]
 const _: () =
-    assert!(MUL_NTT_THRESHOLD * LIMB_BYTES == 4096 && SQR_NTT_THRESHOLD * LIMB_BYTES == 5120);
+    assert!(MUL_NTT_THRESHOLD * LIMB_BYTES == 8192 && SQR_NTT_THRESHOLD * LIMB_BYTES == 8192);
 #[cfg(target_pointer_width = "32")]
 const _: () =
     assert!(MUL_NTT_THRESHOLD * LIMB_BYTES == 2048 && SQR_NTT_THRESHOLD * LIMB_BYTES == 2048);

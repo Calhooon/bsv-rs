@@ -694,3 +694,62 @@ fn the_decimal_chunk_room_holds_every_chunk_at_both_limb_widths_514() {
         );
     }
 }
+
+/// `got` is `want` in exactly its own limbs, reserved and no more.
+fn held_exactly(got: &Large, want: &BigInt, what: &str) {
+    assert_eq!(to_bigint(got).unwrap(), *want, "{what}");
+    let limbs = want.bits().div_ceil(u64::from(LIMB_BITS));
+    assert_eq!(got.mag.len() as u64, limbs, "{what}");
+    assert_eq!(got.mag.capacity(), got.mag.len(), "{what}");
+}
+
+/// A magnitude of two words is its exact value in exactly its own limbs,
+/// reserved and no more: the buffer's capacity is the limbs its bits need,
+/// at every width from none to 256 bits (every bit set, and a lone top bit);
+/// and so is a sum or a product of two values of the small range that leaves
+/// it, from one bit past `i128` to the largest product.
+#[test]
+fn a_magnitude_of_two_words_holds_exactly_its_limbs_at_every_width_514() {
+    let word = |v: &BigInt, at: u32| u128::try_from((v >> (128 * at)) & BigInt::from(u128::MAX));
+    for bits in 0..=256u32 {
+        let ones = (BigInt::from(1) << bits) - 1;
+        let top = (BigInt::from(1) << bits) >> 1;
+        for v in [ones, top] {
+            let words = [word(&v, 0).unwrap(), word(&v, 1).unwrap()];
+            let got = from_words(false, words).unwrap();
+            held_exactly(&got, &v, &format!("{bits} bits"));
+        }
+    }
+    let edges = [
+        i128::MAX,
+        i128::MAX - 1,
+        -i128::MAX,
+        1 << 126,
+        -(1 << 126),
+        (1 << 64) + 3,
+        -(1 << 64) - 5,
+        1 << 63,
+        3,
+        -3,
+    ];
+    for a in edges {
+        for b in edges {
+            let (x, y) = (BigInt::from(a), BigInt::from(b));
+            let cases = [
+                (a.checked_mul(b), "*", &x * &y),
+                (a.checked_add(b), "+", &x + &y),
+                (a.checked_sub(b), "-", &x - &y),
+            ];
+            for (fits, op, want) in cases {
+                if fits.is_some() {
+                    continue;
+                }
+                let got = match op {
+                    "*" => small_product(a, b),
+                    _ => small_sum(a, b, op == "-"),
+                };
+                held_exactly(&got.unwrap(), &want, &format!("{a} {op} {b}"));
+            }
+        }
+    }
+}

@@ -55,8 +55,8 @@ mod field;
 pub(in crate::primitives::number::large) use field::NTT_MAX_LOG;
 pub(crate) use field::NTT_TABLE_BYTES;
 use field::{
-    invmod, mulmod, powmod, recombine, redc, reduce_wide, scale_for, shoup, shoup_mul, sub_if,
-    wide, Prime, Twiddle, MAX_BITS, MAX_TERMS, MIN_BITS, NTT_MIN_LOG, NTT_PEEL_LIMIT,
+    invmod, mulmod, powmod, recombine, redc, reduce_wide, scale_for, shoup, shoup_mul, shoup_quick,
+    sub_if, wide, Prime, Twiddle, MAX_BITS, MAX_TERMS, MIN_BITS, NTT_MIN_LOG, NTT_PEEL_LIMIT,
     NTT_TABLE_HALF_CAP, P,
 };
 
@@ -112,27 +112,50 @@ thread_local! {
     static TABLES: RefCell<Tables> = RefCell::new(Tables::default());
 }
 
-/// The root of order `2^log` modulo `pr.p`, and its inverse.
-fn roots(pr: &Prime, log: u32) -> (u64, u64) {
-    // `(p - 1) / 2^log`: `p` is odd and every caller's `log` is at least one,
-    // so the shift drops the bit `p - 1` clears
-    let root = powmod(pr.g, pr.p >> log, pr.p);
-    (root, invmod(root, pr.p))
+/// The root of order `2^log` modulo `pr.p`, and its inverse: the compiler's
+/// table, or past it the power.
+fn roots(pr: &Prime, log: u32) -> [u64; 2] {
+    pr.roots.get(log as usize).copied().unwrap_or_else(|| {
+        // `(p - 1) / 2^log`: `p` is odd and every caller's `log` is at least
+        // one, so the shift drops the bit `p - 1` clears
+        let root = powmod(pr.g, pr.p >> log, pr.p);
+        [root, invmod(root, pr.p)]
+    })
 }
 
-/// One table of `2 * half` entries for `root_of(log)` at each level.
-fn build_table(pr: &Prime, half: usize, inverse: bool) -> Result<Vec<Twiddle>, TryReserveError> {
+/// The forward table of `2 * half` entries, the root of order `2h` at each
+/// level `h`: each power by Shoup's product with the level's root, each
+/// quotient by Barrett's estimate, so a level takes one division and an entry
+/// none.
+fn build_table(pr: &Prime, half: usize) -> Result<Vec<Twiddle>, TryReserveError> {
     let mut t: Vec<Twiddle> = with_room(2 * half)?;
     t.resize(2 * half, [0, 0]);
     let mut h = 1usize;
     while h <= half {
-        let (root, inv) = roots(pr, h.trailing_zeros() + 1);
-        let step = if inverse { inv } else { root };
+        let [root, _] = roots(pr, h.trailing_zeros() + 1);
+        let root_q = shoup(root, pr.p);
         let mut w = 1u64;
         for slot in t.get_mut(h..2 * h).into_iter().flatten() {
-            *slot = [w, shoup(w, pr.p)];
-            w = mulmod(w, step, pr.p);
+            *slot = [w, shoup_quick(w, pr)];
+            w = sub_if(shoup_mul(w, root, root_q, pr.p), pr.p);
         }
+        h *= 2;
+    }
+    Ok(t)
+}
+
+/// The inverse table from the forward one: at level `h` the root `w` has
+/// order `2h`, so `w^-j = w^(2h - j) = -w^(h - j)`, the entry `p - w^(h - j)`
+/// for `j` from one, whose Shoup quotient is the word's complement of
+/// `w^(h - j)`'s (`w^(h - j)` is not zero, so `p` does not divide
+/// `w^(h - j) 2^64`); the entry at zero is one, as forward.
+fn inverse_table(forward: &[Twiddle], pr: &Prime) -> Result<Vec<Twiddle>, TryReserveError> {
+    let mut t: Vec<Twiddle> = with_room(forward.len())?;
+    t.extend_from_slice(forward.get(..2).unwrap_or_default());
+    let mut h = 2usize;
+    while let Some(level) = forward.get(h..2 * h) {
+        t.extend(level.first());
+        t.extend(level.iter().skip(1).rev().map(|&[w, q]| [pr.p - w, !q]));
         h *= 2;
     }
     Ok(t)
@@ -150,8 +173,8 @@ fn ensure_tables(half: usize) -> Result<(), TryReserveError> {
     TABLES.with(|t| *t.borrow_mut() = Tables::default());
     let mut built: [PrimeTables; 3] = Default::default();
     for (slot, pr) in built.iter_mut().zip(&P) {
-        slot.forward = build_table(pr, half, false)?;
-        slot.inverse = build_table(pr, half, true)?;
+        slot.forward = build_table(pr, half)?;
+        slot.inverse = inverse_table(&slot.forward, pr)?;
     }
     TABLES.with(|t| {
         let mut t = t.borrow_mut();
@@ -242,7 +265,7 @@ fn inverse(x: &mut [u64], pr: &Prime, table: &[Twiddle]) {
 /// `inverse`) in Montgomery's form, computed as they go: a level above the
 /// tables' cap.
 fn running(pr: &Prime, h: usize, inverse: bool) -> impl Iterator<Item = u64> + '_ {
-    let (root, inv) = roots(pr, h.trailing_zeros() + 1);
+    let [root, inv] = roots(pr, h.trailing_zeros() + 1);
     let step = mulmod(if inverse { inv } else { root }, pr.r, pr.p);
     // `r`, one in Montgomery's form, is below `p` (a `const` assertion of the
     // field)
@@ -757,3 +780,7 @@ pub(super) fn mag_mul_ntt(
 #[cfg(test)]
 #[path = "ntt_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ntt_tables_tests.rs"]
+mod tables_tests;

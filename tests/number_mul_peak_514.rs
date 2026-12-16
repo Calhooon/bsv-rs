@@ -2,11 +2,14 @@
 //! 2.3 and 5): the peak an `OP_MUL` step holds past its operands' own bytes,
 //! measured by `dhat` at each length class of the multiply's rungs below the
 //! transform (the basecase, the Karatsuba threshold and one limb either side,
-//! the square's threshold and one limb either side, the unbalanced form, the
-//! transform's threshold, `MUL_NTT_THRESHOLD`, one limb below), and read as a
-//! multiple of the operands' bytes beside the default build's `STEP_PEAK_MUL` (6). Under the unstable
-//! `a8-numbers` feature the step runs this crate's own engine (the whole
-//! suite with the feature on, the features workflow's job, reads it there);
+//! the square's threshold and one limb either side, the unbalanced form, up
+//! to 512 limbs, and past the floor the least step from one limb under
+//! `MUL_NTT_THRESHOLD` that clears it: that one on 64-bit limbs, past the
+//! threshold on 32-bit ones), and
+//! read as a multiple of the operands' bytes beside the default build's
+//! `STEP_PEAK_MUL` (6). Under the unstable `a8-numbers` feature the step
+//! runs this crate's own engine (the whole suite with the feature on, the
+//! features workflow's job, reads it there);
 //! without it, today's engine, `num-bigint`, for which the same figure was
 //! measured. Each step of the classes is under the interpreter's reservation
 //! floor (64 KiB of peak), so the step's own reservation probe does not run
@@ -129,7 +132,15 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
     // `square` is set
     let karatsuba = 36 * 8 / LIMB;
     let square = 52 * 8 / LIMB;
+    // the classes under the reservation floor run to 512 limbs
     let ntt = 512;
+    // `MUL_NTT_THRESHOLD` of the build: 1,024 limbs under the flag on
+    // 64-bit pointers, 512 otherwise
+    let threshold = if cfg!(feature = "a8-numbers") && LIMB == 8 {
+        1024
+    } else {
+        512
+    };
     let mut classes: Vec<(usize, usize, bool)> = Vec::new();
     for s in [1, 2, 4, 8] {
         classes.push((s, s, false));
@@ -188,7 +199,7 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
     // arithmetic, so the reading is the arithmetic's own, on 64-bit limbs:
     // `num-bigint` (the default build's engine) 5.02 times the operands' bytes
     // just past the floor and 5.15 an order of magnitude above it; the flag's
-    // engine 2.92 just past the floor, below the transform's threshold. Past
+    // engine 2.92 at 511 limbs, below the transform's threshold. Past
     // the threshold the flag's engine is the transform, whose arithmetic at
     // this shape `number_mul_peak_ntt_514.rs` reads (at most 6.00 times the
     // operands' bytes on 64-bit limbs and 6.11 on 32-bit ones). The sizes:
@@ -204,17 +215,17 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
     };
     let clears =
         |s: usize, floor: u64| (STEP_PEAK_MUL as u64) * ((3 * s - 1) * LIMB) as u64 >= floor;
-    let first = (ntt - 1..=usize::MAX)
+    let first = (threshold - 1..=usize::MAX)
         .find(|&s| clears(s, 1 << 16))
         .unwrap();
-    let second = (10 * ntt..=usize::MAX)
+    let second = (10 * threshold..=usize::MAX)
         .find(|&s| clears(s, 10 << 16))
         .unwrap();
     if LIMB == 8 {
         assert_eq!(
             first,
-            ntt - 1,
-            "the step just past the floor is below the transform"
+            threshold - 1,
+            "the step past the floor is below the transform"
         );
     }
     for (i, s) in [first, second].into_iter().enumerate() {
@@ -222,7 +233,7 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
         let a = number(l * LIMB, 0x5eed + i as u64, false);
         let b = number(s * LIMB, 0xbeef + i as u64, false);
         let operands = (a.len() + b.len()) as u64;
-        let tables = if s >= ntt { TABLE_BYTES } else { 0 };
+        let tables = if s >= threshold { TABLE_BYTES } else { 0 };
         let held = peak(&a, &b);
         let multiple = held.saturating_sub(tables) as f64 / operands as f64;
         eprintln!(

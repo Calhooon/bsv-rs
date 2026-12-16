@@ -159,11 +159,41 @@ pub(super) struct Prime {
     pub(super) one_q: u64,
     /// A generator of the multiplicative group.
     pub(super) g: u64,
+    /// `floor(2^126 / p)`, Barrett's reading of the prime: a twiddle's Shoup
+    /// quotient is taken from it without a division ([`shoup_quick`]).
+    pub(super) barrett: u128,
+    /// At index `log`, the root of order `2^log` and its inverse (one at
+    /// zero), computed by the compiler, so no product raises a root to a
+    /// power at run time.
+    pub(super) roots: [[u64; 2]; LOGS],
+    /// At index `log`, the scale that undoes a transform of `2^log`
+    /// ([`scale_for`]), computed by the compiler.
+    pub(super) scales: [Twiddle; LOGS],
 }
+
+/// The entries of a prime's tables of roots and scales: one a transform
+/// length the form admits, and the length one.
+const LOGS: usize = NTT_MAX_LOG as usize + 1;
 
 /// One prime's constants from the prime and its generator.
 pub(super) const fn prime(p: u64, g: u64) -> Prime {
     let r = lo((1u128 << 64) % wide(p));
+    let mut roots = [[1, 1]; LOGS];
+    let mut scales = [[0, 0]; LOGS];
+    let (mut root_slots, mut scale_slots): (&mut [[u64; 2]], &mut [Twiddle]) =
+        (&mut roots, &mut scales);
+    let mut log = 0u32;
+    while let ([root_slot, root_rest @ ..], [scale_slot, scale_rest @ ..]) =
+        (root_slots, scale_slots)
+    {
+        if log > 0 {
+            let root = powmod(g, p >> log, p);
+            *root_slot = [root, invmod(root, p)];
+        }
+        *scale_slot = scale_of(1 << log, p, r);
+        (root_slots, scale_slots) = (root_rest, scale_rest);
+        log += 1;
+    }
     Prime {
         p,
         neg_inv: neg_inv(p),
@@ -171,6 +201,9 @@ pub(super) const fn prime(p: u64, g: u64) -> Prime {
         r_q: shoup(r, p),
         one_q: shoup(1, p),
         g,
+        barrett: (1u128 << 126) / wide(p),
+        roots,
+        scales,
     }
 }
 
@@ -482,9 +515,32 @@ pub(super) type Twiddle = [u64; 2];
 /// The scale that undoes a transform of length `n` and Montgomery's
 /// `2^-64`.
 pub(super) fn scale_for(n: usize, pr: &Prime) -> Twiddle {
+    // a transform's length is a power of two: the compiler's table
+    match pr.scales.get(n.trailing_zeros() as usize) {
+        Some(&scale) if n.is_power_of_two() => scale,
+        _ => scale_of(n as u64, pr.p, pr.r),
+    }
+}
+
+/// The scale that undoes a transform of length `n` and Montgomery's `2^-64`
+/// modulo `p`, `r` being `2^64 mod p`.
+const fn scale_of(n: u64, p: u64, r: u64) -> Twiddle {
     // `powmod` reduces each product, so `n` is taken as it is
-    let s = mulmod(invmod(n as u64, pr.p), pr.r, pr.p);
-    [s, shoup(s, pr.p)]
+    let s = mulmod(invmod(n, p), r, p);
+    [s, shoup(s, p)]
+}
+
+/// Shoup's quotient of `w` below `p`, `floor(w 2^64 / p)`, with no division:
+/// Barrett's estimate `floor(w b / 2^62)` (`b` the prime's
+/// [`barrett`](Prime::barrett), below `2^66`, so the product fits) is never
+/// above it and at most one below, as `b` is below `2^126 / p` by less than
+/// one and `w` is below `2^62` (`primes_hold`); one step raises it where the
+/// remainder is not below `p`. The tables' twiddles are built with it, the
+/// quotient [`shoup`]'s division gives (`ntt_tables_tests.rs` holds the two equal).
+pub(super) fn shoup_quick(w: u64, pr: &Prime) -> u64 {
+    let q = lo((wide(w) * pr.barrett) >> 62);
+    let rest = (wide(w) << 64).wrapping_sub(wide(q) * wide(pr.p));
+    q.wrapping_add(u64::from(rest >= wide(pr.p)))
 }
 
 /// One coefficient's value from its three residues (Garner's step): below

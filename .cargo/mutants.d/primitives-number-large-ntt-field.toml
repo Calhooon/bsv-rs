@@ -1,0 +1,12 @@
+# The equivalence entries of src/primitives/number/large/ntt/field.rs: each with its rule above
+# it, as `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/primitives/number/large/ntt/field.rs:520:25, the match guard `n.is_power_of_two()` to
+  # `false` in `scale_for` (#514, the probe run 49717096033 of `nightly.yml`). The rule: the
+  # guard only chooses where the scale is read from, and `scales[log]` is
+  # `scale_of(1 << log, p, r)` written by the compiler, so for a power of two the table arm and
+  # the division arm give the same pair, and every other length takes `scale_of` either way.
+  # Only the cost moves, which no count a test reads reaches.
+  '^src/primitives/number/large/ntt/field\.rs:520:25: replace match guard n\.is_power_of_two\(\) with false in scale_for$',
+]

@@ -1132,7 +1132,7 @@ fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
 /// the operands' bytes times 6 for `OP_MUL` (7 under the unstable
 /// `a8-numbers`, and beside it the transform's twiddle tables, 1,572,864
 /// bytes on 64-bit pointers and 786,432 on 32-bit ones, where the shorter
-/// operand can reach the transform's threshold of 512 limbs), 12 for
+/// operand can reach the transform's threshold, `ntt_threshold_limbs`), 12 for
 /// `OP_DIV` and `OP_MOD` (6 under the unstable `a8-numbers` on 64-bit
 /// pointers, #514, the design's step L6; the cases here reach no tables),
 /// 2 for the rest.
@@ -1145,7 +1145,7 @@ fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
         OP_MUL if flag => {
             let limb = std::mem::size_of::<usize>();
             let shorter = lens.iter().copied().min().unwrap_or(0);
-            let tables = if shorter + limb > 512 * limb {
+            let tables = if shorter + limb > ntt_threshold_limbs() * limb {
                 if limb == 8 {
                     1_572_864
                 } else {
@@ -1160,6 +1160,17 @@ fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
         OP_DIV | OP_MOD if flag && limb_bytes() == 8 => 6 * operands,
         OP_DIV | OP_MOD => 12 * operands,
         _ => 2 * operands,
+    }
+}
+
+/// `MUL_NTT_THRESHOLD` of the build in limbs: 1,024 under the unstable
+/// `a8-numbers` on 64-bit pointers, 512 otherwise (the length these shapes
+/// have always read without the flag).
+fn ntt_threshold_limbs() -> usize {
+    if cfg!(feature = "a8-numbers") && std::mem::size_of::<usize>() == 8 {
+        1024
+    } else {
+        512
     }
 }
 
@@ -1207,9 +1218,10 @@ fn test_each_arithmetic_steps_peak_is_within_the_room_its_guard_asks() {
 }
 
 /// `OP_MUL`'s step at each shape that reaches the transform under the
-/// unstable `a8-numbers` (and the same shapes on `num-bigint` without it),
-/// its peak against the room its guard asks (`guard_room`): at the
-/// threshold (512 limbs each), balanced where the tables reach their cap
+/// unstable `a8-numbers`, and the one just under it (the same shapes on
+/// `num-bigint` without the flag), its peak against the room its guard asks
+/// (`guard_room`): one limb under the threshold and at it
+/// (`ntt_threshold_limbs` each), balanced where the tables reach their cap
 /// (8,192 limbs each), the multiply's worst shape (the longer operand one
 /// limb under twice the shorter), a square (two equal operands), 1.3 times a
 /// transform length, and a product of 2 MiB by 4 MiB. Each step runs on a
@@ -1223,9 +1235,10 @@ fn test_each_multiply_steps_peak_is_within_the_room_its_guard_asks_514() {
 
     let _serial = serial();
     let limb = std::mem::size_of::<usize>();
-    let at = 512 * limb;
+    let at = ntt_threshold_limbs() * limb;
     let cap = 8_192 * limb;
     let shapes: Vec<Vec<usize>> = vec![
+        vec![at - limb, at - limb],
         vec![at, at],
         vec![cap, cap],
         vec![2 * cap - limb, cap],

@@ -223,13 +223,13 @@ fn a_product_whose_step_passes_the_allocators_ceiling_is_declined() {
 /// figures written here by hand: 6 times their bytes, and under the unstable
 /// `a8-numbers` 7 times them and the transform's tables (1,572,864 bytes on
 /// 64-bit pointers, 786,432 on 32-bit ones) where the shorter operand can
-/// hold the transform's threshold of 512 limbs (#514, the design's steps L3
+/// hold the transform's threshold, `threshold_limbs` (#514, the design's steps L3
 /// and L4).
 fn mul_charge(a: usize, b: usize) -> u64 {
     let operands = (a + b) as u64;
     if cfg!(feature = "a8-numbers") {
         let limb = std::mem::size_of::<usize>();
-        let tables = if a.min(b) + limb > 512 * limb {
+        let tables = if a.min(b) + limb > threshold_limbs() * limb {
             if limb == 8 {
                 1_572_864
             } else {
@@ -244,8 +244,20 @@ fn mul_charge(a: usize, b: usize) -> u64 {
     }
 }
 
+/// The transform's threshold in limbs (`MUL_NTT_THRESHOLD`) under the
+/// unstable `a8-numbers`: 1,024 on 64-bit pointers, 512 on 32-bit ones; 512
+/// without the flag, the length this test has always run there.
+fn threshold_limbs() -> usize {
+    if cfg!(feature = "a8-numbers") && std::mem::size_of::<usize>() == 8 {
+        1024
+    } else {
+        512
+    }
+}
+
 /// The charge's boundary at the transform's threshold, run through the
-/// interpreter: a shorter operand one byte under what can hold 512 limbs is
+/// interpreter: a shorter operand one byte under what can hold the
+/// threshold's limbs is
 /// charged its multiple alone (at its charge it runs, one byte under it
 /// declines), and one byte more is charged the tables beside it under the
 /// unstable `a8-numbers` (one byte under that charge declines). The longer
@@ -253,7 +265,7 @@ fn mul_charge(a: usize, b: usize) -> u64 {
 #[test]
 fn the_tables_are_charged_from_the_first_length_that_reaches_the_transform_514() {
     let limb = std::mem::size_of::<usize>();
-    let last_rung = 511 * limb;
+    let last_rung = (threshold_limbs() - 1) * limb;
     for shorter in [last_rung, last_rung + 1] {
         let operands = [widest(shorter), widest(9_000)];
         let charge = mul_charge(shorter, 9_000);
