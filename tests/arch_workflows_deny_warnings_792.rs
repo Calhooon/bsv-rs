@@ -35,7 +35,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "ci.yml",
-        "fuzz-corpus",
+        "fuzz-corpus-shards",
         "the fuzz targets' verdicts on their corpus, built as the nightly builds them; the lint job judges the warnings",
     ),
     (

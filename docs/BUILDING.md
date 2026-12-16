@@ -25,7 +25,7 @@ minimum compiler, the number `Cargo.toml`'s `rust-version`, as steps) and the li
 requires, two of them judging what a change reaches on a pull request and a group of the merge queue:
 `tests (32-bit, affected)` (the tests the change reaches, on a 32-bit target, in three
 shards it is green only when each is) and `fuzz corpus replay` (the checked-in corpus of each fuzz
-target the change reaches, run once), each run whole on `main` where it saves the caches it restores;
+target the change reaches, run once, in three shards each holding whole sanitizer and feature sets), each run whole on `main` where it saves the caches it restores;
 each gate step prints its own `PASS` or `FAIL` line and the job's
 last step names every gate that failed. The checks that judge something other than the commit
 run on dispatch and before every tag, each in its own workflow: [bench.yml](../.github/workflows/bench.yml) (the benchmark

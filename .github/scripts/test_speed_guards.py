@@ -252,6 +252,94 @@ class TheCorpusReplaysReach(unittest.TestCase):
         self.assertGreater(len(settings["targets"]), 1)
 
 
+class TheReplaysShards(unittest.TestCase):
+    """`reach --shard k --shards n`, read by each shard of ci.yml's `fuzz corpus replay`: the
+    shards' lists together are the list of `reach` alone, each target in one shard, and a set of
+    one sanitizer and one feature set in one shard whole."""
+
+    SETTINGS = speed_guards.fuzz_settings(NIGHTLY)
+
+    def run_reach(self, paths: str, *extra: str) -> tuple[int, dict, dict]:
+        with tempfile.TemporaryDirectory() as out:
+            stdout = io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+                code = speed_guards.main(["reach", "--base", A, "--head", B, "--output", f"{out}/reach.json", "--paths", paths, *extra])
+            if code != 0:
+                return code, {}, {}
+            outputs = dict(line.split("=", 1) for line in stdout.getvalue().splitlines())
+            return code, outputs, json.loads((Path(out) / "reach.json").read_text(encoding="utf-8"))
+
+    def test_every_set_has_one_shard_and_the_largest_has_shard_one_alone(self) -> None:
+        sets = {speed_guards.target_set(self.SETTINGS, t) for t in self.SETTINGS["targets"]}
+        self.assertGreater(len(sets), 3)
+        for shards in range(1, 8):
+            shard_of = speed_guards.fuzz_shards(self.SETTINGS, shards)
+            self.assertEqual(set(shard_of), sets, shards)
+            self.assertTrue(all(1 <= k <= shards for k in shard_of.values()), shards)
+            # no shard of the run is left idle while a set waits behind another
+            self.assertEqual(set(shard_of.values()), set(range(1, min(shards, len(sets)) + 1)), shards)
+            if shards > 1:
+                self.assertEqual([s for s, k in shard_of.items() if k == 1], [("address", "shipped")], shards)
+        with self.assertRaises(ValueError):
+            speed_guards.fuzz_shards(self.SETTINGS, 0)
+
+    def test_the_shards_together_replay_what_reach_alone_replays(self) -> None:
+        # every target, a few targets, none: the lists and their order equal, no target twice
+        for paths in ("src/lib.rs", "src/totp/core.rs,src/script/spend/step.rs", "docs/RULES.md,tests/arch_ci_lines.rs", ""):
+            for every in ((), ("--every",)):
+                _, whole_out, whole = self.run_reach(paths, *every)
+                for shards in (1, 2, 3, 5):
+                    parts: list[list[dict]] = []
+                    for shard in range(1, shards + 1):
+                        code, out, reach = self.run_reach(paths, *every, "--shard", str(shard), "--shards", str(shards))
+                        self.assertEqual(code, 0)
+                        self.assertEqual(out["fuzz_reached"], whole_out["fuzz_count"], (paths, shard))
+                        self.assertEqual(out["fuzz_count"], str(len(reach["fuzz"])))
+                        self.assertEqual((reach["shard"], reach["shards"], reach["reached"]), (shard, shards, len(whole["fuzz"])))
+                        sets = {(e["sanitizer"], e["features"]) for e in reach["fuzz"]}
+                        for other in parts:
+                            self.assertFalse(sets & {(e["sanitizer"], e["features"]) for e in other}, (paths, shard))
+                        parts.append(reach["fuzz"])
+                    joined = sorted((e for part in parts for e in part), key=lambda e: e["target"])
+                    self.assertEqual(joined, sorted(whole["fuzz"], key=lambda e: e["target"]), (paths, every, shards))
+
+    def test_a_shard_outside_the_count_or_alone_is_refused(self) -> None:
+        for extra in (("--shard", "0", "--shards", "3"), ("--shard", "4", "--shards", "3"), ("--shard", "1"), ("--shards", "3"), ("--shard", "1", "--shards", "0")):
+            code, _, _ = self.run_reach("src/lib.rs", *extra)
+            self.assertEqual(code, 2, extra)
+
+
+def gate_step(ci: str) -> str:
+    """The `run:` text of the one context's step, `Every shard passed` of `fuzz-corpus`."""
+    job = ci.split("\n  fuzz-corpus:\n", 1)[1]
+    body = job.split("      - name: Every shard passed\n", 1)[1].split("        run: |\n", 1)[1]
+    lines = []
+    for line in body.splitlines():
+        if line.strip() and not line.startswith("          "):
+            break
+        lines.append(line[10:])
+    return "\n".join(lines) + "\n"
+
+
+class TheOneContextReadsEveryShard(unittest.TestCase):
+    """ci.yml's `fuzz corpus replay`: green on the shards' `success` alone."""
+
+    def gate(self, result: str) -> int:
+        if shutil.which("bash") is None:
+            self.skipTest("no bash")
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "gate.sh"
+            script.write_text(gate_step(CI), encoding="utf-8")
+            done = subprocess.run(["bash", "--noprofile", "--norc", "-e", str(script)], env=dict(os.environ, SHARDS=result),
+                                  capture_output=True, text=True, check=False)
+            return done.returncode
+
+    def test_a_shard_not_green_fails_the_context(self) -> None:
+        self.assertEqual(self.gate("success"), 0)
+        for result in ("failure", "cancelled", "skipped", ""):
+            self.assertEqual(self.gate(result), 1, result)
+
+
 def replay_step(ci: str) -> str:
     """The `run:` text of ci.yml's step that replays each reached target's corpus."""
     rest = ci.split("      - name: Replay the corpus of each reached target\n", 1)[1]

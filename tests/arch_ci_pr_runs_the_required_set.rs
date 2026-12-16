@@ -53,7 +53,7 @@
 //! Two of the set's contexts judge what a change reaches, `tests (32-bit, affected)` and
 //! `fuzz corpus replay` (required since both were green on `main`'s tip, decided on
 //! 2026-12-14); beside the set, a pull request and a group of the merge queue run the jobs of
-//! [`BESIDE_THE_SET`], the shards the first of the two reads, each proven to run on both events.
+//! [`BESIDE_THE_SET`], the shards each of the two reads, each proven to run on both events.
 //!
 //! Beside the set: every `test_*.py` under `.github/scripts` is named by a `unittest discover`
 //! line of a job a pull request runs, so no scripts test is run by a scheduled workflow alone.
@@ -65,6 +65,8 @@ mod action_pins;
 mod grown;
 #[path = "arch_support/rules.rs"]
 mod rules;
+#[path = "support/sharded_check.rs"]
+mod sharded_check;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -82,9 +84,9 @@ use std::path::PathBuf;
 /// ratchet, `checks` carries vectors, fixtures, front page, secrets, Documentation and wasm32
 /// (combined), each a step with its own `PASS`/`FAIL` line. The two after them judge what a
 /// change reaches where the five do not (what the north star asks: one implementation on native
-/// and wasm32, a 32-bit target, every public behaviour pinned by a test): the tests on i686, one
-/// context for the three shards of [`BESIDE_THE_SET`], and the checked-in corpus of each fuzz
-/// target; a dispatch and a tag's call run neither ([`NOT_ON_THE_FULL_SET`]).
+/// and wasm32, a 32-bit target, every public behaviour pinned by a test): the tests on i686 and
+/// the checked-in corpus of each fuzz target, each one context for its three shards of
+/// [`BESIDE_THE_SET`]; a dispatch and a tag's call run neither ([`NOT_ON_THE_FULL_SET`]).
 const REQUIRED_ON_MAIN: &[&str] = &[
     "Test Suite (ubuntu-latest, stable)",
     "lint",
@@ -174,8 +176,8 @@ const SCHEDULE_ABSENT: &[(&str, &str)] = &[(
 /// reason: (job id, reason). Each saves a cache under the key a pull request's job restores, in
 /// the line's scope, since a pull request's own cache is read by that pull request's re-runs
 /// alone; `semver-tool-seed` judges nothing, and the shards, also in [`BESIDE_THE_SET`], run
-/// the whole suite as they save. None reports a required context (`fuzz corpus replay` saves its
-/// two caches as the required context it is). Each is proven to run on a push to
+/// the whole suite or replay every target as they save. None reports a required context. Each
+/// is proven to run on a push to
 /// main and the scheduled run (an entry whose job does not is refused as stale), stays off a
 /// pull request unless it is also in [`BESIDE_THE_SET`], and off the full set by
 /// [`NOT_ON_THE_FULL_SET`].
@@ -188,6 +190,10 @@ const PUSH_SEEDS: &[(&str, &str)] = &[
         "tests-32-bit-shards",
         "its whole run on main saves the 32-bit build under the key its pull requests' shards restore",
     ),
+    (
+        "fuzz-corpus-shards",
+        "its whole replay on main saves each shard's build under the key that shard restores on a pull request",
+    ),
 ];
 
 /// Jobs a pull request into main and a group of its merge queue run beside main's required set,
@@ -196,10 +202,16 @@ const PUSH_SEEDS: &[(&str, &str)] = &[
 /// proven to run on both events (an entry whose job does not is refused), runs on a push to main
 /// and the scheduled run as a [`PUSH_SEEDS`] entry, and stays off the full set by
 /// [`NOT_ON_THE_FULL_SET`].
-const BESIDE_THE_SET: &[(&str, &str)] = &[(
-    "tests-32-bit-shards",
-    "the tests the change reaches on i686, a third each: a test whose answer depends on the width of `usize` passes on every 64-bit runner",
-)];
+const BESIDE_THE_SET: &[(&str, &str)] = &[
+    (
+        "tests-32-bit-shards",
+        "the tests the change reaches on i686, a third each: a test whose answer depends on the width of `usize` passes on every 64-bit runner",
+    ),
+    (
+        "fuzz-corpus-shards",
+        "the corpus of each fuzz target the change reaches, its sanitizer and feature sets dealt over three runners, each set's library built once",
+    ),
+];
 
 /// The jobs that judge what a change reaches, by id: the two that report the contexts of
 /// [`REQUIRED_ON_MAIN`] and the shards of [`BESIDE_THE_SET`]. None may pass on a failure
@@ -207,6 +219,7 @@ const BESIDE_THE_SET: &[(&str, &str)] = &[(
 const REACH_JOBS: &[&str] = &[
     "tests-32-bit-shards",
     "tests-32-bit-affected",
+    "fuzz-corpus-shards",
     "fuzz-corpus",
 ];
 
@@ -236,9 +249,14 @@ const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
         "the one context of the shards, which run on no dispatch and no tag",
     ),
     (
-        "fuzz-corpus",
+        "fuzz-corpus-shards",
         "*",
         "it reads a change's diff, which no dispatch and no tag has; the nightly's fuzz job runs every target from its corpus",
+    ),
+    (
+        "fuzz-corpus",
+        "*",
+        "the one context of the corpus replay's shards, which run on no dispatch and no tag",
     ),
 ];
 
@@ -1110,6 +1128,23 @@ fn a_push_runs_on_a_cache_key_change_alone_and_a_schedule_seeds_mains_caches() {
     // read whole, and PUSH_PATHS is that list as ci.yml writes it
     let (keyed, unreadable) = cache_key_paths(&ci);
     assert_eq!(unreadable, Vec::<String>::new());
+    // a shard's key word is read while each shard list is numbers written in ci.yml: a list a
+    // plan computes, or a word of another file, could move a key that no path names
+    let shard_key = "shared-key: fuzz-corpus-${{ hashFiles('.github/workflows/nightly.yml') }}-shard-${{ matrix.shard }}\n";
+    assert_eq!(ci.matches(shard_key).count(), 1, "the shards' cache key");
+    for (from, to) in [
+        (
+            "\n        shard: [1, 2, 3]\n    env:\n      # the fuzz",
+            "\n        shard: ${{ fromJSON(needs.plan.outputs.shards) }}\n    env:\n      # the fuzz",
+        ),
+        ("\n        shard: [1, 2, 3]\n    # no debuginfo", "\n        shard: [1, two, 3]\n    # no debuginfo"),
+        (shard_key, &shard_key.replace("matrix.shard", "matrix.set")),
+    ] {
+        assert_eq!(ci.matches(from).count(), 1, "{from}");
+        let (_, unreadable) = cache_key_paths(&ci.replacen(from, to, 1));
+        assert_eq!(unreadable.len(), 1, "{to}: {unreadable:?}");
+        assert!(unreadable[0].contains("which this rule cannot follow to a file"), "{unreadable:?}");
+    }
     // ... by the rule of the one rust-cache commit it was read at
     assert_eq!(
         rust_cache_pin_refusals(&read_unmasked(".github/workflows/ci.yml")),
@@ -1432,13 +1467,14 @@ fn no_job_that_judges_what_a_change_reaches_passes_on_a_failure() {
     );
     assert_eq!(
         soft_refusals(&step),
-        ["job `fuzz-corpus` carries continue-on-error"]
+        ["job `fuzz-corpus-shards` carries continue-on-error"]
     );
 }
 
-/// The step of `fuzz-corpus` that answers which targets a change reaches, whole: its outputs
-/// are what every step after it is conditioned on, so a line added to it could say that
-/// nothing is reached.
+/// The step of `fuzz-corpus-shards` that answers which targets of its shard a change reaches,
+/// whole: its outputs are what every step after it is conditioned on, so a line added to it
+/// could say that nothing is reached, and its `--shards` is the count of the shards' matrix
+/// ([`sharded_check::STRATEGY`]).
 const FUZZ_PLAN_STEP: &str = r#"      - name: Plan the fuzz targets the change reaches
         id: plan
         shell: bash
@@ -1446,6 +1482,7 @@ const FUZZ_PLAN_STEP: &str = r#"      - name: Plan the fuzz targets the change r
           EVENT: ${{ github.event_name }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
           every=()
@@ -1460,10 +1497,19 @@ const FUZZ_PLAN_STEP: &str = r#"      - name: Plan the fuzz targets the change r
           fi
           echo "reach=$RUNNER_TEMP/fuzz-reach.json" >> "$GITHUB_OUTPUT"
           python3 -B .github/scripts/speed_guards.py reach --base "$base" --head "$head" \
-            --output "$RUNNER_TEMP/fuzz-reach.json" "${every[@]}" | tee -a "$GITHUB_OUTPUT"
+            --output "$RUNNER_TEMP/fuzz-reach.json" "${every[@]}" --shard "$SHARD" --shards 3 | tee -a "$GITHUB_OUTPUT"
 "#;
 
-/// The step of `fuzz-corpus` that replays the corpora, whole: every reached target is built
+/// The corpus replay as a sharded required check: three shards, one context, held by the one
+/// helper the 32-bit run is held by ([`sharded_check::sharded_check_refusals`]).
+const FUZZ_SHARDED: sharded_check::ShardedCheck = sharded_check::ShardedCheck {
+    shards: "fuzz-corpus-shards",
+    gate: "fuzz-corpus",
+    context: "fuzz corpus replay",
+    run: "corpus replay",
+};
+
+/// The step of `fuzz-corpus-shards` that replays the corpora, whole: every reached target is built
 /// and run, the count of the targets run is held to the count reached, and the step ends
 /// with a failure when a target did.
 const FUZZ_REPLAY_STEP: &str = r#"      - name: Replay the corpus of each reached target
@@ -1503,7 +1549,7 @@ const FUZZ_REPLAY_STEP: &str = r#"      - name: Replay the corpus of each reache
           fi
 "#;
 
-/// The condition of every step of `fuzz-corpus` after its plan but the last.
+/// The condition of every step of `fuzz-corpus-shards` after its plan but the last.
 const FUZZ_REACHED: &str = "steps.plan.outputs.fuzz_count != '0'";
 
 /// The steps of a job, each from its `- ` at six spaces to the next, less the comments and
@@ -1541,24 +1587,26 @@ fn or_outside_parentheses(condition: &str) -> bool {
     false
 }
 
-/// The refusals of the `fuzz-corpus` job, whose context is one of [`REQUIRED_ON_MAIN`]: a
-/// replay that cannot run or cannot fail would report that context green on its own. The
-/// plan's step and the replay's step are [`FUZZ_PLAN_STEP`] and [`FUZZ_REPLAY_STEP`] byte for
-/// byte (so no exit status is absorbed and the loop runs every reached target), every step
-/// after the plan runs on the plan's count, the replay on exactly [`FUZZ_REACHED`] and
-/// `Nothing to replay` on its negation, and the job sets no default shell.
+/// The refusals of the corpus replay, whose context, `fuzz corpus replay`, is one of
+/// [`REQUIRED_ON_MAIN`]: a replay that cannot run or cannot fail would report that context green
+/// on its own. The shards' job and the context's job are a sharded check ([`FUZZ_SHARDED`]: the
+/// strategy, the events and the gate pinned by the helper both sharded checks share); the plan's step and the replay's step are [`FUZZ_PLAN_STEP`] and
+/// [`FUZZ_REPLAY_STEP`] byte for byte (so no exit status is absorbed and the loop runs every
+/// reached target of the shard), every step after the plan runs on the plan's count, the replay
+/// on exactly [`FUZZ_REACHED`] and `Nothing to replay` on its negation, and the job sets no
+/// default shell.
 fn fuzz_corpus_refusals(ci: &str) -> Vec<String> {
-    let Some(job) = job_text(ci, "fuzz-corpus") else {
-        return vec!["ci.yml has no job `fuzz-corpus`".to_owned()];
+    let mut errors = sharded_check::sharded_check_refusals(ci, &FUZZ_SHARDED);
+    let Some(job) = job_text(ci, "fuzz-corpus-shards") else {
+        return errors;
     };
     let steps = job_steps(job);
     let named = |name: &str| {
         let open = format!("      - name: {name}\n");
         steps.iter().filter(move |s| s.starts_with(&open))
     };
-    let mut errors = Vec::new();
     if job.contains("\n    defaults:") {
-        errors.push("job `fuzz-corpus` sets a default shell".to_owned());
+        errors.push("job `fuzz-corpus-shards` sets a default shell".to_owned());
     }
     for (name, pin, label) in [
         (
@@ -1580,7 +1628,7 @@ fn fuzz_corpus_refusals(ci: &str) -> Vec<String> {
         .iter()
         .position(|s| s.contains("\n        id: plan\n"))
     else {
-        errors.push("job `fuzz-corpus` has no step `id: plan`".to_owned());
+        errors.push("job `fuzz-corpus-shards` has no step `id: plan`".to_owned());
         return errors;
     };
     for step in steps.iter().skip(plan + 1) {
@@ -1606,7 +1654,7 @@ fn fuzz_corpus_refusals(ci: &str) -> Vec<String> {
         };
         if !held {
             errors.push(format!(
-                "the step `{name}` of `fuzz-corpus` does not run on the plan's count"
+                "the step `{name}` of `fuzz-corpus-shards` does not run on the plan's count"
             ));
         }
     }
@@ -1619,7 +1667,9 @@ fn fuzz_corpus_refusals(ci: &str) -> Vec<String> {
 fn a_fuzz_corpus_replay_that_cannot_run_or_cannot_fail_is_refused() {
     let ci = read(".github/workflows/ci.yml");
     assert_eq!(fuzz_corpus_refusals(&ci), Vec::<String>::new());
-    let job = job_text(&ci, "fuzz-corpus").expect("the job").to_owned();
+    let job = job_text(&ci, "fuzz-corpus-shards")
+        .expect("the job")
+        .to_owned();
     let planted = |from: &str, to: &str| {
         assert_eq!(job.matches(from).count(), 1, "{from}");
         fuzz_corpus_refusals(&ci.replacen(&job, &job.replacen(from, to, 1), 1))
@@ -1628,8 +1678,9 @@ fn a_fuzz_corpus_replay_that_cannot_run_or_cannot_fail_is_refused() {
         "the step `Replay the corpus of each reached target` is not FUZZ_REPLAY_STEP byte for byte";
     let plan =
         "the step `Plan the fuzz targets the change reaches` is not FUZZ_PLAN_STEP byte for byte";
-    let off =
-        |name: &str| format!("the step `{name}` of `fuzz-corpus` does not run on the plan's count");
+    let off = |name: &str| {
+        format!("the step `{name}` of `fuzz-corpus-shards` does not run on the plan's count")
+    };
     let replay_if = "      - name: Replay the corpus of each reached target\n        if: steps.plan.outputs.fuzz_count != '0'\n";
     // a condition that is never true, one that is true when nothing is reached, none at all
     for condition in [
@@ -1681,8 +1732,8 @@ fn a_fuzz_corpus_replay_that_cannot_run_or_cannot_fail_is_refused() {
     // the plan made to answer that nothing is reached
     assert_eq!(
         planted(
-            "\"${every[@]}\" | tee -a \"$GITHUB_OUTPUT\"\n",
-            "\"${every[@]}\" | tee -a \"$GITHUB_OUTPUT\"\n          echo \"fuzz_count=0\" >> \"$GITHUB_OUTPUT\"\n",
+            "--shards 3 | tee -a \"$GITHUB_OUTPUT\"\n",
+            "--shards 3 | tee -a \"$GITHUB_OUTPUT\"\n          echo \"fuzz_count=0\" >> \"$GITHUB_OUTPUT\"\n",
         ),
         [plan]
     );
@@ -1713,15 +1764,44 @@ fn a_fuzz_corpus_replay_that_cannot_run_or_cannot_fail_is_refused() {
             "    timeout-minutes: 60\n",
             "    timeout-minutes: 60\n    defaults:\n      run:\n        shell: bash {0} || true\n",
         ),
-        ["job `fuzz-corpus` sets a default shell"]
+        ["job `fuzz-corpus-shards` sets a default shell"]
     );
     // the plan's step gone: the steps after it are no longer read as conditioned on it
     assert_eq!(
         planted("        id: plan\n", ""),
         [
             plan.to_owned(),
-            "job `fuzz-corpus` has no step `id: plan`".to_owned()
+            "job `fuzz-corpus-shards` has no step `id: plan`".to_owned()
         ]
+    );
+    // the plan made to deal the sets over fewer shards than run, or more: a set dealt to no
+    // runner, or to a runner that never comes, is replayed by none
+    for shards in ["--shards 2", "--shards 4"] {
+        assert_eq!(planted("--shards 3", shards), [plan], "{shards}");
+    }
+    // a shard that never runs or is never read: an exclude, an include, a list a run computes,
+    // a job-level `if:`, a gate that names another job, each planted by the helper the 32-bit
+    // run's test plants them by
+    for (what, faulty, refusal) in sharded_check::planted_faults(&ci, &FUZZ_SHARDED) {
+        assert_eq!(fuzz_corpus_refusals(&faulty), [refusal], "{what}");
+    }
+    let not_gate = "the job `fuzz-corpus` is not the pinned gate of `fuzz-corpus-shards`";
+    let gate = sharded_check::job(&ci, "fuzz-corpus").expect("the gate");
+    assert_eq!(
+        fuzz_corpus_refusals(&ci.replacen(
+            gate,
+            &gate.replacen(
+                "    timeout-minutes: 5\n",
+                "    timeout-minutes: 5\n    continue-on-error: true\n",
+                1
+            ),
+            1
+        )),
+        [not_gate]
+    );
+    assert_eq!(
+        fuzz_corpus_refusals(&ci.replacen("\n  fuzz-corpus:\n", "\n  fuzz-corpus-gone:\n", 1)),
+        [not_gate]
     );
 }
 
@@ -3040,9 +3120,26 @@ fn cache_steps(ci: &str) -> Vec<CacheStep> {
 /// root; for a workspace of this tree its manifest, its lockfile and the three globs under it (a
 /// manifest declaring `members` refused: its members' manifests are hashed too); for a
 /// workspace of [`OUTSIDE_WORKSPACES`] the file naming its commit; and every file a key input
-/// reads through `hashFiles(..)`, an expression other than that and `runner.os`/`runner.arch`
-/// refused as unreadable. A `.cargo/config` without `.toml` is read by cargo and hashed by no
+/// reads through `hashFiles(..)`, an expression other than that, `runner.os`/`runner.arch` and
+/// `matrix.shard` refused as unreadable (`matrix.shard` only while every `shard:` of ci.yml is a
+/// list of numbers written in it, [`literal_shards`], so ci.yml's own text holds its values). A `.cargo/config` without `.toml` is read by cargo and hashed by no
 /// step, so a change to it alone leaves every key where it was.
+/// Whether every `shard:` key of the workflow is a flow list of numbers written in its text.
+fn literal_shards(ci: &str) -> bool {
+    ci.lines()
+        .filter_map(|l| l.trim_start().strip_prefix("shard:"))
+        .all(|v| {
+            v.trim()
+                .strip_prefix('[')
+                .and_then(|v| v.strip_suffix(']'))
+                .is_some_and(|list| {
+                    list.split(',').all(|n| {
+                        !n.trim().is_empty() && n.trim().bytes().all(|b| b.is_ascii_digit())
+                    })
+                })
+        })
+}
+
 fn cache_key_paths(ci: &str) -> (Vec<String>, Vec<String>) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut paths: Vec<String> = vec![".github/workflows/ci.yml".to_string()];
@@ -3073,7 +3170,10 @@ fn cache_key_paths(ci: &str) -> (Vec<String>, Vec<String>) {
                         args.split(',')
                             .map(|a| a.trim().trim_matches(|c| c == '\'' || c == '"').to_string()),
                     );
-                } else if expr != "runner.os" && expr != "runner.arch" {
+                } else if expr != "runner.os"
+                    && expr != "runner.arch"
+                    && !(expr == "matrix.shard" && literal_shards(ci))
+                {
                     errors.push(format!(
                         "the cache step at line {at}: its `{key}` reads `{expr}`, which this rule cannot follow to a file"
                     ));

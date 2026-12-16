@@ -21,8 +21,20 @@
 //! Built for a 32-bit target, this file also holds that its `usize` is 32 bits wide.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/sharded_check.rs"]
+mod sharded_check;
+
 use std::fs;
 use std::path::Path;
+
+/// The 32-bit run as a sharded required check: three shards, one context, held by the one helper
+/// the corpus replay is held by ([`sharded_check::sharded_check_refusals`]).
+const SHARDED_32: sharded_check::ShardedCheck = sharded_check::ShardedCheck {
+    shards: "tests-32-bit-shards",
+    gate: "tests-32-bit-affected",
+    context: "tests (32-bit, affected)",
+    run: "32-bit run",
+};
 
 const FULL_WASM: &str = "cargo build --lib --target wasm32-unknown-unknown --no-default-features --features \"full,wasm\"";
 
@@ -281,18 +293,6 @@ fn the_table_reader_reads_names_and_reasons_96() {
     );
 }
 
-/// A job of ci.yml: from its key to the next line at two spaces.
-fn ci_job<'a>(ci: &'a str, id: &str) -> Option<&'a str> {
-    let start = ci.find(&format!("\n  {id}:\n"))? + 1;
-    let rest = &ci[start..];
-    let end = rest
-        .match_indices('\n')
-        .map(|(i, _)| i + 1)
-        .find(|&i| rest[i..].starts_with("  ") && !rest[i..].starts_with("   "))
-        .unwrap_or(rest.len());
-    Some(&rest[..end])
-}
-
 /// The run of the reached tests on 32 bits, each shard's: nextest over the reached targets
 /// under `full`, the shard's part of their tests by the hash of each test's name, every test
 /// the one table excludes skipped.
@@ -301,19 +301,17 @@ const SHARD_RUN: &str = "cargo nextest run --target \"$TARGET_32\" --features fu
 /// The refusals of ci.yml's 32-bit lines: every line that names the target is in the shards'
 /// job, which runs the reached targets under `full` less the one table's tests and builds no
 /// release and runs no ignored row (those are features.yml's alone), every one of its steps
-/// after the plan conditioned on the plan's answer alone; the one context, named as GitHub
-/// reports it, is green only when every shard is; and neither job may pass on a failure.
+/// after the plan conditioned on the plan's answer alone; the shards' strategy and events and the
+/// one context's job are a sharded check ([`SHARDED_32`]: the one context, named as GitHub
+/// reports it, green only when every shard is); and neither job may pass on a failure.
 fn ci_32_bit_refusals(ci: &str) -> Vec<String> {
-    let Some(shards) = ci_job(ci, "tests-32-bit-shards") else {
+    let Some(shards) = sharded_check::job(ci, "tests-32-bit-shards") else {
         return vec!["ci.yml has no job `tests-32-bit-shards`".to_owned()];
     };
-    let Some(gate) = ci_job(ci, "tests-32-bit-affected") else {
+    let Some(gate) = sharded_check::job(ci, "tests-32-bit-affected") else {
         return vec!["ci.yml has no job `tests-32-bit-affected`".to_owned()];
     };
-    let mut errors = Vec::new();
-    if !gate.contains("\n    name: tests (32-bit, affected)\n") {
-        errors.push("the job is not named `tests (32-bit, affected)`".to_owned());
-    }
+    let mut errors = sharded_check::sharded_check_refusals(ci, &SHARDED_32);
     for word in ["i686", "TARGET_32"] {
         if ci.matches(word).count() != shards.matches(word).count() {
             errors.push(format!("ci.yml names `{word}` outside the shards' job"));
@@ -322,7 +320,7 @@ fn ci_32_bit_refusals(ci: &str) -> Vec<String> {
     if shards.contains("--release") || shards.contains("--ignored") {
         errors.push("the job builds a release or runs an ignored row".to_owned());
     }
-    if !shards.contains("\n        shard: [1, 2, 3]\n") || !runs(shards, SHARD_RUN) {
+    if !runs(shards, SHARD_RUN) {
         errors.push(
             "the shards do not run the reached targets under `full`, a third each".to_owned(),
         );
@@ -353,14 +351,6 @@ fn ci_32_bit_refusals(ci: &str) -> Vec<String> {
                 "the shards' step `{name}` does not run on the plan's answer"
             ));
         }
-    }
-    if !gate.contains("    needs: [tests-32-bit-shards]\n")
-        || !gate.contains("          SHARDS: ${{ needs.tests-32-bit-shards.result }}\n")
-        || !runs(gate, "if [ \"$SHARDS\" != success ]; then")
-        || !gate.contains("            exit 1\n")
-        || !gate.contains("    if: always() && (")
-    {
-        errors.push("the one context is not red when a shard is not green".to_owned());
     }
     errors
 }
@@ -443,10 +433,10 @@ fn a_32_bit_line_outside_the_affected_job_or_a_release_row_in_it_is_refused_96()
 #[test]
 fn a_32_bit_run_that_cannot_fail_is_refused_96() {
     let ci = ci();
-    let shards = ci_job(&ci, "tests-32-bit-shards")
+    let shards = sharded_check::job(&ci, "tests-32-bit-shards")
         .expect("the shards")
         .to_owned();
-    let gate = ci_job(&ci, "tests-32-bit-affected")
+    let gate = sharded_check::job(&ci, "tests-32-bit-affected")
         .expect("the gate")
         .to_owned();
     let in_shards = |from: &str, to: &str| {
@@ -471,7 +461,10 @@ fn a_32_bit_run_that_cannot_fail_is_refused_96() {
     );
     assert_eq!(
         ci_32_bit_refusals(&soft_gate),
-        ["`tests-32-bit-affected` carries continue-on-error"]
+        [
+            "the job `tests-32-bit-affected` is not the pinned gate of `tests-32-bit-shards`",
+            "`tests-32-bit-affected` carries continue-on-error"
+        ]
     );
     let dead = in_shards(
         "      - name: Run the reached tests on 32 bits\n        if: steps.reach.outputs.run == 'true'\n",
@@ -481,19 +474,12 @@ fn a_32_bit_run_that_cannot_fail_is_refused_96() {
         ci_32_bit_refusals(&dead),
         ["the shards' step `Run the reached tests on 32 bits` does not run on the plan's answer"]
     );
-    let blind = in_gate(
-        "if [ \"$SHARDS\" != success ]; then",
-        "if [ \"$SHARDS\" = failure ]; then",
-    );
-    assert_eq!(
-        ci_32_bit_refusals(&blind),
-        ["the one context is not red when a shard is not green"]
-    );
-    let skipped = in_gate("    if: always() && (", "    if: success() && (");
-    assert_eq!(
-        ci_32_bit_refusals(&skipped),
-        ["the one context is not red when a shard is not green"]
-    );
+    // a shard that never runs or is never read: an exclude, an include, a list a run computes,
+    // a job-level `if:`, a gate that names another job, each planted by the helper the corpus
+    // replay's test plants them by
+    for (what, faulty, refusal) in sharded_check::planted_faults(&ci, &SHARDED_32) {
+        assert_eq!(ci_32_bit_refusals(&faulty), [refusal], "{what}");
+    }
     let untabled = in_shards(READS_TABLE, "done < <(true)");
     assert_eq!(
         ci_32_bit_refusals(&untabled),

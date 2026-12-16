@@ -41,7 +41,7 @@ diff's lines alone, and its run, linked from `guards.json`, is read before the `
     python3 -B .github/scripts/speed_guards.py plan --base <sha> --head <sha> --output <dir>
         [--root <B's tree>] --base-tree <A's tree>
     python3 -B .github/scripts/speed_guards.py reach --base <sha> --head <sha> --output <file>
-        [--root <tree>] [--every]
+        [--root <tree>] [--every] [--shard <k> --shards <n>]
     python3 -B .github/scripts/speed_guards.py pins --ci <ci.yml>
     python3 -B .github/scripts/speed_guards.py vectors-step --ci <ci.yml> --output <file>
     python3 -B .github/scripts/speed_guards.py cell --guard <g> --side <base|head> --sha <sha>
@@ -57,7 +57,10 @@ commits of a `ci.yml` and, as a multi-line output, its node fixture list.
 `reach` is the plan's selection alone, read by `ci.yml`'s corpus replay (`fuzz corpus replay`)
 on a pull request and a group of the merge queue: it writes the targets the diff reaches, each
 with the nightly's sanitizer and features (every target with `--every`, a run on main), and
-prints their count, the toolchain and cargo-fuzz's version.
+prints their count, the toolchain and cargo-fuzz's version. With `--shard k --shards n` it writes
+and counts the targets of shard k alone (`fuzz_shards`: a set of one sanitizer and one feature
+set is replayed by one shard, so the library is built once for it), and prints the count of
+every shard beside it (`fuzz_reached`).
 """
 
 from __future__ import annotations
@@ -312,6 +315,13 @@ def changed_paths(base: str, head: str, root: Path) -> list[str]:
     return sorted(line for line in out.splitlines() if line)
 
 
+def target_set(settings: dict[str, Any], target: str) -> tuple[str, str]:
+    """The sanitizer and the features the nightly builds `target` with (its `include:` entry
+    over the defaults `address` and `shipped`)."""
+    entry = settings["include"].get(target, {})
+    return entry.get("sanitizer", "address"), entry.get("features", "shipped")
+
+
 def reached_targets(paths: list[str], root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The fuzz targets the changed `paths` reach (`select_targets`), each with the sanitizer
     and features the nightly builds it with and at most five of the paths that reach it, and
@@ -320,16 +330,29 @@ def reached_targets(paths: list[str], root: Path) -> tuple[list[dict[str, Any]],
     chosen = select_targets(paths, settings["targets"], root)
     matrix = []
     for target, reasons in chosen.items():
-        entry = settings["include"].get(target, {})
-        matrix.append(
-            {
-                "target": target,
-                "sanitizer": entry.get("sanitizer", "address"),
-                "features": entry.get("features", "shipped"),
-                "reached_by": reasons[:5],
-            }
-        )
+        sanitizer, features = target_set(settings, target)
+        matrix.append({"target": target, "sanitizer": sanitizer, "features": features, "reached_by": reasons[:5]})
     return matrix, settings
+
+
+def fuzz_shards(settings: dict[str, Any], shards: int) -> dict[tuple[str, str], int]:
+    """The shard (1 to `shards`) that replays each set of the nightly's targets, a set being one
+    sanitizer and one feature set: each set's library is built once, so a set is never split.
+    The set with the most targets (ties by name) has shard 1 alone, its library's build and the
+    most targets' builds and replays; the other sets are dealt in turn over shards 2 to
+    `shards`, each to one. Read from every target the nightly fuzzes, never from the ones a
+    change reaches, so a set has the same shard on every change and that shard's cache, saved
+    by a run on main, holds its build."""
+    if shards < 1:
+        raise ValueError(f"{shards} shards: there must be one at least")
+    counts: dict[tuple[str, str], int] = {}
+    for target in settings["targets"]:
+        key = target_set(settings, target)
+        counts[key] = counts.get(key, 0) + 1
+    order = sorted(counts, key=lambda key: (-counts[key], key))
+    if shards == 1:
+        return {key: 1 for key in order}
+    return {key: 1 if i == 0 else 2 + (i - 1) % (shards - 1) for i, key in enumerate(order)}
 
 
 def make_plan(base: str, head: str, paths: list[str], root: Path, base_tree: Path) -> dict[str, Any]:
@@ -653,18 +676,25 @@ def cmd_reach(args: argparse.Namespace) -> int:
     root = Path(args.root)
     paths = args.paths.split(",") if args.paths is not None else changed_paths(args.base, args.head, root)
     paths = [p for p in paths if p]
+    if (args.shard is None) != (args.shards is None) or (
+        args.shards is not None and not 1 <= args.shard <= args.shards
+    ):
+        print(f"speed_guards: --shard {args.shard} --shards {args.shards}: give both, the shard 1 to the count", file=sys.stderr)
+        return 2
     matrix, settings = reached_targets(paths, root)
     if args.every:
         matrix = [
-            {
-                "target": target,
-                "sanitizer": settings["include"].get(target, {}).get("sanitizer", "address"),
-                "features": settings["include"].get(target, {}).get("features", "shipped"),
-                "reached_by": ["--every"],
-            }
+            {"target": target, "sanitizer": s, "features": f, "reached_by": ["--every"]}
             for target in settings["targets"]
+            for s, f in [target_set(settings, target)]
         ]
-    reach = {"base": args.base, "head": args.head, "paths": paths, "fuzz": matrix}
+    reach: dict[str, Any] = {"base": args.base, "head": args.head, "paths": paths}
+    if args.shards is not None:
+        shard_of = fuzz_shards(settings, args.shards)
+        reach["shard"], reach["shards"], reach["reached"] = args.shard, args.shards, len(matrix)
+        print(f"fuzz_reached={len(matrix)}")
+        matrix = [e for e in matrix if shard_of[(e["sanitizer"], e["features"])] == args.shard]
+    reach["fuzz"] = matrix
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(reach, indent=2) + "\n", encoding="utf-8")
@@ -697,6 +727,8 @@ def main(argv: list[str] | None = None) -> int:
     reach.add_argument("--root", default=str(ROOT), help="the tree the fuzz targets and nightly.yml are read from")
     reach.add_argument("--paths", help="the changed paths, comma-separated (the tests' door; git's diff otherwise)")
     reach.add_argument("--every", action="store_true", help="every target the nightly fuzzes, whatever the diff reaches (a run on main)")
+    reach.add_argument("--shard", type=int, help="the shard whose targets are written, 1 to --shards (`fuzz_shards`)")
+    reach.add_argument("--shards", type=int, help="the count of shards the reached targets are dealt over")
     reach.set_defaults(func=cmd_reach)
 
     pins = sub.add_parser("pins")
