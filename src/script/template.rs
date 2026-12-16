@@ -245,7 +245,10 @@ thread_local! {
 /// slice's address and length name those bytes alone; `f` is synchronous, so
 /// nothing is lent across an `.await`. `cache` must be read from exactly
 /// the transaction `raw_tx` parses to.
-#[cfg_attr(not(feature = "transaction"), allow(dead_code))] // its one caller is `Transaction::sign`
+#[cfg_attr(
+    not(feature = "transaction"),
+    allow(dead_code, reason = "its caller is `Transaction::sign`")
+)]
 pub(crate) fn with_lent_sighash<R>(
     raw_tx: &[u8],
     cache: Arc<TxSighashCache>,
@@ -378,7 +381,10 @@ pub trait ScriptTemplate {
 pub(crate) type SignFuture = Pin<Box<dyn Future<Output = Result<UnlockingScript>> + Send>>;
 
 /// How a template signs: at once, or by a future that asks a wallet.
-#[allow(clippy::type_complexity)]
+#[allow(
+    clippy::type_complexity,
+    reason = "the signing closures' boxed types, written out in place"
+)]
 enum SignArm {
     /// The closure answers the unlocking script.
     Now(Box<dyn Fn(&SigningContext) -> Result<UnlockingScript> + Send + Sync>),

@@ -55,7 +55,10 @@ struct Table {
 static TABLE: Table = parse(include_str!("collation_latin1.txt"));
 
 /// The value of the hex digit `b`.
-#[allow(clippy::panic)] // #249: called only from `parse`, in a static's initializer, so a panic is a compile error on the data file
+#[allow(
+    clippy::panic,
+    reason = "#249: called only from `parse`, in a static's initializer, so a panic is a compile error on the data file"
+)]
 const fn hex_digit(b: u8) -> u32 {
     match b {
         b'0'..=b'9' => (b - b'0') as u32,

@@ -148,7 +148,10 @@ impl LookupResolver {
     /// `IndexMap` inside `query` is sent in insertion order, as the
     /// reference's `JSON.stringify` writes a `Record`, where the question's
     /// `serde_json::Value` sorts its keys (#394).
-    #[cfg_attr(not(feature = "identity"), allow(dead_code))] // the identity client's
+    #[cfg_attr(
+        not(feature = "identity"),
+        allow(dead_code, reason = "used by the identity client")
+    )]
     pub(crate) async fn query_ordered<T: Serialize + Sync + ?Sized>(
         &self,
         service: &str,

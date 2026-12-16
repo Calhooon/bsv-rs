@@ -180,7 +180,7 @@ impl<T: Clone> LruCache<T> {
         }
     }
 
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "called by the unit tests alone")]
     fn len(&self) -> usize {
         self.entries.len()
     }

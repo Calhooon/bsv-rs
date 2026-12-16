@@ -51,7 +51,7 @@ pub type InterpreterFn<T, C> = Box<
 ///     value
 /// }
 /// ```
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, reason = "a boxed closure")]
 #[non_exhaustive]
 pub struct HistorianConfig<T, C> {
     /// Enable debug logging.
@@ -120,7 +120,7 @@ impl<T, C> HistorianConfig<T, C> {
 
     /// Sets `ctx_key_fn`.
     #[must_use]
-    #[allow(clippy::type_complexity)]
+    #[allow(clippy::type_complexity, reason = "a boxed closure")]
     pub fn with_ctx_key_fn(
         mut self,
         ctx_key_fn: Option<Box<dyn Fn(Option<&C>) -> String + Send + Sync>>,
@@ -157,7 +157,7 @@ impl<T, C> HistorianConfig<T, C> {
 /// let historian = Historian::new(interpreter, Default::default());
 /// let history = historian.build_history(&tip_tx, None).await?;
 /// ```
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, reason = "a boxed closure")]
 pub struct Historian<T, C> {
     interpreter: InterpreterFn<T, C>,
     debug: bool,
@@ -392,11 +392,10 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
 ///
 /// This version uses a synchronous interpreter function and does not
 /// require async/await.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, reason = "a boxed closure")]
 pub struct SyncHistorian<T, C> {
     interpreter: Box<dyn Fn(&Transaction, u32, Option<&C>) -> Option<T> + Send + Sync>,
     debug: bool,
-    #[allow(dead_code)]
     interpreter_version: String,
     link_limits: BeefLinkLimits,
     beef_parse_budget: BeefParseBudget,

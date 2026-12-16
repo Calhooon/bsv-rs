@@ -661,7 +661,7 @@ fn the_sizes_module_builds_with_the_wasm32_library_1293() {
         attributes,
         [
             "#[path = \"../parse_budget_sizes.rs\"]",
-            "#[cfg_attr(not(test), allow(dead_code))]",
+            "#[cfg_attr(not(test), allow(dead_code, reason = \"the tests read it\"))]",
             "#[cfg(any(test, target_arch = \"wasm32\"))]",
         ],
         "the declaration of the size table's module"

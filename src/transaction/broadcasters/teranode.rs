@@ -48,7 +48,10 @@ const BAD_TERANODE_URL: &str =
 /// The `txStatus` words the reference maps to a failure even on an HTTP 2xx
 /// (`ts-stack@57c5f13` `packages/sdk/src/transaction/broadcasters/BroadcasterValidation.ts:7-13`,
 /// the `ARC_ERROR_STATUSES` that `Teranode.ts` imports).
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 const ARC_FAILURE_STATUSES: [&str; 5] = [
     "DOUBLE_SPEND_ATTEMPTED",
     "REJECTED",
@@ -59,7 +62,10 @@ const ARC_FAILURE_STATUSES: [&str; 5] = [
 
 /// The reference's bound on an `extraInfo` text
 /// (`BroadcasterValidation.ts:15`, `MAX_ARC_INFO_BYTES`).
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 const MAX_ARC_INFO_BYTES: usize = 8192;
 
 /// The failure a Teranode 2xx body names, or `None` when it names none, as the
@@ -82,7 +88,10 @@ const MAX_ARC_INFO_BYTES: usize = 8192;
 ///   [`ARC_FAILURE_STATUSES`]);
 /// - any other body (an unknown or accepted word, a missing or unreadable
 ///   member) names no failure: the caller keeps its success.
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 fn teranode_rejection(
     members: &serde_json::Map<String, Value>,
     status_word: &str,

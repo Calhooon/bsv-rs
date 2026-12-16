@@ -278,7 +278,7 @@ impl BeefTx {
     ///
     /// When the entry holds no transaction, no raw bytes and no txid, which
     /// no constructor of `BeefTx` makes.
-    #[allow(clippy::panic)] // #134: every constructor sets a transaction, raw bytes or a txid; a Result here is a breaking change
+    #[allow(clippy::panic, reason = "#134: no constructor makes that entry")]
     pub fn txid(&self) -> Txid {
         if let Some(txid) = self.txid {
             return txid;

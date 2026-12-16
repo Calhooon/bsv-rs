@@ -224,7 +224,10 @@ impl MasterCertificate {
     /// # Returns
     /// Keyring for the verifier: `field_name` -> the base64 text of the
     /// encrypted revelation key (`:405`; #268)
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the reference's parameters, each its own argument"
+    )]
     #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
     #[expect(
         clippy::future_not_send,
@@ -294,7 +297,10 @@ impl MasterCertificate {
     /// bsv-rs#297). `field_value` is `None` for a field the certificate
     /// does not carry, refused under the wrapper as the reference's
     /// `canonicalBase64` refuses an absent value.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the field, its keyring and the parties, each an argument"
+    )]
     #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
     #[expect(
         clippy::future_not_send,
@@ -335,7 +341,10 @@ impl MasterCertificate {
     /// (`:612-616`) and UTF-8. The keyring entry's base64 text is decoded
     /// here, for the wallet's decrypt, and nowhere earlier (#268). Returns
     /// the revelation key, 32 bytes, and the plaintext.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the field's ciphertext and its keys, each an argument"
+    )]
     #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
     #[expect(
         clippy::future_not_send,

@@ -382,7 +382,10 @@ impl BeefIndex {
     /// An unproven transaction whose inputs resolve, or a proven one, folded
     /// in from its fields: read in order ([`TxBody`](super::TxBody)) or released from the
     /// held set ([`HeldTx`](super::deferred::HeldTx)), one fold for both.
-    #[allow(clippy::too_many_arguments)] // The element's frame fields and its resumed spend.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the element's frame fields and its resumed spend"
+    )]
     pub(super) fn fold_tx<T: TxFields>(
         &mut self,
         offset: u64,

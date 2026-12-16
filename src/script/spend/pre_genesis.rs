@@ -70,7 +70,10 @@ impl Spend {
     /// Judges the coin as one created before Genesis: the refusals above, in
     /// the default mode (a word carries its own era), and the opcodes of a
     /// coin from before Chronicle.
-    #[cfg_attr(not(feature = "transaction"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "transaction"),
+        allow(dead_code, reason = "used with `transaction` alone")
+    )]
     pub(crate) fn set_pre_genesis(&mut self) {
         self.pre_genesis = Some(0);
         self.utxo_after_chronicle = false;

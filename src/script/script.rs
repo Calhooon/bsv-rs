@@ -282,7 +282,10 @@ impl Script {
     /// # Panics
     ///
     /// Panics if `bin` is 4 GiB or longer: no push opcode carries it.
-    #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
+    #[allow(
+        clippy::panic,
+        reason = "#134: the documented `# Panics` contract; a Result here is a breaking change"
+    )]
     #[allow(
         clippy::cast_possible_truncation,
         reason = "push length chosen by size"
@@ -374,7 +377,10 @@ impl Script {
     /// chunks, as `to_binary` would, when the script is held as chunks):
     /// `self.to_binary().len()` without the copy, for a caller that needs the
     /// length alone (#1607).
-    #[cfg_attr(not(feature = "transaction"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "transaction"),
+        allow(dead_code, reason = "used with `transaction` alone")
+    )]
     pub(crate) fn serialized_len(&self) -> usize {
         self.cache.bytes().len()
     }

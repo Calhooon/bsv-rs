@@ -193,7 +193,6 @@ pub struct StorageDownloader {
     /// Whether this downloader reaches a host on an internal network (the
     /// `allow_http` escape, or the `local` network preset): with it set the
     /// fetch-time public-address check is skipped (bsv-rs#1244).
-    #[allow(dead_code)]
     allow_http: bool,
     /// The in-memory parse budget applied to a lookup output's BEEF
     /// (bsv-rs#1244), the configuration's; `unbounded` by default.

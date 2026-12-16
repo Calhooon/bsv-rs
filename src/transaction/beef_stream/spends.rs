@@ -23,7 +23,10 @@ struct InputCheck<'a, T> {
 }
 
 impl BeefIndex {
-    #[allow(clippy::too_many_arguments)] // The existing fold's resumption and mining context.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the existing fold's resumption and mining context"
+    )]
     pub(super) fn check_spends_of<T: TxFields>(
         &mut self,
         offset: u64,

@@ -243,7 +243,11 @@ pub fn validate_optional_string_length(
 /// [`Error::WalletError`] for a text that, trimmed and lower-cased, has an odd
 /// length or a character that is not a hex digit, or is shorter than
 /// `min_chars` or longer than `max_chars` characters when either is given.
-#[allow(unknown_lints, clippy::manual_is_multiple_of)]
+#[allow(
+    unknown_lints,
+    clippy::manual_is_multiple_of,
+    reason = "the `%` form as written; `unknown_lints` for a Clippy older than the lint"
+)]
 pub fn validate_hex_string(
     s: &str,
     name: &str,
@@ -308,7 +312,11 @@ pub fn validate_optional_hex_string(
 }
 
 /// Checks if a string is a valid hex string.
-#[allow(unknown_lints, clippy::manual_is_multiple_of)]
+#[allow(
+    unknown_lints,
+    clippy::manual_is_multiple_of,
+    reason = "the `%` form as written; `unknown_lints` for a Clippy older than the lint"
+)]
 #[must_use]
 pub fn is_hex_string(s: &str) -> bool {
     let s = s.trim();

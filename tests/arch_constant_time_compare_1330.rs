@@ -523,7 +523,7 @@ fn a_secret_compared_by_value_is_refused_1330() {
             "src/primitives/p256.rs",
             "self.to_bytes().ct_eq(&other.to_bytes()).into()",
             "self.to_bytes() == other.to_bytes()",
-            "src/primitives/p256.rs:255: `eq` compares a secret value with `==`",
+            "src/primitives/p256.rs:258: `eq` compares a secret value with `==`",
         ),
         (
             "src/primitives/symmetric.rs",

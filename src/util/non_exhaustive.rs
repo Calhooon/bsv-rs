@@ -3,7 +3,7 @@
 // macros the crate runs (#819's third fold).
 
 /// The pattern suffix of a variant with named fields.
-#[allow(unused_macros)]
+#[allow(unused_macros, reason = "unused when no enum is built")]
 macro_rules! non_exhaustive_named {
     ($($fields:tt)*) => {
         " { .. }"
@@ -11,7 +11,7 @@ macro_rules! non_exhaustive_named {
 }
 
 /// The pattern suffix of a tuple variant.
-#[allow(unused_macros)]
+#[allow(unused_macros, reason = "unused when no enum is built")]
 macro_rules! non_exhaustive_unnamed {
     ($($fields:tt)*) => {
         "(..)"
@@ -47,7 +47,7 @@ macro_rules! non_exhaustive_unnamed {
 /// );
 /// # }
 /// ```
-#[allow(unused_macros)]
+#[allow(unused_macros, reason = "unused when no enum is built")]
 macro_rules! non_exhaustive_fail_block {
     (
         path = $path:path;
@@ -100,7 +100,7 @@ macro_rules! non_exhaustive_fail_block {
 /// );
 /// # }
 /// ```
-#[allow(unused_macros)]
+#[allow(unused_macros, reason = "unused when no enum is built")]
 macro_rules! non_exhaustive_twin_block {
     (
         path = $path:path;
@@ -195,7 +195,7 @@ macro_rules! non_exhaustive_twin_block {
 /// What it cannot hold: a variant under `cfg` (its arm would be written
 /// whether or not the variant exists; `tests/arch_non_exhaustive_pins_819.rs`
 /// refuses one inside an invocation).
-#[allow(unused_macros)]
+#[allow(unused_macros, reason = "unused when no enum is built")]
 macro_rules! non_exhaustive_enum {
     (
         path = $path:path;
@@ -352,7 +352,7 @@ macro_rules! non_exhaustive_enum {
 /// }
 /// # fn main() {}
 /// ```
-#[allow(unused_macros)]
+#[allow(unused_macros, reason = "unused when no enum is built")]
 macro_rules! assert_no_drop {
     ($name:ty, $path:path) => {
         const _: fn() = || {
@@ -360,9 +360,9 @@ macro_rules! assert_no_drop {
                 fn some_item() {}
             }
             impl<T: ?::core::marker::Sized> AmbiguousIfDrop<()> for T {}
-            #[allow(dead_code)]
+            #[allow(dead_code, reason = "the marker type is named in a bound alone")]
             struct ImplementsDrop;
-            #[allow(drop_bounds)]
+            #[allow(drop_bounds, reason = "the bound on `Drop` is the check itself")]
             impl<T: ?::core::marker::Sized + ::core::ops::Drop> AmbiguousIfDrop<ImplementsDrop> for T {}
             let _ = <$name as AmbiguousIfDrop<_>>::some_item;
         };
@@ -370,8 +370,7 @@ macro_rules! assert_no_drop {
     };
 }
 
-// Unused under a feature set that compiles none of the enums.
-#[allow(unused_imports)]
+#[allow(unused_imports, reason = "unused when no enum is built")]
 pub(crate) use {
     assert_no_drop, non_exhaustive_enum, non_exhaustive_fail_block, non_exhaustive_named,
     non_exhaustive_twin_block, non_exhaustive_unnamed,

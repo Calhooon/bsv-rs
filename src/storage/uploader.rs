@@ -150,14 +150,12 @@ pub const DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS: u64 = 30_000;
 /// ```
 pub struct StorageUploader {
     base_url: String,
-    #[allow(dead_code)]
     default_retention_minutes: u32,
     idle_timeout_ms: u64,
     timeout_ms: Option<u64>,
     /// Whether this uploader reaches a storage host on an internal network (the
     /// `allow_http` escape): with it set the fetch-time public-address check is
     /// skipped and the send uses the plain client (bsv-rs#1244).
-    #[allow(dead_code)]
     allow_http: bool,
     #[cfg(feature = "http")]
     client: reqwest::Client,

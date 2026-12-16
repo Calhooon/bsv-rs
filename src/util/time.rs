@@ -33,7 +33,7 @@ use std::time::Duration;
 /// epoch (a near-impossible edge case on real deployments, but preserved
 /// so call sites that previously used `unwrap_or_default()` keep the same
 /// behavior).
-#[allow(dead_code)] // Not used by every feature combination.
+#[allow(dead_code, reason = "not used by every feature set")]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -52,7 +52,7 @@ pub(crate) fn duration_since_unix_epoch() -> Duration {
 }
 
 /// Returns the wall-clock duration since the Unix epoch (1970-01-01 UTC).
-#[allow(dead_code)] // Not used by every feature combination.
+#[allow(dead_code, reason = "not used by every feature set")]
 #[cfg(not(all(target_arch = "wasm32", feature = "wasm")))]
 pub(crate) fn duration_since_unix_epoch() -> Duration {
     std::time::SystemTime::now()
@@ -63,7 +63,7 @@ pub(crate) fn duration_since_unix_epoch() -> Duration {
 /// Returns current wall-clock time in milliseconds since the Unix epoch.
 ///
 /// Equivalent to `duration_since_unix_epoch().as_millis() as u64`.
-#[allow(dead_code)] // Not used by every feature combination.
+#[allow(dead_code, reason = "not used by every feature set")]
 #[allow(clippy::cast_possible_truncation, reason = "monotonic millis fit u64")]
 pub(crate) fn current_time_ms() -> u64 {
     duration_since_unix_epoch().as_millis() as u64
@@ -72,7 +72,7 @@ pub(crate) fn current_time_ms() -> u64 {
 /// Returns current wall-clock time in seconds since the Unix epoch.
 ///
 /// Equivalent to `duration_since_unix_epoch().as_secs()`.
-#[allow(dead_code)] // Not used by every feature combination.
+#[allow(dead_code, reason = "not used by every feature set")]
 pub(crate) fn current_time_secs() -> u64 {
     duration_since_unix_epoch().as_secs()
 }
@@ -91,7 +91,7 @@ pub(crate) const PLATFORM_TIMER_MAX_MS: u64 = i32::MAX as u64;
 /// hold (`u64::MAX`, meaning "no bound") is no bound, never one that fires at
 /// the next tick. Compiled on every target so its arithmetic is tested
 /// natively.
-#[allow(dead_code)] // Called by the wasm32 timer alone; tested on every target.
+#[allow(dead_code, reason = "the wasm32 timer's; tested natively")]
 pub(crate) fn platform_timer_ms(timeout_ms: u64) -> Option<u64> {
     (timeout_ms <= PLATFORM_TIMER_MAX_MS).then_some(timeout_ms)
 }

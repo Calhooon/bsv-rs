@@ -50,6 +50,11 @@
 // with a reason, guarded by `tests/arch_narrowing_guard_1197.rs`. The unit
 // tests' own casts (`cfg(test)`) are outside the guard.
 #![cfg_attr(not(test), deny(clippy::cast_possible_truncation))]
+// Every allowance in the library states its reason (`reason = "..."`), so what
+// a lint was lowered for is read beside it (#1332); held by
+// `tests/arch_allow_reason_denied_1332.rs`. The unit tests (`cfg(test)`) are
+// outside the denial.
+#![cfg_attr(not(test), deny(clippy::allow_attributes_without_reason))]
 // Twelve pedantic style lints, each with a rewrite Clippy applies itself and none of which
 // moves a value or a verdict, are denied in the library (#1359): the format arguments
 // inlined, a lossless widening through `From`, a method path for a closure that only calls it,

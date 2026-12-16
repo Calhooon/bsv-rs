@@ -154,7 +154,11 @@ fn asm_raw_rest(chunks: &mut [ScriptChunk], token: &str, i: usize, tokens: &[&st
 #[inline]
 fn asm_hex_push(chunks: &mut Vec<ScriptChunk>, token: &str) -> Result<()> {
     let mut hex = token.to_string();
-    #[allow(unknown_lints, clippy::manual_is_multiple_of)]
+    #[allow(
+        unknown_lints,
+        clippy::manual_is_multiple_of,
+        reason = "the `%` form as written; `unknown_lints` for a Clippy older than the lint"
+    )]
     if hex.len() % 2 != 0 {
         hex = format!("0{hex}");
     }

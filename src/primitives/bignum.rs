@@ -286,7 +286,10 @@ impl BigNumber {
     /// let n = BigNumber::from_hex("1234").unwrap();
     /// assert_eq!(n.to_bytes_be(4), vec![0x00, 0x00, 0x12, 0x34]);
     /// ```
-    #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
+    #[allow(
+        clippy::panic,
+        reason = "#134: the documented `# Panics` contract; a Result here is a breaking change"
+    )]
     #[must_use]
     pub fn to_bytes_be(&self, len: usize) -> Vec<u8> {
         let bytes = engine::magnitude_bytes(&self.inner, true);
@@ -367,7 +370,10 @@ impl BigNumber {
     /// let n = BigNumber::from_hex("1234").unwrap();
     /// assert_eq!(n.to_bytes_le(4), vec![0x34, 0x12, 0x00, 0x00]);
     /// ```
-    #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
+    #[allow(
+        clippy::panic,
+        reason = "#134: the documented `# Panics` contract; a Result here is a breaking change"
+    )]
     #[must_use]
     pub fn to_bytes_le(&self, len: usize) -> Vec<u8> {
         let bytes = engine::magnitude_bytes(&self.inner, false);

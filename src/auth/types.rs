@@ -52,7 +52,10 @@ impl MessageType {
     }
 
     /// Parses a message type from its string representation.
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "a public method by this name; `FromStr`'s `Result` would change its signature"
+    )]
     #[must_use]
     pub fn from_str(s: &str) -> Option<Self> {
         match s {

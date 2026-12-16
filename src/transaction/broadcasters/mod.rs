@@ -22,7 +22,10 @@
 
 // The one rule of the id a success answers; ARC's verdict (built without
 // `http` for its tests) and WhatsOnChain (`http` only) ask it.
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 mod acknowledged;
 mod arc;
 // The one request a broadcaster makes, and the bearer header and response
@@ -30,7 +33,10 @@ mod arc;
 #[cfg(feature = "http")]
 pub(crate) mod request;
 // The status word of an ARC-style success body, ARC's and Teranode's (#1065).
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 mod status_word;
 mod teranode;
 mod whatsonchain;
@@ -53,7 +59,7 @@ pub(crate) mod fault_class;
 #[cfg(feature = "http")]
 pub(crate) mod http_response;
 
-#[allow(deprecated)] // re-exported for the callers who name them; deprecated at the definition
+#[allow(deprecated, reason = "re-exported for their callers")]
 pub use arc::{ArcBroadcaster, ArcConfig};
 pub use teranode::{TeranodeBroadcaster, TeranodeConfig};
 pub use whatsonchain::{WhatsOnChainBroadcaster, WocBroadcastConfig, WocBroadcastNetwork};
@@ -86,7 +92,10 @@ fn http_not_enabled(tx: &crate::transaction::Transaction) -> crate::transaction:
 /// `words` is `None`) is written as made. Where the text is not withheld,
 /// the failure is returned as built. Called where a broadcaster builds a
 /// failure from an answer's words.
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 pub(crate) fn answer_redacted(
     mut failure: crate::transaction::BroadcastFailure,
     shown: crate::util::debug_redact::AnswerText,
@@ -139,7 +148,10 @@ pub(crate) fn answer_redacted(
 /// answer's text is withheld: a transaction id of `competingTxs` that
 /// parses as one (`Txid::from_hex`), or a `txStatus` that is one of the
 /// broadcaster's fixed status words (`known`).
-#[cfg_attr(not(feature = "http"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "http"),
+    allow(dead_code, reason = "used with `http` alone")
+)]
 fn parsed_or_known(member: &str, text: &str, known: &dyn Fn(&str) -> bool) -> bool {
     match member {
         "competingTxs" => crate::transaction::Txid::from_hex(text).is_ok(),

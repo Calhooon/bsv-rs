@@ -94,7 +94,10 @@ impl KeyDeriver {
     /// Never: the scalar 1 is a valid private key (non-zero, below the curve
     /// order). This crate's `PrivateKey` takes a caller's scalar through fallible
     /// readings alone (bytes, hex, WIF), so the one call is kept with this invariant.
-    #[allow(clippy::expect_used)] // #134: the scalar 1 is a valid key; an infallible public signature
+    #[allow(
+        clippy::expect_used,
+        reason = "#134: the scalar 1 is a valid key; an infallible public signature"
+    )]
     #[must_use]
     pub fn anyone_key() -> (PrivateKey, PublicKey) {
         // The "anyone" key is the scalar 1, as the reference's `new PrivateKey(1)`.

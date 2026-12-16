@@ -91,7 +91,10 @@ impl LookupValueResult {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "the output's `tags` keep its shape and are not read here"
+)]
 pub(crate) struct WalletOutput {
     pub outpoint: String,
     pub satoshis: u64,
