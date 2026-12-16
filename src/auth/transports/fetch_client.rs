@@ -116,6 +116,7 @@ async fn exchange(
             status,
             headers,
             body,
+            payment: None,
         },
         retry_after,
     ))

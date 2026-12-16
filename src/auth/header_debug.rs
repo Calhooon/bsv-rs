@@ -71,6 +71,7 @@ impl Debug for Response {
             .field("status", &self.status)
             .field("headers", &Map(&self.headers))
             .field("body", &Bytes(&self.body))
+            .field("payment", &self.payment)
             .finish()
     }
 }

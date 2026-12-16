@@ -385,6 +385,10 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
 
     /// Mutually authenticates, sends a request, and handles bounded payment retries.
     ///
+    /// Every answer that followed a payment this client made, success or not,
+    /// carries it in [`Response::payment`]: its transaction id and the
+    /// `x-bsv-payment` text as presented, to present again (#1496).
+    ///
     /// # Errors
     /// Propagates authentication, transport, body, wallet and payment refusals;
     /// also refuses exhausted retries or a response deadline. On the

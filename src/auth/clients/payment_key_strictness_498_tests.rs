@@ -30,6 +30,7 @@ fn payment_required(identity_key: &str) -> Response {
         status: 402,
         headers,
         body: Vec::new(),
+        payment: None,
     }
 }
 

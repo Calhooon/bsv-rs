@@ -37,3 +37,38 @@ fn the_give_up_names_the_callers_ceiling_below_it_1060() {
          02fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af."
     );
 }
+
+/// #1496: an unsigned answer (the unauthenticated fallback's) after a payment
+/// this client made is the caller's, carrying that payment: the txid and the
+/// header's text exactly as presented.
+#[tokio::test]
+async fn an_unsigned_answer_after_a_payment_carries_it_1496() {
+    let txid = Txid::from_wire_bytes([0x5a; 32]);
+    let data = PaymentData {
+        txid: Some(txid),
+        ..prepared()
+    };
+    let presented = data.header().unwrap();
+    let context = PaymentContext::new(data, None);
+    let answer = Answer {
+        response: Response::new(400, [], b"refused".to_vec()),
+        signed: false,
+    };
+    let settled = settle(
+        "https://a.example",
+        &context,
+        &RetryBudget::new(None),
+        Ok(answer),
+        None,
+    )
+    .await
+    .unwrap()
+    .expect("the caller's answer");
+    assert!(!settled.signed);
+    assert_eq!(settled.response.status, 400);
+    assert_eq!(settled.response.body, b"refused");
+    assert_eq!(
+        settled.response.payment,
+        Some(PresentedPayment::new(Some(txid), presented))
+    );
+}
