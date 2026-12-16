@@ -8,7 +8,9 @@
 //! "Which benches reach which modules"). Ten samples a row, set in the group (a group's setting
 //! takes precedence over the command line's): one such division is near a second.
 //! The operands are built from fixed seeds outside every timed closure
-//! (`support/number_operands.rs`); every result is black-boxed.
+//! (`support/number_operands.rs`); every result is black-boxed. Each row builds its own
+//! operands inside its own closure, so a row run alone follows no other row's setup (as
+//! `numbers.rs` says).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: benchmark setup
 #![allow(missing_docs)] // #135: Criterion entry point
 
@@ -42,34 +44,34 @@ fn pairs(c: &mut Criterion) {
     let n = MIB;
 
     let mut group = flat(c, "numbers/mul");
-    let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
         bench.iter(|| black_box(black_box(&a) * black_box(&b)));
     });
-    let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
+        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
         bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
     });
     group.finish();
 
     let mut group = flat(c, "numbers/sqr");
-    let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
         bench.iter(|| black_box(black_box(&a) * black_box(&b)));
     });
-    let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
+        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
         bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
     });
     group.finish();
 
     let mut group = flat(c, "numbers/divrem");
-    let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+        let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
         bench.iter(|| black_box(black_box(&a) / black_box(&b)));
     });
-    let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
+        let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
         bench.iter(|| black_box(black_box(&a).div(black_box(&b))));
     });
     group.finish();

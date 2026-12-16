@@ -9,7 +9,11 @@
 //! sizes the hosted counts judge a number engine on; the third, 1 MiB, is the same three groups'
 //! rows in `numbers_mib.rs`, a target of its own (benches/README.md, "The number rows").
 //! The operands are built from fixed seeds outside every timed closure
-//! (`support/number_operands.rs`); every result is black-boxed.
+//! (`support/number_operands.rs`); every result is black-boxed. Each row builds its own
+//! operands and scripts, and runs the rest of its setup, inside its own closure, so a row run alone
+//! (as the hosted counts run each) follows no other row's setup: an `oracle` row's count is then
+//! the same whichever engine `BigNumber` stands on, where the allocator's state left by the
+//! engine rows' operands had moved it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: benchmark setup
 #![allow(missing_docs)] // #135: Criterion entry point
 
@@ -72,9 +76,9 @@ fn small(c: &mut Criterion) {
     ];
     for (name, op) in ops {
         for n in SMALL {
-            let a = little_endian(SEEDS[0], n);
-            let b = little_endian(SEEDS[1], n);
             group.bench_function(BenchmarkId::new(name, n), |bench| {
+                let a = little_endian(SEEDS[0], n);
+                let b = little_endian(SEEDS[1], n);
                 bench.iter(|| {
                     let x = ScriptNum::from_bytes(black_box(&a), true).unwrap();
                     let y = ScriptNum::from_bytes(black_box(&b), true).unwrap();
@@ -87,27 +91,28 @@ fn small(c: &mut Criterion) {
 }
 
 /// `<a> <b>` then `OP_2DUP <op> OP_DROP` `LOOP_STEPS` times then `OP_2DROP OP_1`, one
-/// `Spend::validate` in the default mode at version 2; the `Spend` is built outside the timing.
+/// `Spend::validate` in the default mode at version 2; the scripts and the `Spend` are built
+/// in the row's own closure, outside the timing.
 fn spend_loop(c: &mut Criterion) {
     let mut group = c.benchmark_group("numbers/spend_loop");
     for (name, op) in [("OP_ADD", OP_ADD), ("OP_MUL", OP_MUL), ("OP_DIV", OP_DIV)] {
         for n in LOOP {
-            let mut unlock = Script::new();
-            unlock
-                .write_bin(&little_endian(SEEDS[0], n))
-                .write_bin(&little_endian(SEEDS[1], n));
-            let mut lock = Script::new();
-            for _ in 0..LOOP_STEPS {
-                lock.write_opcode(OP_2DUP)
-                    .write_opcode(op)
-                    .write_opcode(OP_DROP);
-            }
-            lock.write_opcode(OP_2DROP).write_opcode(OP_1);
-            let lock = LockingScript::from_script(lock);
-            let unlock = UnlockingScript::from_script(unlock);
-            let mut check = spend(&lock, &unlock, None);
-            assert_eq!(check.validate().ok(), Some(true), "{name}/{n} validates");
             group.bench_function(BenchmarkId::new(name, n), |bench| {
+                let mut unlock = Script::new();
+                unlock
+                    .write_bin(&little_endian(SEEDS[0], n))
+                    .write_bin(&little_endian(SEEDS[1], n));
+                let mut lock = Script::new();
+                for _ in 0..LOOP_STEPS {
+                    lock.write_opcode(OP_2DUP)
+                        .write_opcode(op)
+                        .write_opcode(OP_DROP);
+                }
+                lock.write_opcode(OP_2DROP).write_opcode(OP_1);
+                let lock = LockingScript::from_script(lock);
+                let unlock = UnlockingScript::from_script(unlock);
+                let mut check = spend(&lock, &unlock, None);
+                assert_eq!(check.validate().ok(), Some(true), "{name}/{n} validates");
                 bench.iter_batched(
                     || spend(&lock, &unlock, None),
                     |mut spend| black_box(spend.validate().ok()),
@@ -142,12 +147,12 @@ fn spend(lock: &LockingScript, unlock: &UnlockingScript, memory_limit: Option<us
 fn sums(c: &mut Criterion) {
     let mut group = flat(c, "numbers/add");
     for n in SHORT {
-        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
             bench.iter(|| black_box(black_box(&a) + black_box(&b)));
         });
-        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
             bench.iter(|| black_box(black_box(&a).add(black_box(&b))));
         });
     }
@@ -161,12 +166,12 @@ fn sums(c: &mut Criterion) {
 fn pairs(c: &mut Criterion) {
     let mut group = flat(c, "numbers/mul");
     for n in pair_sizes() {
-        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[1], n));
             bench.iter(|| black_box(black_box(&a) * black_box(&b)));
         });
-        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[1], n));
             bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
         });
     }
@@ -174,12 +179,12 @@ fn pairs(c: &mut Criterion) {
 
     let mut group = flat(c, "numbers/sqr");
     for n in SHORT.into_iter().chain(COUNTED) {
-        let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            let (a, b) = (oracle(SEEDS[0], n), oracle(SEEDS[0], n));
             bench.iter(|| black_box(black_box(&a) * black_box(&b)));
         });
-        let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            let (a, b) = (engine(SEEDS[0], n), engine(SEEDS[0], n));
             bench.iter(|| black_box(black_box(&a).mul(black_box(&b))));
         });
     }
@@ -187,12 +192,12 @@ fn pairs(c: &mut Criterion) {
 
     let mut group = flat(c, "numbers/divrem");
     for n in pair_sizes() {
-        let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+            let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
             bench.iter(|| black_box(black_box(&a) / black_box(&b)));
         });
-        let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
         group.bench_function(BenchmarkId::new("engine", n), |bench| {
+            let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
             bench.iter(|| black_box(black_box(&a).div(black_box(&b))));
         });
     }
@@ -200,12 +205,12 @@ fn pairs(c: &mut Criterion) {
 
     let mut group = flat(c, "numbers/mod");
     let n = 16_384;
-    let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("oracle", n), |bench| {
+        let (a, b) = (oracle(SEEDS[0], 2 * n), oracle(SEEDS[1], n));
         bench.iter(|| black_box(black_box(&a) % black_box(&b)));
     });
-    let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
     group.bench_function(BenchmarkId::new("engine", n), |bench| {
+        let (a, b) = (engine(SEEDS[0], 2 * n), engine(SEEDS[1], n));
         bench.iter(|| black_box(black_box(&a).mod_floor(black_box(&b))));
     });
     group.finish();
