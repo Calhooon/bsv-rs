@@ -492,7 +492,7 @@ over both, 1 to 40 (fourteen, six and 1 to 20 at the account's twenty slots unti
 `.github/scripts/nightly_mutants.py`, owned by #675), any other a literal at
 most 6 (`tests/arch_nightly_cap.rs`; until #791 six in every hour, the
 keeper's line of 10:0xZ 2026-11-03, 14 from 06:2xZ before it,
-`docs/lanes/ci-speed-7.md`). In the nightly no
+`docs/lanes/ci-speed-7.md`), but the speed guards' fuzz targets twenty at a time, the figure outside a run's own window, a literal held to it exactly (#1183; six until then, nine waves of a guards run of fifty-one targets where twenty take three). In the nightly no
 two heavy jobs (a heavy matrix or a dispatch of `ci.yml`, a whole run of up
 to 22 jobs) can hold the runners at once: each pair is ordered by a `needs:`
 path; the tail needs the window's shards, fuzz and the score job need both,

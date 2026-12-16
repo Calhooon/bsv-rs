@@ -148,7 +148,8 @@ counted has no verdict.
    compiler builds differently on A and on B (the files it reads for each
    sanitizer and feature set, listed on both; a target left out is named
    with its reason, and a list that cannot be made runs every target), ten
-   minutes each on B (the first red target cancels the others); and the
+   minutes each on B, twenty at a time (the first red target cancels the
+   others); and the
    nightly's probe of the diff from A to B, dispatched and waited for, a red
    probe cancelling the run's jobs still running. Its artifact `guards` holds
    `guards.json`, every guard with its verdict (B's; A's outcome beside it),
