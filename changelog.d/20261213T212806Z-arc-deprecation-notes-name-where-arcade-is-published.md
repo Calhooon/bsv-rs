@@ -1,5 +1,0 @@
-### Changed: the ARC deprecation notes name where ARCade is published
-
-- **What changed.** The `#[deprecated]` note on `ArcBroadcaster`, `ArcConfig`, `ArcBroadcaster::new`, `ArcBroadcaster::with_config`, `DEFAULT_POLICY_URL` and `LivePolicy::new`, the text a caller's compiler prints beside its warning, reads `ARC is deprecated; ARCade is the standard, published as BSV Broadcaster (github.com/bsv-blockchain/broadcaster)` (the two `LivePolicy` items go on to say to pass the policy URL to `LivePolicy::with_url`, as before). It named ARCade alone and the date of the decision; the service's repository, `bsv-blockchain/arcade`, is now `bsv-blockchain/broadcaster`, and a caller following the note found no repository by the name it gave. No item, signature, default or answer changes; the items stay deprecated since 0.9.0.
-- **Pinned by.** `tests/arch_arc_deprecated.rs`, `every_arc_client_item_is_deprecated_since_0_9_0_naming_arcade`, which now asks each of the six notes for the repository name as well as for ARCade; it fails with one note's old text put back.
-- **Migration.** None.
