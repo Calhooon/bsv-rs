@@ -172,11 +172,11 @@ impl std::fmt::Debug for AuthMessage {
             .field("signature", &self.signature)
             .field(
                 "certificates_text",
-                &raw_len(self.certificates_text.as_deref()),
+                &self.certificates_text.as_deref().map(raw_len),
             )
             .field(
                 "requested_certificates_text",
-                &raw_len(self.requested_certificates_text.as_deref()),
+                &self.requested_certificates_text.as_deref().map(raw_len),
             )
             .finish()
     }
@@ -184,8 +184,8 @@ impl std::fmt::Debug for AuthMessage {
 
 /// A carried JSON text for `Debug`: its length as `<N bytes>`, never the
 /// text, which holds a peer's certificates as sent, any member among them.
-fn raw_len(text: Option<&RawValue>) -> Option<crate::util::debug_redact::Bytes<'_>> {
-    text.map(|t| crate::util::debug_redact::Bytes(t.get().as_bytes()))
+fn raw_len(text: &RawValue) -> crate::util::debug_redact::Bytes<'_> {
+    crate::util::debug_redact::Bytes(text.get().as_bytes())
 }
 
 impl AuthMessage {

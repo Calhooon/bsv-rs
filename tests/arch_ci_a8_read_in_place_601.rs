@@ -54,7 +54,7 @@ fn job<'a>(workflow: &'a str, id: &str) -> Option<&'a str> {
 fn runs(step: &str, line: &str) -> bool {
     // a command a step runs through `sets` (#1183) is the command
     step.lines()
-        .any(|l| l.trim().strip_prefix("sets ").unwrap_or(l.trim()) == line)
+        .any(|l| l.trim().strip_prefix("sets ").unwrap_or_else(|| l.trim()) == line)
 }
 
 /// The `ref:` of the checkout of `repository` in `text`.

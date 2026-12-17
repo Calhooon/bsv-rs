@@ -33,9 +33,10 @@ impl Evaluation {
     /// the tip's height + 1, else the caller's spend height, else none (the
     /// latest era).
     pub(super) fn spend_height(&self, tip: Option<ChainTip>) -> Option<u64> {
-        tip.map_or(self.spend_height.map(u64::from), |t| {
-            Some(u64::from(t.height) + 1)
-        })
+        tip.map_or_else(
+            || self.spend_height.map(u64::from),
+            |t| Some(u64::from(t.height) + 1),
+        )
     }
 
     pub(super) fn flags(
