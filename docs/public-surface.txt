@@ -2450,6 +2450,7 @@ script/not_judged.rs		#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaust
 script/not_judged.rs	enum NotJudgedCause		PreGenesisCoin { height: u32, genesis_height: u32}
 script/not_judged.rs	enum NotJudgedCause		PreGenesisSpend { height: u32, genesis_height: u32}
 script/not_judged.rs	enum NotJudgedCause		SourceHeightOverflow { height: u64}
+script/not_judged.rs	enum NotJudgedCause		StreamWorkBudgetExceeded { input: u32, limit: u64, total: u64}
 script/not_judged.rs	enum NotJudgedCause		TipHeightOverflow { tip: u32}
 script/not_judged.rs	enum NotJudgedCause		TransactionWorkBudgetExceeded { input: u32, limit: u64, total: u64}
 script/not_judged.rs	enum NotJudgedCause		WorkBudgetExceeded { input: u32, budget: u64, work_done: u64}
@@ -3215,12 +3216,16 @@ transaction/beef_stream/async_verifier.rs	trait AsyncByteSource		fn next_chunk(&
 transaction/beef_stream/atomic.rs			impl AtomicNode for TxEntry
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn set_memory_limit(&mut self, limit: Option<usize>)
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn set_work_limit(&mut self, limit: Option<u64>)
+transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn stream_work_spent(&self) -> u64
+transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn with_stream_work_budget(mut self, limit: Option<u64>) -> Self
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn with_transaction_work_budget(mut self, limit: Option<u64>) -> Self
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn with_work_budget(mut self, limit: Option<u64>) -> Self
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn work_spent(&self) -> u64
 transaction/beef_stream/budget.rs	impl super::Verdict		pub fn work_spent(&self) -> Option<u64>
 transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn set_memory_limit(&mut self, limit: Option<usize>)
 transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn set_work_limit(&mut self, limit: Option<u64>)
+transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn stream_work_spent(&self) -> u64
+transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn with_stream_work_budget(mut self, limit: Option<u64>) -> Self
 transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn with_transaction_work_budget(mut self, limit: Option<u64>) -> Self
 transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn with_work_budget(mut self, limit: Option<u64>) -> Self
 transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn work_spent(&self) -> u64
@@ -4015,10 +4020,13 @@ transaction/verify.rs	impl Transaction		pub async fn verify_with_work_budgets(&s
 transaction/work_budget.rs		#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive]	pub struct WorkBudget
 transaction/work_budget.rs	impl WorkBudget		pub const fn new() -> Self
 transaction/work_budget.rs	impl WorkBudget		pub const fn with_per_input(mut self, limit: Option<u64>) -> Self
+transaction/work_budget.rs	impl WorkBudget		pub const fn with_per_stream(mut self, limit: Option<u64>) -> Self
 transaction/work_budget.rs	impl WorkBudget		pub const fn with_per_transaction(mut self, limit: Option<u64>) -> Self
 transaction/work_budget.rs	impl WorkBudget		pub fn charge(self, total: &mut u64, input: u32, work: u64) -> Result<(), NotJudgedCause>
+transaction/work_budget.rs	impl WorkBudget		pub fn charge_stream(self, transaction_total: &mut u64, stream_total: &mut u64, input: u32, work: u64) -> Result<(), NotJudgedCause>
 transaction/work_budget.rs	impl super::InputVerified		pub const fn with_work_spent(mut self, work_spent: u64) -> Self
 transaction/work_budget.rs	struct WorkBudget		pub per_input: Option<u64>
+transaction/work_budget.rs	struct WorkBudget		pub per_stream: Option<u64>
 transaction/work_budget.rs	struct WorkBudget		pub per_transaction: Option<u64>
 util/debug_redact.rs			impl Debug for Bytes<'_>
 util/debug_redact.rs			impl Debug for HeaderList<'_>

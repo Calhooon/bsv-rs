@@ -607,3 +607,57 @@ fn a_many_entry_cursors_bytes_are_pinned_so_each_sort_of_its_writer_holds() {
         written.len()
     );
 }
+
+#[test]
+fn the_work_presence_bits_are_one_bit_each_and_share_none_1724() {
+    // The writer joins the two presence values of the charged work's byte by
+    // `|` (`Cursor::to_binary`); `^` writes the same byte only while each value
+    // is one bit and the two are different bits. This holds that fact on the
+    // byte the writer writes, so the equivalence entry of
+    // `.cargo/mutants.d/transaction-beef_stream-cursor.toml` is true while it
+    // stands.
+    let (parent, child) = parent_and_child();
+    let bytes = beef(
+        &[bump(&parent, HEIGHT)],
+        &[(&parent, Some(0)), (&child, None)],
+    );
+    let headers = headers(&[(&parent, HEIGHT)]);
+    let first = cursors(&bytes, &headers, false).first().unwrap().clone();
+    assert!(first.pending.is_none());
+    // The presence byte, found from the end: after it come the current
+    // transaction's hash and total (40 bytes) and the stream's total (8).
+    let presence = |metered: bool, stream: bool| -> u8 {
+        let mut changed = first.clone();
+        changed.index.script_work.txid = metered.then_some([7; 32]);
+        changed.index.script_work.total = 5;
+        changed.index.script_work.stream = u64::from(stream) * 9;
+        let written = changed.to_binary();
+        let tail = usize::from(metered) * 40 + usize::from(stream) * 8;
+        written[written.len() - 1 - tail]
+    };
+    let current = presence(true, false);
+    let stream = presence(false, true);
+    assert_eq!(presence(false, false), 0);
+    assert_eq!(
+        current.count_ones(),
+        1,
+        "the current work's value {current:#04x}"
+    );
+    assert_eq!(stream.count_ones(), 1, "the stream's value {stream:#04x}");
+    assert_eq!(
+        current & stream,
+        0,
+        "{current:#04x} and {stream:#04x} share a bit"
+    );
+    assert_eq!(presence(true, true), current | stream);
+    // The byte found is the one the reader reads: each state reads back.
+    for (metered, total) in [(true, 0), (false, 9), (true, 9)] {
+        let mut changed = first.clone();
+        changed.index.script_work.txid = metered.then_some([7; 32]);
+        changed.index.script_work.total = 5;
+        changed.index.script_work.stream = total;
+        let back = reread(&changed).unwrap();
+        assert_eq!(back.index.script_work.txid, changed.index.script_work.txid);
+        assert_eq!(back.index.script_work.stream, total);
+    }
+}

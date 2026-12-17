@@ -1,5 +1,6 @@
 //! The caller's LOCAL budgets for an unproven transaction's scripts:
-//! work per input and per transaction (bsv-rs#519), and memory per input's
+//! work per input and per transaction (bsv-rs#519) and across the whole
+//! stream (bsv-rs#1724), and memory per input's
 //! stacks (`set_memory_limit`, bsv-rs#373), the third parameter of
 //! `Transaction::verify` (bsv-rs#331) on the stream.
 //!
@@ -23,6 +24,8 @@ use super::{AsyncStreamVerifier, Headers, StreamVerifier};
 pub(super) struct WorkSpent {
     pub(super) txid: Option<super::Hash32>,
     pub(super) total: u64,
+    /// The stream's total: every transaction's charges, never reset.
+    pub(super) stream: u64,
 }
 
 impl WorkSpent {
@@ -31,11 +34,23 @@ impl WorkSpent {
             *self = Self {
                 txid: metered.then_some(txid),
                 total: 0,
+                stream: self.stream,
             };
             // An old or unmetered cursor has no saved charges: replay its prefix.
             return 0;
         }
         from
+    }
+
+    /// Charges one input's `work` to the transaction's total and the
+    /// stream's, by `WorkBudget::charge_stream`.
+    pub(super) fn charge(
+        &mut self,
+        budget: crate::transaction::WorkBudget,
+        input: u32,
+        work: u64,
+    ) -> Result<(), crate::script::NotJudgedCause> {
+        budget.charge_stream(&mut self.total, &mut self.stream, input, work)
     }
 }
 
@@ -102,13 +117,39 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         self
     }
 
+    /// Configures a local work bound across every unproven transaction of the
+    /// stream (#1724).
+    ///
+    /// Each input's charged work is added, in verification order, to a total
+    /// that does not start again at a transaction. A total above `limit`
+    /// returns `Verdict::NotJudged` with
+    /// `NotJudgedCause::StreamWorkBudgetExceeded { input, limit, total }` at
+    /// the crossing input, before the next input runs. `None` (the default)
+    /// leaves this bound off. The stream total is cursor state and survives a
+    /// pause; the policy is not: reapply it after `resume`.
+    #[must_use]
+    pub fn with_stream_work_budget(mut self, limit: Option<u64>) -> Self {
+        self.evaluation.work.per_stream = limit;
+        self
+    }
+
     /// Work charged in the current or most recently evaluated transaction.
     ///
     /// Includes the crossing input or work charged before an input refusal.
-    /// Zero until an input runs with either work bound configured. The total
+    /// Zero until an input runs with a work bound configured. The total
     /// resets for each unproven transaction, including a deferred one.
     pub fn work_spent(&self) -> u64 {
         self.judge.index.script_work.total
+    }
+
+    /// Work charged across every unproven transaction of the stream so far
+    /// (#1724): the sum of each transaction's [`Self::work_spent`], never
+    /// reset, kept across a pause.
+    ///
+    /// Zero until an input runs with a work bound configured. Includes the
+    /// crossing input or work charged before an input refusal.
+    pub fn stream_work_spent(&self) -> u64 {
+        self.judge.index.script_work.stream
     }
 
     /// Sets the LOCAL memory budget per input, in bytes per stack, as
@@ -154,5 +195,17 @@ impl AsyncStreamVerifier {
     /// As [`StreamVerifier::set_work_limit`].
     pub fn set_work_limit(&mut self, limit: Option<u64>) {
         self.evaluation.work.per_input = limit;
+    }
+
+    /// As [`StreamVerifier::with_stream_work_budget`].
+    #[must_use]
+    pub fn with_stream_work_budget(mut self, limit: Option<u64>) -> Self {
+        self.evaluation.work.per_stream = limit;
+        self
+    }
+
+    /// As [`StreamVerifier::stream_work_spent`].
+    pub fn stream_work_spent(&self) -> u64 {
+        self.judge.index.script_work.stream
     }
 }
