@@ -145,8 +145,10 @@ const ANALYZERS: &[(&str, &[Program])] = &[
 const ROW_ONLY: &[&str] = &["pin grep"];
 
 /// Words a command line may open with before its program.
+/// `sets` is the runner `features.yml`'s `features` job defines in each step,
+/// which runs the command after it and records its verdict (#1183).
 const SHELL_WORDS: &[&str] = &[
-    "run:", "-", "if", "then", "else", "elif", "do", "!", "time", "exec", "(", "{",
+    "run:", "-", "if", "then", "else", "elif", "do", "!", "time", "exec", "(", "{", "sets",
 ];
 
 /// The table's heading in `docs/RATCHETS.md`.

@@ -768,12 +768,17 @@ The `features` job (`features.yml`, on dispatch, before every tag and on the wee
 lockfile into `$RUNNER_TEMP/tools`, then runs:
 
 ```sh
-cargo hack check --each-feature --no-dev-deps
+cargo hack check --each-feature --no-dev-deps --keep-going
 ```
 
 It checks all 24 declared features (every key of `Cargo.toml`'s `[features]`
 table but `default`), plus cargo-hack's empty and all-feature cases, without
-dev-dependency feature unification. The eight `wasm32` slices
+dev-dependency feature unification. Each command of the job's two build steps runs through
+`.github/scripts/feature_sets.py run`, which records each feature set's verdict and goes on
+after a red one, and each step ends with `feature_sets.py verdict`, which names every red set in
+the step's summary with its first error line and fails the step (#1183; held by
+`tests/arch_feature_gated_targets.rs` and `.github/scripts/test_feature_sets.py`); `ci.yml`'s
+Clippy step runs each of its commands through the same runner and ends with the same verdict. The eight `wasm32` slices
 (`wasm32 (combined)`, a step of `ci.yml`'s `checks` on every event, which also builds
 `full,wasm` since #96 and the combined slice with the unstable `a8-read-in-place` since #601's
 build step 5, and since #1354 holds the combined slice's probe to its ceiling; the other seven

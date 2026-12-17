@@ -35,6 +35,11 @@ fn checkout_ref<'a>(text: &'a str, repository: &str) -> &'a str {
         .unwrap_or_else(|| panic!("the checkout of `{repository}` names no ref"))
 }
 
+/// The one text of the flag's two commands, run by both workflows (#1183).
+const SCRIPT: &str = ".github/scripts/number_flag.sh";
+const UNIT_32: &str = "cargo test --target \"$2\" --no-default-features --features \"transaction,a8-numbers,internal-test-doors\" --lib --no-fail-fast -- primitives::number:: primitives::bignum script::spend::num_int::";
+const SUITE: &str = "cargo test --features \"full,http,websocket,a8-numbers,internal-test-doors\" --lib --tests --no-fail-fast \"$@\"";
+
 #[test]
 fn the_32_bit_job_runs_the_number_type_s_unit_tests_with_the_flag_514() {
     let features = read(".github/workflows/features.yml");
@@ -43,8 +48,9 @@ fn the_32_bit_job_runs_the_number_type_s_unit_tests_with_the_flag_514() {
         .nth(1)
         .expect("features.yml has the `tests-32-bit` job");
     let job = job.split("\n  tests-").next().unwrap_or(job);
-    let line = "cargo test --target \"$TARGET_32\" --no-default-features --features \"transaction,a8-numbers,internal-test-doors\" --lib --no-fail-fast -- primitives::number:: primitives::bignum script::spend::num_int::";
+    let line = "run: .github/scripts/number_flag.sh unit-32 \"$TARGET_32\"";
     assert!(job.contains(line), "the 32-bit job lacks `{line}`");
+    assert!(read(SCRIPT).contains(UNIT_32), "{SCRIPT} lacks `{UNIT_32}`");
     assert!(
         job.find("pointers are 32 bits wide") < job.find(line),
         "the width is asserted before the number type's tests run"
@@ -148,8 +154,7 @@ fn features_yml_runs_the_whole_suite_and_the_wasm32_slices_with_the_flag_514() {
         .expect("features.yml has the `tests-a8-numbers` job");
     let job = job.split("\n  tests-").next().unwrap_or(job);
     for line in [
-        "A8_FEATURES: full,http,websocket,a8-numbers,internal-test-doors",
-        "run: cargo test --features \"$A8_FEATURES\" --lib --tests --no-fail-fast",
+        "run: .github/scripts/number_flag.sh suite\n",
         "test -f \"$BSV_CONFORMANCE_DIR/META.json\"",
         "test -f \"$BSV_NODE_DIR/src/test/data/script_tests.json\"",
         "--features \"auth,wallet,transaction,overlay,socketio,wasm,a8-numbers\"",
@@ -158,6 +163,7 @@ fn features_yml_runs_the_whole_suite_and_the_wasm32_slices_with_the_flag_514() {
         assert!(job.contains(line), "the job lacks `{line}`");
     }
     assert!(!job.contains("continue-on-error"));
+    assert!(read(SCRIPT).contains(SUITE), "{SCRIPT} lacks `{SUITE}`");
     // The corpus and the node's fixtures are read at the commits ci.yml reads them at.
     let ci = read(".github/workflows/ci.yml");
     for repository in ["bsv-blockchain/ts-stack", "bitcoin-sv/bitcoin-sv"] {
@@ -203,4 +209,45 @@ fn the_nightly_fuzzes_the_engines_under_the_numbers_feature_alone_514() {
     assert!(
         nightly.contains("          - target: fuzz_number_engine\n            features: numbers\n")
     );
+}
+
+/// A pull request whose change the number flag's builds can see (the plan's
+/// `numbers`: any Rust source under `src/`, a test, bench or example naming
+/// the flag) runs `features.yml`'s two commands of the flag in the 32-bit
+/// shards (the suite's build in the first, the unit tests in the third), by the
+/// one script both workflows run, so the two cannot drift: neither workflow
+/// writes either command itself (#1183).
+#[test]
+fn a_pull_request_reaching_the_engine_runs_the_flag_s_commands_by_the_one_script_1183() {
+    let ci = read(".github/workflows/ci.yml");
+    let job = ci
+        .split("\n  tests-32-bit-shards:\n")
+        .nth(1)
+        .expect("ci.yml has the `tests-32-bit-shards` job");
+    let job = job.split("\n\n  # ").next().unwrap_or(job);
+    let step = job
+        .split("\n      - name: Run the number flag's 32-bit unit tests or build its suite\n")
+        .nth(1)
+        .expect("the shards' step of the number flag");
+    let step = step.split("\n      - ").next().unwrap_or(step);
+    for line in [
+        "NUMBERS: ${{ steps.reach.outputs.numbers }}",
+        "SHARD: ${{ matrix.shard }}",
+        "if [ \"$NUMBERS\" = true ] && [ \"$SHARD\" = 1 ]; then\n            .github/scripts/number_flag.sh suite --no-run\n",
+        "elif [ \"$NUMBERS\" = true ] && [ \"$SHARD\" = 3 ]; then\n            .github/scripts/number_flag.sh unit-32 \"$TARGET_32\"\n",
+    ] {
+        assert!(step.contains(line), "the step lacks `{line}`");
+    }
+    let features = read(".github/workflows/features.yml");
+    for workflow in [&ci, &features] {
+        for command in [
+            "--lib --no-fail-fast -- primitives::number::",
+            "full,http,websocket,a8-numbers",
+        ] {
+            assert!(
+                !workflow.contains(command),
+                "a workflow writes `{command}` itself, beside {SCRIPT}"
+            );
+        }
+    }
 }

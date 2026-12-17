@@ -116,8 +116,19 @@ jobs:
           RUSTFLAGS: ""
         run: cargo install cargo-hack --version 0.6.45 --locked --root "$RUNNER_TEMP/tools"
 
+      # Each step of this job runs every command through `sets` (.github/scripts/feature_sets.py
+      # run), which records each feature set's verdict and goes on after a red one, and
+      # `cargo hack` with `--keep-going`; the step's last line names every red set in its
+      # summary, the first error line of each, and fails the step (#1183). A loop that stopped
+      # at its first red set once hid a second and a third break until each was mended in turn
       - name: Check every feature without dev dependencies
-        run: PATH="$RUNNER_TEMP/tools/bin:$PATH" cargo hack check --each-feature --no-dev-deps
+        run: |
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+          record="$RUNNER_TEMP/feature-sets-no-dev-deps.jsonl"
+          rm -f "$record"
+          sets() { python3 -B .github/scripts/feature_sets.py run --record "$record" -- "$@"; }
+          sets cargo hack check --each-feature --no-dev-deps --keep-going
+          python3 -B .github/scripts/feature_sets.py verdict --record "$record"
 
       # Every test, bench and example builds under each feature alone and under each slice
       # ci.yml's Clippy step names: a target a slice cannot build carries the gate that skips
@@ -129,9 +140,13 @@ jobs:
       # `http` and without `auth` once failed to build while every feature alone passed.
       - name: Build every test, bench and example under each feature and each Clippy slice
         run: |
-          PATH="$RUNNER_TEMP/tools/bin:$PATH" cargo hack check --each-feature --clean-per-run --tests --benches --examples
-          cargo check --all-features --tests --benches --examples
-          cargo clean -p bsv-rs
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+          record="$RUNNER_TEMP/feature-sets-targets.jsonl"
+          rm -f "$record"
+          sets() { python3 -B .github/scripts/feature_sets.py run --record "$record" -- "$@"; }
+          sets cargo hack check --each-feature --clean-per-run --keep-going --tests --benches --examples
+          sets cargo check --all-features --tests --benches --examples
+          sets cargo clean -p bsv-rs
           for slice in primitives block compat totp script transaction wallet full \
                        "auth,wallet,transaction,overlay,socketio,wasm" "wallet,auth,transaction,wasm" \
                        "transaction,wasm" "overlay,wasm" "auth,socketio,wasm" \
@@ -141,10 +156,11 @@ jobs:
                        "messages,http" "overlay,http" "storage,http" "registry,http" "kvstore,http" \
                        "full,a8-read-in-place" "full,a8-numbers"; do
             echo "::group::$slice"
-            cargo check --no-default-features --features "$slice" --tests --benches --examples
-            cargo clean -p bsv-rs
+            sets cargo check --no-default-features --features "$slice" --tests --benches --examples
+            sets cargo clean -p bsv-rs
             echo "::endgroup::"
           done
+          python3 -B .github/scripts/feature_sets.py verdict --record "$record"
 
   # The seven library slices the Workers consume beside the combined one, not full applications.
   # Each cell is the set a consumer line of docs/DEPENDENTS.md links, with default features off
@@ -381,8 +397,7 @@ jobs:
       # `BigNumber`'s unit tests and differential with the type as its engine. The rest of
       # the suite runs with the feature off, below
       - name: Run the number type's unit tests with a8-numbers on 32 bits
-        run: |
-          cargo test --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --lib --no-fail-fast -- primitives::number:: primitives::bignum script::spend::num_int::
+        run: .github/scripts/number_flag.sh unit-32 "$TARGET_32"
 
       # The 32-bit transform's long rows (the design's step L4), which the unit tests above
       # leave ignored: the residue checks at every transform length from 2^17 to the longest,
@@ -522,7 +537,6 @@ jobs:
     env:
       # the warnings of a test build are the lint job's; this job judges the tests' verdicts
       RUSTFLAGS: ""
-      A8_FEATURES: full,http,websocket,a8-numbers,internal-test-doors
       BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
       BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
     steps:
@@ -583,8 +597,9 @@ jobs:
           test -f "$BSV_CONFORMANCE_DIR/META.json"
           test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
 
+      # the command ci.yml's first 32-bit shard builds with `--no-run` (#1183)
       - name: Run the unit and integration tests with the flag
-        run: cargo test --features "$A8_FEATURES" --lib --tests --no-fail-fast
+        run: .github/scripts/number_flag.sh suite
 
       - name: Build the wasm32 slices with the flag
         env:

@@ -66,6 +66,13 @@ MEMORY = ("memory_profiling", "script_read_in_place_peak_601")
 # step 3's differential, gated on the unstable `a8-read-in-place` that feature set carries.
 TRACING = ("wire_tracing_sink", "wire_error_frames", "fixtures_replay",
            "script_read_in_place_differential_601")
+# The number engine's unstable flag (#514): its unit tests on a 32-bit target and the suite's
+# build with it on run in no other step of a pull request, so a change that can reach them runs
+# them in the 32-bit shards (`numbers`, #1183): any Rust source under `src/`, and a test, bench
+# or example that names the flag (or is gone from the head, its text unread), as `everything`
+# does.
+NUMBER_FLAG = "a8-numbers"
+NUMBER_TEXTS = ("tests/", "benches/", "examples/")
 # Names too common to stand for one file when a source names them alone.
 GENERIC_NAMES = {"CLAUDE.md", "README.md", "mod.rs", "main.rs", "lib.rs", "Cargo.toml"}
 LABEL = "full-suite"
@@ -436,11 +443,29 @@ def reach(changed, root=Path("."), base_rows=None, tree=None):
         add(reached, path, "; ".join(why))
         plan["reasons"][path] = {"reaches": sorted(reached & set(tree.binaries)),
                                  "why": "; ".join(why)}
+    plan["numbers"] = any(touches_numbers(root, p) for p in changed)
     if plan["everything"]:
         plan.update(lib=True, doc=True, binaries={b: [f"{plan['everything']}: everything"]
                                                   for b in tree.binaries})
     plan["all_binaries"] = tree.binaries
     return plan
+
+
+def touches_numbers(root, path):
+    """Whether a changed path is one of the sources of the number engine's flag-on builds
+    (`NUMBER_FLAG`): any Rust file under `src/`, or a test, bench or example that names the flag
+    or is gone from the head. A source is not read for whether a build with the flag compiles
+    it: the flag's code and what it calls can stand in any file of the library."""
+    if not path.endswith(".rs"):
+        return False
+    if path.startswith("src/"):
+        return True
+    if not path.startswith(NUMBER_TEXTS):
+        return False
+    try:
+        return NUMBER_FLAG in (Path(root) / path).read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return True
 
 
 def finish(plan, changed, whole_reason=None):
@@ -461,6 +486,7 @@ def finish(plan, changed, whole_reason=None):
         "memory": any(b in reached for b in MEMORY),
         "tracing": any(b in reached for b in TRACING),
         "src_changed": any(p.startswith("src/") and not nightly.is_doc(p) for p in changed),
+        "numbers": plan["everything"] is not None or plan.get("numbers", False),
         "build": plan["everything"] is not None or plan["lib"] or plan["doc"] or bool(reached),
         "reached": {b: plan["binaries"][b] for b in reached},
         "total": len(plan["all_binaries"]),

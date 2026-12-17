@@ -37,6 +37,7 @@ WRITERS = {
         ["run", "--checkout=-x"],
         ["aggregate", "--summary=-x"],
     ],
+    ".github/scripts/feature_sets.py": [["run", "--record=-x"], ["verdict", "--record=r", "--summary=-x"]],
     # the saved answers' folder, which `notices --apply` rewrites; before and after the subcommand
     ".github/scripts/front_pages.py": [["--offline=-x", "notes"], ["notes", "--offline=-x"]],
     # `--config`: the entries beside it are rewritten by `--fix`
@@ -93,6 +94,7 @@ OUTSIDE = {
     ".github/scripts/proof_lint_cells.py": "reads two commits and writes nothing",
     ".github/scripts/published_base.py": "reads the tags and the registry's index and prints a tag, writing nothing",
     ".github/scripts/proof_mutant_listing.py": "reads two commits and writes nothing",
+    ".github/scripts/number_flag.sh": "runs cargo test with the number flag's features and writes nothing of its own",
     ".github/scripts/semver_rule.sh": "prints the rule and writes nothing",
     ".github/scripts/test-runner-memory-ceiling.sh": "writes the file an environment variable names, no argument",
     ".github/scripts/sibling_harness.py": "the node oracle judge's own file, changed only by a pull request of the "
