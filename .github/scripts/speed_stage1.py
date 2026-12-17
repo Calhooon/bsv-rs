@@ -173,6 +173,7 @@ form of it in code is `row_reading`): a row is slower when its instructions rise
 `SLOWER_PERCENT` percent and by more than `SLOWER_INSTRUCTIONS`, or its heap blocks or bytes rise
 at all; faster when it is not slower and its instructions fall by both bounds or its heap blocks
 or bytes fall; level otherwise. Rows whose counts are not exact on the run are read by neither.
+A run that compared no row reads `NO ROW READ (<why>)` (`no_row_reason`), never `LEVEL`.
 It exits 0 for `KEEP`, `LEVEL` and `RECORD ONLY` and 1 for every other verdict, a `stage1.json`
 it cannot read included.
 `compare` prints the same line (and the `NO TARGET COUNTED` line) after its summary.
@@ -305,6 +306,10 @@ SLOWER_INSTRUCTIONS = 50
 # The line `verdict` and `compare` print for a run that counted no bench target, so that its
 # `rows 0` is never read as a clean pass.
 NO_TARGET_COUNTED = "NO TARGET COUNTED: this run counted no bench target, so it judged no row and says nothing of speed"
+
+# The run's verdict when it compared no row on A, B and A' (`run_verdict`): red, never `LEVEL`,
+# with the reason the record can give (`no_row_reason`).
+NO_ROW_READ = "VERDICT: NO ROW READ ({why})"
 
 # The environment variable that sets the bench profile's codegen units for one build.
 CODEGEN_UNITS_ENV = "CARGO_PROFILE_BENCH_CODEGEN_UNITS"
@@ -1790,17 +1795,32 @@ def named(rows: list[str]) -> str:
     return ", ".join(f"`{row}`" for row in rows) or "none"
 
 
+def no_row_reason(result: dict[str, Any]) -> str:
+    """Why a run compared no row, as far as its `stage1.json` can say: no bench target selected,
+    every row it read held by one side alone, or the benches it counted listing no row."""
+    benches = result.get("benches") or []
+    if not benches:
+        return "no bench target was selected, so none was built or counted"
+    if result.get("new") or result.get("removed"):
+        return (f"every row read stood on one side alone: new {len(result.get('new') or [])}, "
+                f"removed {len(result.get('removed') or [])}")
+    return f"the bench targets counted listed no row: {', '.join(benches)}"
+
+
 def run_verdict(result: dict[str, Any]) -> tuple[str, bool]:
     """The run's one verdict line and whether it is green, by the rule of `docs/SPEED-LOOP.md`
     ("The run's verdict"), each row read by `row_reading`. A refusal, or any row the run cannot
     read (a count not exact, a claimed row not read or read on one side alone), is `UNJUDGED`;
-    a run of two feature sets is `RECORD ONLY` and judges nothing; a run that claims rows is
-    `KEEP` when every claimed row reads faster and no row slower, else `DROP`; a run that claims
-    none is `LEVEL` when no row reads slower, else `SLOWER`. Green for `KEEP`, `LEVEL` and
-    `RECORD ONLY` alone."""
+    a run that compared no row is `NO ROW READ`, with its reason (`no_row_reason`); a run of two
+    feature sets is `RECORD ONLY` and judges nothing; a run that claims rows is `KEEP` when every
+    claimed row reads faster and no row slower, else `DROP`; a run that claims none is `LEVEL`
+    when no row reads slower, else `SLOWER`. Green for `KEEP`, `LEVEL` and `RECORD ONLY`
+    alone."""
     refused = result.get("refused") or []
     if refused:
         return f"VERDICT: UNJUDGED (refused: {'; '.join(refused)})", False
+    if not result.get("rows"):
+        return NO_ROW_READ.format(why=no_row_reason(result)), False
     if result.get("verdict") == "record" or result.get("record_only"):
         return "VERDICT: RECORD ONLY", True
     readings = {row: row_reading(entry) for row, entry in result["rows"].items()}

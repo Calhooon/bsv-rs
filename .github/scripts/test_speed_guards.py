@@ -162,6 +162,42 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
             ["fuzz_http_json_responses", "fuzz_wire_decoders", "fuzz_wire_protocol"],
         )
 
+    def test_1183_the_seed_generator_reaches_no_target(self) -> None:
+        # `fuzz/corpus-gen/` is a package of its own workspace that no target's build reads
+        # (`NO_TARGET_UNDER`, the compiler's proof in its comment): a change of it alone, or of
+        # its manifest, reaches no fuzz target, and with a library file beside it, only what the
+        # library file reaches
+        for path in ("fuzz/corpus-gen/src/main.rs", "fuzz/corpus-gen/src/totp.rs", "fuzz/corpus-gen/Cargo.toml"):
+            self.assertTrue((ROOT / path).is_file(), path)
+            self.assertEqual(chosen([path]), {}, path)
+        self.assertEqual(chosen(["fuzz/corpus-gen/src/main.rs", "src/totp/core.rs"]), chosen(["src/totp/core.rs"]))
+        # the fuzz crate's own files beside it still reach every target
+        every = sorted(speed_guards.fuzz_settings(NIGHTLY)["targets"])
+        for path in ("fuzz/Cargo.toml", "fuzz/Cargo.lock", "fuzz/corpus-gen.rs", "fuzz/corpus-generator/x.rs"):
+            self.assertEqual(sorted(chosen([path])), every, path)
+
+    def test_1183_a_seed_the_generator_writes_reaches_its_own_target(self) -> None:
+        # the seeds stand under `fuzz/corpus/<target>/`: each reaches its own target alone
+        for target in ("fuzz_base58", "fuzz_totp_validate"):
+            seeds = sorted((ROOT / "fuzz" / "corpus" / target).iterdir())
+            self.assertTrue(seeds, target)
+            self.assertEqual(sorted(chosen([seeds[0].relative_to(ROOT).as_posix()])), [target])
+
+    def test_1183_a_target_that_includes_a_generator_file_is_still_reached(self) -> None:
+        # the folder reaches no target by itself; a target whose own files read a file there
+        # (`target_includes`) is reached by that file
+        real = speed_guards.reach_rule
+        planted = "fuzz/corpus-gen/src/totp.rs"
+
+        def rule(targets: list[str], root: Path) -> dict[str, Any]:
+            out = real(targets, root)
+            out["reads"]["fuzz_base58"] = [*out["reads"]["fuzz_base58"], planted]
+            return out
+
+        with mock.patch.object(speed_guards, "reach_rule", rule):
+            self.assertEqual(sorted(chosen([planted])), ["fuzz_base58"])
+            self.assertEqual(chosen(["fuzz/corpus-gen/src/main.rs"]), {})
+
     def test_the_nightlys_settings_are_read_for_each_target(self) -> None:
         settings = speed_guards.fuzz_settings(NIGHTLY)
         self.assertEqual(settings["include"]["fuzz_script_spend_default"], {"sanitizer": "none"})
@@ -472,6 +508,11 @@ class TheCorpusReplaysReach(unittest.TestCase):
 
     def test_a_change_reaching_no_target_counts_zero(self) -> None:
         outputs, reach = self.run_reach("docs/RULES.md,tests/arch_ci_lines.rs,.github/workflows/ci.yml")
+        self.assertEqual(outputs["fuzz_count"], "0")
+        self.assertEqual(reach["fuzz"], [])
+
+    def test_1183_a_seed_generator_change_replays_no_corpus(self) -> None:
+        outputs, reach = self.run_reach("fuzz/corpus-gen/src/main.rs,fuzz/corpus-gen/src/arguments.rs")
         self.assertEqual(outputs["fuzz_count"], "0")
         self.assertEqual(reach["fuzz"], [])
 
@@ -927,6 +968,21 @@ class BothRules(unittest.TestCase):
         for path in ("Cargo.toml", "Cargo.lock", "fuzz/Cargo.toml", "fuzz/Cargo.lock"):
             _, plan = run_plan(path, base_tree=str(ROOT))
             self.assertEqual(len(plan["fuzz"]), len(TARGETS), path)
+
+    def test_1183_a_seed_generator_change_runs_no_target(self) -> None:
+        # the compiler's lists alone named every path under `fuzz/` a path of every build; a
+        # file of the seed generator is none (`NO_TARGET_UNDER`), so the guard fuzzes nothing
+        for path in ("fuzz/corpus-gen/src/main.rs", "fuzz/corpus-gen/Cargo.toml"):
+            _, plan = run_plan(path, base_tree=str(ROOT))
+            self.assertEqual(plan["fuzz"], [], path)
+            self.assertEqual(len(plan["fuzz_left_out"]), len(TARGETS), path)
+        _, plan = run_plan("fuzz/corpus-gen/src/main.rs,fuzz/corpus/fuzz_base58/seed", base_tree=str(ROOT))
+        self.assertEqual([e["target"] for e in plan["fuzz"]], ["fuzz_base58"])
+        # and where the reach rule could not be computed, the lists alone decide the same
+        run, left = speed_guards.select_by_lists(["fuzz/corpus-gen/src/main.rs"], SETTINGS, same_lists(), None)
+        self.assertEqual((run, len(left)), ([], len(TARGETS)))
+        run, _ = speed_guards.select_by_lists(["fuzz/Cargo.toml"], SETTINGS, same_lists(), None)
+        self.assertEqual(len(run), len(TARGETS))
 
     def test_a_targets_own_source_runs_it_alone(self) -> None:
         _, plan = run_plan("fuzz/fuzz_targets/fuzz_base58.rs", base_tree=str(ROOT))

@@ -148,8 +148,11 @@ counted has no verdict.
    compiler builds differently on A and on B (the files it reads for each
    sanitizer and feature set, listed on both) and that a changed path can
    reach by the code they run (the reach rule, read on both trees; a target
-   left out is named with its reason and the rule that left it out, and a
-   list that cannot be made runs every target), ten minutes each on B,
+   left out is named with its reason and the rule that left it out, a
+   list that cannot be made runs every target, and a file of the seed
+   generator `fuzz/corpus-gen/`, which no target's build reads, runs none:
+   `NO_TARGET_UNDER` of `speed_guards.py`, with the compiler's proof),
+   ten minutes each on B,
    twenty at a time (the first red target cancels the others); and the
    nightly's probe of the diff from A to B, dispatched and waited for, a red
    probe cancelling the run's jobs still running. Its artifact `guards` holds
@@ -362,14 +365,18 @@ reading" above with the script's own bounds (#1183).
 | `VERDICT: SLOWER (<rows>)` | no row claimed; a row reads `SLOWER` | red |
 | `VERDICT: RECORD ONLY` | the two sides built with different features: a record that judges nothing | green |
 | `VERDICT: UNJUDGED (<why>)` | the comparison refused or not written; a row not exact on the run, claimed or not; a claimed row not read, or read on one side alone | red |
+| `VERDICT: NO ROW READ (<why>)` | no refusal, and no row compared on A, B and A': no bench target selected, every row read on one side alone, or the targets counted listed no row | red |
 
 A run that cannot judge its rows is never green, but a `RECORD ONLY` run,
 which judges none: a row not exact could hide a `SLOWER` reading, so
 `UNJUDGED` comes before every other word, save that a refusal is read first
-(itself `UNJUDGED`) and `RECORD ONLY` next, before any row not exact; the case
-(b) above says how such a row is read again. A run that claims no row is
-the reading of "A change that claims no speed": it is `LEVEL` or `SLOWER`, and
-a `FASTER` row of it claims nothing. A row is named in backticks, as an id
+(itself `UNJUDGED`), `NO ROW READ` next and `RECORD ONLY` after it, before
+any row not exact; the case (b) above says how such a row is read again. A
+run that compared no row measured nothing, so it is `NO ROW READ` and red,
+never `LEVEL`: its `rows 0` would otherwise read as a change that moved
+nothing (#1183). A run that claims no row and compares one is the reading of
+"A change that claims no speed": it is `LEVEL` or `SLOWER`, and a `FASTER`
+row of it claims nothing. A row is named in backticks, as an id
 holds spaces and commas.
 
 What a reader of a run's colour must know: green says the run's own rows meet
