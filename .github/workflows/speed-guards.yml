@@ -13,9 +13,10 @@ run-name: speed-guards ${{ inputs.base }} to ${{ inputs.head }}
 # - node-oracle: the node oracle's harness over its nine corpora at each commit's own pin,
 #   judged against that commit's column (the `sibling` job of ci.yml), on A and on B;
 # - fuzz: the fuzz targets whose library the compiler builds differently on A and on B (the
-#   plan asks it for the files it reads for each sanitizer and feature set, on both trees),
-#   ten minutes each on B, as the nightly's fuzz job builds them; a target left out is named
-#   in the plan's log and the verdict with its reason;
+#   plan asks it for the files it reads for each sanitizer and feature set, on both trees)
+#   and that a changed path can reach by the code they run (the reach rule, read on both
+#   trees), ten minutes each on B, as the nightly's fuzz job builds them; a target left out is
+#   named in the plan's log and the verdict with its reason and the rule that left it out;
 # - mutation-probe: the nightly's probe of the diff from A to B (`probe_base` A, `probe_head`
 #   B), dispatched and waited for: the one job holding `actions: write`. A red probe cancels
 #   the run's jobs still running (the fuzz above all): the guards' verdict is red from then,
@@ -109,8 +110,9 @@ jobs:
       # the fuzz targets, their sanitizer and features, and the toolchain read from B's tree, the
       # pins from each commit's own tree, by the dispatched commit's script; the compiler's list
       # of the library's files for each sanitizer and feature set made on both trees with the
-      # fuzz toolchain, and every target run when a list cannot be made. Each target is printed
-      # with why it runs or is left out.
+      # fuzz toolchain, and every target run when a list cannot be made; a target the lists select
+      # runs when the reach rule, read from both trees, selects it too. Each target is printed
+      # with why it runs or is left out, and by which rule.
       - name: Open the two trees
         id: trees
         env:
@@ -340,7 +342,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # the targets the plan chose by the compiler's lists, ten minutes each on B from the checked-in
+  # the targets the plan chose by the compiler's lists and the reach rule, ten minutes each on B from the checked-in
   # corpus, built as the nightly's fuzz job builds them (its toolchain, cargo-fuzz's version and
   # each target's sanitizer and features, read from B's nightly.yml by the plan); a crash, an
   # out-of-memory, a timeout or a leak input, or a run that does not end cleanly, is red
