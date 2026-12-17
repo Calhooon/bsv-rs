@@ -4,7 +4,8 @@ cells of the lints a pull request declares reach zero in the files it changes.
 
 A cell is the number of distinct diagnostics of one lint in one file. The pedantic and
 complexity lints are counted as the ratchet counts them (`tools/ratchet/run --details DIR`
-writes the sites: `pedantic_warnings.json` and `cognitive_complexity_over_25.json`). The check
+writes the sites: `pedantic_no_allowance.json`, `pedantic_allowed.json` and
+`cognitive_complexity_over_25.json`). The check
 reads two such directories (or two `clippy-distinct.json` lists in the older census form) and
 refuses:
 
@@ -56,7 +57,11 @@ import os
 import re
 import sys
 
-DETAIL_FILES = ("pedantic_warnings.json", "cognitive_complexity_over_25.json")
+DETAIL_FILES = (
+    "pedantic_no_allowance.json",
+    "pedantic_allowed.json",
+    "cognitive_complexity_over_25.json",
+)
 
 # The census form: [code, "\"src/file.rs\":LINE:COL[;...]:\"message\""].
 CENSUS_SITE = re.compile(r'^"((?:[^"\\]|\\.)*)":\d+:\d+')

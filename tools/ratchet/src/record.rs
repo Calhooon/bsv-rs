@@ -97,11 +97,11 @@ mod tests {
         let mut record = Record::default();
         record.module("auth").metrics.duplicate_windows_40 = 2;
         record.module("wallet").metrics.duplicate_windows_40 = 3;
-        record.module("wallet").metrics.unwrap_expect = 1;
+        record.module("wallet").metrics.unwrap_expect_allowed = 1;
         record.tree.duplicate_windows_40_across_modules = 4;
         let totals = record.totals();
         assert_eq!(totals.metrics.duplicate_windows_40, 9);
-        assert_eq!(totals.metrics.unwrap_expect, 1);
+        assert_eq!(totals.metrics.unwrap_expect_allowed, 1);
     }
 
     #[test]

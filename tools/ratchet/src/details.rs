@@ -56,9 +56,11 @@ pub struct Diagnostic {
 pub struct Details {
     pub files_over_800: Vec<LargeFile>,
     pub functions_over_60: Vec<Function>,
-    pub unwrap_expect: Vec<Call>,
+    pub unwrap_expect_no_allowance: Vec<Call>,
+    pub unwrap_expect_allowed: Vec<Call>,
     pub duplicate_windows_40: Vec<Repeat>,
-    pub pedantic_warnings: Vec<Diagnostic>,
+    pub pedantic_no_allowance: Vec<Diagnostic>,
+    pub pedantic_allowed: Vec<Diagnostic>,
     pub cognitive_complexity_over_25: Vec<Diagnostic>,
     pub missing_docs: Vec<Diagnostic>,
 }
@@ -78,9 +80,14 @@ impl Details {
                 metrics.functions_over_60,
             ),
             (
-                "unwrap_expect",
-                self.unwrap_expect.len(),
-                metrics.unwrap_expect,
+                "unwrap_expect_no_allowance",
+                self.unwrap_expect_no_allowance.len(),
+                metrics.unwrap_expect_no_allowance,
+            ),
+            (
+                "unwrap_expect_allowed",
+                self.unwrap_expect_allowed.len(),
+                metrics.unwrap_expect_allowed,
             ),
             (
                 "duplicate_windows_40",
@@ -88,9 +95,14 @@ impl Details {
                 metrics.duplicate_windows_40,
             ),
             (
-                "pedantic_warnings",
-                self.pedantic_warnings.len(),
-                metrics.pedantic_warnings,
+                "pedantic_no_allowance",
+                self.pedantic_no_allowance.len(),
+                metrics.pedantic_no_allowance,
+            ),
+            (
+                "pedantic_allowed",
+                self.pedantic_allowed.len(),
+                metrics.pedantic_allowed,
             ),
             (
                 "cognitive_complexity_over_25",
@@ -131,14 +143,25 @@ impl Details {
             "functions_over_60",
             serde_json::to_value(&self.functions_over_60)?,
         )?;
-        write("unwrap_expect", serde_json::to_value(&self.unwrap_expect)?)?;
+        write(
+            "unwrap_expect_no_allowance",
+            serde_json::to_value(&self.unwrap_expect_no_allowance)?,
+        )?;
+        write(
+            "unwrap_expect_allowed",
+            serde_json::to_value(&self.unwrap_expect_allowed)?,
+        )?;
         write(
             "duplicate_windows_40",
             serde_json::to_value(&self.duplicate_windows_40)?,
         )?;
         write(
-            "pedantic_warnings",
-            serde_json::to_value(&self.pedantic_warnings)?,
+            "pedantic_no_allowance",
+            serde_json::to_value(&self.pedantic_no_allowance)?,
+        )?;
+        write(
+            "pedantic_allowed",
+            serde_json::to_value(&self.pedantic_allowed)?,
         )?;
         write(
             "cognitive_complexity_over_25",
@@ -198,7 +221,18 @@ impl Details {
                     )
                 })
                 .collect(),
+            "unwrap_expect_no_allowance" => self
+                .unwrap_expect_no_allowance
+                .iter()
+                .map(|call| {
+                    format!(
+                        "{}:{}: {} under no allowance that states its reason",
+                        call.path, call.line, call.call
+                    )
+                })
+                .collect(),
             "cognitive_complexity_over_25" => diagnostics(&self.cognitive_complexity_over_25),
+            "pedantic_no_allowance" => diagnostics(&self.pedantic_no_allowance),
             "missing_docs" => diagnostics(&self.missing_docs),
             _ => Vec::new(),
         }
@@ -214,20 +248,22 @@ mod tests {
         let dir = crate::test_support::folder("ratchet-details")?;
         let mut snapshot = Snapshot::new();
         let mut details = Details::default();
-        snapshot.metrics.unwrap_expect = 1;
+        snapshot.metrics.unwrap_expect_allowed = 1;
         let refused = details.write(&dir, &snapshot);
         assert!(refused.is_err(), "a missing site was written");
         assert!(
             std::fs::read_dir(&dir)?.next().is_none(),
             "a file was written"
         );
-        details.unwrap_expect.push(Call {
+        details.unwrap_expect_allowed.push(Call {
             path: "src/lib.rs".into(),
             line: 1,
             call: "unwrap".into(),
         });
         details.write(&dir, &snapshot)?;
-        details.unwrap_expect.push(details.unwrap_expect[0].clone());
+        details
+            .unwrap_expect_allowed
+            .push(details.unwrap_expect_allowed[0].clone());
         assert!(
             details.write(&dir, &snapshot).is_err(),
             "a repeated site was written"
@@ -256,10 +292,15 @@ mod tests {
                 line: 1,
                 lines: 61,
             }],
-            unwrap_expect: vec![Call {
+            unwrap_expect_no_allowance: vec![Call {
                 path: "src/a.rs".into(),
                 line: 2,
                 call: "unwrap".into(),
+            }],
+            unwrap_expect_allowed: vec![Call {
+                path: "src/a.rs".into(),
+                line: 5,
+                call: "expect".into(),
             }],
             duplicate_windows_40: vec![Repeat {
                 path: "src/a.rs".into(),
@@ -267,18 +308,21 @@ mod tests {
                 first_path: "src/b.rs".into(),
                 first_line: 1,
             }],
-            pedantic_warnings: vec![diagnostic("clippy::cast_sign_loss")],
+            pedantic_no_allowance: vec![diagnostic("clippy::cast_sign_loss")],
+            pedantic_allowed: vec![diagnostic("clippy::wildcard_imports")],
             cognitive_complexity_over_25: vec![diagnostic("clippy::cognitive_complexity")],
             missing_docs: vec![diagnostic("missing_docs")],
         };
         let metrics = Metrics {
             files_over_800: 1,
-            unwrap_expect: 1,
+            unwrap_expect_no_allowance: 1,
+            unwrap_expect_allowed: 1,
             functions_over_60: 1,
             cognitive_complexity_over_25: 1,
             missing_docs: 1,
             duplicate_windows_40: 1,
-            pedantic_warnings: 1,
+            pedantic_no_allowance: 1,
+            pedantic_allowed: 1,
         };
         assert!(details.disagreements(&metrics).is_empty());
         (details, metrics)

@@ -36,7 +36,7 @@ BASE = [
 
 def cells(sites):
     with tempfile.TemporaryDirectory() as folder:
-        with open(os.path.join(folder, "pedantic_warnings.json"), "w", encoding="utf-8") as h:
+        with open(os.path.join(folder, "pedantic_allowed.json"), "w", encoding="utf-8") as h:
             json.dump(sites, h)
         return p2.read_cells(folder)
 
@@ -84,7 +84,7 @@ def p2_run(head_run, declared, base_run=RUN_BASE, files=None):
         trees = []
         for name in ("base", "head"):
             os.mkdir(os.path.join(folder, name))
-            with open(os.path.join(folder, name, "pedantic_warnings.json"), "w", encoding="utf-8") as h:
+            with open(os.path.join(folder, name, "pedantic_allowed.json"), "w", encoding="utf-8") as h:
                 json.dump(BASE, h)
             trees.append(os.path.join(folder, name))
         runs = []
@@ -233,7 +233,7 @@ class HonestSlices(unittest.TestCase):
             path = os.path.join(folder, "run.json")
             with open(path, "w", encoding="utf-8") as h:
                 h.write("\n".join(run))
-            with open(os.path.join(folder, "pedantic_warnings.json"), "w", encoding="utf-8") as h:
+            with open(os.path.join(folder, "pedantic_allowed.json"), "w", encoding="utf-8") as h:
                 json.dump(BASE, h)
             self.assertEqual(p2.outside(cells(BASE), cells(head), ["if_not_else", "indexing_slicing"]),
                              [INDEXING])
@@ -269,6 +269,13 @@ class Reading(unittest.TestCase):
                 )
             self.assertEqual(p2.read_cells(path), {("clippy::if_not_else", "src/a.rs"): 2})
 
+    def test_a_site_with_no_allowance_is_a_cell_beside_an_allowed_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("pedantic_no_allowance.json", "pedantic_allowed.json"):
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as h:
+                    json.dump([site("clippy::x", "src/a.rs")], h)
+            self.assertEqual(p2.read_cells(folder), {("clippy::x", "src/a.rs"): 2})
+
     def test_an_unreadable_input_exits_2_and_a_refusal_exits_1(self):
         with tempfile.TemporaryDirectory() as folder:
             base, head = os.path.join(folder, "base"), os.path.join(folder, "head")
@@ -277,7 +284,7 @@ class Reading(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(p2.main([base, head]), 2)
             for where, sites in ((base, BASE), (head, BASE + [site("clippy::x", "src/a.rs")])):
-                with open(os.path.join(where, "pedantic_warnings.json"), "w", encoding="utf-8") as h:
+                with open(os.path.join(where, "pedantic_allowed.json"), "w", encoding="utf-8") as h:
                     json.dump(sites, h)
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(p2.main([base, head]), 1)

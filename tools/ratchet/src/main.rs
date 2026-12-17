@@ -1,5 +1,6 @@
 //! Deterministic, read-only code-health measurements for the library.
 
+mod allowances;
 mod compiler;
 mod details;
 mod floors;
@@ -119,8 +120,9 @@ fn measure(root: &Path, revision: Option<&str>) -> Result<(Record, details::Deta
     let measured = tree::materialize(root, revision)?;
     eprintln!("ratchet: source counters at {}", measured.commit);
     let mut details = details::Details::default();
-    let mut record = source::measure_with_details(&measured.path, &mut details)?;
-    compiler::measure(&measured.path, root, &mut record, &mut details)?;
+    let allowances = allowances::Allowances::read(&measured.path)?;
+    let mut record = source::measure_with_details(&measured.path, &allowances, &mut details)?;
+    compiler::measure(&measured.path, root, &allowances, &mut record, &mut details)?;
     Ok((record, details))
 }
 
@@ -502,8 +504,10 @@ mod tests {
                 "files_over_800.json",
                 "functions_over_60.json",
                 "missing_docs.json",
-                "pedantic_warnings.json",
-                "unwrap_expect.json",
+                "pedantic_allowed.json",
+                "pedantic_no_allowance.json",
+                "unwrap_expect_allowed.json",
+                "unwrap_expect_no_allowance.json",
             ]
         );
         std::fs::remove_dir_all(&dir)?;

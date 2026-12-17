@@ -1,3 +1,4 @@
+use crate::allowances::{Allowances, Cover};
 use crate::details::{Call, Details, Function, Repeat};
 use crate::model::LargeFile;
 use crate::record::{module_of, Record};
@@ -159,7 +160,7 @@ fn test_only(attrs: &[Attribute]) -> bool {
     })
 }
 
-fn item_attrs(item: &Item) -> &[Attribute] {
+pub fn item_attrs(item: &Item) -> &[Attribute] {
     match item {
         Item::Const(x) => &x.attrs,
         Item::Enum(x) => &x.attrs,
@@ -180,7 +181,7 @@ fn item_attrs(item: &Item) -> &[Attribute] {
     }
 }
 
-fn expr_attrs(expr: &Expr) -> &[Attribute] {
+pub fn expr_attrs(expr: &Expr) -> &[Attribute] {
     macro_rules! variants {
         ($($variant:ident),*) => {
             match expr { $(Expr::$variant(x) => &x.attrs,)* _ => &[] }
@@ -479,12 +480,22 @@ impl Duplicates {
 
 #[cfg(test)]
 pub fn measure(root: &Path) -> Result<Record> {
-    measure_with_details(root, &mut Details::default())
+    measure_with_details(
+        root,
+        &crate::allowances::Allowances::read(root)?,
+        &mut Details::default(),
+    )
 }
 
-/// The source counters by module, and in `details` the sites behind them. The counts are made
-/// by the same lines whether or not a caller writes the sites.
-pub fn measure_with_details(root: &Path, details: &mut Details) -> Result<Record> {
+/// The source counters by module, and in `details` the sites behind them; an `unwrap` or
+/// `expect` call is under an allowance when the innermost of `allowances` naming its lint
+/// (`clippy::unwrap_used`, `clippy::expect_used`) states its reason. The counts are made by the
+/// same lines whether or not a caller writes the sites.
+pub fn measure_with_details(
+    root: &Path,
+    allowances: &Allowances,
+    details: &mut Details,
+) -> Result<Record> {
     let mut record = Record::default();
     // Each measured file's path and its tokens' lines, by the index `Duplicates` keeps.
     let mut measured: Vec<(String, Vec<usize>)> = Vec::new();
@@ -523,14 +534,24 @@ pub fn measure_with_details(root: &Path, details: &mut Details) -> Result<Record
                 lines: body,
             });
         }
-        let calls = unwrap_indices(&tokens);
-        entry.metrics.unwrap_expect += calls.len();
-        for index in calls {
-            details.unwrap_expect.push(Call {
+        for index in unwrap_indices(&tokens) {
+            let call = Call {
                 path: path.clone(),
                 line: lines.get(index).copied().unwrap_or_default(),
                 call: tokens.get(index).cloned().unwrap_or_default(),
-            });
+            };
+            let lint = if call.call.ends_with("unwrap") {
+                "clippy::unwrap_used"
+            } else {
+                "clippy::expect_used"
+            };
+            if allowances.cover(&path, call.line, &[lint]) == Cover::Reasoned {
+                entry.metrics.unwrap_expect_allowed += 1;
+                details.unwrap_expect_allowed.push(call);
+            } else {
+                entry.metrics.unwrap_expect_no_allowance += 1;
+                details.unwrap_expect_no_allowance.push(call);
+            }
         }
         let module_index = match module_names.iter().position(|name| *name == module) {
             Some(index) => index,
@@ -594,7 +615,13 @@ mod tests {
             src.join("orphan.rs"),
             "fn unlinked() { x.expect(\"message\"); }",
         )?;
-        assert_eq!(measure(&fixture.path)?.totals().metrics.unwrap_expect, 2);
+        assert_eq!(
+            measure(&fixture.path)?
+                .totals()
+                .metrics
+                .unwrap_expect_no_allowance,
+            2
+        );
         Ok(())
     }
 
@@ -610,7 +637,12 @@ mod tests {
         std::fs::write(wordlists.join("english.rs"), "// data\n".repeat(801))?;
         std::fs::write(wordlists.join("new_code.rs"), "// code\n".repeat(801))?;
         let mut details = Details::default();
-        let snapshot = measure_with_details(&fixture.path, &mut details)?.totals();
+        let snapshot = measure_with_details(
+            &fixture.path,
+            &crate::allowances::Allowances::read(&fixture.path)?,
+            &mut details,
+        )?
+        .totals();
         assert_eq!(snapshot.metrics.files_over_800, 3);
         let paths: Vec<&str> = details
             .files_over_800
@@ -690,14 +722,15 @@ mod tests {
         let repeated: String = (0..45).map(|index| format!("t{index} ")).collect();
         std::fs::write(
             src.join("lib.rs"),
-            format!("mod other;\n{long}fn calls() {{\n    x.unwrap();\n    y.expect(\"m\");\n}}\nmacro_rules! a {{ () => {{ {repeated} }} }}\n"),
+            format!("mod other;\n{long}fn calls() {{\n    x.unwrap();\n    #[allow(clippy::expect_used, reason = \"planted\")] y.expect(\"m\");\n}}\nmacro_rules! a {{ () => {{ {repeated} }} }}\n"),
         )?;
         std::fs::write(
             src.join("other.rs"),
             format!("macro_rules! b {{ () => {{ {repeated} }} }}\n#[cfg(test)] fn hidden() {{ z.unwrap(); }}\n"),
         )?;
         let mut details = Details::default();
-        let record = measure_with_details(&fixture.path, &mut details)?;
+        let allowances = crate::allowances::Allowances::read(&fixture.path)?;
+        let record = measure_with_details(&fixture.path, &allowances, &mut details)?;
         assert_eq!(record, measure(&fixture.path)?);
         let snapshot = record.totals();
         assert_eq!(
@@ -714,13 +747,19 @@ mod tests {
                 lines: 61
             }]
         );
-        assert_eq!(
-            details
-                .unwrap_expect
+        let calls = |calls: &[Call]| {
+            calls
                 .iter()
-                .map(|call| (call.path.as_str(), call.line, call.call.as_str()))
-                .collect::<Vec<_>>(),
-            [("src/lib.rs", 64, "unwrap"), ("src/lib.rs", 65, "expect")]
+                .map(|call| (call.path.clone(), call.line, call.call.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            calls(&details.unwrap_expect_no_allowance),
+            [("src/lib.rs".into(), 64, "unwrap".into())]
+        );
+        assert_eq!(
+            calls(&details.unwrap_expect_allowed),
+            [("src/lib.rs".into(), 65, "expect".into())]
         );
         // The 45-token run in other.rs repeats lib.rs's, so its 40-token windows are excess.
         assert!(snapshot.metrics.duplicate_windows_40 > 0);
@@ -964,8 +1003,11 @@ mod tests {
         let record = measure(&fixture.path)?;
         // `src/a.rs` and `src/b.rs` stand directly in `src/`: the module `crate` holds them, and
         // the directory `src/a/` is the module `a`.
-        assert_eq!(record.modules["crate"].metrics.unwrap_expect, 2);
-        assert_eq!(record.modules["a"].metrics.unwrap_expect, 1);
+        assert_eq!(
+            record.modules["crate"].metrics.unwrap_expect_no_allowance,
+            2
+        );
+        assert_eq!(record.modules["a"].metrics.unwrap_expect_no_allowance, 1);
         assert_eq!(record.modules.keys().collect::<Vec<_>>(), ["a", "crate"]);
         // lib.rs, a.rs and b.rs repeat one run inside `crate`; `a` repeats nothing.
         assert!(record.modules["crate"].metrics.duplicate_windows_40 > 0);
