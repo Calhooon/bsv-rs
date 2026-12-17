@@ -107,7 +107,7 @@ mod waiter_tests_769 {
             .insert(service.to_string(), tx.clone());
         let broadcast = async {
             tokio::task::yield_now().await;
-            let _ = tx.send(Some(Err(leader.clone())));
+            drop(tx.send(Some(Err(leader.clone()))));
         };
         let (waited, ()) = tokio::join!(resolver.get_competent_hosts(service), broadcast);
         let waited = waited.unwrap_err();

@@ -344,7 +344,7 @@ impl Beef {
             };
             if entry.input_txids().is_empty() && entry.tx().is_none() {
                 if let Some(Ok(tx)) = entry.raw_tx().map(Transaction::from_binary) {
-                    let _ = self.swap_parse(position, tx);
+                    drop(self.swap_parse(position, tx));
                 }
             }
         }

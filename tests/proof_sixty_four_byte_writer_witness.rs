@@ -469,7 +469,7 @@ fn honest_bundles_round_trip_and_print_door_hashes() {
     let t = beef3.to_binary().expect("trim to_binary");
     println!("HONEST parent_child trim {}", to_hex(&t));
     assert!(Beef::from_binary(&b).expect("re").verify_valid(false).valid);
-    let _ = s_txid;
+    drop(s_txid);
 
     // (2) shared parent, to_binary / atomic(one child)
     let (mut sh, a_txid) = honest_shared_parent();
@@ -481,7 +481,7 @@ fn honest_bundles_round_trip_and_print_door_hashes() {
         .to_binary_atomic(a2.parse().unwrap())
         .expect("shared atomic");
     println!("HONEST shared_parent to_binary_atomic {}", to_hex(&sha));
-    let _ = a_txid;
+    drop(a_txid);
 
     // (3) merge_transaction of a non-64 proven tx
     let mut parent = tx_from_hex(PARENT_TX);

@@ -104,7 +104,7 @@ fn answer(c: &'static Case) -> Result<Value, Error> {
             .enable_all()
             .build()
             .unwrap();
-        let _ = sender.send(runtime.block_on(ask(c)));
+        drop(sender.send(runtime.block_on(ask(c))));
     });
     receiver
         .recv_timeout(ANSWER_BOUND)

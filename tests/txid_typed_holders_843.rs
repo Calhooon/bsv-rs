@@ -29,8 +29,8 @@ async fn the_removal_doors_answer_txids<W>(local: &LocalKVStore<W>, global: &Glo
 where
     W: WalletInterface + std::fmt::Debug,
 {
-    let _: bsv_rs::Result<Vec<Txid>> = local.remove("key", None).await;
-    let _: bsv_rs::Result<Txid> = global.remove("key", None).await;
+    drop::<bsv_rs::Result<Vec<Txid>>>(local.remove("key", None).await);
+    drop::<bsv_rs::Result<Txid>>(global.remove("key", None).await);
 }
 
 #[allow(dead_code)]

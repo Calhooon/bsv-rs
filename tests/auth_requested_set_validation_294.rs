@@ -87,7 +87,7 @@ struct LoggedTransport {
 impl Transport for LoggedTransport {
     async fn send(&self, message: &AuthMessage) -> Result<()> {
         self.sent.lock().unwrap().push(message.clone());
-        let _ = self.to.send(message.clone());
+        drop(self.to.send(message.clone()));
         Ok(())
     }
 

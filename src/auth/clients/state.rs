@@ -23,7 +23,7 @@ pub(super) struct PeerState<W: WalletInterface, T: Transport> {
 }
 
 pub(super) async fn wait(milliseconds: u64) {
-    let _ = crate::auth::peer::wait_with_timeout(std::future::pending::<()>(), milliseconds).await;
+    drop(crate::auth::peer::wait_with_timeout(std::future::pending::<()>(), milliseconds).await);
 }
 
 impl<W: WalletInterface + 'static, T: Transport + 'static> PeerState<W, T> {
@@ -159,7 +159,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .take();
                 if let Some(send) = taken {
-                    let _ = send.send(certificates);
+                    drop(send.send(certificates));
                 }
                 Box::pin(async { Ok(()) })
             })

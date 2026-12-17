@@ -121,14 +121,15 @@ async fn exchange(
 async fn a_steady_slow_answer_is_read_past_the_idle_gap_1162() {
     hold_to_wall_pace();
     let url = serve_on_runtime(|mut s| async move {
-        let _ = read_request_on_runtime(&mut s, None).await;
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n")
-            .await;
+        drop(read_request_on_runtime(&mut s, None).await);
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n")
+                .await,
+        );
         for _ in 0..15 {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            let _ = s.write_all(b"a").await;
-            let _ = s.flush().await;
+            drop(s.write_all(b"a").await);
+            drop(s.flush().await);
         }
     })
     .await;
@@ -147,7 +148,7 @@ async fn a_steady_slow_answer_is_read_past_the_idle_gap_1162() {
 #[tokio::test]
 async fn a_stalled_answer_ends_at_the_idle_gap_1162() {
     let url = serve(|mut s| {
-        let _ = read_request(&mut s, None);
+        drop(read_request(&mut s, None));
         std::thread::sleep(std::time::Duration::from_secs(30));
     });
     let started = std::time::Instant::now();
@@ -165,9 +166,9 @@ async fn a_stalled_answer_ends_at_the_idle_gap_1162() {
 #[tokio::test]
 async fn an_answer_that_stops_mid_body_ends_at_the_idle_gap_1162() {
     let url = serve(|mut s| {
-        let _ = read_request(&mut s, None);
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc");
-        let _ = s.flush();
+        drop(read_request(&mut s, None));
+        drop(s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc"));
+        drop(s.flush());
         std::thread::sleep(std::time::Duration::from_secs(30));
     });
     let answer = tokio::time::timeout(Duration::from_secs(10), exchange(&url, None, 300))
@@ -191,11 +192,12 @@ async fn a_steady_slow_upload_is_sent_past_the_idle_gap_1162() {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let url = serve_on_runtime(move |mut s| async move {
         let seen = read_request_on_runtime(&mut s, Some((64 * 1024, 20))).await;
-        let _ = tx.send(seen);
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-            .await;
-        let _ = s.flush().await;
+        drop(tx.send(seen));
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .await,
+        );
+        drop(s.flush().await);
     })
     .await;
     let started = tokio::time::Instant::now();
@@ -221,9 +223,9 @@ async fn a_steady_slow_upload_is_sent_past_the_idle_gap_1162() {
 async fn reqwest_read_timeout_would_cut_the_same_upload_1162() {
     const SIZE: usize = 8 * 1024 * 1024;
     let url = serve(move |mut s| {
-        let _ = read_request(&mut s, Some((64 * 1024, 20)));
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-        let _ = s.flush();
+        drop(read_request(&mut s, Some((64 * 1024, 20))));
+        drop(s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"));
+        drop(s.flush());
     });
     let client = reqwest::Client::builder()
         .read_timeout(Duration::from_millis(1_500))
@@ -273,8 +275,8 @@ async fn no_gap_is_no_bound_and_a_zero_gap_ends_at_once_1162() {
 #[tokio::test]
 async fn the_reader_keeps_its_limit_and_the_empty_body_is_plain_1162() {
     let url = serve(|mut s| {
-        let _ = read_request(&mut s, None);
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabcd");
+        drop(read_request(&mut s, None));
+        drop(s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabcd"));
     });
     let activity = Activity::new();
     let response = reqwest::get(&url).await.unwrap();

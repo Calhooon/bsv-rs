@@ -340,7 +340,7 @@ fn spawn_ws_stall_server() -> String {
                 Ok(mut s) => {
                     std::thread::spawn(move || {
                         let mut buf = [0u8; 1024];
-                        let _ = s.read(&mut buf); // read the upgrade, answer nothing
+                        drop(s.read(&mut buf)); // read the upgrade, answer nothing
                         std::thread::sleep(std::time::Duration::from_secs(3_600));
                     });
                 }
@@ -754,7 +754,7 @@ fn spawn_ws_one_message_then_close_server(text: String) -> String {
         if let Ok((stream, _)) = listener.accept().await {
             if let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await {
                 if ws.send(Message::Text(text.into())).await.is_ok() {
-                    let _ = ws.close(None).await;
+                    drop(ws.close(None).await);
                 }
             }
         }

@@ -54,7 +54,7 @@ fn bounded<T: Send + 'static>(name: &str, f: impl FnOnce() -> T + Send + 'static
         .spawn(move || {
             let started = Instant::now();
             let value = catch_unwind(AssertUnwindSafe(f));
-            let _ = send.send(value.map(|v| (v, started.elapsed())));
+            drop(send.send(value.map(|v| (v, started.elapsed()))));
         })
         .expect("spawn the thread");
     match recv.recv_timeout(BOUND) {

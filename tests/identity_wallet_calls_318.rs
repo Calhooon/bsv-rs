@@ -197,9 +197,11 @@ async fn revealed(v: &Vector, w: &Witness) -> Counting {
     let mut wallet = Counting::of_scalar(9);
     wallet.keyring = Some(v.keyring.clone().into_iter().collect());
     let client = IdentityClient::new(wallet.clone(), config(w));
-    let _ = client
-        .publicly_reveal_attributes(v.certificate.clone(), v.fields_to_reveal.clone())
-        .await;
+    drop(
+        client
+            .publicly_reveal_attributes(v.certificate.clone(), v.fields_to_reveal.clone())
+            .await,
+    );
     wallet
 }
 
@@ -359,7 +361,7 @@ async fn no_originator_is_sent_unless_one_is_configured() {
         let wallet = Counting::of_scalar(9);
         let client = IdentityClient::new(wallet.clone(), config(w));
         client.get_identity_key().await.unwrap();
-        let _ = client.get_contacts(true).await;
+        drop(client.get_contacts(true).await);
         assert!(
             wallet.calls().len() >= 2,
             "{}: {:?}",

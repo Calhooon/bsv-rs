@@ -55,8 +55,8 @@ fn answering(answer: Vec<u8>) -> String {
                     Ok(n) => seen.extend_from_slice(&buf[..n]),
                 }
             }
-            let _ = stream.write_all(&answer);
-            let _ = stream.flush();
+            drop(stream.write_all(&answer));
+            drop(stream.flush());
         }
     });
     format!("ws://{addr}")

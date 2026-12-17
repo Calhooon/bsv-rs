@@ -831,7 +831,7 @@ mod transaction_tests {
             // The validation may pass or fail depending on merkle path,
             // but the result struct should be properly returned
             let _ = result.valid; // Ensure we can access the field
-            let _ = result.roots; // Ensure roots map is accessible
+            drop(result.roots); // Ensure roots map is accessible
         }
     }
 

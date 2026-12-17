@@ -95,7 +95,7 @@ async fn a_connection_lost_after_the_request_was_written_may_have_been_received(
         for _ in 0..2 {
             let (mut stream, _) = listener.accept().unwrap();
             let mut one = [0u8; 1];
-            let _ = stream.read(&mut one);
+            drop(stream.read(&mut one));
             drop(stream);
         }
     });

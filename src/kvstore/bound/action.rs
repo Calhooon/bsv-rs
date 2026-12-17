@@ -57,9 +57,11 @@ pub(in crate::kvstore) async fn complete_with_signers<W: WalletInterface>(
     )
     .await;
     if completed.is_err() {
-        let _ = wallet
-            .abort_action(AbortActionArgs { reference }, originator)
-            .await;
+        drop(
+            wallet
+                .abort_action(AbortActionArgs { reference }, originator)
+                .await,
+        );
     }
     completed
 }

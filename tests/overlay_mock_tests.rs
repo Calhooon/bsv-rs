@@ -382,10 +382,10 @@ async fn test_lookup_resolver_find_competent_hosts_cached() {
 
     // Query twice
     let q = LookupQuestion::new("ls_cached_svc", serde_json::json!({}));
-    let _ = resolver.query(&q, None).await;
+    drop(resolver.query(&q, None).await);
     let call_count_after_first = mock.get_call_count();
 
-    let _ = resolver.query(&q, None).await;
+    drop(resolver.query(&q, None).await);
     let call_count_after_second = mock.get_call_count();
 
     // With host_overrides, the resolver skips SLAP discovery entirely.
@@ -666,7 +666,7 @@ async fn test_lookup_resolver_records_reputation() {
     let resolver = LookupResolver::new(config).expect("a resolver");
 
     let q = LookupQuestion::new("ls_rep_test", serde_json::json!({}));
-    let _ = resolver.query(&q, None).await;
+    drop(resolver.query(&q, None).await);
 
     // Check the global reputation tracker recorded the interaction
     let tracker = get_overlay_host_reputation_tracker();
@@ -764,9 +764,9 @@ async fn test_mock_facilitator_call_count_tracking() {
     let q = LookupQuestion::new("ls_test", serde_json::json!({}));
 
     // Call 3 times
-    let _ = mock.lookup("http://host1", &q, None).await;
-    let _ = mock.lookup("http://host2", &q, None).await;
-    let _ = mock.lookup("http://host3", &q, None).await;
+    drop(mock.lookup("http://host1", &q, None).await);
+    drop(mock.lookup("http://host2", &q, None).await);
+    drop(mock.lookup("http://host3", &q, None).await);
 
     assert_eq!(mock.get_call_count(), 3);
 }
@@ -780,8 +780,8 @@ async fn test_mock_broadcast_call_count_tracking() {
     let tagged = TaggedBEEF::new(vec![1, 2, 3], vec!["tm_test".to_string()]);
 
     // Call 2 times
-    let _ = mock.send("http://host1", &tagged).await;
-    let _ = mock.send("http://host2", &tagged).await;
+    drop(mock.send("http://host1", &tagged).await);
+    drop(mock.send("http://host2", &tagged).await);
 
     assert_eq!(mock.get_call_count(), 2);
 }

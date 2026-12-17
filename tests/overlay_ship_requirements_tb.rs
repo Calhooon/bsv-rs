@@ -292,7 +292,7 @@ async fn nothing_is_sent_under_a_requirement_the_reference_refuses_tb_acks() {
         )
         .unwrap();
         if let Ok(b) = built {
-            let _ = b.broadcast_tx(&subject).await;
+            drop(b.broadcast_tx(&subject).await);
         }
         assert_eq!(
             facilitator.sent.lock().unwrap().clone(),

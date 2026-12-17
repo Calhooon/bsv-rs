@@ -288,7 +288,7 @@ fn a_template_that_panics_leaves_nothing_lent_92() {
         input.unlocking_script_template = Some(Box::new(crate::script::ScriptTemplateUnlock::new(
             |context| {
                 assert!(any_lent(), "lent while the template signs");
-                let _ = context.compute_sighash(0x41);
+                drop(context.compute_sighash(0x41));
                 panic!("a template that panics while it signs")
             },
             || 1,

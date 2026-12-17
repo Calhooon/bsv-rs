@@ -121,7 +121,7 @@ async fn the_upload_escape_reaches_the_target() {
     // plain `http` loopback target is reached); the mock server is `http`.
     let target = format!("http://127.0.0.1:{port}/presigned");
     let file = UploadableFile::new(b"hi".to_vec(), "text/plain");
-    let _ = uploader.upload_file(&target, &[], &file).await;
+    drop(uploader.upload_file(&target, &[], &file).await);
     assert!(
         !server
             .received_requests()

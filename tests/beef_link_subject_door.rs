@@ -64,7 +64,10 @@ fn the_subject_door_builds_none_of_the_linked_form_749() {
     let (bytes, subject) = chain_beef(5_000);
 
     // Warm one-time initializers before any profiler.
-    let _ = Transaction::from_beef(&bytes, Some(subject.parse().unwrap()));
+    drop(Transaction::from_beef(
+        &bytes,
+        Some(subject.parse().unwrap()),
+    ));
 
     // Parse once, OUTSIDE the profiler, so the measured peak is the LINK's heap.
     let parsed = Beef::from_binary(&bytes).expect("parses");

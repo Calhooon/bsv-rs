@@ -85,7 +85,9 @@ fn bench(c: &mut Criterion) {
                         .compute_root(Some(black_box(*txid)))
                         .expect("path root")
                         .to_string();
-                    let _ = black_box(tracker.is_valid_root_for_height(&root, 800_000).await);
+                    drop(black_box(
+                        tracker.is_valid_root_for_height(&root, 800_000).await,
+                    ));
                 }
             });
         });

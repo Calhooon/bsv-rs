@@ -96,14 +96,15 @@ async fn answer_once(wait: Duration, answer: &'static [u8]) -> String {
     let addr = wall_paced_clock::serve_on_runtime(move |mut s| async move {
         let head = wall_paced_clock::read_head(&mut s).await;
         if !head.is_some_and(|(h, _, _)| h.starts_with("get /v1/policy ")) {
-            let _ = s
-                .write_all(b"HTTP/1.1 418 I'm a teapot\r\nContent-Length: 0\r\n\r\n")
-                .await;
+            drop(
+                s.write_all(b"HTTP/1.1 418 I'm a teapot\r\nContent-Length: 0\r\n\r\n")
+                    .await,
+            );
             return;
         }
         tokio::time::sleep(wait).await;
-        let _ = s.write_all(answer).await;
-        let _ = s.flush().await;
+        drop(s.write_all(answer).await);
+        drop(s.flush().await);
     })
     .await;
     format!("http://{addr}")
@@ -387,8 +388,8 @@ fn raw_answer(answer: &'static [u8]) -> String {
                     Ok(n) => seen.extend_from_slice(&buf[..n]),
                 }
             }
-            let _ = s.write_all(answer);
-            let _ = s.flush();
+            drop(s.write_all(answer));
+            drop(s.flush());
         }
     });
     format!("http://{addr}/resource")

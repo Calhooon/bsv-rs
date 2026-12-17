@@ -298,7 +298,7 @@ impl WireReader<'_> {
         let level = self.read_u8()?;
         if level == 255 {
             // Read and discard the empty protocol name
-            let _ = self.read_string()?;
+            drop(self.read_string()?);
             return Ok(None);
         }
         self.read_protocol_of_level(level).map(Some)

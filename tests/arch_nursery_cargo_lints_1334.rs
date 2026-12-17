@@ -14,12 +14,19 @@
 //! attribute is read where it opens its line. The toolchain the table names is the stable the
 //! gates' table names (`tools/gates/gates.toml`), so a new stable asks for the lints to be read
 //! again on it.
+//!
+//! The lints rustc leaves off are taken the same way in `[lints.rust]` (#1336): every lint
+//! `RUSTC_ADOPTED` names is denied there once, no group of rustc that holds one
+//! (`RUSTC_GROUPS`) is named at any level, and no source lowers one or such a group, by its bare
+//! name, under the same reading of attributes.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 #[path = "support/lint_attributes.rs"]
 mod lint_attributes;
 
-use lint_attributes::{attributes, lint_table, names, reason_above, rows, rust_files};
+use lint_attributes::{
+    attributes, lint_table, names_path, reason_above, rows, rust_files, rustc_table,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -64,15 +71,24 @@ const ADOPTED: &[&str] = &[
     "useless_let_if_seq",
 ];
 
-/// The allowances of a lint the table denies that a source keeps, each a file and the lint its
-/// allowance names, written as an `expect` with the reason beside it.
+/// The lints rustc leaves off that `Cargo.toml`'s `[lints.rust]` denies by name (#1336), each
+/// added here in the change that leaves it no site in any target.
+const RUSTC_ADOPTED: &[&str] = &["let_underscore_drop"];
+
+/// The groups of rustc that hold an adopted lint, never named by the table or a source: an
+/// allowance of one lowers the lint as its own name does.
+const RUSTC_GROUPS: &[&str] = &["let_underscore"];
+
+/// The allowances of a lint the table denies that a source keeps, each a file and the lint as
+/// its allowance names it (`clippy::<lint>`, or a rustc lint's bare name), written as an `expect`
+/// with the reason beside it.
 const ALLOWED: &[(&str, &str)] = &[
     // `MasterCertificate::create_keyring_for_verifier` takes its caller's map with any hasher;
     // its future is `Send` for a `Sync` hasher alone, and a `Sync` bound would retype a public
     // item. The two private helpers it calls take the same hasher.
-    ("src/auth/certificates/master.rs", "future_not_send"),
-    ("src/auth/certificates/master.rs", "future_not_send"),
-    ("src/auth/certificates/master.rs", "future_not_send"),
+    ("src/auth/certificates/master.rs", "clippy::future_not_send"),
+    ("src/auth/certificates/master.rs", "clippy::future_not_send"),
+    ("src/auth/certificates/master.rs", "clippy::future_not_send"),
 ];
 
 /// The Clippy toolchain the table's lints were read on, named by a comment of the table. It
@@ -129,6 +145,31 @@ fn denied_refusals(table: &str, adopted: &[&str]) -> Vec<String> {
     errors
 }
 
+/// The refusals of `[lints.rust]`: each adopted rustc lint `"deny"` exactly once, and no group
+/// that holds one named at any level.
+fn rustc_refusals(table: &str, adopted: &[&str]) -> Vec<String> {
+    let rows = rows(table);
+    let mut errors = Vec::new();
+    for lint in adopted {
+        let levels: Vec<&str> = rows
+            .iter()
+            .filter(|(_, key, _)| key == lint)
+            .map(|(_, _, level)| level.as_str())
+            .collect();
+        if levels != ["deny"] {
+            errors.push(format!(
+                "{lint} is {levels:?} in [lints.rust], not one \"deny\""
+            ));
+        }
+    }
+    for (_, key, level) in &rows {
+        if RUSTC_GROUPS.contains(&key.as_str()) {
+            errors.push(format!("the group {key} is named, at \"{level}\""));
+        }
+    }
+    errors
+}
+
 /// The refusals of the table's form: no key written twice, no group, the toolchain named once.
 fn form_refusals(table: &str, toolchain: &str) -> Vec<String> {
     let rows = rows(table);
@@ -154,12 +195,24 @@ fn form_refusals(table: &str, toolchain: &str) -> Vec<String> {
     errors
 }
 
-/// The lints the table denies by name that a source may not lower.
-fn held(adopted: &[&str]) -> Vec<String> {
+/// The groups no source names: Clippy's by their path, rustc's by their bare name.
+fn group_paths() -> Vec<String> {
+    GROUPS
+        .iter()
+        .map(|group| format!("clippy::{group}"))
+        .chain(RUSTC_GROUPS.iter().map(|group| (*group).to_string()))
+        .collect()
+}
+
+/// The lints the tables deny by name that a source may not lower, each as an allowance names
+/// it: the cargo lints and the adopted Clippy lints by their path, the adopted rustc lints by
+/// their bare name.
+fn held(adopted: &[&str], rustc_adopted: &[&str]) -> Vec<String> {
     CARGO_DENIED
         .iter()
         .chain(adopted)
-        .map(|lint| (*lint).to_string())
+        .map(|lint| format!("clippy::{lint}"))
+        .chain(rustc_adopted.iter().map(|lint| (*lint).to_string()))
         .collect()
 }
 
@@ -168,7 +221,7 @@ fn held(adopted: &[&str]) -> Vec<String> {
 /// reason written, and the file and the lint a row of `allowed`.
 fn accepted(shown: &str, body: &str, lints: &[String], allowed: &[(&str, &str)]) -> bool {
     lints.len() == 1
-        && !GROUPS.iter().any(|group| names(body, group))
+        && !group_paths().iter().any(|group| names_path(body, group))
         && body.contains("expect(")
         && !body.contains("allow(")
         && body.contains("reason =")
@@ -192,10 +245,10 @@ fn lowerings(text: &str, held: &[String]) -> Vec<(usize, String, Vec<String>)> {
         .filter_map(|(line, body)| {
             let lints: Vec<String> = held
                 .iter()
-                .filter(|lint| names(&body, lint))
+                .filter(|lint| names_path(&body, lint))
                 .cloned()
                 .collect();
-            let group = GROUPS.iter().any(|group| names(&body, group));
+            let group = group_paths().iter().any(|group| names_path(&body, group));
             (group || !lints.is_empty()).then_some((line, body, lints))
         })
         .collect()
@@ -235,6 +288,17 @@ fn the_lint_table_names_its_toolchain_and_no_group_1334() {
 }
 
 #[test]
+fn the_adopted_rustc_lints_are_denied_by_name_1336() {
+    let manifest = fs::read_to_string("Cargo.toml").expect("Cargo.toml");
+    let errors = rustc_refusals(rustc_table(&manifest), RUSTC_ADOPTED);
+    assert!(
+        errors.is_empty(),
+        "[lints.rust] denies every adopted rustc lint by name and names no group of one:\n{}",
+        errors.join("\n")
+    );
+}
+
+#[test]
 fn the_toolchain_the_table_names_is_the_gates_stable_1334() {
     let gates = fs::read_to_string("tools/gates/gates.toml").expect("tools/gates/gates.toml");
     let stable = gates_stable(&gates).expect("tools/gates/gates.toml names CI's stable");
@@ -259,7 +323,7 @@ fn no_source_lowers_a_lint_the_table_denies_by_name_1334() {
             "the walk reads the tree's sources, {floor} among them"
         );
     }
-    let held = held(ADOPTED);
+    let held = held(ADOPTED, RUSTC_ADOPTED);
     let mut errors = Vec::new();
     let mut allowed: Vec<(String, String)> = Vec::new();
     for path in &files {
@@ -380,9 +444,52 @@ fn the_table_reader_refuses_each_planted_fault_1334() {
     assert_eq!(gates_stable("[toolchains]\n"), None);
 }
 
+/// `[lints.rust]` as this change writes it, for the plants below.
+const RUSTC_GOOD: &str = "\nunsafe_code = \"forbid\"\n# a\nlet_underscore_drop = \"deny\"\n\
+missing_docs = \"deny\"\n";
+
+#[test]
+fn the_rustc_table_reader_refuses_each_planted_fault_1336() {
+    let adopted = &["let_underscore_drop"];
+    assert_eq!(
+        rustc_refusals(RUSTC_GOOD, adopted),
+        [] as [std::string::String; 0]
+    );
+    let manifest = format!("[lints.rust]{RUSTC_GOOD}\n[lints.clippy]\nunwrap_used = \"deny\"\n");
+    assert_eq!(
+        rustc_table(&manifest),
+        RUSTC_GOOD,
+        "the table ends at the next"
+    );
+
+    let missing = RUSTC_GOOD.replace("let_underscore_drop = \"deny\"\n", "");
+    assert_eq!(
+        rustc_refusals(&missing, adopted),
+        ["let_underscore_drop is [] in [lints.rust], not one \"deny\""]
+    );
+    let commented = RUSTC_GOOD.replace("let_underscore_drop", "# let_underscore_drop");
+    assert_eq!(rustc_refusals(&commented, adopted).len(), 1);
+    for level in ["warn", "allow", "forbid"] {
+        let other = RUSTC_GOOD.replace("\"deny\"\nmissing", &format!("\"{level}\"\nmissing"));
+        assert_eq!(rustc_refusals(&other, adopted).len(), 1, "{level}");
+    }
+    let lowered = RUSTC_GOOD.replace(
+        "let_underscore_drop = \"deny\"",
+        "let_underscore_drop = { level = \"warn\", priority = 1 }",
+    );
+    assert_eq!(rustc_refusals(&lowered, adopted).len(), 1);
+    let twice = format!("{RUSTC_GOOD}let_underscore_drop = \"deny\"\n");
+    assert_eq!(rustc_refusals(&twice, adopted).len(), 1);
+    let group = format!("{RUSTC_GOOD}let_underscore = {{ level = \"allow\", priority = 1 }}\n");
+    assert_eq!(
+        rustc_refusals(&group, adopted),
+        ["the group let_underscore is named, at \"allow\""]
+    );
+}
+
 #[test]
 fn the_scanner_finds_each_form_of_a_lowering_1334() {
-    let held = held(&["use_self"]);
+    let held = held(&["use_self"], &["let_underscore_drop"]);
     let refused = [
         "#[allow(clippy::use_self)]\nfn f() {}",
         "#![allow(clippy::wildcard_dependencies)]",
@@ -392,6 +499,13 @@ fn the_scanner_finds_each_form_of_a_lowering_1334() {
         "#[allow(clippy::cargo)]\nfn f() {}",
         "#[allow(\n    clippy::use_self,\n    reason = \"a name\"\n)]\nfn f() {}",
         "fn f() {\n    #[allow(clippy::use_self)]\n    let x = 1;\n}",
+        "fn f() {\n    #[allow(let_underscore_drop)]\n    let _ = String::new();\n}",
+        "#![allow(let_underscore_drop)]",
+        "#[expect(let_underscore_drop)]\nfn f() {}",
+        "#[cfg_attr(test, allow(let_underscore_drop))]\nfn f() {}",
+        "#![allow(unused, let_underscore_drop)]",
+        "#![allow(let_underscore)]",
+        "#[allow(\n    unused,\n    let_underscore,\n)]\nfn f() {}",
     ];
     for text in refused {
         assert_eq!(
@@ -406,6 +520,12 @@ fn the_scanner_finds_each_form_of_a_lowering_1334() {
         "#[allow(clippy::missing_const_for_fn)]\nfn f() {}",
         "#[allow(clippy::cargo_other)]\nfn f() {}",
         "#![deny(clippy::use_self)]",
+        "// #[allow(let_underscore_drop)]\nfn f() {}",
+        "#[allow(let_underscore_lock)]\nfn f() {}",
+        "#[allow(clippy::let_underscore_future)]\nfn f() {}",
+        "#[allow(clippy::let_underscore_drop)]\nfn f() {}",
+        "#![deny(let_underscore_drop)]",
+        "#![allow(warnings)]",
     ];
     for text in passed {
         assert!(
@@ -417,8 +537,8 @@ fn the_scanner_finds_each_form_of_a_lowering_1334() {
 
 #[test]
 fn an_allowance_is_accepted_only_with_one_lint_a_reason_and_its_row_1334() {
-    let allowed = [("src/x.rs", "use_self")];
-    let one = ["use_self".to_string()];
+    let allowed = [("src/x.rs", "clippy::use_self")];
+    let one = ["clippy::use_self".to_string()];
     let with_reason = "#[expect(clippy::use_self, reason = \"a reason\")]";
     assert!(accepted("src/x.rs", with_reason, &one, &allowed));
     let no_reason = "#[expect(clippy::use_self)]";
@@ -430,7 +550,10 @@ fn an_allowance_is_accepted_only_with_one_lint_a_reason_and_its_row_1334() {
         !accepted("src/y.rs", with_reason, &one, &allowed),
         "a file the list does not name"
     );
-    let two = ["use_self".to_string(), "cargo_common_metadata".to_string()];
+    let two = [
+        "clippy::use_self".to_string(),
+        "clippy::cargo_common_metadata".to_string(),
+    ];
     let second = "#[expect(clippy::use_self, clippy::cargo_common_metadata, reason = \"r\")]";
     assert!(
         !accepted("src/x.rs", second, &two, &allowed),

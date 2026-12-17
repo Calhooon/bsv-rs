@@ -60,12 +60,12 @@ async fn raw_host(head: String, body: Vec<u8>, close: bool) -> String {
                         return;
                     }
                 }
-                let _ = stream.flush().await;
+                drop(stream.flush().await);
                 if close {
-                    let _ = stream.shutdown().await;
+                    drop(stream.shutdown().await);
                     return;
                 }
-                let _ = stream.read(&mut buffer).await;
+                drop(stream.read(&mut buffer).await);
             });
         }
     });

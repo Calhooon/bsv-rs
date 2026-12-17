@@ -172,9 +172,11 @@ async fn the_registry_client_writes_the_reference_definition_token_543() {
         let client = RegistryClient::new(wallet.clone(), RegistryClientConfig::new());
         let records = client.list_own_registry_entries(kind).await.unwrap();
         assert_eq!(records.len(), 1, "{name}");
-        let _ = client
-            .update_definition(&records[0], token_fields::definition(case))
-            .await;
+        drop(
+            client
+                .update_definition(&records[0], token_fields::definition(case))
+                .await,
+        );
         let created = wallet.created.lock().unwrap().clone().unwrap();
         assert_eq!(
             to_hex(&created.outputs.unwrap()[0].locking_script),

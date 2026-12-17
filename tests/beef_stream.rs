@@ -1646,7 +1646,7 @@ fn within<T: Send + 'static>(
     let (tx, rx) = std::sync::mpsc::channel();
     let start = std::time::Instant::now();
     std::thread::spawn(move || {
-        let _ = tx.send(f());
+        drop(tx.send(f()));
     });
     rx.recv_timeout(bound).ok().map(|t| (t, start.elapsed()))
 }

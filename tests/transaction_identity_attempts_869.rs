@@ -90,7 +90,7 @@ fn sample() -> Transaction {
         .unwrap();
     tx.add_output(TransactionOutput::new(2_000, script(&[0x51])))
         .unwrap();
-    let _ = (tx.id(), tx.to_hex());
+    drop((tx.id(), tx.to_hex()));
     tx
 }
 
@@ -103,12 +103,12 @@ fn a_scripts_self_methods_through_the_reads_move_no_byte_869() {
     let (id, bytes) = (tx.id(), tx.to_binary());
     for input in tx.inputs() {
         if let Some(s) = &input.unlocking_script {
-            let _ = (s.to_binary(), s.to_hex(), s.chunks());
+            drop((s.to_binary(), s.to_hex(), s.chunks()));
         }
     }
     for output in tx.outputs() {
         let s = &output.locking_script;
-        let _ = (s.to_binary(), s.to_hex(), s.chunks(), s.to_asm());
+        drop((s.to_binary(), s.to_hex(), s.chunks(), s.to_asm()));
     }
     assert_eq!(tx.id(), id);
     assert_eq!(tx.to_binary(), bytes);
@@ -126,14 +126,14 @@ fn swap_take_and_replace_on_what_each_door_lends_keep_the_law_869() {
     let taken = std::mem::take(tx.outputs_mut());
     assert_eq!(taken.len(), 2);
     law(&tx, "mem::take on outputs_mut()");
-    let _ = std::mem::replace(tx.outputs_mut(), taken);
+    drop(std::mem::replace(tx.outputs_mut(), taken));
     law(&tx, "mem::replace on outputs_mut()");
     {
         let parts = tx.parts_mut();
         let _ = std::mem::replace(parts.version, 2);
         let _ = std::mem::replace(parts.lock_time, 9);
         std::mem::swap(parts.inputs, &mut other);
-        let _ = std::mem::take(parts.metadata);
+        drop(std::mem::take(parts.metadata));
         *parts.merkle_path = Some(MerklePath::from_coinbase_txid(
             "44".repeat(32).parse().unwrap(),
             1,
@@ -199,7 +199,7 @@ fn a_beef_door_lending_a_transaction_keeps_its_law_869() {
     let id = child.id();
     let seen = beef
         .edit_tx(id.parse().unwrap(), |tx| {
-            let _ = tx.id();
+            drop(tx.id());
             tx.set_lock_time(31);
             law(tx, "inside edit_tx");
             tx.outputs_mut()[0].satoshis = Some(400);

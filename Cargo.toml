@@ -170,6 +170,9 @@ tracing = { version = "0.1", default-features = false, optional = true }
 [lints.rust]
 # no `unsafe` in the crate (#135)
 unsafe_code = "forbid"
+# a value with a destructor is dropped by `drop(..)`, never by `let _ = ..`, which drops it at
+# once but reads as a binding kept (#1336)
+let_underscore_drop = "deny"
 # a `pub` item is one a caller outside its crate can reach: an item only its crate uses is
 # written `pub(crate)` or `pub(super)`, in the library, its unit tests, the tests, the benches
 # and the examples alike, so every `pub` item of the library is a line of

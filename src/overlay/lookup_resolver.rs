@@ -374,7 +374,7 @@ impl LookupResolver {
         // (#769). The leader's own `tx` is still alive here, so a waiter reads
         // the value before the channel closes.
         drop(lead);
-        let _ = tx.send(Some(result.clone()));
+        drop(tx.send(Some(result.clone())));
 
         // Process result
         let hosts = result?;

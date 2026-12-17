@@ -99,7 +99,7 @@ fn holds_below<T>(
     input: usize,
     mut measured: impl FnMut() -> T,
 ) -> heap_count::Counted {
-    let _ = measured(); // warm any one-time initializer
+    drop(measured()); // warm any one-time initializer
     let (counted, _value) = heap_count::least_heap(|| (), |()| measured());
     let multiple = counted.live as f64 / input as f64;
     println!(

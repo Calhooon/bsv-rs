@@ -121,7 +121,7 @@ fn test_encryption_allocations() {
 
         for _ in 0..100 {
             let ciphertext = key.encrypt(&plaintext).unwrap();
-            let _ = key.decrypt(&ciphertext).unwrap();
+            drop(key.decrypt(&ciphertext).unwrap());
         }
 
         let stats = dhat::HeapStats::get();
@@ -146,7 +146,7 @@ fn test_key_derivation_allocations() {
 
         for i in 0..100 {
             let invoice_id = format!("invoice-{i}");
-            let _ = alice.derive_child(&bob_pub, &invoice_id);
+            drop(alice.derive_child(&bob_pub, &invoice_id));
         }
 
         let stats = dhat::HeapStats::get();
@@ -162,7 +162,7 @@ fn test_key_derivation_allocations() {
         let _profiler = heap_profile();
 
         for _ in 0..100 {
-            let _ = alice.derive_shared_secret(&bob_pub);
+            drop(alice.derive_shared_secret(&bob_pub));
         }
 
         let stats = dhat::HeapStats::get();
@@ -184,7 +184,7 @@ fn test_shamir_allocations() {
         let _profiler = heap_profile();
 
         for _ in 0..50 {
-            let _ = split_private_key(&key, 3, 5);
+            drop(split_private_key(&key, 3, 5));
         }
 
         let stats = dhat::HeapStats::get();
@@ -200,7 +200,7 @@ fn test_shamir_allocations() {
         let _profiler = heap_profile();
 
         for _ in 0..50 {
-            let _ = split_private_key(&key, 5, 10);
+            drop(split_private_key(&key, 5, 10));
         }
 
         let stats = dhat::HeapStats::get();
@@ -222,7 +222,7 @@ fn test_shamir_allocations() {
                 3,
                 shares.integrity.clone(),
             );
-            let _ = subset.recover_private_key();
+            drop(subset.recover_private_key());
         }
 
         let stats = dhat::HeapStats::get();
@@ -246,7 +246,7 @@ fn test_signing_allocations() {
         let _profiler = heap_profile();
 
         for _ in 0..100 {
-            let _ = key.sign(&msg_hash);
+            drop(key.sign(&msg_hash));
         }
 
         let stats = dhat::HeapStats::get();

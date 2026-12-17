@@ -147,13 +147,13 @@ async fn a_find_file_answer_cut_short_is_a_read_failure_not_the_size_refusal_117
     tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut buffer = [0u8; 4096];
-        let _ = stream.read(&mut buffer).await;
-        let _ = stream
+        drop(stream.read(&mut buffer).await);
+        drop(stream
             .write_all(
                 b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n0123456789",
             )
-            .await;
-        let _ = stream.shutdown().await;
+            .await);
+        drop(stream.shutdown().await);
     });
     let uploader = StorageUploader::holding(StorageUploaderConfig::new(format!(
         "http://127.0.0.1:{port}"

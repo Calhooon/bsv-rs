@@ -250,7 +250,7 @@ async fn each_legacy_acceptance_is_counted_1503() {
     );
     // The default path never counts.
     let fresh = test_wallet();
-    let _ = verify_nonce(&nonce, &fresh, None, Some("test.app")).await;
+    drop(verify_nonce(&nonce, &fresh, None, Some("test.app")).await);
     assert_eq!(fresh.legacy_hmac_acceptances(), 0);
 }
 

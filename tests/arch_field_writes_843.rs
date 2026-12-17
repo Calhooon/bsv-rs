@@ -140,8 +140,9 @@ const ROWS_ITEMS: &[&str] = &[
 /// every closure asked before any BUMP moves. Moved again by #1363: a site of the module
 /// written in `default_trait_access`'s form, the type's own `default()`.
 /// Moved again by #1335: `replace`, `swap_parse` and `point` read their row
-/// by `get`, and a position that is no entry's changes nothing.
-const ROWS_DIGEST: u64 = 0x5f83_6290_b772_dd7c;
+/// by `get`, and a position that is no entry's changes nothing. Moved again by
+/// #1336: `copy` drops the index a filled cell refuses by `drop(..)`, not `let _`.
+const ROWS_DIGEST: u64 = 0x5508_0b17_e492_4f17;
 
 /// The functions of `rows.rs`' `sealed` module that fill the index, each
 /// with its `OnceLock` method: `index` from the rows as they stand, `copy`

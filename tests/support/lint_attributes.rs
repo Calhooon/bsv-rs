@@ -9,13 +9,23 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The text of `[lints.clippy]`: from its heading to the next table.
-pub(crate) fn lint_table(manifest: &str) -> &str {
+/// The text of a table of the manifest: from its heading to the next table.
+fn table<'a>(manifest: &'a str, heading: &str) -> &'a str {
     let table = manifest
-        .split("[lints.clippy]")
+        .split(heading)
         .nth(1)
-        .expect("Cargo.toml carries [lints.clippy]");
+        .unwrap_or_else(|| panic!("Cargo.toml carries {heading}"));
     table.split("\n[").next().unwrap_or(table)
+}
+
+/// The text of `[lints.clippy]`.
+pub(crate) fn lint_table(manifest: &str) -> &str {
+    table(manifest, "[lints.clippy]")
+}
+
+/// The text of `[lints.rust]`.
+pub(crate) fn rustc_table(manifest: &str) -> &str {
+    table(manifest, "[lints.rust]")
 }
 
 /// Each row of a table text: its line (from 0 in the text), its key and its level.
@@ -143,5 +153,16 @@ pub(crate) fn names(body: &str, lint: &str) -> bool {
             .chars()
             .next()
             .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+    })
+}
+
+/// Whether an attribute's text names a lint's path (`clippy::<lint>`, or a rustc lint's bare
+/// name) as a whole name: no word character on either side, nor a path before it.
+pub(crate) fn names_path(body: &str, path: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    body.match_indices(path).any(|(at, _)| {
+        let before = body[..at].chars().next_back();
+        let after = body[at + path.len()..].chars().next();
+        before.is_none_or(|c| !(word(c) || c == ':')) && after.is_none_or(|c| !word(c))
     })
 }

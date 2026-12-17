@@ -135,8 +135,8 @@ fn a_refused_link_is_refused_before_it_clones_the_stub() {
 
     // Warm one-time initializers (hashers, lazily-built tables) BEFORE the
     // profiler, so neither measured path pays a first-call cost the other skips.
-    let _ = Transaction::from_beef_with_limits(&bytes, None, &admit);
-    let _ = Transaction::from_beef_with_limits(&bytes, None, &refuse);
+    drop(Transaction::from_beef_with_limits(&bytes, None, &admit));
+    drop(Transaction::from_beef_with_limits(&bytes, None, &refuse));
 
     let profiler = dhat::Profiler::builder().testing().build();
 

@@ -810,7 +810,7 @@ fn step(beef: &mut Beef, pool: &Pool, rng: &mut Rng, at: &str, counts: &mut Coun
             });
         }
         "verify_valid" => {
-            let _ = beef.verify_valid(false);
+            drop(beef.verify_valid(false));
         }
         "verify_structure" => {
             counts.outcome(match beef.verify_structure() {
@@ -828,7 +828,7 @@ fn step(beef: &mut Beef, pool: &Pool, rng: &mut Rng, at: &str, counts: &mut Coun
             });
         }
         "to_hex" => {
-            let _ = beef.to_hex();
+            drop(beef.to_hex());
         }
         "to_binary_atomic" => match beef.to_binary_atomic(txid) {
             Ok(bytes) => {

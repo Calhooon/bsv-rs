@@ -615,10 +615,12 @@ async fn an_async_resume_past_the_last_entry_is_not_determined_1296() {
     tracker.add_root(HEIGHT as u32, display(&beef_chain::funding_root()));
     let mut reader = AsyncStreamVerifier::new(None);
     let mut source = Once(Some(bytes.clone()));
-    let _ = reader
-        .run(&mut source, &tracker)
-        .await
-        .expect("the source never fails");
+    drop(
+        reader
+            .run(&mut source, &tracker)
+            .await
+            .expect("the source never fails"),
+    );
     let cursor = reader.cursor();
 
     let mut resumed = AsyncStreamVerifier::resume(cursor);

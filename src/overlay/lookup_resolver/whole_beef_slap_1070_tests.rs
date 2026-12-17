@@ -41,13 +41,15 @@ async fn a_whole_beef_query_asks_its_slap_tracker_with_aggregation_1070() {
         crate::primitives::SeededHashMap::default(),
     );
     let whole = LookupQueryOptions::default().with_whole_beef(true);
-    let _ = resolver
-        .query_with_options(
-            &LookupQuestion::new("ls_whole_beef_slap_1070", serde_json::json!({})),
-            None,
-            &whole,
-        )
-        .await;
+    drop(
+        resolver
+            .query_with_options(
+                &LookupQuestion::new("ls_whole_beef_slap_1070", serde_json::json!({})),
+                None,
+                &whole,
+            )
+            .await,
+    );
     let asked: Vec<Option<String>> = tracker
         .received_requests()
         .await

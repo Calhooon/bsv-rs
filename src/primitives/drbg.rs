@@ -205,8 +205,8 @@ mod tests {
         let mut drbg1 = HmacDrbg::new(b"entropy", b"nonce", &[]);
         let mut drbg2 = HmacDrbg::new(b"entropy", b"nonce", &[]);
 
-        let _ = drbg1.generate(32);
-        let _ = drbg2.generate(32);
+        drop(drbg1.generate(32));
+        drop(drbg2.generate(32));
 
         drbg1.reseed(b"new entropy", &[]);
 

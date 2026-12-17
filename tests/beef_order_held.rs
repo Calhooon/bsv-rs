@@ -838,7 +838,7 @@ fn a_cut_or_changed_bsc6_cursor_is_refused_or_read_never_a_panic() {
             let Some(rest) = reversed.get(cursor.offset() as usize..) else {
                 continue;
             };
-            let _ = StreamVerifier::resume(cursor, rest, &headers).run();
+            drop(StreamVerifier::resume(cursor, rest, &headers).run());
         }
     }
     assert!(read > 0, "some change reads as a cursor");

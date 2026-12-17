@@ -428,7 +428,7 @@ async fn receive_loop(
 async fn dispatch(callbacks: &RwLock<Vec<Box<TransportCallback>>>, auth_message: &AuthMessage) {
     let cbs = callbacks.read().await;
     for cb in cbs.iter() {
-        let _ = cb(auth_message.clone()).await;
+        drop(cb(auth_message.clone()).await);
     }
 }
 

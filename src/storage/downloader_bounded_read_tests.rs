@@ -31,7 +31,7 @@ fn raw_host(head: String, body: Vec<u8>) -> String {
 }
 
 fn serve(mut stream: TcpStream, head: &str, body: &[u8]) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    drop(stream.set_read_timeout(Some(Duration::from_secs(2))));
     let mut buffer = [0u8; 4096];
     let mut request = Vec::new();
     while let Ok(read) = stream.read(&mut buffer) {
@@ -55,7 +55,7 @@ fn serve(mut stream: TcpStream, head: &str, body: &[u8]) {
             return;
         }
     }
-    let _ = stream.read(&mut buffer);
+    drop(stream.read(&mut buffer));
 }
 
 fn head_with_length(content_type: &str, length: usize) -> String {

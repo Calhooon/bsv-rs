@@ -51,7 +51,7 @@ impl Cache {
     pub(super) fn from_bytes(raw: Vec<u8>, hex: Option<String>) -> Self {
         let hex_cache = OnceLock::new();
         if let Some(text) = hex {
-            let _ = hex_cache.set(text);
+            drop(hex_cache.set(text));
         }
         Self {
             chunks: OnceLock::new(),

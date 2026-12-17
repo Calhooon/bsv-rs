@@ -191,8 +191,8 @@ async fn raw_server(head: String, body: Vec<u8>, chunked: bool) -> (String, Serv
                 answer.extend_from_slice(&body);
             }
             // The client may hang up at its bound: not this server's error
-            let _ = stream.write_all(&answer).await;
-            let _ = stream.shutdown().await;
+            drop(stream.write_all(&answer).await);
+            drop(stream.shutdown().await);
         }
     });
     (uri, Server::Raw(task))

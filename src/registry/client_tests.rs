@@ -555,10 +555,12 @@ mod broadcast_843 {
                 )
                 .with_broadcast_facilitator(ship.clone());
                 let (bytes, _) = atomic();
-                let _ = client
-                    .broadcast_definition(DefinitionType::Basket, &bytes)
-                    .await
-                    .expect("the broadcast is reached");
+                drop(
+                    client
+                        .broadcast_definition(DefinitionType::Basket, &bytes)
+                        .await
+                        .expect("the broadcast is reached"),
+                );
                 let sent = ship.sent.lock().expect("the lock").len();
                 sent
             }

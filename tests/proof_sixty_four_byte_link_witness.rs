@@ -224,7 +224,7 @@ fn a_linked_sixty_four_byte_ancestor_at_depth_two_carries_no_path() {
             BeefTx::from_tx(s, None),
         ],
     );
-    let _ = tracker;
+    drop(tracker);
     let bytes = beef.to_binary().expect("serialize");
 
     let subject =
@@ -364,7 +364,7 @@ fn an_ordinary_linked_parent_still_carries_its_path() {
     let parent_txid = parent.id();
     let s = spender(&parent, "5152535455"); // 65 bytes, not ambiguous
     let s_txid = s.id();
-    let _ = proot;
+    drop(proot);
 
     let mut beef = beef_frame::beef_of(
         &[pp],

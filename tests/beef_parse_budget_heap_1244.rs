@@ -53,7 +53,7 @@ fn a_refused_parse_peaks_below_its_cap_before_the_allocation_1244() {
 
     // Warm one-time initializers before the profiler so the measured peak is
     // the refused parse's own heap, not a first-call cost.
-    let _ = Beef::from_binary_with_parse_budget(&bytes, &budget);
+    drop(Beef::from_binary_with_parse_budget(&bytes, &budget));
 
     let profiler = dhat::Profiler::builder().testing().build();
     let refused = Beef::from_binary_with_parse_budget(&bytes, &budget);

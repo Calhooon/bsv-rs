@@ -98,9 +98,9 @@ impl BodyStub {
                         let earlier = |ended: &Vec<bool>| ended[..ordinal].iter().all(|e| *e);
                         if ended.wait_for(earlier).await.is_ok() {
                             let count = counted.load(Ordering::SeqCst).to_string();
-                            let _ = stream.write_all(count.as_bytes()).await;
+                            drop(stream.write_all(count.as_bytes()).await);
                         }
-                        let _ = stream.shutdown().await;
+                        drop(stream.shutdown().await);
                         return;
                     }
                     let head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
@@ -109,7 +109,7 @@ impl BodyStub {
                         return;
                     }
                     if !stall {
-                        let _ = stream.shutdown().await;
+                        drop(stream.shutdown().await);
                         return;
                     }
                     // The body never ends: the connection stays open, unread

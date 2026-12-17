@@ -144,7 +144,7 @@ fn walk_within_a_deadline<T: Send + 'static>(
 ) -> T {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let _ = tx.send(f());
+        drop(tx.send(f()));
     });
     match rx.recv_timeout(Duration::from_secs(10)) {
         Ok(v) => v,

@@ -38,7 +38,7 @@ fn spawn_stall_server() -> String {
                 Ok(mut s) => {
                     std::thread::spawn(move || {
                         let mut buf = [0u8; 2048];
-                        let _ = s.read(&mut buf); // consume the request, answer nothing
+                        drop(s.read(&mut buf)); // consume the request, answer nothing
                         std::thread::sleep(Duration::from_secs(3_600));
                     });
                 }
@@ -59,13 +59,13 @@ fn spawn_immediate_server(status_line: &'static str, body: &'static str) -> Stri
             match stream {
                 Ok(mut s) => {
                     let mut buf = [0u8; 4096];
-                    let _ = s.read(&mut buf);
+                    drop(s.read(&mut buf));
                     let resp = format!(
                         "HTTP/1.1 {status_line}\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{body}",
                         body.len()
                     );
-                    let _ = s.write_all(resp.as_bytes());
-                    let _ = s.flush();
+                    drop(s.write_all(resp.as_bytes()));
+                    drop(s.flush());
                 }
                 Err(_) => break,
             }
@@ -127,11 +127,11 @@ async fn spawn_trickle_server(body: &'static [u8]) -> String {
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n",
             body.len()
         );
-        let _ = s.write_all(head.as_bytes()).await;
+        drop(s.write_all(head.as_bytes()).await);
         for byte in body {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            let _ = s.write_all(&[*byte]).await;
-            let _ = s.flush().await;
+            drop(s.write_all(&[*byte]).await);
+            drop(s.flush().await);
         }
     })
     .await;
@@ -192,10 +192,11 @@ async fn spawn_slow_upload_host() -> (String, tokio::sync::oneshot::Receiver<(St
             }
             got += n;
         }
-        let _ = tx.send((head, got));
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
-            .await;
+        drop(tx.send((head, got)));
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await,
+        );
     })
     .await;
     let info = format!(
@@ -209,8 +210,8 @@ async fn spawn_slow_upload_host() -> (String, tokio::sync::oneshot::Receiver<(St
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{info}",
             info.len()
         );
-        let _ = s.write_all(resp.as_bytes()).await;
-        let _ = s.flush().await;
+        drop(s.write_all(resp.as_bytes()).await);
+        drop(s.flush().await);
     })
     .await;
     (format!("http://{addr}"), rx)
@@ -262,14 +263,14 @@ fn spawn_counting_server(
     std::thread::spawn(move || {
         for mut s in listener.incoming().flatten() {
             let mut buf = [0u8; 4096];
-            let _ = s.read(&mut buf);
+            drop(s.read(&mut buf));
             seen.fetch_add(1, Ordering::SeqCst);
             let resp = format!(
                 "HTTP/1.1 {status_line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
-            let _ = s.write_all(resp.as_bytes());
-            let _ = s.flush();
+            drop(s.write_all(resp.as_bytes()));
+            drop(s.flush());
         }
     });
     (format!("http://{addr}"), count)
@@ -455,9 +456,9 @@ async fn an_uploader_body_cut_on_the_way_may_have_been_received_98() {
     std::thread::spawn(move || {
         if let Ok((mut s, _)) = listener.accept() {
             let mut buf = [0u8; 4096];
-            let _ = s.read(&mut buf);
-            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{\"status\"");
-            let _ = s.flush();
+            drop(s.read(&mut buf));
+            drop(s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{\"status\""));
+            drop(s.flush());
         }
     });
     let err = uploader_at(format!("http://{addr}"))

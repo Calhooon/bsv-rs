@@ -597,13 +597,13 @@ mod tests {
         std::thread::spawn(move || {
             if let Ok((mut s, _)) = listener.accept() {
                 let mut buf = [0u8; 1024];
-                let _ = s.read(&mut buf);
+                drop(s.read(&mut buf));
                 // The user takes a while to approve: three times the bound.
                 std::thread::sleep(std::time::Duration::from_millis(900));
-                let _ = s.write_all(
+                drop(s.write_all(
                     b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
-                );
-                let _ = s.flush();
+                ));
+                drop(s.flush());
             }
         });
         let client = default_client_with_connect_timeout(300).expect("build client");

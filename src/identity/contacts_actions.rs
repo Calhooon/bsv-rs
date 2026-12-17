@@ -468,15 +468,16 @@ impl<W: WalletInterface> ContactsManager<W> {
         if result.is_err() {
             // The primary failure is kept; a refused abort is not reported
             // (`:741-744`).
-            let _ = self
-                .wallet
-                .abort_action(
-                    AbortActionArgs {
-                        reference: reference.clone(),
-                    },
-                    self.originator(),
-                )
-                .await;
+            drop(
+                self.wallet
+                    .abort_action(
+                        AbortActionArgs {
+                            reference: reference.clone(),
+                        },
+                        self.originator(),
+                    )
+                    .await,
+            );
         }
         result
     }

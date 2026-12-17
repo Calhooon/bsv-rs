@@ -79,7 +79,7 @@ fn ill_formed_texts_are_refused_without_a_panic_566() {
         "[]",
         "null",
     ] {
-        let _ = read(text);
+        drop(read(text));
     }
     // An object member's values are strings, else no certificate's
     assert!(read(&record(r#""n":5"#, r#""n":"AAAA""#)).is_none());

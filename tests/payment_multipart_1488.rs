@@ -979,7 +979,7 @@ mod client {
                         AuthFetchOptions::default()
                     }
                     .with_method(Some(method.into()));
-                    let _ = env.client.fetch(&env.url(), options).await;
+                    drop(env.client.fetch(&env.url(), options).await);
                     let actions = env.actions.lock().unwrap();
                     for action in actions.iter() {
                         assert_eq!(

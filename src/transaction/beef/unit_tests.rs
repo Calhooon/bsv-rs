@@ -462,7 +462,7 @@ mod tests {
         let mut beef = Beef::with_version(BEEF_V1);
         let raw_tx = make_raw_tx(None, 2000, None);
         let txid = add_proven_tx(&mut beef, raw_tx.clone(), 300);
-        let _ = txid; // used indirectly via the bump
+        drop(txid); // used indirectly via the bump
 
         let bin = beef.to_binary().expect("the BEEF is writable");
 

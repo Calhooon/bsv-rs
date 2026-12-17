@@ -1383,7 +1383,7 @@ fn the_rule_is_chosen_by_the_base_so_the_release_commit_can_land_on_beta() {
         "bsv-rs-semver-rule-one-step-{}",
         std::process::id()
     ));
-    let _ = fs::remove_dir_all(&dir);
+    drop(fs::remove_dir_all(&dir));
     fs::create_dir_all(&dir).expect("the repository's folder");
     git(&dir, &["init", "-q"]);
     // `main`: a stable release, then the next patch
@@ -1509,7 +1509,7 @@ fn the_rule_is_chosen_by_the_base_so_the_release_commit_can_land_on_beta() {
         "rule=stable\nbaseline=v0.9.0 release_type=--release-type patch",
     );
 
-    let _ = fs::remove_dir_all(&dir);
+    drop(fs::remove_dir_all(&dir));
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
@@ -1541,7 +1541,7 @@ fn a_group_of_the_merge_queue_is_checked_against_its_base() {
     }
     let block = group_block(&ci());
     let dir = std::env::temp_dir().join(format!("bsv-rs-semver-group-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    drop(fs::remove_dir_all(&dir));
     fs::create_dir_all(&dir).expect("the repository's folder");
     git(&dir, &["init", "-q"]);
     commit(&dir, "0.9.0", "release 0.9.0");
@@ -1594,5 +1594,5 @@ fn a_group_of_the_merge_queue_is_checked_against_its_base() {
     assert!(!out.status.success(), "{said}");
     assert!(said.contains("cannot judge a group"), "{said}");
     assert!(!said.contains("rule="), "{said}");
-    let _ = fs::remove_dir_all(&dir);
+    drop(fs::remove_dir_all(&dir));
 }

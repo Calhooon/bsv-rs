@@ -1160,7 +1160,7 @@ async fn test_intake_refusal_leaves_the_handshake_waiter_to_timeout() {
     let alice_clone = alice.clone();
     tokio::spawn(async move {
         while let Some(msg) = alice_rx.recv().await {
-            let _ = alice_clone.handle_incoming_message(msg).await;
+            drop(alice_clone.handle_incoming_message(msg).await);
         }
     });
 

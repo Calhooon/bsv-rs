@@ -548,7 +548,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
                         let result = parsed.and_then(|value| {
                             value.ok_or_else(|| Error::AuthError("Invalid request ID".into()))
                         });
-                        let _ = send.send(result);
+                        drop(send.send(result));
                     }
                     Ok(())
                 })

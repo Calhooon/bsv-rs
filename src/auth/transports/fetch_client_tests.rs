@@ -35,7 +35,7 @@ fn serve(f: impl FnOnce(std::net::TcpStream) + Send + 'static) -> String {
     std::thread::spawn(move || {
         if let Ok((mut s, _)) = listener.accept() {
             let mut buf = [0u8; 4096];
-            let _ = s.read(&mut buf); // the request (no body)
+            drop(s.read(&mut buf)); // the request (no body)
             f(s);
         }
     });
@@ -52,7 +52,7 @@ where
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let addr = serve_runtime(|mut s| async move {
-        let _ = read_head(&mut s).await;
+        drop(read_head(&mut s).await);
         f(s).await;
     })
     .await;
@@ -104,13 +104,14 @@ async fn the_fetch_fallback_ends_a_stalled_answer_at_its_idle_gap_1162() {
 async fn the_fetch_fallback_reads_a_steady_slow_answer_past_its_gap_1162() {
     hold_to_wall_pace();
     let url = serve_on_runtime(|mut s| async move {
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n")
-            .await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n")
+                .await,
+        );
         for _ in 0..15 {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            let _ = s.write_all(b"b").await;
-            let _ = s.flush().await;
+            drop(s.write_all(b"b").await);
+            drop(s.flush().await);
         }
     })
     .await;
@@ -140,7 +141,7 @@ async fn the_fetch_fallback_reads_a_steady_slow_answer_past_its_gap_1162() {
 async fn no_gap_waits_for_a_late_answer_1162() {
     let url = serve(|mut s| {
         std::thread::sleep(Duration::from_millis(900));
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        drop(s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"));
     });
     let options = AuthFetchOptions::default();
     let answer = tokio::time::timeout(
@@ -166,16 +167,17 @@ async fn the_default_fallback_client_follows_no_redirect_1162() {
     let (tx, rx) = std::sync::mpsc::channel();
     let target = serve_on_runtime(move |mut s| async move {
         let _ = tx.send(());
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-            .await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .await,
+        );
     })
     .await;
     let location = target.clone();
     let url = serve_on_runtime(move |mut s| async move {
         let head =
             format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n");
-        let _ = s.write_all(head.as_bytes()).await;
+        drop(s.write_all(head.as_bytes()).await);
     })
     .await;
     let options = AuthFetchOptions::default();
@@ -283,10 +285,11 @@ fn serve_paced(
         })
         .await;
         let _ = tx.send((while_paced, got));
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-            .await;
-        let _ = s.flush().await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .await,
+        );
+        drop(s.flush().await);
     });
     (format!("http://{addr}/x"), rx)
 }
@@ -384,13 +387,14 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
     hold_to_wall_pace();
     let url = serve_on_runtime(|mut s| async move {
         tokio::time::sleep(Duration::from_millis(1_100)).await;
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
-            .await;
-        let _ = s.flush().await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
+                .await,
+        );
+        drop(s.flush().await);
         tokio::time::sleep(Duration::from_millis(1_100)).await;
-        let _ = s.write_all(b"ok").await;
-        let _ = s.flush().await;
+        drop(s.write_all(b"ok").await);
+        drop(s.flush().await);
     })
     .await;
     let options = AuthFetchOptions::default();
@@ -420,10 +424,11 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
 async fn a_fallback_body_cut_on_the_way_may_have_been_received_98() {
     hold_to_wall_pace();
     let url = serve_on_runtime(|mut s| async move {
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
-            .await;
-        let _ = s.flush().await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
+                .await,
+        );
+        drop(s.flush().await);
     })
     .await;
     let client = default_client_with_connect_timeout(2_000);

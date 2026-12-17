@@ -831,7 +831,7 @@ fn step(
                 }
                 // The caches full before `fee` writes (a plant of `fee`'s or
                 // `distribute_change`'s door was caught only so).
-                let _ = (tx.id(), tx.to_hex());
+                drop((tx.id(), tx.to_hex()));
                 // `Random` over any number of change outputs: #868 is fixed
                 // on beta (the avoidance this line held until #869's fold).
                 let changes = tx.outputs().iter().filter(|o| o.change).count();
@@ -1506,7 +1506,7 @@ fn an_edit_makes_unequal_what_it_changed_843() {
     let mut rng = Rng(SEED ^ 0xb);
     let a0 = parent(&mut rng);
     let (mut a, mut b) = (a0.clone(), a0);
-    let _ = (a.to_binary(), b.to_binary());
+    drop((a.to_binary(), b.to_binary()));
     a.set_lock_time(a.lock_time() + 7);
     assert!(a != b, "an edited value is not equal to its unedited twin");
     b.set_lock_time(b.lock_time() + 7);
@@ -1519,7 +1519,7 @@ fn an_edit_makes_unequal_what_it_changed_843() {
 fn a_json_round_trip_keeps_the_edit_843() {
     let mut rng = Rng(SEED ^ 0xc);
     let mut c = parent(&mut rng);
-    let _ = c.id();
+    drop(c.id());
     c.set_lock_time(7);
     let back = Transaction::from_json(&c.to_json().unwrap()).unwrap();
     assert_eq!(back.lock_time(), 7);
@@ -1545,7 +1545,7 @@ fn a_clone_after_an_edit_carries_the_edit_843() {
 fn the_id_is_the_hash_of_the_fields_843() {
     let mut rng = Rng(SEED ^ 0xe);
     let mut e = parent(&mut rng);
-    let _ = (e.id(), e.to_hex());
+    drop((e.id(), e.to_hex()));
     e.set_lock_time(e.lock_time() + 7);
     assert_eq!(e.id(), display(sha256d(&fields_bytes(&e))));
 }

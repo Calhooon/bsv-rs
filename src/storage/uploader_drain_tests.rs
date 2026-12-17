@@ -35,16 +35,17 @@ async fn spawn_host(wait: Duration, answers: bool) -> String {
         }
         tokio::time::sleep(wait).await;
         if answers {
-            let _ = s
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
-                .await;
-            let _ = s.flush().await;
+            drop(
+                s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                    .await,
+            );
+            drop(s.flush().await);
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
     })
     .await;
     let info_addr = serve_on_runtime(move |mut s| async move {
-        let _ = read_head(&mut s).await;
+        drop(read_head(&mut s).await);
         let body = format!(
             r#"{{"status":"success","uploadURL":"http://{put_addr}/put","requiredHeaders":{{}}}}"#
         );
@@ -52,8 +53,8 @@ async fn spawn_host(wait: Duration, answers: bool) -> String {
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{body}",
             body.len()
         );
-        let _ = s.write_all(answer.as_bytes()).await;
-        let _ = s.flush().await;
+        drop(s.write_all(answer.as_bytes()).await);
+        drop(s.flush().await);
     })
     .await;
     format!("http://{info_addr}")

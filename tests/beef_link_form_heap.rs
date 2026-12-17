@@ -68,7 +68,10 @@ fn a_refused_link_holds_near_the_form_ceiling_749() {
 
     // Warm one-time initializers before any profiler so the measured peak is the
     // link's own heap, not a first-call cost.
-    let _ = Transaction::from_beef(&bytes, Some(subject.parse().unwrap()));
+    drop(Transaction::from_beef(
+        &bytes,
+        Some(subject.parse().unwrap()),
+    ));
 
     // The BEEF is parsed OUTSIDE the profiler and held across the link (the door
     // needs &self), so it is live at the profiler's start; the heap LINKING adds

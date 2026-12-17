@@ -62,7 +62,7 @@ fn measure<T>(_held: Held<'_>, f: impl FnOnce() -> T) -> (T, usize) {
     let value = f();
     let peak = dhat::HeapStats::get().max_bytes;
     drop(profiler);
-    let _ = std::fs::remove_file(&file);
+    drop(std::fs::remove_file(&file));
     (value, peak)
 }
 
@@ -197,7 +197,7 @@ fn live_after<T>(_held: Held<'_>, f: impl FnOnce() -> T) -> (T, usize) {
     let value = f();
     let live = dhat::HeapStats::get().curr_bytes.saturating_sub(base);
     drop(profiler);
-    let _ = std::fs::remove_file(&file);
+    drop(std::fs::remove_file(&file));
     (value, live)
 }
 
@@ -246,8 +246,8 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
     let ((u, l), scripts_live) = live_after(&serial, || {
         let u = UnlockingScript::from_binary(&unlocking).unwrap();
         let l = LockingScript::from_binary(&locking).unwrap();
-        let _ = u.as_script().chunks_bounded(Some(BUDGET));
-        let _ = l.as_script().chunks_bounded(Some(BUDGET - n * unit));
+        drop(u.as_script().chunks_bounded(Some(BUDGET)));
+        drop(l.as_script().chunks_bounded(Some(BUDGET - n * unit)));
         (u, l)
     });
     let mut spend = spend;

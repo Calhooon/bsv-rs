@@ -139,7 +139,7 @@ fn a_bounded_read_keeps_a_hand_built_scripts_chunks() {
         .write_opcode(OP_RETURN)
         .write_bin(b"hi");
     let built = s.chunks().to_vec();
-    let _ = s.to_binary();
+    drop(s.to_binary());
     assert_eq!(s.len(), 3);
     assert_eq!(s.chunks_bounded(None).unwrap(), built);
     assert_eq!(s.chunks_bounded(Some(1_000)).unwrap(), built);
@@ -147,7 +147,7 @@ fn a_bounded_read_keeps_a_hand_built_scripts_chunks() {
     assert_eq!(s.chunks(), built);
 
     let lock = LockingScript::from_script(s.clone());
-    let _ = PushDrop::decode_within(&lock, None);
+    drop(PushDrop::decode_within(&lock, None));
     assert_eq!(
         lock.as_script().chunks(),
         built,

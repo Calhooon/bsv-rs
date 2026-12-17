@@ -90,8 +90,8 @@ async fn upgrade_stub(answer: Option<&'static str>) -> (String, Arc<AtomicUsize>
                 counted.fetch_add(1, Ordering::SeqCst);
                 match answer {
                     Some(head) => {
-                        let _ = stream.write_all(head.as_bytes()).await;
-                        let _ = stream.shutdown().await;
+                        drop(stream.write_all(head.as_bytes()).await);
+                        drop(stream.shutdown().await);
                     }
                     None => while matches!(stream.read(&mut buf).await, Ok(n) if n > 0) {},
                 }

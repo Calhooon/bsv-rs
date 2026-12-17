@@ -125,9 +125,11 @@ async fn each_broadcaster_posts_its_body_and_its_key_as_it_did_1328() {
     for service in SERVICES {
         for key in [None, Some(KEY)] {
             let server = answering(&tx.id()).await;
-            let _ = broadcaster(service, &server.uri(), key)
-                .broadcast(&tx)
-                .await;
+            drop(
+                broadcaster(service, &server.uri(), key)
+                    .broadcast(&tx)
+                    .await,
+            );
             let requests = server.received_requests().await.unwrap();
             assert_eq!(requests.len(), 1, "{service:?} {key:?}: one request");
             let request = &requests[0];

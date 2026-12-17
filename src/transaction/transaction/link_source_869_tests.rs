@@ -37,7 +37,7 @@ fn linked_then_relinked(txid: Option<Txid>) -> (Transaction, bool) {
         input.source_txid = txid;
         input.source_transaction = Some(Box::new(first));
     }
-    let _ = (child.id(), child.to_hex());
+    drop((child.id(), child.to_hex()));
     let old = child.replace_source(0, Some(Box::new(second)));
     assert!(old.is_some(), "the door returns the source it held");
     let kept = child.with_cached_bytes(|bytes| bytes.is_some());

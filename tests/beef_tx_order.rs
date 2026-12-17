@@ -231,7 +231,7 @@ fn assembled_by_hand(subject: &Transaction) -> Vec<u8> {
 /// order is the held one, so the sort is what moves).
 fn sorted_bytes(held: &[u8]) -> Vec<u8> {
     let mut beef = Beef::from_binary(held).unwrap();
-    let _ = beef.sort_txs();
+    drop(beef.sort_txs());
     beef.to_binary().unwrap()
 }
 
