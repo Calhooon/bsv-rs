@@ -997,7 +997,7 @@ fn first_difference(file: &str, pinned: &str, found: &str) -> Option<String> {
         .zip(&expected)
         .position(|(a, b)| a != b)
         .unwrap_or_else(|| got.len().min(expected.len()));
-    let shown = |l: Option<&&str>| l.map_or("<end>".to_string(), |l| format!("{l:?}"));
+    let shown = |l: Option<&&str>| l.map_or_else(|| "<end>".to_string(), |l| format!("{l:?}"));
     Some(format!(
         "{file} is not its pin byte for byte (a change to it is a change to this test in the same diff): line {}\n  expected: {}\n  found:    {}",
         at + 1,
