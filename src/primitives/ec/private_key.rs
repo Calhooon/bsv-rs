@@ -181,6 +181,27 @@ impl PrivateKey {
         PublicKey::from_k256(verifying_key)
     }
 
+    /// [`sign`](Self::sign) with no `Result`: the type says what that
+    /// method's `# Errors` says, that a valid key signs every 32-byte digest.
+    /// For the crate's own writers that cannot return an error (#1332).
+    pub(crate) fn sign_digest(&self, msg_hash: &[u8; 32]) -> Signature {
+        // RFC 6979 over the secret scalar: the one call `SigningKey::sign_prehash`
+        // makes, without the public key a `SigningKey` computes when it is built.
+        // The signer returns the low-S form already (`Secp256k1::NORMALIZE_S`).
+        let (sig, _recovery_id) = ecdsa::hazmat::sign_prehashed_rfc6979::<
+            k256::Secp256k1,
+            k256::sha2::Sha256,
+        >(&self.secret_scalar(), msg_hash, &[]);
+
+        let mut r = [0u8; 32];
+        let mut s = [0u8; 32];
+        r.copy_from_slice(&sig.r().to_bytes());
+        s.copy_from_slice(&sig.s().to_bytes());
+
+        // Ensure low-S (BIP 62)
+        Signature::new(r, s).to_low_s()
+    }
+
     /// Signs a message hash (32 bytes) and returns a low-S signature.
     ///
     /// Uses RFC 6979 deterministic nonce generation for security.
@@ -222,21 +243,7 @@ impl PrivateKey {
     /// assert!(key.public_key().verify(&msg_hash, &signature));
     /// ```
     pub fn sign(&self, msg_hash: &[u8; 32]) -> Result<Signature> {
-        // RFC 6979 over the secret scalar: the one call `SigningKey::sign_prehash`
-        // makes, without the public key a `SigningKey` computes when it is built.
-        // The signer returns the low-S form already (`Secp256k1::NORMALIZE_S`).
-        let (sig, _recovery_id) = ecdsa::hazmat::sign_prehashed_rfc6979::<
-            k256::Secp256k1,
-            k256::sha2::Sha256,
-        >(&self.secret_scalar(), msg_hash, &[]);
-
-        let mut r = [0u8; 32];
-        let mut s = [0u8; 32];
-        r.copy_from_slice(&sig.r().to_bytes());
-        s.copy_from_slice(&sig.s().to_bytes());
-
-        // Ensure low-S (BIP 62)
-        Ok(Signature::new(r, s).to_low_s())
+        Ok(self.sign_digest(msg_hash))
     }
 
     /// Exports the private key as raw 32 bytes.
@@ -709,5 +716,32 @@ mod tests {
         // Should round-trip
         let recovered = PrivateKey::from_wif(&wif).unwrap();
         assert_eq!(key.to_bytes(), recovered.to_bytes());
+    }
+
+    /// #1332: `sign_digest` returns the signature itself, no `Result`, for
+    /// every digest a caller can hand it, the zero digest and digests at and
+    /// past the order among them; each is low-S, verifies, and equals what
+    /// `sign` answers.
+    #[test]
+    fn sign_digest_signs_every_digest_without_a_result_1332() {
+        let order: [u8; 32] = crate::primitives::from_hex(
+            "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let mut digests = vec![[0u8; 32], [0xff; 32], order, sha256(b"#1332")];
+        let mut past_order = order;
+        past_order[31] += 1;
+        digests.push(past_order);
+        for seed in 1u8..=8 {
+            let key = PrivateKey::from_bytes(&[seed; 32]).unwrap();
+            for digest in &digests {
+                let signature: Signature = key.sign_digest(digest);
+                assert!(signature.is_low_s());
+                assert!(key.public_key().verify(digest, &signature));
+                assert_eq!(signature, key.sign(digest).unwrap());
+            }
+        }
     }
 }
