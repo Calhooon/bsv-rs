@@ -1,7 +1,7 @@
 #![cfg(all(test, feature = "websocket"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code (#134), incl. the loopback helpers
 use super::*;
-use crate::util::wall_paced_clock_tests::hold_to_wall_pace;
+use crate::util::wall_paced_clock_tests::{hold_to_wall_pace, ping_with_the_clock_held};
 
 #[test]
 fn test_new_with_valid_ws_url() {
@@ -462,11 +462,8 @@ async fn a_silent_server_releases_the_receive_task_at_the_read_deadline_1162() {
 
 /// A loopback server on the test's runtime that completes the handshake and
 /// sends a Ping every `every_ms` until the answered sender is dropped or sent
-/// to, then holds the connection open and silent. On the test's runtime it
-/// keeps the test's clock: on the wall-paced clock
-/// (`crate::util::wall_paced_clock_tests`) a host that holds the thread back
-/// holds the clock, the server's Pings and the read deadline together, so
-/// only the pace decides. Hermetic: an OS-assigned ephemeral loopback port.
+/// to, then holds the connection open and silent, each Ping sent by
+/// `ping_with_the_clock_held`. Hermetic: an ephemeral loopback port.
 async fn spawn_ws_pinging_server(every_ms: u64) -> (String, tokio::sync::oneshot::Sender<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -474,7 +471,6 @@ async fn spawn_ws_pinging_server(every_ms: u64) -> (String, tokio::sync::oneshot
     let addr = listener.local_addr().expect("local addr");
     let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
     tokio::spawn(async move {
-        use futures_util::SinkExt;
         let Ok((stream, _)) = listener.accept().await else {
             return;
         };
@@ -485,7 +481,7 @@ async fn spawn_ws_pinging_server(every_ms: u64) -> (String, tokio::sync::oneshot
             tokio::select! {
                 _ = &mut stopped => break,
                 () = tokio::time::sleep(std::time::Duration::from_millis(every_ms)) => {
-                    if ws.send(Message::Ping(tokio_tungstenite::tungstenite::Bytes::default())).await.is_err() {
+                    if !ping_with_the_clock_held(&mut ws).await {
                         return;
                     }
                 }
@@ -511,8 +507,10 @@ async fn sink_cleared_within(transport: &WebSocketTransport, window: std::time::
 // The read deadline is reset by each inbound message or control frame: a server pinging every
 // 100 ms under a 1 s deadline keeps the connection past two deadlines (a timer
 // set once would drop it at 1 s), and once it falls silent the connection is
-// dropped at the deadline. The server and the transport share the test's
-// wall-paced clock, so a host that holds the thread back holds both.
+// dropped at the deadline. The Pings are paced by the server's sleeps on the
+// test's clock, the deadline by the same clock, and the clock stands still
+// from each Ping's send until the client has read it and answered, so however
+// slow the host a Ping cannot reach the client after its deadline (#1187).
 #[tokio::test(start_paused = true)]
 async fn a_frame_inside_the_read_deadline_keeps_the_connection_1162() {
     hold_to_wall_pace();

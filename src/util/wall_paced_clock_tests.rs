@@ -4,25 +4,30 @@
 //! socket (the idle gap, the read deadline, #1162).
 //!
 //! On a paused clock (`#[tokio::test(start_paused = true)]`) a test's time
-//! moves only while its runtime's thread runs, so a host that holds the thread
-//! back holds the clock with it: a stall of the runner cannot move an event
-//! across a bound. On its own, a paused clock jumps to the next timer as soon
-//! as the runtime has no task to run, which a loopback socket's bytes still on
-//! their way through the kernel would not stop. [`hold_to_wall_pace`] keeps a
-//! timer a millisecond ahead and blocks the thread a wall millisecond each
-//! time it fires, so the clock never runs ahead of the wall clock by more than
-//! a millisecond and a socket's bytes arrive in the time they take.
+//! moves only while its runtime runs or sits idle. On its own, a paused clock
+//! jumps to the next timer as soon as the runtime has no task to run, which a
+//! loopback socket's bytes still on their way through the kernel would not
+//! stop. [`hold_to_wall_pace`] keeps a timer a millisecond ahead and blocks
+//! the thread a wall millisecond each time it fires, so the clock never runs
+//! ahead of the wall clock by more than a millisecond. That alone still lets
+//! the clock run while a far side's step is on its way (bytes the kernel
+//! carries, a step late for any other reason): the idle wall time is charged
+//! to the bound under test, so a runner slow enough can move an event across
+//! it. A far side that reads, and so can tell when its step has come, waits
+//! inside [`with_the_clock_held`], which stands the clock still (#1187); a far
+//! side that writes cannot, and its test relies on its stated allowance.
 //!
 //! Every task of such a test (the server included) runs on the test's one
-//! runtime and paces itself by `tokio::time`, never by `std::thread::sleep`
-//! on a thread of its own, so that no part of the exchange keeps a clock the
-//! stall does not hold.
+//! runtime and paces itself by `tokio::time`; the one thread of its own is
+//! the far side of `with_the_clock_held`'s own test, whose lateness is the
+//! point of that test.
 //!
-//! Each item stands only in the test builds that call it: the pacing in a
-//! build with `websocket`, or `http` with `auth` or `storage`, and the two
-//! loopback helpers in a build with `http` and `auth` or `storage`; so no
-//! build holds an item it does not call, and no allowance is needed. An
-//! integration test reaches the file by a `#[path]` include.
+//! Each item stands only in the test builds that call it: the pacing and the
+//! hold in a build with `websocket`, or `http` with `auth` or `storage`, the
+//! two loopback helpers in a build with `http` and `auth` or `storage`, and
+//! the Ping in a build with `websocket`. An integration test reaches the file
+//! by a `#[path]` include and sends no Ping, so the Ping alone carries an
+//! allowance.
 
 #[cfg(any(
     feature = "websocket",
@@ -51,6 +56,105 @@ pub(crate) fn hold_to_wall_pace() {
             std::thread::sleep(STEP);
         }
     });
+}
+
+#[cfg(any(
+    feature = "websocket",
+    all(feature = "http", any(feature = "auth", feature = "storage"))
+))]
+/// How long a hold lasts at most, by the wall clock: a far side that never
+/// answers ends the hold here and the test fails by its own assertion, never
+/// hangs. No wait a test holds is meant to come near it.
+const HOLD_GUARD: Duration = Duration::from_secs(60);
+
+#[cfg(any(
+    feature = "websocket",
+    all(feature = "http", any(feature = "auth", feature = "storage"))
+))]
+/// Runs `f` with the paused clock standing still (#1187). The wall-paced
+/// clock moves a millisecond for each wall millisecond the runtime waits, so
+/// a step of the far side that is on its way through the kernel (or late for
+/// any other reason) is charged against the bound under test: the release
+/// run of `v0.9.13` (run 49937092416) dropped a connection whose server
+/// pinged ten times inside its deadline. A paused clock does not advance
+/// while a task of Tokio's blocking pool runs, so a wait inside `f` costs the
+/// clock nothing, and a far side that waits here for its own step to land
+/// cannot be overtaken by a bound however slow the host.
+pub(crate) async fn with_the_clock_held<F: std::future::Future>(f: F) -> F::Output {
+    let (done, waiting) = std::sync::mpsc::channel::<()>();
+    let holder = tokio::task::spawn_blocking(move || {
+        let _ = waiting.recv_timeout(HOLD_GUARD);
+    });
+    let out = f.await;
+    drop(done);
+    let _ = holder.await;
+    out
+}
+
+#[cfg(feature = "websocket")]
+#[allow(
+    dead_code,
+    reason = "an integration test includes this file by path and sends no Ping"
+)]
+/// Sends a Ping on `ws` and reads to its Pong with the clock held: a client
+/// answers a Ping at its next read, after its read deadline has been reset,
+/// so a Ping on its way costs that deadline nothing (#1187). `false` when the
+/// connection ends first.
+pub(crate) async fn ping_with_the_clock_held<S>(
+    ws: &mut tokio_tungstenite::WebSocketStream<S>,
+) -> bool
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use futures_util::{SinkExt, StreamExt};
+    with_the_clock_held(async {
+        let ping = tokio_tungstenite::tungstenite::Message::Ping(
+            tokio_tungstenite::tungstenite::Bytes::default(),
+        );
+        if ws.send(ping).await.is_err() {
+            return false;
+        }
+        while let Some(Ok(frame)) = ws.next().await {
+            if frame.is_pong() {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+}
+
+// A far side late by the wall clock costs a held clock nothing: a byte a
+// thread sends 300 wall milliseconds after the connection opens is read
+// with the paused clock where it stood. Read on the wall-paced clock alone,
+// the same wait moves the clock by up to the 300 ms (#1187).
+#[cfg(any(
+    feature = "websocket",
+    all(feature = "http", any(feature = "auth", feature = "storage"))
+))]
+#[tokio::test(start_paused = true)]
+async fn a_far_side_late_by_the_wall_costs_the_held_clock_nothing_1187() {
+    use std::io::Write;
+    use tokio::io::AsyncReadExt;
+    hold_to_wall_pace();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+    let addr = listener.local_addr().expect("local addr");
+    let far = std::thread::spawn(move || {
+        let (mut s, _) = listener.accept().expect("accept");
+        std::thread::sleep(Duration::from_millis(300));
+        s.write_all(b"x").expect("write");
+    });
+    let mut s = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    let started = tokio::time::Instant::now();
+    let mut byte = [0u8; 1];
+    let read = with_the_clock_held(s.read(&mut byte)).await.expect("read");
+    assert_eq!((read, byte), (1, *b"x"));
+    assert_eq!(
+        started.elapsed(),
+        Duration::ZERO,
+        "the clock moved while the far side's byte was on its way"
+    );
+    far.join().expect("the far side");
 }
 
 // The clock is held to the wall clock's pace: 200 ms of the paused clock

@@ -15,9 +15,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// a second server, which reads the `PUT` whole (its `Content-Length`), waits
 /// `wait` and then answers 200 when `answers`, else holds the socket silent.
 /// Both servers run on the test's runtime and pace themselves by
-/// `tokio::time`, so on the wall-paced clock
-/// (`crate::util::wall_paced_clock_tests`) a runner that holds the thread back
-/// holds them and the gap together. Ephemeral ports. Returns the base URL.
+/// `tokio::time` on the wall-paced clock
+/// (`crate::util::wall_paced_clock_tests`), which does not stand still while
+/// their bytes cross the kernel: a runner slow enough can still charge them to
+/// the gap, past the allowance each test states. Ephemeral ports. Returns the
+/// base URL.
 async fn spawn_host(wait: Duration, answers: bool) -> String {
     let put_addr = serve_on_runtime(move |mut s| async move {
         let Some((_, length, mut got)) = read_head(&mut s).await else {
@@ -64,7 +66,11 @@ fn uploader_at(url: String, gap_ms: u64) -> StorageUploader {
 
 // A host reads a 1 MiB `PUT` whole, waits 2.5 s (two and a half times the 1 s
 // gap) and answers: the file is published. Without the allowance the exchange
-// was cut one gap after the connection took the body's last frame.
+// was cut one gap after the connection took the body's last frame. Its host
+// writes its answer, and a writing host cannot see when the client has read,
+// so it cannot hold the clock (`crate::util::wall_paced_clock_tests`): a
+// runner slow enough to keep a write in the kernel past 57 s (the 60 s
+// ceiling; the drain allowance is 131 s) can still cross the bound.
 #[tokio::test(start_paused = true)]
 async fn a_host_that_reads_the_body_then_answers_past_the_gap_is_answered_idle_drain() {
     const GAP_MS: u64 = 1_000;

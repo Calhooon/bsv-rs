@@ -11,10 +11,10 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
 /// A loopback server for one exchange on the test's runtime: reads the
-/// request's head, then hands the stream to `f`. On the wall-paced clock
-/// (`crate::util::wall_paced_clock_tests`) a host that holds the thread back
-/// holds the clock, the server and the idle gap together, so only the
-/// server's waits decide.
+/// request's head, then hands the stream to `f`. The server and the idle gap
+/// keep the test's wall-paced clock (`crate::util::wall_paced_clock_tests`),
+/// which does not stand still while the server's bytes cross the kernel: each
+/// test states its allowance.
 async fn serve<F, Fut>(f: F) -> String
 where
     F: FnOnce(tokio::net::TcpStream) -> Fut + Send + 'static,
@@ -53,7 +53,10 @@ fn the_default_downloader_client_carries_no_total_1162() {
 
 // A file whose body arrives a byte every 100 ms for 1.5 s, five times the
 // 300 ms idle bound (the scale of a large file read steadily past 30 s under
-// the default bound): read whole.
+// the default bound): read whole. Its host writes, and a writing host cannot see
+// when the client has read, so it cannot hold the clock
+// (`crate::util::wall_paced_clock_tests`): a runner slow enough to keep a
+// write in the kernel past 200 ms can still cross the bound.
 #[tokio::test(start_paused = true)]
 async fn a_slow_download_that_keeps_moving_is_read_whole_1162() {
     hold_to_wall_pace();
@@ -112,8 +115,11 @@ async fn a_stalled_download_is_cut_by_the_idle_gap_1162() {
 
 // The answer's head moves the idle clock: a head that arrives 250 ms into a
 // 400 ms gap, its body 250 ms after it (500 ms from the request, past the gap
-// counted from the send), is read whole; the same head followed by a body
-// that stalls is cut by the gap.
+// counted from the send), is read whole; the same head followed by a body that
+// stalls is cut by the gap. Its host writes, and a writing host cannot see
+// when the client has read, so it cannot hold the clock
+// (`crate::util::wall_paced_clock_tests`): a runner slow enough to keep a
+// write in the kernel past 150 ms can still cross the bound.
 #[tokio::test(start_paused = true)]
 async fn the_answers_head_moves_the_idle_clock_1162() {
     hold_to_wall_pace();
@@ -165,7 +171,11 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
 // `MayHaveBeenReceived` with its status, a 429 `RateLimited`, a refused
 // connection `NeverSent`, a stall past the gap `MayHaveBeenReceived`, each in
 // the words of before; a host's 404 and a content hash that does not match
-// stay `Error::OverlayError`.
+// stay `Error::OverlayError`. Its host writes, and a writing host cannot see
+// when the client has read, so it cannot hold the clock
+// (`crate::util::wall_paced_clock_tests`): a runner slow enough to keep a
+// write in the kernel past 300 ms (an answer given at once) can still cross
+// the bound.
 #[tokio::test(start_paused = true)]
 async fn the_downloader_answers_the_one_class_for_every_fault_98() {
     use crate::TransportFault::{MayHaveBeenReceived, NeverSent, RateLimited};
@@ -243,8 +253,11 @@ async fn the_downloader_answers_the_one_class_for_every_fault_98() {
     );
 }
 
-// A body cut on the way is a fault of the way (#98): `MayHaveBeenReceived`
-// in the chunk read's words.
+// A body cut on the way is a fault of the way (#98): `MayHaveBeenReceived` in
+// the chunk read's words. Its host writes, and a writing host cannot see when
+// the client has read, so it cannot hold the clock
+// (`crate::util::wall_paced_clock_tests`): a runner slow enough to keep a
+// write in the kernel past 2 s (the close) can still cross the bound.
 #[tokio::test(start_paused = true)]
 async fn a_download_body_cut_on_the_way_may_have_been_received_98() {
     hold_to_wall_pace();
@@ -271,6 +284,10 @@ async fn a_download_body_cut_on_the_way_may_have_been_received_98() {
 // answers a 404, a body over the cap, a stall past the idle gap and a body
 // whose hash is not the URL's; no error's text or `Debug` carries `SECRET`,
 // and each names the host as `http://<redacted>@127.0.0.1:<port>/file?<redacted>#<redacted>`.
+// Its host writes, and a writing host cannot see when the client has read, so
+// it cannot hold the clock (`crate::util::wall_paced_clock_tests`): a runner
+// slow enough to keep a write in the kernel past 300 ms (an answer given at
+// once) can still cross the bound.
 #[tokio::test(start_paused = true)]
 async fn a_download_error_names_its_host_redacted_1671() {
     hold_to_wall_pace();

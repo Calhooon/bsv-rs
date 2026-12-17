@@ -142,9 +142,10 @@ async fn the_live_policy_answers_a_refused_connection_and_a_stalled_body_98() {
 }
 
 // Every other fault under a 300 ms timeout, each host on the test's runtime
-// and the test on the paused clock held to the wall clock's pace, so a
-// runner that holds the thread back cannot run the 300 ms out before an
-// answer given at once.
+// and the test on the paused clock held to the wall clock's pace. Its host
+// writes, and a writing host cannot see when the client has read, so it cannot
+// hold the clock (`wall_paced_clock`): a runner slow enough to keep a write in
+// the kernel past 300 ms (an answer given at once) can still cross the bound.
 #[tokio::test(start_paused = true)]
 async fn the_live_policy_answers_the_one_class_for_every_fault_98() {
     wall_paced_clock::hold_to_wall_pace();
