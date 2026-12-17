@@ -178,9 +178,9 @@ pub fn decode_and_verify_overlay_admin_token(
 /// Only by chance, for no particular `root_key`, `domain` or `topic_or_service`:
 /// the protocol names, the security level and the key ID it derives under
 /// are this module's constants, each valid (a unit test derives under both
-/// protocols), so the two BRC-42 derivations refuse only a child scalar of
-/// zero (`root + HMAC == n`, a chance of about one in 2^256), and an ECDSA
-/// signature over a 32-byte digest with a valid key does not fail.
+/// protocols), so the one BRC-42 derivation refuses only a child scalar of
+/// zero (`root + HMAC == n`, a chance of about one in 2^256). The signature
+/// cannot fail: its signer's type returns no error.
 ///
 /// # Example
 ///
@@ -198,7 +198,7 @@ pub fn decode_and_verify_overlay_admin_token(
 /// ```
 #[allow(
     clippy::expect_used,
-    reason = "#134: BRC-42 derivation and ECDSA signing do not fail for a valid key; a Result here is a breaking change"
+    reason = "#134: the BRC-42 derivation fails only on a zero child scalar, by chance; a Result here is a breaking change"
 )]
 #[must_use]
 pub fn create_signed_overlay_admin_token(
@@ -214,21 +214,9 @@ pub fn create_signed_overlay_admin_token(
     let wallet_protocol = WalletProtocol::new(SecurityLevel::Counterparty, brc43_name);
     let deriver = KeyDeriver::new(Some(root_key.clone()));
 
-    // Locking pubkey: BRC-42 derive(counterparty=Anyone, forSelf=true). By
-    // BRC-42 symmetry this is the same point the TS wallet returns from
-    // `getPublicKey({counterparty: 'anyone', forSelf: true})`.
-    // Invariant: the protocol, its security level and the key ID are the
-    // module's valid constants, so this refuses only a zero child scalar.
-    let locking_pubkey = deriver
-        .derive_public_key(
-            &wallet_protocol,
-            OVERLAY_ADMIN_KEY_ID,
-            &Counterparty::Anyone,
-            true,
-        )
-        .expect("BRC-42 derive_public_key is infallible for well-formed inputs");
-    // Invariant: the same constants as the public key's, so this refuses
-    // only a zero child scalar.
+    // Signing key: BRC-42 derive(counterparty=Anyone). Invariant: the
+    // protocol, its security level and the key ID are the module's valid
+    // constants, so this refuses only a zero child scalar.
     let signing_priv = deriver
         .derive_private_key(
             &wallet_protocol,
@@ -236,6 +224,11 @@ pub fn create_signed_overlay_admin_token(
             &Counterparty::Anyone,
         )
         .expect("BRC-42 derive_private_key is infallible for well-formed inputs");
+    // Locking pubkey: the signing key's point, the one `derive_public_key`
+    // answers for (counterparty=Anyone, forSelf=true), which derives the same
+    // child and takes its public key. By BRC-42 symmetry this is the point the
+    // TS wallet returns from `getPublicKey({counterparty: 'anyone', forSelf: true})`.
+    let locking_pubkey = signing_priv.public_key();
 
     let identity_pubkey = root_key.public_key();
     let data_fields: Vec<Vec<u8>> = vec![
@@ -248,12 +241,7 @@ pub fn create_signed_overlay_admin_token(
     // Signature preimage: concat(fields[0..4]) — matches
     // `pushdrop.lock`'s `fields.reduce((a, e) => [...a, ...e], [])`.
     let sign_data: Vec<u8> = data_fields.iter().flat_map(|f| f.iter().copied()).collect();
-    // Invariant: a valid private key signing a 32-byte digest (RFC 6979's
-    // nonce) does not fail.
-    let sig_der = signing_priv
-        .sign(&sha256(&sign_data))
-        .expect("ECDSA sign is infallible with a valid private key + 32-byte digest")
-        .to_der();
+    let sig_der = signing_priv.sign_digest(&sha256(&sign_data)).to_der();
 
     let mut all_fields = data_fields;
     all_fields.push(sig_der);
@@ -576,5 +564,46 @@ mod tests {
             result.unwrap_err(),
             crate::Error::OverlayError("Advertisement protocol must be SHIP or SLAP".into())
         );
+    }
+
+    /// #1332: the locking key is the one derived signing key's point, where
+    /// it was a second derivation that could be written to fail. Over sixteen
+    /// keys and both protocols it is the key `derive_public_key` answers for
+    /// (counterparty anyone, for self), and the signature field verifies under
+    /// it over the digest of the four data fields.
+    #[test]
+    fn the_locking_key_is_the_derived_public_key_and_signs_the_fields_1332() {
+        use crate::primitives::Signature;
+        for seed in 1u8..=16 {
+            let root = PrivateKey::from_bytes(&[seed; 32]).unwrap();
+            let deriver = KeyDeriver::new(Some(root.clone()));
+            for (protocol, name) in [
+                (Protocol::Ship, SHIP_BRC43_PROTOCOL_NAME),
+                (Protocol::Slap, SLAP_BRC43_PROTOCOL_NAME),
+            ] {
+                let script = create_signed_overlay_admin_token(
+                    &root,
+                    protocol,
+                    "https://example.com",
+                    "tm_test_topic",
+                );
+                let token = PushDrop::decode(&script).unwrap();
+                let expected = deriver
+                    .derive_public_key(
+                        &WalletProtocol::new(SecurityLevel::Counterparty, name),
+                        OVERLAY_ADMIN_KEY_ID,
+                        &Counterparty::Anyone,
+                        true,
+                    )
+                    .unwrap();
+                assert_eq!(
+                    token.locking_public_key.to_compressed(),
+                    expected.to_compressed()
+                );
+                let data: Vec<u8> = token.fields[..4].concat();
+                let signature = Signature::from_der(&token.fields[4]).unwrap();
+                assert!(expected.verify(&sha256(&data), &signature));
+            }
+        }
     }
 }

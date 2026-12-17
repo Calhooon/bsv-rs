@@ -11,7 +11,7 @@ use arch_support::rules;
 // A ceiling equals its file's count: a file under its ceiling, or gone, is red
 // until the ceiling falls with it (#347).
 const CEILINGS: &[(&str, usize)] = &[
-    ("src/overlay/overlay_admin_token_template.rs", 3),
+    ("src/overlay/overlay_admin_token_template.rs", 1),
     ("src/primitives/hash.rs", 1), // the one keyed HMAC helper (#1327)
     ("src/primitives/p256.rs", 1), // sign_hash, its invariant at the site (#1327)
     ("src/wallet/key_deriver.rs", 1),

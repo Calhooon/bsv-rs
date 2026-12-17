@@ -102,11 +102,11 @@ When a cleanup reduces a count, reduce its ceiling in the same change; remove
 the entry at 0. A ceiling above its file's count, or an entry for a file with
 no site, is red (#347). Moving a site to another file requires reviewing both entries.
 
-The executable baseline at `efe12e6` was 40 sites in 8 files; each file's ceiling today, **6 sites in 4 files**:
+The executable baseline at `efe12e6` was 40 sites in 8 files; each file's ceiling today, **4 sites in 4 files**:
 
 | File | Ceiling | Cleanup owner |
 | --- | ---: | --- |
-| `src/overlay/overlay_admin_token_template.rs` | 3 | #78 tracks the remaining cleanup |
+| `src/overlay/overlay_admin_token_template.rs` | 1 | #78 tracks the remaining cleanup (the one BRC-42 derivation, whose zero child scalar a Result would answer, #1332) |
 | `src/primitives/hash.rs` | 1 | #78 tracks the remaining cleanup (the one keyed HMAC helper, #1327) |
 | `src/primitives/p256.rs` | 1 | #78 tracks the remaining cleanup (`sign_hash`, its invariant at the site, #1327) |
 | `src/wallet/key_deriver.rs` | 1 | #78 tracks the remaining cleanup |
