@@ -1,3 +1,4 @@
+use crate::allowances::{Allowances, Cover};
 use crate::details::{Details, Diagnostic};
 use crate::record::{module_of, Record};
 use crate::{tree, Result, TOOLCHAIN};
@@ -119,13 +120,32 @@ fn refuse_narrow_host(wide: bool) -> Result<()> {
     }
 }
 
+/// Whether a pedantic site of the first run stands under an allowance that states its reason.
+/// A site the second run (the crate's own levels) still reports has none. A site it no longer
+/// reports is allowed by something: the innermost attribute naming the lint or the group decides
+/// by its reason; with no such attribute, `Cargo.toml`'s table must allow the lint with its
+/// reason above it, and a site allowed by neither (a lint allowed by default, an allowance this
+/// reading cannot see) has none.
+fn allowed(site: &Diagnostic, at_own_levels: bool, allowances: &Allowances) -> bool {
+    if at_own_levels {
+        return false;
+    }
+    match allowances.cover(&site.file, site.line, &[&site.lint, "clippy::pedantic"]) {
+        Cover::Reasoned => true,
+        Cover::Unreasoned => false,
+        Cover::None => allowances.table_reason(&site.lint) == Some(true),
+    }
+}
+
 /// The compiler counters, each diagnostic filed under the module of the file its site names, and
-/// in `details` the diagnostics behind them. The counts are made by the same lines whether or not
-/// a caller writes the sites. A counted diagnostic at no file under `src/` stops the measurement,
-/// naming the file: no count is left without a module.
+/// in `details` the diagnostics behind them; a pedantic site is split by `allowed`, by a second
+/// Clippy run at the crate's own lint levels and the tree's `allowances`. The counts are made by
+/// the same lines whether or not a caller writes the sites. A counted diagnostic at no file under
+/// `src/` stops the measurement, naming the file: no count is left without a module.
 pub fn measure(
     source: &Path,
     root: &Path,
+    allowances: &Allowances,
     record: &mut Record,
     details: &mut Details,
 ) -> Result<()> {
@@ -178,7 +198,27 @@ pub fn measure(
         ])
         .env("CLIPPY_CONF_DIR", &config);
     let clippy = run(clippy, "cargo clippy (pedantic, cognitive complexity >25)")?;
-    for ((code, _), site) in &clippy {
+    // The second run reads the crate at its own lint levels (the table, the attributes), each
+    // capped at a warning so a denied lint is reported, never a stop: a pedantic site it reports
+    // has no allowance. The crate's artifacts are removed again so no diagnostic is replayed.
+    let mut clean = command(root, source)?;
+    clean.args(["clean", "--locked", "--quiet", "--package", "bsv-rs"]);
+    run(clean, "cargo clean (the crate's own artifacts)")?;
+    let mut own = command(root, source)?;
+    own.args([
+        "clippy",
+        "--locked",
+        "--lib",
+        "--all-features",
+        "--message-format=json",
+        "--",
+        "--cap-lints",
+        "warn",
+    ])
+    .env("CLIPPY_CONF_DIR", &config);
+    let own = run(own, "cargo clippy (the crate's own levels)")?;
+    for (key, site) in &clippy {
+        let code = &key.0;
         if code == "clippy::cognitive_complexity" {
             record
                 .module(&module_of(&site.file)?)
@@ -186,11 +226,14 @@ pub fn measure(
                 .cognitive_complexity_over_25 += 1;
             details.cognitive_complexity_over_25.push(site.clone());
         } else if code.starts_with("clippy::") {
-            record
-                .module(&module_of(&site.file)?)
-                .metrics
-                .pedantic_warnings += 1;
-            details.pedantic_warnings.push(site.clone());
+            let metrics = &mut record.module(&module_of(&site.file)?).metrics;
+            if allowed(site, own.contains_key(key), allowances) {
+                metrics.pedantic_allowed += 1;
+                details.pedantic_allowed.push(site.clone());
+            } else {
+                metrics.pedantic_no_allowance += 1;
+                details.pedantic_no_allowance.push(site.clone());
+            }
         }
     }
 
@@ -267,17 +310,27 @@ mod tests {
         Ok(fixture)
     }
 
+    /// The measurement of the tree at `path` by the real compiler.
+    fn measured(path: &Path) -> Result<(Record, Details)> {
+        let mut record = Record::default();
+        let mut details = Details::default();
+        measure(
+            path,
+            &std::env::current_dir()?,
+            &Allowances::read(path)?,
+            &mut record,
+            &mut details,
+        )?;
+        Ok((record, details))
+    }
+
     /// The tree's pedantic warnings and missing docs: what Clippy and what rustdoc count.
     fn counted(tree: &crate::tree::Tree) -> Result<(usize, usize)> {
-        let mut record = Record::default();
-        measure(
-            &tree.path,
-            &std::env::current_dir()?,
-            &mut record,
-            &mut Details::default(),
-        )?;
-        let metrics = record.totals().metrics;
-        Ok((metrics.pedantic_warnings, metrics.missing_docs))
+        let metrics = measured(&tree.path)?.0.totals().metrics;
+        Ok((
+            metrics.pedantic_no_allowance + metrics.pedantic_allowed,
+            metrics.missing_docs,
+        ))
     }
 
     /// A run measures the head, then the base, into one build folder. The two trees' crates
@@ -331,15 +384,7 @@ mod tests {
         }
         code.push_str("value\n}\n");
         std::fs::write(fixture.path.join("src/lib.rs"), code)?;
-        let mut record = Record::default();
-        let mut details = Details::default();
-        measure(
-            &fixture.path,
-            &std::env::current_dir()?,
-            &mut record,
-            &mut details,
-        )?;
-        Ok((record, details))
+        measured(&fixture.path)
     }
 
     #[test]
@@ -350,19 +395,114 @@ mod tests {
         let metrics = record.totals().metrics;
         assert!(metrics.cognitive_complexity_over_25 > 0);
         assert!(metrics.missing_docs >= 2);
-        assert!(metrics.pedantic_warnings > 0);
+        // The crate's allowance of the group states no reason: its sites have none.
+        assert!(metrics.pedantic_no_allowance > 0);
+        assert_eq!(metrics.pedantic_allowed, 0);
         // every counted diagnostic is listed, at a file of the library
         assert_eq!(
             details.cognitive_complexity_over_25.len(),
             metrics.cognitive_complexity_over_25
         );
         assert_eq!(details.missing_docs.len(), metrics.missing_docs);
-        assert_eq!(details.pedantic_warnings.len(), metrics.pedantic_warnings);
+        assert_eq!(
+            details.pedantic_no_allowance.len(),
+            metrics.pedantic_no_allowance
+        );
         assert!(details
-            .pedantic_warnings
+            .pedantic_no_allowance
             .iter()
             .chain(&details.missing_docs)
             .all(|site| site.file == "src/lib.rs" && site.line > 0));
+        Ok(())
+    }
+
+    /// A library of four truncating casts, measured by the real compiler under the lint table
+    /// `lints`: one under no allowance, one under an attribute with no reason, one under an
+    /// attribute with its reason, and one whose lint is `wildcard_imports`'s cousin left to the
+    /// table. `inner` stands before the crate's first line, so no line moves. Each pedantic site
+    /// is listed by the function it stands in.
+    fn casts(lints: &str, inner: &str) -> Result<(Vec<String>, Vec<String>)> {
+        let _one = BUILDS.lock().map_err(|_| "a build test panicked")?;
+        let fixture = crate::test_support::fixture()?;
+        std::fs::write(
+            fixture.path.join("Cargo.toml"),
+            format!("[package]\nname = \"bsv-rs\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n{lints}"),
+        )?;
+        std::fs::write(
+            fixture.path.join("Cargo.lock"),
+            "version = 4\n[[package]]\nname = \"bsv-rs\"\nversion = \"0.0.0\"\n",
+        )?;
+        let code = "//! A library.\n\
+            /// None.\n#[must_use]\npub fn none(value: u64) -> u32 { value as u32 }\n\
+            /// Bare.\n#[must_use]\n#[allow(clippy::cast_possible_truncation)]\npub fn bare(value: u64) -> u32 { value as u32 }\n\
+            /// Kept.\n#[must_use]\n#[allow(clippy::cast_possible_truncation, reason = \"kept\")]\npub fn kept(value: u64) -> u32 { value as u32 }\n\
+            /// Signed.\n#[must_use]\npub fn signed(value: i64) -> u64 { value as u64 }\n";
+        std::fs::write(fixture.path.join("src/lib.rs"), format!("{inner}{code}"))?;
+        let (_, details) = measured(&fixture.path)?;
+        std::fs::remove_dir_all(&fixture.path)?;
+        let lines = |sites: &[Diagnostic]| {
+            let mut lines: Vec<String> = sites
+                .iter()
+                .map(|site| format!("{}:{}", site.lint, site.line))
+                .collect();
+            lines.sort();
+            lines
+        };
+        Ok((
+            lines(&details.pedantic_no_allowance),
+            lines(&details.pedantic_allowed),
+        ))
+    }
+
+    /// A pedantic site with no allowance (the lint allowed by default, or reported at the
+    /// crate's own levels), and one under an allowance that states no reason, are sites with no
+    /// allowance; an attribute's reason, or the table's comment above the lint, puts a site
+    /// under one.
+    #[test]
+    fn a_pedantic_site_with_no_allowance_fails_1332() -> Result<()> {
+        // No table: the pedantic lints are allowed by default, which is no allowance.
+        let (none, kept) = casts("", "")?;
+        assert_eq!(
+            none,
+            [
+                "clippy::cast_possible_truncation:4",
+                "clippy::cast_possible_truncation:8",
+                "clippy::cast_sign_loss:15",
+            ]
+        );
+        assert_eq!(kept, ["clippy::cast_possible_truncation:12"]);
+        // The group denied, the sign's lint allowed by the table with its reason above.
+        let table = "[lints.clippy]\npedantic = { level = \"deny\", priority = -1 }\n# a reason\ncast_sign_loss = \"allow\"\n";
+        let (none, kept) = casts(table, "")?;
+        assert_eq!(
+            none,
+            [
+                "clippy::cast_possible_truncation:4",
+                "clippy::cast_possible_truncation:8",
+            ]
+        );
+        assert_eq!(
+            kept,
+            [
+                "clippy::cast_possible_truncation:12",
+                "clippy::cast_sign_loss:15",
+            ]
+        );
+        // The table's allowance with no comment above it states no reason.
+        let bare = "[lints.clippy]\npedantic = { level = \"deny\", priority = -1 }\ncast_sign_loss = \"allow\"\n";
+        let (none, _) = casts(bare, "")?;
+        assert!(
+            none.contains(&"clippy::cast_sign_loss:15".to_string()),
+            "{none:?}"
+        );
+        // The crate's root denies the lint the table allows with its reason: the crate's own
+        // levels report the site, which has no allowance.
+        let (none, kept) = casts(table, "#![deny(clippy::cast_sign_loss)] ")?;
+        assert!(
+            none.contains(&"clippy::cast_sign_loss:15".to_string()),
+            "{none:?}"
+        );
+        assert_eq!(kept, ["clippy::cast_possible_truncation:12"]);
         Ok(())
     }
 

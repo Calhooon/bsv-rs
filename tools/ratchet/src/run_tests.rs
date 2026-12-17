@@ -10,16 +10,18 @@ use crate::record::Record;
 use crate::{run_in, Arguments, Mode, Result, Side};
 use std::path::Path;
 
-/// The seven counters' slots of `metrics`, in the order `Metrics::counters` names them.
+/// The nine counters' slots of `metrics`, in the order `Metrics::counters` names them.
 fn slot(metrics: &mut Metrics, index: usize) -> &mut usize {
     match index {
         0 => &mut metrics.files_over_800,
-        1 => &mut metrics.unwrap_expect,
-        2 => &mut metrics.functions_over_60,
-        3 => &mut metrics.cognitive_complexity_over_25,
-        4 => &mut metrics.missing_docs,
-        5 => &mut metrics.duplicate_windows_40,
-        _ => &mut metrics.pedantic_warnings,
+        1 => &mut metrics.unwrap_expect_no_allowance,
+        2 => &mut metrics.unwrap_expect_allowed,
+        3 => &mut metrics.functions_over_60,
+        4 => &mut metrics.cognitive_complexity_over_25,
+        5 => &mut metrics.missing_docs,
+        6 => &mut metrics.duplicate_windows_40,
+        7 => &mut metrics.pedantic_no_allowance,
+        _ => &mut metrics.pedantic_allowed,
     }
 }
 
@@ -126,7 +128,7 @@ fn by_base(head: impl FnOnce(&mut Record), head_floors: Floors) -> Result<(bool,
 
 #[test]
 fn a_rise_of_each_counter_in_one_module_fails_against_the_base() -> Result<()> {
-    for index in 0..7 {
+    for index in 0..9 {
         let name = Metrics::default().counters()[index].0;
         let (passed, words) = by_base(
             |r| *slot(&mut r.module("wallet").metrics, index) += 1,
@@ -153,21 +155,21 @@ fn a_rise_of_each_counter_in_one_module_fails_against_the_base() -> Result<()> {
 fn a_count_moved_between_modules_passes_and_a_higher_total_fails() -> Result<()> {
     let (passed, words) = by_base(
         |r| {
-            r.module("auth").metrics.pedantic_warnings -= 3;
-            r.module("wallet").metrics.pedantic_warnings += 3;
+            r.module("auth").metrics.pedantic_allowed -= 3;
+            r.module("wallet").metrics.pedantic_allowed += 3;
         },
         floors(80),
     )?;
     assert!(passed, "{words}");
     let (passed, words) = by_base(
         |r| {
-            r.module("auth").metrics.pedantic_warnings -= 3;
-            r.module("wallet").metrics.pedantic_warnings += 4;
+            r.module("auth").metrics.pedantic_allowed -= 3;
+            r.module("wallet").metrics.pedantic_allowed += 4;
         },
         floors(80),
     )?;
     assert!(!passed);
-    assert!(words.contains("pedantic_warnings: 21 > 20 (+1)"), "{words}");
+    assert!(words.contains("pedantic_allowed: 21 > 20 (+1)"), "{words}");
     Ok(())
 }
 
@@ -210,16 +212,16 @@ fn a_mutation_floor_lowered_or_removed_fails_and_a_raised_one_passes() -> Result
 #[test]
 fn a_fall_passes_and_is_printed_with_no_file_written() -> Result<()> {
     let (passed, words) = by_base(
-        |r| r.module("auth").metrics.pedantic_warnings -= 2,
+        |r| r.module("auth").metrics.pedantic_allowed -= 2,
         floors(80),
     )?;
     assert!(passed, "{words}");
     assert!(
-        words.contains("pedantic_warnings: 20 at the base BASE, 18 here (-2)"),
+        words.contains("pedantic_allowed: 20 at the base BASE, 18 here (-2)"),
         "{words}"
     );
     assert!(
-        words.contains("| pedantic_warnings | 20 | 18 | -2 |"),
+        words.contains("| pedantic_allowed | 20 | 18 | -2 |"),
         "{words}"
     );
     assert!(words.starts_with("### ratchet: passed"), "{words}");
@@ -298,7 +300,11 @@ fn a_function_of(lines: usize) -> Result<(bool, bool, String)> {
     )?;
     let measure = |root: &Path, _: Option<&str>| {
         let mut details = Details::default();
-        let record = crate::source::measure_with_details(root, &mut details)?;
+        let record = crate::source::measure_with_details(
+            root,
+            &crate::allowances::Allowances::read(root)?,
+            &mut details,
+        )?;
         Ok((record, details))
     };
     let mut verdicts = Vec::new();

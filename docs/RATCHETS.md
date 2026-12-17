@@ -10,16 +10,17 @@ base and here, with the change), no longer in the pull request's diff.
 
 ## What the check refuses
 
-- **A total that rises.** Each of the seven counters, summed over the
+- **A total that rises.** Each of the nine counters, summed over the
   modules (the duplicate counter with its cross-module part), against the same
-  total measured at the base: `against the base BASE: pedantic_warnings: 238 >
+  total measured at the base: `against the base BASE: pedantic_allowed: 238 >
   237 (+1)`. A count moved from one module to another is no rise; a fall is
-  printed (`pedantic_warnings: 238 at the base BASE, 237 here (-1)`) and passes
+  printed (`pedantic_allowed: 238 at the base BASE, 237 here (-1)`) and passes
   (`tools/ratchet/src/run_tests.rs`: `a_rise_of_each_counter_in_one_module_fails_against_the_base`,
   `a_count_moved_between_modules_passes_and_a_higher_total_fails`,
   `a_fall_passes_and_is_printed_with_no_file_written`).
-- **A site of a hard limit.** `files_over_800`, `functions_over_60`,
-  `cognitive_complexity_over_25` and `missing_docs` stand at their target of 0
+- **A site of a hard limit.** `files_over_800`, `unwrap_expect_no_allowance`,
+  `functions_over_60`, `cognitive_complexity_over_25`, `missing_docs` and
+  `pedantic_no_allowance` stand at their target of 0
   (the list `HARD_LIMITS` in `tools/ratchet/src/model.rs`): any site fails,
   with or without a base, named by its path and line, and a function by its
   name and length too
@@ -85,10 +86,11 @@ tools/ratchet/run --details DIR            # also write the sites behind each co
 
 `--details DIR` (any mode) writes one JSON file per counter into `DIR`, which
 must be outside the checkout and is refused when it begins with `-` (a flag is
-no directory to write): `pedantic_warnings.json`,
+no directory to write): `pedantic_no_allowance.json`, `pedantic_allowed.json`,
 `cognitive_complexity_over_25.json` and `missing_docs.json` (each diagnostic's
 lint, file, line, column and message), `functions_over_60.json` (path, name,
-line, lines), `unwrap_expect.json` (path, line, call),
+line, lines), `unwrap_expect_no_allowance.json` and
+`unwrap_expect_allowed.json` (path, line, call),
 `duplicate_windows_40.json` (each excess window's path and line, and its
 earliest occurrence's) and `files_over_800.json` (path, lines). They are
 collected by the walks that count, never feed a count, and each list's length
@@ -228,12 +230,42 @@ those still contribute to the size of a file a reader must navigate.
 | JSON counter | Measurement | Why it may only fall; the work that removes it |
 | --- | --- | --- |
 | `files_over_800` | Number of files with more than 800 physical lines; `--details` lists each `{path, lines}`. A final line without a newline counts. No path is exempt: the BIP-39 wordlists are `.txt` data since #89 and outside the census. | Large files obscure ownership and review. [#85](https://github.com/Calhooon/bsv-rs/issues/85), [#86](https://github.com/Calhooon/bsv-rs/issues/86) and #1187 split every file over 800 lines; the counter is a hard limit at 0 since #1332. |
-| `unwrap_expect` | Spelled `.unwrap(...)`, `.expect(...)`, `Type::unwrap(...)` and `Type::expect(...)` calls, including turbofish calls and calls inside macro token bodies. Rust tokens distinguish calls from comments, strings, fields and `unwrap_or`. | A panic cannot be recovered on the wasm host. [#80](https://github.com/Calhooon/bsv-rs/issues/80)'s allowlist classifies the surviving sites; an allow in source never discounts this lexical count. |
+| `unwrap_expect_no_allowance` | Spelled `.unwrap(...)`, `.expect(...)`, `Type::unwrap(...)` and `Type::expect(...)` calls, including turbofish calls and calls inside macro token bodies, that no allowance with its reason covers (below, "Allowances"). Rust tokens distinguish calls from comments, strings, fields and `unwrap_or`. | A panic cannot be recovered on the wasm host. A hard limit at 0 since #1332: a call the crate keeps states why beside it. |
+| `unwrap_expect_allowed` | The same calls, each under an allowance of `clippy::unwrap_used` (an `unwrap`) or `clippy::expect_used` (an `expect`) that states its reason. | A kept call is a decided exception, and the list only shrinks: [#80](https://github.com/Calhooon/bsv-rs/issues/80)'s allowlist classifies them, and a new one rises against the base. |
 | `functions_over_60` | Parsed free functions, impl methods and trait default methods whose body spans more than 60 physical lines, including its braces. Signatures and attributes are excluded. Closures and macro-generated functions are not counted as function declarations. | Shorter functions expose control flow and make tests more focused. #85, #86 and #1323 cut every function over 60 lines; the counter is a hard limit at 0 since #1332. |
 | `cognitive_complexity_over_25` | Distinct root-library Clippy `cognitive_complexity` warnings, with `cognitive-complexity-threshold = 25`. | Excess branching makes the rules harder to review. Control-flow extractions should reduce this without changing evaluator behavior; #85 and #86 carry the relevant witnesses. A hard limit at 0 since #1332. |
 | `missing_docs` | Distinct root-library `missing_docs` warnings from `cargo doc --no-deps --lib --all-features`, with `RUSTDOCFLAGS='--cap-lints allow --force-warn missing_docs'`. | A new public item needs a stated contract. A hard limit at 0 since #1332: a public-surface change must supply its docs. |
 | `duplicate_windows_40` | Excess occurrences of identical sliding windows of 40 production Rust tokens, summed across files. For a window seen N times, count N minus 1; overlapping windows count and no window crosses a file boundary. FNV-1a hashes length-delimited UTF-8 token spellings into 64 bits; exact interned-token comparisons settle hash collisions. Identifiers and literal values are retained; whitespace, comments, doc attributes and `#[must_use]` attributes (with or without a message) are omitted, since an attribute that marks a result repeats no logic; every other attribute is a token, and a `must_use` written under `cfg_attr` or inside a macro's body is read as tokens too. | Repeated implementation drifts when a rule changes. Extract shared logic in a behavior-preserving change with witnesses; #85 and #86 can reduce their repeated blocks. This is a duplication signal, not a count of independent refactor opportunities. The count is split by module: each module's file holds its own part and the tree file the cross-module part ("The record, by module"). |
-| `pedantic_warnings` | Distinct root-library Clippy warnings emitted with `--cap-lints allow --force-warn clippy::pedantic --force-warn clippy::cognitive_complexity`, excluding the separately counted cognitive lint. | New code should not expand the review backlog. Reduce warnings in focused changes; no blanket allow is a substitute for review. |
+| `pedantic_no_allowance` | Distinct root-library Clippy warnings emitted with `--cap-lints allow --force-warn clippy::pedantic --force-warn clippy::cognitive_complexity`, excluding the separately counted cognitive lint, that no allowance with its reason covers (below, "Allowances"). | `Cargo.toml` denies the pedantic group: a site the crate has not decided is a defect. A hard limit at 0 since #1332. |
+| `pedantic_allowed` | The same warnings, each under an allowance that states its reason: a lint the table declines, or a local attribute. | A decided exception; the list only shrinks. Reduce warnings in focused changes; no blanket allow is a substitute for review. |
+
+**Allowances** (#1332, `tools/ratchet/src/allowances.rs`). The pedantic and the
+`unwrap`/`expect` counters are each split by whether a site stands under an
+allowance that states its reason. An allowance is an `allow(..)` or
+`expect(..)` attribute, plain or inside a `cfg_attr`, on the item, expression,
+statement, field, variant, arm or parameter that holds the site (a crate
+root's inner attribute covers every line of every file, outside each file's
+own), or an `allow` entry of
+`Cargo.toml`'s `[lints.clippy]`. An attribute states its reason by
+`reason = ".."` with words in it; a table entry by a `#` comment with words in it on
+the line above it. The innermost attribute naming the site's lint (for a pedantic site,
+the lint or `clippy::pedantic`) decides. A pedantic site is also read by a
+second Clippy run at the crate's own levels (`--cap-lints warn`, no forced
+lint): a site that run reports has no allowance; a site it does not report
+and no attribute names is under the table's entry for its lint, and has no
+allowance when the table has none (a lint allowed by default) or the entry
+has no comment above it. A site whose allowance this reading cannot see (an
+attribute on a `mod name;` line, one a macro writes) is counted as having
+none, so the reading's gap fails the check, never passes a site
+(`a_pedantic_site_with_no_allowance_fails_1332`,
+`an_allowance_with_no_reason_fails_1332`,
+`a_seventh_kept_expect_rises_against_the_base_1332`). One exception: an
+`unwrap` or `expect` call is read by its `allow` and `expect` attributes
+alone, so an allowance under a `cfg_attr` whose condition is off in a build
+is read as written, and a `warn`, `deny` or `forbid` of the lint, plain or
+under a `cfg_attr`, is not read at all; Clippy's `-D warnings` runs,
+under the table's `deny` of both lints, hold such a call in each build they
+make.
 
 No file is exempt by path. Until [#89](https://github.com/Calhooon/bsv-rs/issues/89)
 the nine `src/compat/bip39/wordlists/<language>.rs` tables were; they are
