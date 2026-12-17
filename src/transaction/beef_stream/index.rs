@@ -12,6 +12,7 @@ use super::content::is_coinbase;
 use super::cursor_tip::{RawEntry, RawProof};
 use super::deferred::{scripts_lie_inside, Deferred, TxFields};
 use super::evaluation::Evaluation;
+use super::held::Held;
 use super::{
     atomic_unreached, bump_root, check_transaction, live_of, BeefIndex, Bump, ChainTip, Element,
     Folded, Hash32, Headers, MiningCheck, Reason, Referenced, Refusal, Retained, SpendRefusal,
@@ -52,6 +53,7 @@ impl BeefIndex {
             check_spends,
             wanted: None,
             deferred: Deferred::default(),
+            held: Held::default(),
         }
     }
 
@@ -92,9 +94,8 @@ impl BeefIndex {
     /// per (level-0 txid, BUMP) pair, and, under a subject, one per input of
     /// a raw transaction (its edge, 41 bytes or more on the wire).
     pub fn entries(&self) -> u64 {
-        let edges: usize = self.txs.values().map(|e| e.prevs.len()).sum();
-        (self.bumps.len() + self.proven.len() + self.proven_again.len() + self.txs.len() + edges)
-            as u64
+        let tables = self.bumps.len() + self.proven.len() + self.proven_again.len();
+        ((tables + self.txs.len()) as u64).saturating_add(self.held.edges())
     }
 
     /// The Lean's `Index.size` for this state: its index keeps a BUMP's
@@ -119,15 +120,7 @@ impl BeefIndex {
 
     /// The outputs kept for later inputs, and their script bytes.
     pub fn retained_outputs(&self) -> (u64, u64) {
-        let mut count = 0u64;
-        let mut bytes = 0u64;
-        for entry in self.txs.values() {
-            for out in entry.outputs.iter().flat_map(|o| o.iter()).flatten() {
-                count += 1;
-                bytes += out.script.len() as u64;
-            }
-        }
-        (count, bytes)
+        self.held.retained()
     }
 
     /// The transactions held for a parent not read yet (bsv-rs#240), and
@@ -365,16 +358,19 @@ impl BeefIndex {
             return Err(Refusal::new(offset, Reason::StubNotProven { txid: *txid }).into());
         }
         let new = !self.txs.contains_key(txid);
-        self.txs.entry(*txid).or_insert_with(|| TxEntry {
-            at: offset,
-            prevs: Box::default(),
-            raw: false,
-            reached: false,
-            coinbase_height: None,
-            outputs: None,
-            live: 0,
-            proof_set_aside: false,
-        });
+        if new {
+            let entry = TxEntry {
+                at: offset,
+                prevs: Box::default(),
+                raw: false,
+                reached: false,
+                coinbase_height: None,
+                outputs: None,
+                live: 0,
+                proof_set_aside: false,
+            };
+            self.put(*txid, entry);
+        }
         self.count_fold(32 + 3);
         Ok(Folded::In { txid: *txid, new })
     }
@@ -529,32 +525,29 @@ impl BeefIndex {
         outputs: RetainedOutputs,
         set_aside: bool,
     ) {
-        match self.txs.get_mut(txid) {
-            Some(entry) => {
-                if !entry.raw {
-                    entry.raw = true;
-                    entry.prevs = prevs;
-                    entry.coinbase_height = coinbase_height;
-                    entry.live = live_of(outputs.as_deref());
-                    entry.outputs = outputs;
-                    entry.proof_set_aside = set_aside;
-                }
+        if let Some(entry) = self.txs.get_mut(txid) {
+            if !entry.raw {
+                self.held.remove(entry);
+                entry.raw = true;
+                entry.prevs = prevs;
+                entry.coinbase_height = coinbase_height;
+                entry.live = live_of(outputs.as_deref());
+                entry.outputs = outputs;
+                entry.proof_set_aside = set_aside;
+                self.held.add(entry);
             }
-            None => {
-                self.txs.insert(
-                    *txid,
-                    TxEntry {
-                        at: offset,
-                        prevs,
-                        raw: true,
-                        reached: false,
-                        coinbase_height,
-                        live: live_of(outputs.as_deref()),
-                        outputs,
-                        proof_set_aside: set_aside,
-                    },
-                );
-            }
+        } else {
+            let entry = TxEntry {
+                at: offset,
+                prevs,
+                raw: true,
+                reached: false,
+                coinbase_height,
+                live: live_of(outputs.as_deref()),
+                outputs,
+                proof_set_aside: set_aside,
+            };
+            self.put(*txid, entry);
         }
     }
 
@@ -656,12 +649,12 @@ impl BeefIndex {
         let Some(outputs) = parent.outputs.as_mut() else {
             return;
         };
-        if let Some(slot) = outputs.get_mut(vout as usize) {
-            if slot.take().is_some() {
-                parent.live -= 1;
-            }
+        if let Some(out) = outputs.get_mut(vout as usize).and_then(Option::take) {
+            self.held.spent(&out);
+            parent.live -= 1;
         }
         if parent.live == 0 {
+            self.held.table_dropped(outputs.len());
             parent.outputs = None;
         }
     }

@@ -5107,6 +5107,10 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # `beef/inherent.rs` joined the set the same way (45 files to 46): `impl Beef` moved
         # whole from `beef.rs`, whose 86 listed mutants are 23 there and 63 in the new file,
         # the same texts; the set lists 1,525 before and after.
+        # `beef_stream/held.rs` joined the BEEF set (46 files to 47): the index's held
+        # counts and `BeefIndex::held_bytes`, new code (#91). The set listed by the shard's
+        # own command (`mutation_args("beef", "0/1")`, `--list`) on the tree before and
+        # after: 32 more (1,731 to 1,763), added to the figure.
         # `script/script_bytes.rs` joined the script set the same way (57 files to 58): its
         # two functions moved from `script/script.rs`, whose 290 listed mutants are the same
         # 290 texts over the two files before and after (the test file `script_tests.rs` is
@@ -5151,7 +5155,7 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # then its divide below Newton's threshold, `number/large/div.rs` (15 to 16),
         # then the divide's top rung, `number/large/div/newton.rs` (16 to 17).
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 60, "beef": 46, "merkle": 7, "wire": 22,
+                         {"script": 60, "beef": 47, "merkle": 7, "wire": 22,
                           "substrates": 25, "identity": 28, "numbers": 18})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
@@ -5168,7 +5172,7 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # and once more when the divide's top rung joined it,
         # and once more when its readers of text joined it (59 more in the same 17 files),
         # and once more when the script number's byte doors joined the engine (4 more).
-        self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1511, "merkle": 222,
+        self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1543, "merkle": 222,
                                                "wire": 746, "substrates": 1153, "identity": 995,
                                                "numbers": 1972})
 
@@ -5463,16 +5467,18 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         self.assertEqual((round(measure["per_mutant"], 3), measure["fixed"], measure["rerun"]),
                          (1.157, 24.1, 28.0))
 
-    def test_the_run_s_minutes_give_the_beef_surface_eleven_shards_inside_the_bound(self):
+    def test_the_run_s_minutes_give_the_beef_surface_twelve_shards_inside_the_bound(self):
         # RED before the change: six. 138 mutants a shard at 1.157 minutes, 24.1 fixed and
         # two lone re-runs of 28.0 reserved: 239.7 minutes, inside the 240 (132 mutants and
         # 232.8 minutes on the 1,449 the set listed until the recount at v0.9.0, 1,511).
+        # Twelve since the index's held counts joined the set (#91, 1,543 listed): 129
+        # mutants a shard, 229.3 minutes; eleven of 141 would pass the bound.
         derived = self.derived()
         self.assertEqual((derived["beef"]["shards"], derived["beef"]["longest"],
                           derived["beef"]["mutants"], derived["beef"]["rerun_reserve"]),
-                         (11, 239.7, 1511, 56.0))
+                         (12, 229.3, 1543, 56.0))
         self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
-                         "reserved, 1511 mutants listed over 1446 measured")
+                         "reserved, 1543 mutants listed over 1446 measured")
         # Every surface is counted from the same run, the newest measurement of each. The
         # number surface's three shards are its listing's (1,972 since the engine's readers of
         # text and the script number's byte doors joined it; 199.6 minutes at its 1,909 before,
@@ -5485,7 +5491,7 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         # it; 118.5 at its 313 before that, since `BigNumber`'s engine on the number type
         # joined it; 97.8 at its 230 before that).
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
-                         {"script": (24, 237.9), "beef": (11, 239.7), "merkle": (2, 211.0),
+                         {"script": (24, 237.9), "beef": (12, 229.3), "merkle": (2, 211.0),
                           "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),
                           "numbers": (3, 204.8)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
