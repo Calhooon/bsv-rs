@@ -8,7 +8,8 @@
 //! and reports findings without running the crate's tests: a formatter's check, a linter, the
 //! documentation build with warnings denied, the supply chain checks, the semver tool, the
 //! secret scanner and this repository's own checks of that kind (the public surface, the test
-//! rows, the changelog fragments, the landing commit, the ratchet, the duplicate versions).
+//! rows, the changelog fragments, the landing commit, the public text, the ratchet, the duplicate
+//! versions).
 //! Compiling, testing, fuzzing, mutation testing and benchmarks are not analyzers in this sense.
 //!
 //! A step is found by the commands it runs (`ANALYZERS`, read by `analyzers_in`): a line of the
@@ -132,6 +133,7 @@ const ANALYZERS: &[(&str, &[Program])] = &[
     ("guides", &[Program::Python("guides_check.py")]),
     ("links", &[Program::Python("links_check.py")]),
     ("landing commit", &[Program::Python("landing_commit.py")]),
+    ("public text", &[Program::Python("public_text.py")]),
     (
         "indexing allowances",
         &[Program::Python("indexing_allowed.py")],
@@ -771,6 +773,8 @@ fn the_reading_finds_each_spelling_and_no_install_1333() {
         ("python3 -B .github/scripts/changelog_fragments.py --check", &["changelog fragments"]),
         ("python3 -B .github/scripts/landing_commit.py check --event \"$GITHUB_EVENT_PATH\"", &["landing commit"]),
         ("python3 -B -m unittest discover -s .github/scripts -p 'test_landing_commit.py'", &[]),
+        ("python3 -B .github/scripts/public_text.py check --base \"$base\"", &["public text"]),
+        ("python3 -B -m unittest discover -s .github/scripts -p 'test_public_text.py'", &[]),
         ("if true; then tools/ratchet/run --check; fi", &["ratchet"]),
         ("cargo fmt -- --check && cargo doc --no-deps", &["rustfmt", "rustdoc"]),
         ("run: cargo install cargo-machete --version 0.9.2 --locked", &[]),

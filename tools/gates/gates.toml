@@ -224,6 +224,16 @@ prepare = ['mkdir -p "$RUNNER_TEMP/bsv-rs-ratchet-target"']
 # a working tree is no merge commit: the step's push branch, its previous tip the merge-base
 env = ["GITHUB_EVENT_NAME=push", "PUSHED_OVER={base}", "PR_HEAD=", "GROUP_BASE=", "GROUP_REF="]
 
+[[gate]]
+name = "public-text"
+job = "lint"
+step = "public text"
+cargo = false
+source = "ci"
+# a working tree is no merge commit: the step's push form, its previous tip the merge-base; the
+# body is the file `--body` names, else none
+env = ["GITHUB_EVENT_NAME=push", "PUSHED_OVER={base}", "GROUP_BASE=", "PR_BODY={body}", "PR_OPENER="]
+
 # -- checks ------------------------------------------------------------------------------------
 
 [[gate]]

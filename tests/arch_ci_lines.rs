@@ -1014,6 +1014,8 @@ const BUNDLES: &[(&str, &[(&str, &str)])] = &[
             ("clippy", "Clippy"),
             ("deny", "deny"),
             ("ratchet", "ratchet"),
+            // the public text a change adds, read on a docs-only change too (#1187)
+            ("public-text", "public text"),
         ],
     ),
     (
@@ -1107,11 +1109,13 @@ fn bundle(ci: &str, id: &str, gates: &[(&str, &str)]) -> Vec<String> {
         };
         // `secrets` also runs on a docs-only change, whose `ready` is skipped (#668), and so
         // does `package-size`, the package holding Markdown (#1485), and `landing-commit`,
-        // which builds nothing and is the gate a docs-only group of the merge queue is judged by
+        // which builds nothing and is the gate a docs-only group of the merge queue is judged by,
+        // and `lint`'s `public-text`, which builds nothing and reads a docs-only change's text
         let runs_after = step
             .contains("        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n")
             || ((*step_id == "secrets"
-                || (id == "checks" && matches!(*step_id, "package-size" | "landing-commit")))
+                || (id == "checks" && matches!(*step_id, "package-size" | "landing-commit"))
+                || (id == "lint" && *step_id == "public-text"))
                 && step.contains("        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}\n"));
         if !runs_after {
             errors.push(format!(

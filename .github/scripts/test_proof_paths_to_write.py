@@ -94,6 +94,7 @@ OUTSIDE = {
     ".github/scripts/proof_lint_cells.py": "reads two commits and writes nothing",
     ".github/scripts/published_base.py": "reads the tags and the registry's index and prints a tag, writing nothing",
     ".github/scripts/proof_mutant_listing.py": "reads two commits and writes nothing",
+    ".github/scripts/public_text.py": "reads the tree, its history and a body file and writes nothing",
     ".github/scripts/number_flag.sh": "runs cargo test with the number flag's features and writes nothing of its own",
     ".github/scripts/semver_rule.sh": "prints the rule and writes nothing",
     ".github/scripts/test-runner-memory-ceiling.sh": "writes the file an environment variable names, no argument",
