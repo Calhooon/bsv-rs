@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code
 use super::*;
 use crate::util::wall_paced_clock_tests::{
-    hold_to_wall_pace, read_head, serve_on_runtime as serve_runtime,
+    hold_to_wall_pace, read_head, serve_on_runtime as serve_runtime, with_the_clock_held,
 };
 use std::io::{Read, Write};
 use tokio::io::AsyncWriteExt;
@@ -69,10 +69,14 @@ async fn read_request_on_runtime(
     let (step, pause) = pace.unwrap_or((64 * 1024, 0));
     let mut slow = vec![0u8; step];
     while got < length {
-        if pause > 0 {
+        let n = if pause > 0 {
+            // A paced read waits with the clock held (#1187).
             tokio::time::sleep(Duration::from_millis(pause)).await;
+            with_the_clock_held(s.read(&mut slow)).await
+        } else {
+            s.read(&mut slow).await
         }
-        let n = s.read(&mut slow).await.unwrap_or(0);
+        .unwrap_or(0);
         if n == 0 {
             break;
         }
@@ -109,9 +113,10 @@ async fn exchange(
 }
 
 // An answer whose body arrives a byte every 100 ms for 1.5 s, five times the
-// 300 ms gap: steady progress, read whole. On the wall-paced clock, with the
-// server on the test's runtime, a host that holds the thread back holds the
-// clock with it, so only the pace decides.
+// 300 ms gap: steady progress, read whole. Its host writes, and a writing host
+// cannot see when the client has read, so it cannot hold the clock
+// (`crate::util::wall_paced_clock_tests`): a runner slow enough to keep a
+// write in the kernel past 200 ms can still cross the bound.
 #[tokio::test(start_paused = true)]
 async fn a_steady_slow_answer_is_read_past_the_idle_gap_1162() {
     hold_to_wall_pace();
@@ -174,9 +179,11 @@ async fn an_answer_that_stops_mid_body_ends_at_the_idle_gap_1162() {
 // An 8 MiB upload the server reads at 64 KiB every 20 ms (about 2.6 s in
 // all, past the 1.5 s gap) is sent whole with its Content-Length and
 // answered: the body moving out keeps the exchange, which a bound from the
-// request's start (`reqwest`'s `read_timeout` or `timeout`) would cut. On the
-// wall-paced clock, with the server on the test's runtime, a host that holds
-// the thread back holds the clock with it, so only the pace decides.
+// request's start (`reqwest`'s `read_timeout` or `timeout`) would cut. The
+// server's reads are paced by its sleeps on the test's clock and the gap by
+// the same clock, and the clock stands still while the server waits on a
+// read, so the kernel's carriage of the body costs the gap nothing however
+// slow the host (#1187).
 #[tokio::test(start_paused = true)]
 async fn a_steady_slow_upload_is_sent_past_the_idle_gap_1162() {
     const SIZE: usize = 8 * 1024 * 1024;

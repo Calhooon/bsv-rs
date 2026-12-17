@@ -244,13 +244,19 @@ const KNOWN_SEND_FILES: &[&str] = &[
 /// Files that open a WebSocket (the second kind of outward door).
 const KNOWN_CONNECT_FILES: &[&str] = &["auth/transports/websocket_transport.rs"];
 
-/// Files that await an inbound stream read (`.next().await`). The only such
-/// site is the overlay lookup resolver's discovery, a `FuturesUnordered` of
-/// per-call-bounded futures (each future already carries its own bound), not a
-/// background socket read loop. The WebSocket receive loop reads through
-/// `tokio::time::timeout(.., stream.next())`, so it is not an unwrapped
-/// `.next().await` and is covered by its own bound assertion below.
-const KNOWN_INBOUND_NEXT_AWAIT_FILES: &[&str] = &["overlay/lookup_resolver/discovery.rs"];
+/// Files that await an inbound stream read (`.next().await`). The library's
+/// one such site is the overlay lookup resolver's discovery, a
+/// `FuturesUnordered` of per-call-bounded futures (each future already carries
+/// its own bound), not a background socket read loop. The WebSocket receive
+/// loop reads through `tokio::time::timeout(.., stream.next())`, so it is not
+/// an unwrapped `.next().await` and is covered by its own bound assertion
+/// below. The test helper `ping_with_the_clock_held` reads a test server's
+/// Pong this way, inside a hold of the test's clock that ends at its own wall
+/// bound (#1187).
+const KNOWN_INBOUND_NEXT_AWAIT_FILES: &[&str] = &[
+    "overlay/lookup_resolver/discovery.rs",
+    "util/wall_paced_clock_tests.rs",
+];
 
 /// Files that read a Socket.IO frame (`recv_engineio(`): the dispatch itself
 /// (bounded by the crate's cross-platform wait), the test frame sources that

@@ -8,7 +8,9 @@
 //! `tests/outward_request_timeout_1162.rs` unchanged otherwise.
 
 use super::*;
-use crate::util::wall_paced_clock_tests::{hold_to_wall_pace, read_head, serve_on_runtime};
+use crate::util::wall_paced_clock_tests::{
+    hold_to_wall_pace, read_head, serve_on_runtime, with_the_clock_held,
+};
 use std::io::{Read, Write};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -112,10 +114,10 @@ async fn the_storage_uploader_honest_answer_is_unchanged_1162() {
 }
 
 /// A loopback server on the test's runtime that answers with a head and then
-/// a body a byte every 100 ms. Returns its base URL. On the wall-paced clock
-/// (`crate::util::wall_paced_clock_tests`) a host that holds the thread back
-/// holds the clock, the server and the idle gap together, so only the
-/// server's pace decides.
+/// a body a byte every 100 ms. Returns its base URL. The server and the idle
+/// gap keep the test's wall-paced clock
+/// (`crate::util::wall_paced_clock_tests`), which does not stand still while
+/// the server's bytes cross the kernel.
 async fn spawn_trickle_server(body: &'static [u8]) -> String {
     let addr = serve_on_runtime(move |mut s| async move {
         if read_head(&mut s).await.is_none() {
@@ -140,6 +142,10 @@ const FOUND: &[u8] = br#"{"status":"success","data":null}"#;
 
 // A storage host whose answer arrives steadily over 3 s, ten times the idle
 // gap: honest progress, read whole. A total bound of the same figure cut it.
+// Its host writes, and a writing host cannot see when the client has read, so
+// it cannot hold the clock (`crate::util::wall_paced_clock_tests`): a runner
+// slow enough to keep a write in the kernel past 200 ms can still cross the
+// bound.
 #[tokio::test(start_paused = true)]
 async fn the_storage_uploader_reads_a_steady_slow_answer_past_its_idle_gap_1162() {
     hold_to_wall_pace();
@@ -167,7 +173,9 @@ async fn a_caller_set_total_cuts_the_steady_answer_1162() {
 
 /// A storage host on the test's runtime: `POST /upload` answered at once with
 /// the presigned URL of a second server, which reads the `PUT` body 64 KiB
-/// every 20 ms and answers 200. Returns the base URL and a receiver of the
+/// every 20 ms, each read waiting with the clock held
+/// (`with_the_clock_held`), and answers 200. Returns the base URL and a
+/// receiver of the
 /// PUT's head and byte count.
 async fn spawn_slow_upload_host() -> (String, tokio::sync::oneshot::Receiver<(String, usize)>) {
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -178,7 +186,7 @@ async fn spawn_slow_upload_host() -> (String, tokio::sync::oneshot::Receiver<(St
         let mut slow = vec![0u8; 64 * 1024];
         while got < length {
             tokio::time::sleep(Duration::from_millis(20)).await;
-            let n = s.read(&mut slow).await.unwrap_or(0);
+            let n = with_the_clock_held(s.read(&mut slow)).await.unwrap_or(0);
             if n == 0 {
                 break;
             }
@@ -211,8 +219,10 @@ async fn spawn_slow_upload_host() -> (String, tokio::sync::oneshot::Receiver<(St
 // An 8 MiB file the presigned URL takes slowly (about 2.6 s, past the 1.5 s
 // idle gap) is sent whole with its Content-Length and published: the body
 // moving out keeps the exchange. A total bound of the same figure cut the
-// upload. Both servers and the gap keep the test's wall-paced clock, so a
-// runner that holds the thread back holds them all.
+// upload. The host's reads are paced by its sleeps on the test's clock and
+// the gap by the same clock, and the clock stands still while the host waits
+// on a read, so the kernel's carriage of the body costs the gap nothing
+// however slow the host (#1187).
 #[tokio::test(start_paused = true)]
 async fn a_steady_slow_upload_is_published_past_the_idle_gap_1162() {
     const SIZE: usize = 8 * 1024 * 1024;
