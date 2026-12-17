@@ -596,9 +596,19 @@ attributes are a line of the text of `docs/public-surface.txt`.
 comment), refuses the lint's name in any other source under `src/`, `tests/`,
 `benches/`, `examples/` or `fuzz/` (an `allow` or an `expect` of it) but the
 listed allowances, and holds the count of item lines of
-`docs/public-surface.txt` to `PUBLIC_ITEMS`: a public item added raises the
-budget in the commit that adds its line, one removed lowers it in the commit
-that removes its line. **Allowlist:** `ALLOWED`, each `(file, code, times,
+`docs/public-surface.txt` to a budget: `PUBLIC_ITEMS_BASE`, the count at the
+last fold, plus the signed count of every fragment under
+`docs/public-surface.d/` (#1187). A change that adds or removes items adds one
+fragment beside its lines, `<YYYYMMDDTHHMMSSZ>-<slug>.txt` holding one line,
+its signed count, a space and what it adds or removes, so two such changes
+share no line; a count above the budget is refused, and so is one below it (a
+fragment that overstates), and a file of the folder that is no fragment but
+its `README.md`. The release folds the fragments into `PUBLIC_ITEMS_BASE` and
+the folder's `README.md` (`python3 -B .github/scripts/public_surface.py fold
+<version>`, `RELEASING.md` step 3), and the base is held to the figure that
+`README.md` records before the fragments plus every line folded there, so it
+moves by a fold alone; `public_surface.py --check`, run on every pull request,
+refuses the folder without its `README.md` and a base no fold wrote. **Allowlist:** `ALLOWED`, each `(file, code, times,
 reason)`: the unit tests' oracle of `BigNumber`, which builds `bignum.rs` a
 second time in a private module whose items are the public type's and stay
 `pub`, and the cursor's three fuzz doors, `pub` for the re-export beside

@@ -14,10 +14,18 @@
 //!   and the number of times its file writes it;
 //! - `docs/public-surface.txt` (written by `.github/scripts/public_surface.py`, held to the
 //!   sources by its `--check` and `tests/arch_public_surface_843.rs`) holds one line an
-//!   item, and this guard holds the count of its item lines to `PUBLIC_ITEMS`: a public
-//!   item added moves the budget in the commit that adds its line, and one removed lowers
-//!   it in the commit that removes its line (a budget above the count is refused, as an
-//!   allowance dies with its line).
+//!   item, and this guard holds the count of its item lines to a budget: `PUBLIC_ITEMS_BASE`,
+//!   the count at the last fold, plus the signed count of every fragment under
+//!   `docs/public-surface.d/` (#1187). A change that adds or removes public items adds one
+//!   fragment, `<YYYYMMDDTHHMMSSZ>-<slug>.txt`, one line: its signed count, a space and what
+//!   it adds or removes (`+2 Response::payment and Response::with_payment`). Two changes
+//!   that each add items add two files and edit no shared line. A count above the budget is
+//!   refused, and so is one below it (a fragment that overstates, as an allowance dies with
+//!   its line), and so is a file of the folder that is no fragment but its `README.md`. The
+//!   fold at a release (`python3 -B .github/scripts/public_surface.py fold <version>`) moves
+//!   the fragments' sum into `PUBLIC_ITEMS_BASE` and their lines into the folder's
+//!   `README.md`, and deletes them; the base is held to the figure that file records before
+//!   the fragments plus every line folded there, so an edit of it by hand is refused.
 //!
 //! Beside them it holds the table's other lint of the public surface (#1336):
 //! `missing_debug_implementations` at `deny`, once, so every public type implements `Debug`,
@@ -69,20 +77,27 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ),
 ];
 
-/// The item lines of `docs/public-surface.txt` on the tip this budget was set on;
-/// #1671 adds three: the hand-written `Debug` of `Reader` and `Writer`, and
-/// `output_debug!`, which writes it for the six records that carry
-/// `custom_instructions`, each a derive before; and six of the JSON reader's
-/// private error type (its `serde::de::Error`, `Error`, `Debug` and `Display`,
-/// and the `Display` of its length and its expected names), no item a caller
-/// names; and three more hand-written `Debug`, each a derive before:
-/// `LookupAnswer`'s, the crate-private storage `Advertisement`'s and the
-/// crate-private `Digits`' (a number's text under judgment); #1328 takes one
-/// away: the `Drop` of the parse budget's own reservation, a private type; #1496 adds
-/// eight: `PresentedPayment` (its re-export, the struct, its two fields, `new` and its
-/// `Debug`), `Response::payment` and `Response::with_payment`; #1720 adds two:
-/// `with_spend_height` on the two streaming readers.
-const PUBLIC_ITEMS: usize = 5103;
+/// The item lines of `docs/public-surface.txt` at the last fold (#1187): this line changes at
+/// a release alone, by `python3 -B .github/scripts/public_surface.py fold <version>`, which
+/// reads and writes it in this form; what each change between folds added or removed is a
+/// fragment under `FRAGMENTS`, and what was folded is the folder's `README.md`. It is held
+/// to `PUBLIC_ITEMS_BEFORE_THE_FRAGMENTS` plus every line the folds appended there, so an
+/// edit by hand is refused.
+const PUBLIC_ITEMS_BASE: usize = 5103;
+/// The item lines before the first fragment, which never moves: the folder's `README.md`
+/// records the same figure (`FOLDED_START`), and the base is it plus every folded line.
+const PUBLIC_ITEMS_BEFORE_THE_FRAGMENTS: usize = 5103;
+/// The line of the folder's `README.md` that records the figure before the fragments.
+const FOLDED_START: &str = "PUBLIC_ITEMS_BASE before the fragments: `";
+/// The heading of the folder's `README.md` under which the folds append their lines.
+const FOLDED: &str = "## Folded";
+/// The budget's fragments, one file a change that adds or removes public items (#1187).
+const FRAGMENTS: &str = "docs/public-surface.d";
+/// The folder's own file, no fragment: it states the form and keeps what each fold moved.
+const FRAGMENTS_GUIDE: &str = "README.md";
+/// The form of a fragment, named in every refusal.
+const FRAGMENT_FORM: &str = "`docs/public-surface.d/<YYYYMMDDTHHMMSSZ>-<slug>.txt` holding one \
+     line, its signed count, a space and what it adds or removes (`+1 Peer::close`)";
 
 fn read(path: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -97,17 +112,216 @@ fn item_lines(snapshot: &str) -> usize {
         .count()
 }
 
+/// Whether `name` is a fragment's: `<YYYYMMDDTHHMMSSZ>-<slug>.txt`, the slug lower-case
+/// letters and digits in words joined by `-`.
+fn fragment_name(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".txt") else {
+        return false;
+    };
+    let (stamp, slug) = (stem.get(..16), stem.get(16..));
+    let stamp_ok = stamp.is_some_and(|stamp| {
+        stamp.bytes().enumerate().all(|(at, byte)| match at {
+            8 => byte == b'T',
+            15 => byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        })
+    });
+    let slug_ok = slug
+        .and_then(|slug| slug.strip_prefix('-'))
+        .is_some_and(|slug| {
+            slug.split('-').all(|word| {
+                !word.is_empty()
+                    && word
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+            })
+        });
+    stamp_ok && slug_ok
+}
+
+/// The signed count of one fragment, or why it is none: one line ended by one newline, a
+/// sign, a count above zero with no leading zero, a space and the words.
+fn fragment_count(name: &str, text: &str) -> Result<i64, String> {
+    let refused = |why: &str| {
+        Err(format!(
+            "{FRAGMENTS}/{name}: {why}; a fragment is {FRAGMENT_FORM}"
+        ))
+    };
+    if !fragment_name(name) {
+        return refused("not named in the form");
+    }
+    let Some(line) = text.strip_suffix('\n') else {
+        return refused("not ended by a newline");
+    };
+    if line.contains(['\n', '\r']) {
+        return refused("more than one line");
+    }
+    let Some((count, words)) = line.split_once(' ') else {
+        return refused("no words after the count");
+    };
+    if words.trim().is_empty() || words.starts_with(char::is_whitespace) {
+        return refused("no words after the count");
+    }
+    if !count.starts_with(['+', '-']) {
+        return refused("its count is not signed");
+    }
+    match fragment_count_text(count) {
+        Some(value) => Ok(value),
+        None => refused("its count is no number above zero"),
+    }
+}
+
+/// The budget: `base` plus every fragment's count, or every refusal of the folder's files
+/// (`files`, each its name and its text, `None` for a folder or a text that is not UTF-8).
+fn budget_of(base: usize, files: &[(String, Option<String>)]) -> Result<i64, Vec<String>> {
+    let mut sum = i64::try_from(base).expect("a count of lines fits an i64");
+    let mut errors = Vec::new();
+    for (name, text) in files {
+        if name == FRAGMENTS_GUIDE {
+            continue;
+        }
+        let counted = match text {
+            Some(text) => fragment_count(name, text),
+            None => Err(format!(
+                "{FRAGMENTS}/{name}: no UTF-8 file; a fragment is {FRAGMENT_FORM}"
+            )),
+        };
+        match counted {
+            Ok(count) => sum += count,
+            Err(error) => errors.push(error),
+        }
+    }
+    if !files
+        .iter()
+        .any(|(name, text)| name == FRAGMENTS_GUIDE && text.is_some())
+    {
+        errors.push(format!(
+            "{FRAGMENTS}/{FRAGMENTS_GUIDE} is missing: the folder keeps its own file, so it \
+             stands between releases"
+        ));
+    }
+    if errors.is_empty() {
+        Ok(sum)
+    } else {
+        Err(errors)
+    }
+}
+
+/// The base a guide's folds account for: the figure it records before the fragments
+/// (`FOLDED_START`, once) and that figure plus every line a fold appended under `FOLDED`
+/// (`` - `+n` words ``), or why the guide holds no such account.
+fn folded_base(guide: &str) -> Result<(i64, i64), String> {
+    let refused = |why: &str| {
+        Err(format!(
+            "{FRAGMENTS}/{FRAGMENTS_GUIDE}: {why}; the base is the figure it records before \
+             the fragments (`{FOLDED_START}<n>`.`) plus every line a fold appended under \
+             `{FOLDED}`"
+        ))
+    };
+    let starts: Vec<_> = guide
+        .lines()
+        .filter_map(|line| line.strip_prefix(FOLDED_START))
+        .collect();
+    let [start] = starts.as_slice() else {
+        return refused("the figure before the fragments is not recorded once");
+    };
+    let Some(Ok(start)) = start.strip_suffix("`.").map(str::parse::<i64>) else {
+        return refused("the figure before the fragments is no number");
+    };
+    let Some((_, folded)) = guide.split_once(&format!("\n{FOLDED}\n")) else {
+        return refused("no `## Folded` section");
+    };
+    let mut base = start;
+    for line in folded.lines() {
+        let Some(rest) = line.strip_prefix("- `") else {
+            continue;
+        };
+        let count = rest.split_once('`').map(|(count, _)| count);
+        match count.and_then(fragment_count_text) {
+            Some(count) => base += count,
+            None => return refused(&format!("`{line}` is no folded line")),
+        }
+    }
+    Ok((start, base))
+}
+
+/// A signed count as a fragment and a folded line write it: a sign and a number above zero
+/// with no leading zero.
+fn fragment_count_text(count: &str) -> Option<i64> {
+    let (sign, digits) = match count.split_at_checked(1) {
+        Some(("+", digits)) => (1, digits),
+        Some(("-", digits)) => (-1, digits),
+        _ => return None,
+    };
+    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<i64>().ok().map(|value| sign * value)
+}
+
+/// The base held to what the folds account for: the guide's recorded figure is
+/// `before`, and the base is it plus every folded line.
+fn judge_base(base: usize, before: usize, guide: &str) -> Result<(), String> {
+    let (start, folded) = folded_base(guide)?;
+    let as_i64 = |n: usize| i64::try_from(n).expect("a count of lines fits an i64");
+    if start != as_i64(before) {
+        return Err(format!(
+            "{FRAGMENTS}/{FRAGMENTS_GUIDE} records {start} item lines before the fragments, \
+             where PUBLIC_ITEMS_BEFORE_THE_FRAGMENTS in {THIS} is {before}: neither moves"
+        ));
+    }
+    if folded != as_i64(base) {
+        return Err(format!(
+            "PUBLIC_ITEMS_BASE in {THIS} is {base}, where the figure before the fragments and \
+             every line folded under `{FOLDED}` in {FRAGMENTS}/{FRAGMENTS_GUIDE} sum to \
+             {folded}: a change adds a fragment and edits no base; `python3 -B \
+             .github/scripts/public_surface.py fold <version>` alone moves it"
+        ));
+    }
+    Ok(())
+}
+
+/// The folder's files, each its name and its text (`None` for a folder or a text that is not
+/// UTF-8), by name.
+fn fragment_files() -> Vec<(String, Option<String>)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(FRAGMENTS);
+    let mut files: Vec<_> = fs::read_dir(&folder)
+        .unwrap_or_else(|e| panic!("{FRAGMENTS} is unreadable: {e}"))
+        .map(|entry| {
+            let path = entry.expect("a directory entry").path();
+            let name = path
+                .file_name()
+                .expect("an entry has a name")
+                .to_string_lossy()
+                .into_owned();
+            let text = path
+                .is_file()
+                .then(|| fs::read_to_string(&path).ok())
+                .flatten();
+            (name, text)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
 /// The count held to the budget, refused above it and below it.
-fn judge_budget(count: usize, budget: usize) -> Result<(), String> {
+fn judge_budget(count: usize, budget: i64) -> Result<(), String> {
+    let count = i64::try_from(count).expect("a count of lines fits an i64");
     match count.cmp(&budget) {
         std::cmp::Ordering::Greater => Err(format!(
-            "{SNAPSHOT} holds {count} public items, over the budget of {budget} in {THIS}: \
-             a new public item is reviewed, and its commit raises PUBLIC_ITEMS to {count} \
-             beside the line it adds"
+            "{SNAPSHOT} holds {count} public items, over the budget of {budget} \
+             (PUBLIC_ITEMS_BASE in {THIS} and the fragments under {FRAGMENTS}): a new public \
+             item is reviewed, and its commit adds a fragment of `+{}` beside the lines it \
+             adds, {FRAGMENT_FORM}",
+            count - budget
         )),
         std::cmp::Ordering::Less => Err(format!(
-            "{SNAPSHOT} holds {count} public items, under the budget of {budget} in {THIS}: \
-             the commit that removes an item lowers PUBLIC_ITEMS to {count}"
+            "{SNAPSHOT} holds {count} public items, under the budget of {budget} \
+             (PUBLIC_ITEMS_BASE in {THIS} and the fragments under {FRAGMENTS}): the commit \
+             that removes an item adds a fragment of `-{}`, or lowers the fragment that \
+             overstates, {FRAGMENT_FORM}",
+            budget - count
         )),
         std::cmp::Ordering::Equal => Ok(()),
     }
@@ -269,9 +483,51 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn the_public_surface_is_at_its_budget_1331() {
+    let budget = budget_of(PUBLIC_ITEMS_BASE, &fragment_files())
+        .unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
     let count = item_lines(&read(SNAPSHOT));
-    if let Err(error) = judge_budget(count, PUBLIC_ITEMS) {
+    if let Err(error) = judge_budget(count, budget) {
         panic!("{error}");
+    }
+}
+
+#[test]
+fn the_base_moves_only_by_a_fold_1187() {
+    let guide = read(&format!("{FRAGMENTS}/{FRAGMENTS_GUIDE}"));
+    if let Err(error) = judge_base(PUBLIC_ITEMS_BASE, PUBLIC_ITEMS_BEFORE_THE_FRAGMENTS, &guide) {
+        panic!("{error}");
+    }
+
+    let guide = "# guide\n\n## Folded\n\n### Before the fragments\n\n\
+                 PUBLIC_ITEMS_BASE before the fragments: `10`.\n\nwords\n\n\
+                 ### 0.9.4\n\n- `+2` Peer::close and its `Debug`\n- `-1` a private Drop\n";
+    assert_eq!(judge_base(11, 10, guide), Ok(()));
+    // the base raised by hand, with nothing else changed
+    let by_hand = judge_base(12, 10, guide).expect_err("the base edited by hand");
+    assert!(by_hand.contains("sum to 11"), "{by_hand}");
+    // the base and the recorded figure raised together, no line folded
+    let raised = guide.replace("fragments: `10`", "fragments: `11`");
+    let both = judge_base(12, 10, &raised).expect_err("the recorded figure moved");
+    assert!(both.contains("neither moves"), "{both}");
+    // a fold's lines appended: the base moves by their sum
+    let folded = format!("{guide}\n### 0.9.5\n\n- `+3` three items\n");
+    assert_eq!(judge_base(14, 10, &folded), Ok(()));
+    for (text, why) in [
+        (
+            guide.replace("PUBLIC_ITEMS_BASE before", "Before"),
+            "not recorded once",
+        ),
+        (
+            format!("{guide}PUBLIC_ITEMS_BASE before the fragments: `10`.\n"),
+            "not recorded once",
+        ),
+        (guide.replace("`10`.", "`ten`."), "no number"),
+        (guide.replace("## Folded", "## Kept"), "no `## Folded`"),
+        (guide.replace("- `+2`", "- `2`"), "no folded line"),
+        (guide.replace("- `+2`", "- `+02`"), "no folded line"),
+    ] {
+        let error = judge_base(11, 10, &text).expect_err(why);
+        assert!(error.contains(why), "{why}: {error}");
     }
 }
 
@@ -326,15 +582,126 @@ fn an_unreviewed_public_item_is_refused_1331() {
     let added = format!("{base}c.rs\t\t\tpub fn three()\n");
     let over = judge_budget(item_lines(&added), 2).expect_err("an item added past the budget");
     assert!(
-        over.contains("over the budget") && over.contains("PUBLIC_ITEMS to 3"),
+        over.contains("over the budget") && over.contains("fragment of `+1`"),
         "{over}"
     );
 
     let removed = "# header\na.rs\t\t\tpub fn one()\n";
     let under = judge_budget(item_lines(removed), 2).expect_err("a budget above the count");
     assert!(
-        under.contains("under the budget") && under.contains("PUBLIC_ITEMS to 1"),
+        under.contains("under the budget") && under.contains("fragment of `-1`"),
         "{under}"
+    );
+}
+
+/// The folder's files as `fragment_files` gives them: the guide and the named fragments.
+fn folder(fragments: &[(&str, &str)]) -> Vec<(String, Option<String>)> {
+    let mut files = vec![(FRAGMENTS_GUIDE.to_string(), Some("# guide\n".to_string()))];
+    files.extend(
+        fragments
+            .iter()
+            .map(|(name, text)| ((*name).to_string(), Some((*text).to_string()))),
+    );
+    files
+}
+
+#[test]
+fn the_budget_is_the_base_and_every_fragment_1187() {
+    assert_eq!(budget_of(10, &folder(&[])), Ok(10));
+    let two = folder(&[
+        (
+            "20261217T171500Z-peer-close.txt",
+            "+2 Peer::close and its Debug\n",
+        ),
+        (
+            "20261217T171600Z-drop-reader.txt",
+            "-1 the Drop of a private reader\n",
+        ),
+    ]);
+    assert_eq!(budget_of(10, &two), Ok(11));
+    let snapshot = "# header\na\nb\nc\n";
+    assert_eq!(judge_budget(item_lines(snapshot), 3), Ok(()));
+
+    // a fragment that overstates is a budget above the count
+    let over = folder(&[("20261217T171500Z-peer-close.txt", "+4 Peer::close\n")]);
+    let budget = budget_of(0, &over).expect("a fragment in the form");
+    let under = judge_budget(item_lines(snapshot), budget).expect_err("a budget above the count");
+    assert!(
+        under.contains("under the budget") && under.contains(FRAGMENTS),
+        "{under}"
+    );
+    // an item added with no fragment, or one that understates, is over the budget
+    let short = folder(&[("20261217T171500Z-peer-close.txt", "+2 Peer::close\n")]);
+    let budget = budget_of(0, &short).expect("a fragment in the form");
+    let over = judge_budget(item_lines(snapshot), budget).expect_err("an item past the budget");
+    assert!(
+        over.contains("fragment of `+1`") && over.contains("<YYYYMMDDTHHMMSSZ>-<slug>.txt"),
+        "{over}"
+    );
+}
+
+#[test]
+fn a_fragment_out_of_form_or_a_stray_file_is_refused_1187() {
+    let name = "20261217T171500Z-peer-close.txt";
+    for (file, text, why) in [
+        (name, "1 Peer::close\n", "not signed"),
+        (name, "+0 Peer::close\n", "above zero"),
+        (name, "+01 Peer::close\n", "above zero"),
+        (name, "+x Peer::close\n", "above zero"),
+        (name, "+ Peer::close\n", "above zero"),
+        (name, "+1\n", "no words"),
+        (name, "+1 \n", "no words"),
+        (name, "+1  Peer::close\n", "no words"),
+        (name, "+1 \tPeer::close\n", "no words"),
+        (name, "+1 Peer::close", "newline"),
+        (
+            name,
+            "+1 Peer::close\n+1 Peer::open\n",
+            "more than one line",
+        ),
+        (name, "+1 Peer::close\r\n", "more than one line"),
+        (name, "", "newline"),
+        (
+            "20261217T171500Z-peer-close.md",
+            "+1 Peer::close\n",
+            "not named",
+        ),
+        ("peer-close.txt", "+1 Peer::close\n", "not named"),
+        (
+            "20261217-171500Z-peer-close.txt",
+            "+1 Peer::close\n",
+            "not named",
+        ),
+        (
+            "20261217T171500Z-Peer-close.txt",
+            "+1 Peer::close\n",
+            "not named",
+        ),
+        (
+            "20261217T171500Z-peer--close.txt",
+            "+1 Peer::close\n",
+            "not named",
+        ),
+        ("20261217T171500Z.txt", "+1 Peer::close\n", "not named"),
+        ("readme.md", "# a guide\n", "not named"),
+    ] {
+        let errors = budget_of(5, &folder(&[(file, text)])).expect_err(file);
+        assert!(
+            errors.len() == 1
+                && errors[0].contains(file)
+                && errors[0].contains(why)
+                && errors[0].contains(FRAGMENT_FORM),
+            "{file} {text:?}: {errors:?}"
+        );
+    }
+    let mut sub = folder(&[]);
+    sub.push(("20261217T171500Z-peer-close.txt".to_string(), None));
+    assert_eq!(budget_of(5, &sub).expect_err("a folder").len(), 1);
+
+    let errors = budget_of(5, &[]).expect_err("the guide gone");
+    assert!(
+        errors.len() == 1 && errors[0].contains("README.md is missing"),
+        "{errors:?}"
     );
 }
 

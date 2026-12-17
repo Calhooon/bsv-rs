@@ -256,7 +256,141 @@ class TheCheck(unittest.TestCase):
         self.assertIn("never closes", err)
 
 
+class TheBudget(unittest.TestCase):
+    """The budget's fragments (#1187): the writer's note and the release's fold."""
+
+    GUIDE = ("# The budget\n\n## Folded\n\n### Before the fragments\n\n"
+             "PUBLIC_ITEMS_BASE before the fragments: `2`.\n\nThe budget was set.\n")
+
+    def setUp(self):
+        self.crate = Crate({"lib.rs": "pub fn open() {}\npub fn close() {}\npub fn shut() {}\n"})
+        self.addCleanup(self.crate.close)
+        self.root = self.crate.root
+        (self.root / "tests").mkdir()
+        self.guard = self.root / public_surface.BUDGET
+        self.guard.write_text("//! the guard\n/// at the fold\nconst PUBLIC_ITEMS_BASE: usize = 2;\nconst NEXT: u8 = 1;\n",
+                              encoding="utf-8")
+        self.folder = self.root / public_surface.FRAGMENTS
+        self.folder.mkdir()
+        (self.folder / "README.md").write_text(self.GUIDE, encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            public_surface.main(["--root", str(self.root)])
+
+    def fragment(self, name, text):
+        (self.folder / name).write_text(text, encoding="utf-8")
+
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = public_surface.main(["--root", str(self.root), *argv])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_writer_names_the_fragment_by_the_count_left_over_the_budget(self):
+        code, out, _ = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("holds 3 item lines and the budget is 2", out)
+        self.assertIn("docs/public-surface.d/", out)
+        self.assertIn("`+1 <what it adds or removes>`", out)
+        # a second run names the same count: it reads the budget, not the run's own diff
+        self.assertIn("`+1 <what it adds or removes>`", self.run_main()[1])
+        self.fragment("20261217T171500Z-shut.txt", "+1 shut\n")
+        self.assertNotIn("budget", self.run_main()[1])
+        self.fragment("20261217T171600Z-more.txt", "+2 shut and its twin\n")
+        self.assertIn("`-2 <what it adds or removes>`", self.run_main()[1])
+
+    def test_the_fold_moves_the_sum_into_the_base_and_the_lines_into_the_guide(self):
+        self.fragment("20261217T171500Z-shut.txt", "+2 shut and close\n")
+        self.fragment("20261217T171600Z-drop.txt", "-1 a private Drop\n")
+        code, out, _ = self.run_main("fold", "0.9.4")
+        self.assertEqual(code, 0, out)
+        self.assertIn("PUBLIC_ITEMS_BASE: 2 -> 3", out)
+        self.assertEqual(
+            self.guard.read_text(encoding="utf-8"),
+            "//! the guard\n/// at the fold\nconst PUBLIC_ITEMS_BASE: usize = 3;\nconst NEXT: u8 = 1;\n")
+        self.assertEqual(
+            (self.folder / "README.md").read_text(encoding="utf-8"),
+            self.GUIDE + "\n### 0.9.4\n\n- `+2` shut and close\n- `-1` a private Drop\n")
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["README.md"])
+        # nothing left: the next fold changes nothing, and the writer names no fragment
+        before = self.guard.read_bytes()
+        self.assertIn("nothing folded", self.run_main("fold", "0.9.5")[1])
+        self.assertEqual(self.guard.read_bytes(), before)
+        self.assertNotIn("budget", self.run_main()[1])
+
+    def test_check_refuses_the_folder_without_its_readme(self):
+        self.fragment("20261217T171500Z-shut.txt", "+1 shut\n")
+        self.assertEqual(self.run_main("--check")[0], 0)
+        (self.folder / "README.md").unlink()
+        code, _, err = self.run_main("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("README.md is missing", err)
+
+    def test_check_refuses_a_base_no_fold_wrote(self):
+        self.fragment("20261217T171500Z-shut.txt", "+1 shut\n")
+        text = self.guard.read_text(encoding="utf-8")
+        # the base raised by hand, nothing else changed
+        self.guard.write_text(text.replace("= 2;", "= 3;"), encoding="utf-8")
+        code, _, err = self.run_main("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("sum to 2: the fold alone moves it", err)
+        # the guide's lines out of form
+        self.guard.write_text(text, encoding="utf-8")
+        guide = self.folder / "README.md"
+        guide.write_text(self.GUIDE + "\n### 0.9.4\n\n- `2` shut\n", encoding="utf-8")
+        self.assertIn("is no folded line", self.run_main("--check")[2])
+        guide.write_text(self.GUIDE.replace("PUBLIC_ITEMS_BASE before", "Before"), encoding="utf-8")
+        self.assertIn("records no", self.run_main("--check")[2])
+        # the honest fold: the base and the guide move together, and the check passes
+        guide.write_text(self.GUIDE, encoding="utf-8")
+        self.assertEqual(self.run_main("fold", "0.9.4")[0], 0)
+        self.assertIn("const PUBLIC_ITEMS_BASE: usize = 3;", self.guard.read_text(encoding="utf-8"))
+        self.assertEqual(self.run_main("--check"), (0, "", ""))
+
+    def test_the_fold_refuses_a_tree_the_guard_refuses(self):
+        guide = (self.folder / "README.md").read_bytes()
+        cases = [
+            ("20261217T171500Z-shut.txt", "+2 shut\n", "the budget is 4"),
+            ("20261217T171500Z-shut.txt", "+1 shut\n+1 open\n", "is no fragment"),
+            ("20261217T171500Z-shut.txt", "1 shut\n", "is no fragment"),
+            ("20261217T171500Z-shut.txt", "+0 shut\n", "is no fragment"),
+            ("20261217T171500Z-shut.md", "+1 shut\n", "is no fragment"),
+            ("shut.txt", "+1 shut\n", "is no fragment"),
+        ]
+        for name, text, why in cases:
+            with self.subTest(name=name, text=text):
+                self.fragment(name, text)
+                code, _, err = self.run_main("fold", "0.9.4")
+                self.assertEqual(code, 2)
+                self.assertIn(why, err)
+                self.assertIn("PUBLIC_ITEMS_BASE: usize = 2;", self.guard.read_text(encoding="utf-8"))
+                self.assertEqual((self.folder / "README.md").read_bytes(), guide)
+                (self.folder / name).unlink()
+        self.fragment("20261217T171500Z-shut.txt", "+1 shut\n")
+        self.assertEqual(self.run_main("fold", "0.9")[0], 2)
+        self.assertEqual(self.run_main("fold", "0.9.4")[0], 0)
+        self.fragment("20261218T171500Z-again.txt", "+1 again\n")
+        (self.root / "src/lib.rs").write_text("pub fn open() {}\npub fn close() {}\npub fn shut() {}\npub fn again() {}\n",
+                                              encoding="utf-8")
+        self.run_main()
+        code, _, err = self.run_main("fold", "0.9.4")
+        self.assertEqual(code, 2)
+        self.assertIn("already holds `### 0.9.4`", err)
+        self.guard.write_text("const PUBLIC_ITEMS_BASE: usize = 3;\nconst PUBLIC_ITEMS_BASE: usize = 3;\n", encoding="utf-8")
+        code, _, err = self.run_main("fold", "0.9.5")
+        self.assertEqual(code, 2)
+        self.assertIn("2 times", err)
+
+
 class OnTheTree(unittest.TestCase):
+    def test_the_budget_is_read_from_the_guard_and_the_tree_is_at_it(self):
+        base, _ = public_surface.base_of(ROOT)
+        self.assertGreater(base, 0)
+        items = public_surface.item_count((ROOT / public_surface.SNAPSHOT).read_text(encoding="utf-8"))
+        self.assertEqual(public_surface.budget(ROOT), items)
+        guide = (ROOT / public_surface.FRAGMENTS / public_surface.FRAGMENTS_GUIDE).read_text(encoding="utf-8")
+        self.assertIn(public_surface.FOLDED, guide.split("\n"))
+
+
     def test_the_checked_in_snapshot_is_the_sources_surface(self):
         problems = public_surface.check(ROOT)
         self.assertEqual(problems, [], "\n".join(problems))

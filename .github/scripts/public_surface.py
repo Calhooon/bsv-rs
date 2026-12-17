@@ -42,10 +42,26 @@ line, so the wasm32 surface is held by the semver step's wasm32 run alone.
 
 Without a flag the script writes the snapshot. With `--check` it writes nothing and
 exits 1, naming the lines that differ and the one command that regenerates the file.
+
+The count of the snapshot's item lines has a budget (#1187), held by
+`tests/arch_public_surface_budget_1331.rs`: its `PUBLIC_ITEMS_BASE` plus the signed count of
+every fragment under `docs/public-surface.d/` (`<YYYYMMDDTHHMMSSZ>-<slug>.txt`, one line: the
+count, a space, what it adds or removes). When the snapshot written is not at the budget, the
+writer prints the fragment to add with its count, `+n` or `-n`, and does not write it: the
+count is the snapshot's item lines less the budget the guard reads (the base and every
+fragment already there), so it is right however many times the writer runs; the words are
+what the change's reader reads, and no placeholder lands. `fold <version>` is the release's command:
+it refuses a fragment out of form and a snapshot not at the budget, writes the fragments' sum
+into `PUBLIC_ITEMS_BASE`, appends their lines under `### <version>` at the end of the folder's
+`README.md` (its `## Folded` section), and deletes them; with no fragment it changes nothing.
+`--check` also refuses the folder without its `README.md`, and a `PUBLIC_ITEMS_BASE` that is
+not the figure that file records before the fragments plus every line folded there: a pull
+request of documents alone runs this step and no Rust test.
 """
 
 import argparse
 import difflib
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 import sys
@@ -64,6 +80,17 @@ HEADER = (
     "# Written by `" + REGENERATE + "`; never edited by hand.\n"
     "# Cells, tab-separated: file under src/, container, attributes, item.\n"
 )
+
+# The budget of the snapshot's item lines (#1187): the base line of the guard, read and written
+# in this one form, and the folder of the fragments.
+BUDGET = "tests/arch_public_surface_budget_1331.rs"
+BASE_LINE = re.compile(r"^const PUBLIC_ITEMS_BASE: usize = ([0-9]+);$", re.M)
+FRAGMENTS = "docs/public-surface.d"
+FRAGMENTS_GUIDE = "README.md"
+FOLDED = "## Folded"
+FRAGMENT_NAME = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z0-9]+(?:-[a-z0-9]+)*\.txt$")
+FRAGMENT_LINE = re.compile(r"^([+-][1-9][0-9]*) (\S[^\n\r]*)\n\Z")
+VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$")
 
 OPEN = {"(": ")", "[": "]", "{": "}"}
 CLOSE = set(OPEN.values())
@@ -456,20 +483,148 @@ def check(root):
     return out
 
 
+def item_count(text):
+    """The item lines of a snapshot's text: every line neither blank nor the header's `#`."""
+    return sum(1 for line in text.split("\n") if line.strip() and not line.startswith("#"))
+
+
+def base_of(root):
+    """`PUBLIC_ITEMS_BASE` and the guard's text, or `None` for a tree with no guard."""
+    path = Path(root) / BUDGET
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    found = BASE_LINE.findall(text)
+    if len(found) != 1:
+        raise SurfaceError(f"{BUDGET} writes `const PUBLIC_ITEMS_BASE: usize = <n>;` {len(found)} times, where it writes it once")
+    return int(found[0]), text
+
+
+def fragments(root):
+    """(name, count, words) of every fragment, by name; a file of the folder that is no
+    fragment but its guide is refused, as the guard refuses it."""
+    folder = Path(root) / FRAGMENTS
+    found = []
+    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if path.name == FRAGMENTS_GUIDE:
+            continue
+        try:
+            text = path.read_bytes().decode("utf-8") if path.is_file() else None
+        except UnicodeDecodeError:
+            text = None
+        line = FRAGMENT_LINE.match(text) if text is not None else None
+        if not FRAGMENT_NAME.match(path.name) or line is None:
+            raise SurfaceError(
+                f"{FRAGMENTS}/{path.name} is no fragment: `<YYYYMMDDTHHMMSSZ>-<slug>.txt` holding one line, "
+                "its signed count, a space and what it adds or removes")
+        found.append((path.name, int(line.group(1)), line.group(2)))
+    return found
+
+
+def budget(root):
+    """The budget the guard reads, or `None` for a tree with no guard."""
+    held = base_of(root)
+    return None if held is None else held[0] + sum(count for _, count, _ in fragments(root))
+
+
+FOLDED_START = re.compile(r"^PUBLIC_ITEMS_BASE before the fragments: `([0-9]+)`\.$", re.M)
+FOLDED_LINE = re.compile(r"^- `([+-][1-9][0-9]*)`")
+
+
+def budget_problems(root):
+    """What `--check` refuses of the budget's folder, which a pull request of documents alone
+    can move: the folder's `README.md` gone, or `PUBLIC_ITEMS_BASE` not the figure it records
+    before the fragments plus every line folded under `## Folded`."""
+    held = base_of(root)
+    if held is None:
+        return []
+    guide = Path(root) / FRAGMENTS / FRAGMENTS_GUIDE
+    if not guide.is_file():
+        return [f"{FRAGMENTS}/{FRAGMENTS_GUIDE} is missing: the folder keeps its own file between releases, "
+                "and the guard refuses a tree without it"]
+    words = guide.read_text(encoding="utf-8")
+    starts = FOLDED_START.findall(words)
+    lines = words.split("\n")
+    if len(starts) != 1 or FOLDED not in lines:
+        return [f"{FRAGMENTS}/{FRAGMENTS_GUIDE} records no `PUBLIC_ITEMS_BASE before the fragments: `<n>`.` "
+                f"once, or holds no `{FOLDED}` section"]
+    folded = int(starts[0])
+    for line in lines[lines.index(FOLDED) + 1:]:
+        if line.startswith("- `"):
+            count = FOLDED_LINE.match(line)
+            if count is None:
+                return [f"{FRAGMENTS}/{FRAGMENTS_GUIDE}: `{line}` is no folded line"]
+            folded += int(count.group(1))
+    if held[0] != folded:
+        return [f"PUBLIC_ITEMS_BASE in {BUDGET} is {held[0]}, where the figure before the fragments and every "
+                f"line folded in {FRAGMENTS}/{FRAGMENTS_GUIDE} sum to {folded}: the fold alone moves it"]
+    return []
+
+
+def fragment_note(root, items):
+    """The line naming the fragment a snapshot of `items` item lines needs, or `None`."""
+    wanted = budget(root)
+    if wanted is None or items == wanted:
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return (f"{SNAPSHOT} holds {items} item lines and the budget is {wanted}: add "
+            f"{FRAGMENTS}/{stamp}-<slug>.txt holding one line, `{items - wanted:+d} <what it adds or removes>`")
+
+
+def fold_budget(root, version):
+    """The release's fold of the budget's fragments; returns the lines to print."""
+    if not VERSION.match(version):
+        raise SurfaceError(f"`{version}` is no version")
+    held = base_of(root)
+    if held is None:
+        raise SurfaceError(f"{BUDGET} is missing")
+    base, text = held
+    found = fragments(root)
+    if not found:
+        return [f"{FRAGMENTS}: no fragment; nothing folded"]
+    total = base + sum(count for _, count, _ in found)
+    items = item_count((Path(root) / SNAPSHOT).read_text(encoding="utf-8"))
+    if items != total:
+        raise SurfaceError(f"{SNAPSHOT} holds {items} item lines and the budget is {total}: the guard refuses this tree, and the fold does too")
+    guide = Path(root) / FRAGMENTS / FRAGMENTS_GUIDE
+    words = guide.read_text(encoding="utf-8") if guide.is_file() else ""
+    if FOLDED not in words.split("\n"):
+        raise SurfaceError(f"{FRAGMENTS}/{FRAGMENTS_GUIDE} holds no `{FOLDED}` section")
+    if f"### {version}" in words.split("\n"):
+        raise SurfaceError(f"{FRAGMENTS}/{FRAGMENTS_GUIDE} already holds `### {version}`")
+    section = f"\n### {version}\n\n" + "".join(f"- `{count:+d}` {line}\n" for _, count, line in found)
+    guide.write_text(words.rstrip("\n") + "\n" + section, encoding="utf-8")
+    (Path(root) / BUDGET).write_text(
+        BASE_LINE.sub(f"const PUBLIC_ITEMS_BASE: usize = {total};", text), encoding="utf-8")
+    for name, _, _ in found:
+        (Path(root) / FRAGMENTS / name).unlink()
+    return [f"PUBLIC_ITEMS_BASE: {base} -> {total}; {len(found)} fragment(s) folded under `### {version}`"]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 when the snapshot is stale")
+    parser.add_argument("fold", nargs="*", metavar="fold <version>", help="fold the budget's fragments at a release")
     parser.add_argument("--root", type=cli_paths.output_text, default=str(Path(__file__).resolve().parents[2]), help="the crate's root")
     args = parser.parse_args(argv)
+    if args.fold and (len(args.fold) != 2 or args.fold[0] != "fold" or args.check):
+        parser.error("the one command is `fold <version>`, without --check")
     try:
+        if args.fold:
+            for line in fold_budget(args.root, args.fold[1]):
+                print(line)
+            return 0
         if args.check:
-            problems = check(args.root)
+            problems = check(args.root) + budget_problems(args.root)
             for line in problems:
                 print(line, file=sys.stderr)
             return 1 if problems else 0
         lines = surface(args.root)
         (Path(args.root) / SNAPSHOT).write_text(render(lines), encoding="utf-8")
         print(f"{SNAPSHOT}: {len(lines)} lines")
+        note = fragment_note(args.root, len(lines))
+        if note:
+            print(note)
         return 0
     except SurfaceError as error:
         print(f"public_surface.py: {error}", file=sys.stderr)
