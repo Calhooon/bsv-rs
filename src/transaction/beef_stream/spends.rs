@@ -197,10 +197,7 @@ impl<T: TxFields> InputCheck<'_, T> {
             source.satoshis,
             &rules,
         );
-        let charged = self
-            .evaluation
-            .work
-            .charge(&mut work.total, vin as u32, judged.work_spent);
+        let charged = work.charge(self.evaluation.work, vin as u32, judged.work_spent);
         let mut result = judged.result;
         if result.is_ok() && self.before_genesis(source_height) {
             let refused = Spend::pre_genesis_refusal(

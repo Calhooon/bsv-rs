@@ -1,0 +1,15 @@
+# The equivalence entries of src/transaction/beef_stream/cursor.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/transaction/beef_stream/cursor.rs:125:38, `|` to `^` in `Cursor::to_binary` (#1724). The
+  # charged work's presence byte is `u8::from(metered) | (u8::from(stream != 0) << 1)`. The left
+  # operand is 0 or 1 (bit 0 alone); the right is 0 or 2 (bit 1 alone). Each is one bit and they
+  # are different bits, so no bit is set in both, and for operands with no common bit `a | b` and
+  # `a ^ b` are the same byte: every pair the code can form (0 and 0, 1 and 0, 0 and 2, 1 and 2)
+  # gives 0, 1, 2 and 3 under either operator. The fact is held on the byte the writer writes by
+  # `the_work_presence_bits_are_one_bit_each_and_share_none_1724`
+  # (beef_stream/cursor_ranges_tests.rs), which fails when a value takes a second bit or the two
+  # share one, and then this entry is false.
+  '^src/transaction/beef_stream/cursor\.rs:125:38: replace \| with \^ in Cursor::to_binary$',
+]

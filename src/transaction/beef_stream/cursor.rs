@@ -3,7 +3,6 @@
 
 use crate::primitives::{Reader, SeededHashSet, Writer};
 
-use super::budget::WorkSpent;
 use super::deferred::{read_held, write_held};
 use super::{
     cursor_ranges, cursor_tip, live_of, BeefIndex, Cursor, Frame, Hash32, Pending, Phase, Retained,
@@ -69,9 +68,11 @@ impl Cursor {
     /// folded, read through [`Cursor::subject`]), then two explicit presence
     /// bytes, one for the transactions held for a parent (bsv-rs#240, by
     /// offset, each its index entry: `deferred.rs`, `write_held`, never its raw
-    /// bytes) and one for the current transaction's charged work (its hash and
-    /// `u64` total). Work limits remain local configuration and are never
-    /// serialized.
+    /// bytes) and one for the charged work: its bit 0 the current
+    /// transaction's (its hash and `u64` total), its bit 1 the stream's `u64`
+    /// total, written only when nonzero (#1724; a version before it refuses
+    /// a cursor carrying it at that byte). Work limits remain local
+    /// configuration and are never serialized.
     /// [`from_binary`](Self::from_binary) reads a cursor an earlier version
     /// wrote (BSC2, BSC3, BSC4, BSC5); a BSC2 cursor reads as BSC3 with no edge
     /// for a transaction read before it (the walk reaches less, so it only
@@ -118,10 +119,16 @@ impl Cursor {
         if !held.is_empty() {
             write_held(&mut w, &self.index.deferred);
         }
-        w.write_u8(u8::from(metered));
+        // Bit 0: the current transaction's hash and total; bit 1 (#1724): the
+        // stream's total, written only when work has been charged to it.
+        let stream = self.index.script_work.stream;
+        w.write_u8(u8::from(metered) | (u8::from(stream != 0) << 1));
         if let Some(txid) = self.index.script_work.txid {
             w.write_bytes(&txid);
             w.write_u64_le(self.index.script_work.total);
+        }
+        if stream != 0 {
+            w.write_u64_le(stream);
         }
         if let Some(pending) = &self.pending {
             w.write_u8(1);
@@ -422,20 +429,25 @@ impl Cursor {
     ) -> crate::Result<()> {
         // BSC6 carries a metered-work presence byte after the held set; an
         // earlier magic's metered flag is its magic (BSC5).
-        let has_metered = if bsc6 {
+        let (has_metered, has_stream) = if bsc6 {
             match r.read_u8()? {
-                0 => false,
-                1 => true,
+                presence @ 0..=3 => (presence & 1 != 0, presence & 2 != 0),
                 _ => return Err(bad("a metered work presence byte")),
             }
         } else {
-            metered
+            (metered, false)
         };
         if has_metered {
-            index.script_work = WorkSpent {
-                txid: Some(hash(r)?),
-                total: r.read_u64_le()?,
-            };
+            index.script_work.txid = Some(hash(r)?);
+            index.script_work.total = r.read_u64_le()?;
+        }
+        if has_stream {
+            // The writer sets bit 1 only for a nonzero total (#1724).
+            let stream = r.read_u64_le()?;
+            if stream == 0 {
+                return Err(bad("a stream work total"));
+            }
+            index.script_work.stream = stream;
         }
         Ok(())
     }

@@ -33,6 +33,19 @@ pub enum NotJudgedCause {
         /// Saturates at `u64::MAX` if the counter overflows; overflow also declines.
         total: u64,
     },
+    /// The total charged after this input exceeded the whole verification's
+    /// local budget, across every unproven transaction it has run (#1724).
+    StreamWorkBudgetExceeded {
+        /// The input where the stream's running total crossed the bound, in
+        /// the transaction the verdict names.
+        input: u32,
+        /// The local per-stream bound in `SpendParams::work_limit` units.
+        limit: u64,
+        /// Work charged across every evaluated input of the verification,
+        /// including this one. Saturates at `u64::MAX` if the counter
+        /// overflows; overflow also declines.
+        total: u64,
+    },
     /// The proven coin predates the interpreter's supported eras.
     PreGenesisCoin {
         /// The coin's verified BUMP height.
@@ -76,6 +89,9 @@ impl NotJudgedCause {
             Self::TransactionWorkBudgetExceeded { .. } => {
                 "The transaction exceeded the verifier's local work budget."
             }
+            Self::StreamWorkBudgetExceeded { .. } => {
+                "The stream exceeded the verifier's local work budget."
+            }
             Self::PreGenesisCoin { .. } => {
                 "The source output was created before Genesis; its script era is unsupported."
             }
@@ -101,6 +117,10 @@ impl fmt::Display for NotJudgedCause {
             Self::TransactionWorkBudgetExceeded { limit, total, .. } => write!(
                 f,
                 "exceeded transaction work budget {limit} units after {total} units of work."
+            ),
+            Self::StreamWorkBudgetExceeded { limit, total, .. } => write!(
+                f,
+                "exceeded stream work budget {limit} units after {total} units of work."
             ),
             Self::PreGenesisCoin {
                 height,

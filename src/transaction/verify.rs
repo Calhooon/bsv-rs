@@ -117,12 +117,17 @@ impl Transaction {
     /// The defaults and accounting are [`Self::verify_with_work_budget`]'s.
     /// Each unproven transaction gets a fresh total, charged after each input
     /// in verification order. A proof does not execute or charge its scripts.
+    /// `work.per_stream` bounds the total across every unproven transaction
+    /// of this walk (this transaction and its unproven ancestry), charged in
+    /// the walk's order (#1724).
     ///
     /// # Errors
     /// As [`Self::verify_with_work_budget`]. Crossing `work.per_transaction`
     /// returns [`Error::TransactionNotJudged`] with
     /// [`crate::script::NotJudgedCause::TransactionWorkBudgetExceeded`], naming
-    /// the crossing input, the limit and the total including that input.
+    /// the crossing input, the limit and the total including that input;
+    /// crossing `work.per_stream` returns it with
+    /// [`crate::script::NotJudgedCause::StreamWorkBudgetExceeded`].
     pub async fn verify_with_work_budgets(
         &self,
         chain_tracker: &dyn ChainTracker,
@@ -215,6 +220,8 @@ pub(super) async fn verify(
     // before any script, the #848 row's stated order) (#817; a stack until
     // then, the later input's branch judged ahead).
     let mut queue = VecDeque::from([root.id()]);
+    // The walk's stream total (#1724): every unproven transaction's charges.
+    let mut stream_total = 0;
     while let Some(txid) = queue.pop_front() {
         if !verified.insert(txid.clone()) {
             continue;
@@ -226,7 +233,7 @@ pub(super) async fn verify(
         if proven(tx, &txid, tracker, &mut read).await? {
             continue;
         }
-        if !evaluation.unproven(tx, &by_txid, &verified, &mut queue)? {
+        if !evaluation.unproven(tx, &by_txid, &verified, &mut queue, &mut stream_total)? {
             return Ok(false);
         }
     }
@@ -408,6 +415,7 @@ impl Evaluation<'_> {
         by_txid: &SeededHashMap<String, &Transaction>,
         verified: &SeededHashSet<String>,
         queue: &mut VecDeque<String>,
+        stream_total: &mut u64,
     ) -> Result<bool> {
         let output_total = output_total(tx)?;
         let (sources, input_total) = sources(tx, by_txid)?;
@@ -421,7 +429,7 @@ impl Evaluation<'_> {
         for (vin, source) in sources.into_iter().enumerate() {
             let work = self.input(tx, vin, &source, &shared)?;
             self.work
-                .charge(&mut work_spent, vin as u32, work)
+                .charge_stream(&mut work_spent, stream_total, vin as u32, work)
                 .map_err(|cause| Error::TransactionNotJudged {
                     txid: Box::new(tx.txid()),
                     input_index: vin,

@@ -527,3 +527,347 @@ async fn a_host_charging_its_own_inputs_answers_the_verifiers_cause_567() {
     assert_eq!(spent, total);
     assert!(matches!(verdict, Verdict::NotJudged { cause, .. } if cause == host));
 }
+
+/// The ancestor of 68 + 6 + 8 units under a root of 1 unit, both unproven.
+fn rooted() -> (Fixture, Transaction) {
+    let mut f = Fixture::new();
+    let ancestor = f.tx.clone();
+    let mut root = Transaction::new();
+    let mut input = TransactionInput::with_source_transaction(ancestor.clone(), 0);
+    input.set_unlocking_script(UnlockingScript::new());
+    root.add_input(input).unwrap();
+    root.add_output(TransactionOutput::new(
+        800,
+        LockingScript::from_asm("OP_1").unwrap(),
+    ))
+    .unwrap();
+    f.tx = root;
+    (f, ancestor)
+}
+
+fn stream_cause(input: u32, limit: u64, total: u64) -> NotJudgedCause {
+    NotJudgedCause::StreamWorkBudgetExceeded {
+        input,
+        limit,
+        total,
+    }
+}
+
+/// Both stream verifiers under a per-transaction bound of 82 and `stream`:
+/// each one's verdict, transaction total and stream total.
+async fn streams(f: &Fixture, bytes: &[u8], stream: Option<u64>) -> [(Verdict, u64, u64); 2] {
+    let mut sync = StreamVerifier::new(bytes, &f.tracker, None)
+        .with_transaction_work_budget(Some(82))
+        .with_stream_work_budget(stream);
+    let verdict = loop {
+        if let Progress::Verdict(verdict) = sync.step().unwrap() {
+            break verdict;
+        }
+    };
+    let sync = (verdict, sync.work_spent(), sync.stream_work_spent());
+    let mut asynchronous = AsyncStreamVerifier::new(None)
+        .with_transaction_work_budget(Some(82))
+        .with_stream_work_budget(stream);
+    let verdict = asynchronous
+        .run(&mut Chunk(Some(bytes.to_vec())), &f.tracker)
+        .await
+        .unwrap();
+    let total = asynchronous.work_spent();
+    [sync, (verdict, total, asynchronous.stream_work_spent())]
+}
+
+fn assert_stream_refused(f: &Fixture, verdict: &Verdict, input: u32, total: u64) {
+    match verdict {
+        Verdict::NotJudged {
+            txid,
+            input: at,
+            cause,
+            ..
+        } => {
+            assert_eq!((*txid, *at), (f.tx.hash(), input));
+            assert_eq!(*cause, stream_cause(input, 82, total));
+            assert_eq!(verdict.work_spent(), None);
+        }
+        other => panic!("expected a stream work refusal, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn transactions_each_under_their_bound_cross_the_stream_bound_1724() {
+    let (f, ancestor) = rooted();
+    for deferred in [false, true] {
+        let bytes = f.bytes(deferred);
+        // Each transaction within its own bound of 82; the stream's sum 83.
+        for (verdict, total, stream) in streams(&f, &bytes, Some(82)).await {
+            assert_stream_refused(&f, &verdict, 0, 83);
+            assert_eq!((total, stream), (1, 83));
+        }
+        // The reader is the sum of the transactions' totals, at 83 accepted.
+        for bound in [Some(83), None] {
+            for (verdict, total, stream) in streams(&f, &bytes, bound).await {
+                assert!(verdict.is_valid(), "{verdict:?}");
+                assert_eq!((total, stream), (1, 82 + 1));
+            }
+        }
+    }
+    // The whole walk judges the root first: the ancestor's last input crosses.
+    for word in [false, true] {
+        let work = budget(None, Some(82)).with_per_stream(Some(82));
+        let error = f.whole(work, word).await.unwrap_err();
+        assert_eq!(
+            error,
+            Error::TransactionNotJudged {
+                txid: Box::new(ancestor.txid()),
+                input_index: 2,
+                cause: stream_cause(2, 82, 83),
+            }
+        );
+        assert_eq!(error.to_string(), format!(
+            "transaction {} input 2 not judged: exceeded stream work budget 82 units after 83 units of work.", ancestor.id(),
+        ));
+        assert!(f.whole(work.with_per_stream(Some(83)), word).await.unwrap());
+    }
+}
+
+#[tokio::test]
+async fn the_stream_refusal_comes_before_the_next_inputs_work_1724() {
+    let f = Fixture::new();
+    let bytes = f.bytes(false);
+    let mut reader =
+        StreamVerifier::new(bytes.as_slice(), &f.tracker, None).with_stream_work_budget(Some(70));
+    let verdict = loop {
+        if let Progress::Verdict(verdict) = reader.step().unwrap() {
+            break verdict;
+        }
+    };
+    // 68 + 6 crosses 70 at input 1; input 2's 8 units never run.
+    assert!(matches!(verdict, Verdict::NotJudged { input: 1, cause, .. }
+        if cause == stream_cause(1, 70, 74)));
+    assert_eq!((reader.work_spent(), reader.stream_work_spent()), (74, 74));
+    let Error::TransactionNotJudged { cause, .. } = f
+        .whole(WorkBudget::new().with_per_stream(Some(70)), false)
+        .await
+        .unwrap_err()
+    else {
+        panic!("expected a stream work refusal");
+    };
+    assert_eq!(cause, stream_cause(1, 70, 74));
+}
+
+#[tokio::test]
+async fn the_stream_total_survives_a_pause_and_both_resume_paths_1724() {
+    let (f, _) = rooted();
+    let bytes = f.bytes(false);
+    // A pause inside the ancestor after its first input, and one between the
+    // ancestor and the root.
+    for reached in [68, 82] {
+        let mut reader = StreamVerifier::new(bytes.as_slice(), &f.tracker, None)
+            .with_transaction_work_budget(Some(82));
+        // A verdict ends the walk too, so a reader that never reaches the
+        // total fails the assertion below instead of stepping forever.
+        while reader.stream_work_spent() < reached {
+            match reader.step_until(&mut || reached == 68).unwrap() {
+                Timed::Paused | Timed::Progress(Progress::Verdict(_)) => break,
+                Timed::Progress(_) => {}
+            }
+        }
+        assert_eq!(reader.stream_work_spent(), reached);
+        let saved = reader.cursor();
+        let encoded = saved.to_binary();
+        for cursor in [saved, Cursor::from_binary(&encoded).unwrap()] {
+            let rest = &bytes[cursor.offset() as usize..];
+            let resumed = StreamVerifier::resume(cursor.clone(), rest, &f.tracker)
+                .with_transaction_work_budget(Some(82))
+                .with_stream_work_budget(Some(82));
+            assert_eq!(resumed.stream_work_spent(), reached);
+            let mut resumed = resumed;
+            let verdict = loop {
+                if let Progress::Verdict(verdict) = resumed.step().unwrap() {
+                    break verdict;
+                }
+            };
+            assert_stream_refused(&f, &verdict, 0, 83);
+            let mut asynchronous = AsyncStreamVerifier::resume(cursor.clone())
+                .with_transaction_work_budget(Some(82))
+                .with_stream_work_budget(Some(82));
+            let verdict = asynchronous
+                .run(&mut Chunk(Some(rest.to_vec())), &f.tracker)
+                .await
+                .unwrap();
+            assert_stream_refused(&f, &verdict, 0, 83);
+            assert_eq!(asynchronous.stream_work_spent(), 83);
+            // The policy is not cursor state: a resume that sets no stream
+            // bound judges the stream.
+            let unbounded = AsyncStreamVerifier::resume(cursor)
+                .with_transaction_work_budget(Some(82))
+                .run(&mut Chunk(Some(rest.to_vec())), &f.tracker)
+                .await
+                .unwrap();
+            assert!(unbounded.is_valid());
+        }
+    }
+}
+
+#[test]
+fn a_stream_bound_is_const_readable_and_named_in_its_words_1724() {
+    const STREAM: WorkBudget = WorkBudget::new().with_per_stream(Some(3));
+    assert_eq!(STREAM.per_stream, Some(3));
+    assert_eq!(WorkBudget::new().per_stream, None);
+    assert_eq!(STREAM.with_per_stream(None), WorkBudget::default());
+    let refusal = SpendRefusal::NotJudged {
+        input: 0,
+        cause: stream_cause(0, 82, 83),
+    };
+    assert_eq!(
+        refusal.to_string(),
+        "input 0 not judged: exceeded stream work budget 82 units after 83 units of work."
+    );
+}
+
+/// The rooted stream's cursor between the ancestor and the root: its bytes,
+/// and where its work presence byte stands (bit 0 the ancestor's hash and
+/// total, bit 1 the stream's total, no pause after them).
+fn between() -> (Vec<u8>, usize) {
+    let (f, _) = rooted();
+    let bytes = f.bytes(false);
+    let mut reader = StreamVerifier::new(bytes.as_slice(), &f.tracker, None)
+        .with_transaction_work_budget(Some(82));
+    while reader.stream_work_spent() < 82 {
+        if let Timed::Progress(Progress::Verdict(verdict)) =
+            reader.step_until(&mut || false).unwrap()
+        {
+            panic!("the stream ended at {verdict:?} before 82 units");
+        }
+    }
+    let cursor = reader.cursor();
+    assert_eq!(cursor.input_reached(), None);
+    let encoded = cursor.to_binary();
+    let at = encoded.len() - 8 - 8 - 32 - 1;
+    assert_eq!(encoded[at], 3, "bit 0 and bit 1 at their place");
+    assert_eq!(encoded[encoded.len() - 8..], 82u64.to_le_bytes());
+    (encoded, at)
+}
+
+fn not_a_cursor(what: &str) -> Error {
+    Error::BeefError(format!("not a cursor: {what}"))
+}
+
+#[test]
+fn a_stream_bit_carrying_a_zero_total_is_refused_1724() {
+    let (encoded, _) = between();
+    let mut zero = encoded.clone();
+    let stream_at = zero.len() - 8;
+    zero[stream_at..].copy_from_slice(&0u64.to_le_bytes());
+    // The writer sets bit 1 only for a nonzero total: one stored form, one reading.
+    assert_eq!(
+        Cursor::from_binary(&zero).unwrap_err(),
+        not_a_cursor("a stream work total")
+    );
+    assert_eq!(Cursor::from_binary(&encoded).unwrap().to_binary(), encoded);
+}
+
+#[test]
+fn a_work_presence_bit_this_version_does_not_know_is_refused_1724() {
+    let (encoded, at) = between();
+    for presence in 4..=u8::MAX {
+        let mut changed = encoded.clone();
+        changed[at] = presence;
+        assert_eq!(
+            Cursor::from_binary(&changed).unwrap_err(),
+            not_a_cursor("a metered work presence byte"),
+            "presence {presence}"
+        );
+    }
+}
+
+#[test]
+fn a_work_value_present_with_its_bit_clear_is_refused_1724() {
+    let (encoded, at) = between();
+    // Bit 1 clear with the stream's total left: the 8 bytes are read as a pause.
+    // Bit 0 clear with the hash and total left: 40 bytes before the stream's.
+    // Both clear: 48 bytes no bit names.
+    for presence in [1, 2, 0] {
+        let mut changed = encoded.clone();
+        changed[at] = presence;
+        assert!(
+            Cursor::from_binary(&changed).is_err(),
+            "presence {presence} read"
+        );
+    }
+    // A paused cursor with bit 0 alone (the release before's, below): bit 1
+    // set with no stream value takes eight of the pause's 45 bytes.
+    let paused = parent_cursor();
+    let at = paused.len() - 45 - 8 - 32 - 1;
+    assert_eq!((paused[at], paused[at + 41]), (1, 1));
+    let mut changed = paused;
+    changed[at] = 3;
+    assert!(Cursor::from_binary(&changed).is_err());
+}
+
+#[test]
+fn bytes_after_the_last_work_value_are_refused_1724() {
+    let (encoded, _) = between();
+    for tail in [&[0u8][..], &[1], &82u64.to_le_bytes(), &[1; 44], &[1; 46]] {
+        let mut changed = encoded.clone();
+        changed.extend_from_slice(tail);
+        assert!(
+            Cursor::from_binary(&changed).is_err(),
+            "{} bytes after read",
+            tail.len()
+        );
+    }
+}
+
+/// A cursor the release before #1724 (0.9.13, `4ada5a1f8`) wrote for this
+/// file's fixture paused at input 1 under a 68-unit input bound and a 70-unit
+/// transaction bound: its work presence byte 1, the hash and 68 units after
+/// it, then the pause. Made by that commit's own `Cursor::to_binary`, built in
+/// a scratch copy of it (`git archive 4ada5a1f8`) and printed as hex by a test
+/// running the steps of `charged_work_survives_pauses_and_both_cursor_resume_paths_519`.
+const PARENT_CURSOR: &str = concat!(
+    "42534336010088000000000000000200000000000000020200beef00000000000000000001",
+    "000000000000000200000000000000920000000000000001352c980896e73ef8f9f14a81d7",
+    "79869bbbe961d27ee88e1dc72c80cfe860864931000000000000005700000000000000010000",
+    "000000000000000100350c0000000000352c980896e73ef8f9f14a81d779869bbbe961d27ee8",
+    "8e1dc72c80cfe860864901352c980896e73ef8f9f14a81d779869bbbe961d27ee88e1dc72c80",
+    "cfe860864900000000000000000001352c980896e73ef8f9f14a81d779869bbbe961d27ee88e",
+    "1dc72c80cfe8608649310000000000000002000301e80300000000000003a8755101e8030000",
+    "0000000003a8755101e80300000000000003a87551010000000000000000000001208b4def1b",
+    "9423c8688af0089dc72b6cee74dc756d7a3cb4cd50c8b201a96bf84400000000000000018900",
+    "000000000000208b4def1b9423c8688af0089dc72b6cee74dc756d7a3cb4cd50c8b201a96bf8",
+    "01000000",
+);
+
+fn parent_cursor() -> Vec<u8> {
+    let stored: Vec<u8> = (0..PARENT_CURSOR.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&PARENT_CURSOR[i..i + 2], 16).unwrap())
+        .collect();
+    assert_eq!(stored.len(), 382);
+    stored
+}
+
+#[tokio::test]
+async fn a_cursor_the_release_before_wrote_resumes_as_before_1724() {
+    let f = Fixture::new();
+    let bytes = f.bytes(false);
+    let stored = parent_cursor();
+    let cursor = Cursor::from_binary(&stored).unwrap();
+    // No stream work recorded: this version writes the same bytes back.
+    assert_eq!(cursor.to_binary(), stored);
+    assert_eq!(cursor.input_reached(), Some(1));
+    let rest = &bytes[cursor.offset() as usize..];
+    let resumed = StreamVerifier::resume(cursor.clone(), rest, &f.tracker)
+        .with_work_budget(Some(68))
+        .with_transaction_work_budget(Some(70));
+    assert_eq!((resumed.work_spent(), resumed.stream_work_spent()), (68, 0));
+    assert_stream(&f, finish(resumed));
+    let mut asynchronous = AsyncStreamVerifier::resume(cursor)
+        .with_work_budget(Some(68))
+        .with_transaction_work_budget(Some(70));
+    let verdict = asynchronous
+        .run(&mut Chunk(Some(rest.to_vec())), &f.tracker)
+        .await
+        .unwrap();
+    assert_stream(&f, (verdict, asynchronous.work_spent()));
+}
