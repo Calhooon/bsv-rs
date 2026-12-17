@@ -10,7 +10,7 @@ use std::io::Cursor;
 use bsv_rs::block::ChainParams;
 use bsv_rs::primitives::{PrivateKey, Writer};
 use bsv_rs::script::{LockingScript, NotJudgedCause, Script, SigningContext, UnlockingScript};
-use bsv_rs::transaction::beef_stream::{ChainTip, Hash32, Headers, SpendRefusal};
+use bsv_rs::transaction::beef_stream::{ChainTip, Hash32, Headers, MiningCheck, SpendRefusal};
 use bsv_rs::transaction::{
     verify_stream_two_pass, verify_stream_two_pass_with_chain_params, AsyncStreamVerifier,
     MerklePath, MockChainTracker, Progress, StreamVerifier, Transaction, TransactionInput,
@@ -436,4 +436,305 @@ fn regtest_activation_defaults_and_tip_overflow_are_used_without_network_guessin
         txid, input: 0, cause: NotJudgedCause::TipHeightOverflow { tip: u32::MAX }, ..
     } if txid == tx.hash())
     );
+}
+
+/// #1720: the sync reader under mainnet's parameters, with the tip and the
+/// spend height the caller gives (each optional).
+fn at_spend_height(tx: &Transaction, tip: Option<u32>, spend: Option<u32>) -> Verdict {
+    let bytes = tx.to_beef(false).unwrap();
+    let headers = facts(tx, tip);
+    let reader = StreamVerifier::new(bytes.as_slice(), &headers, Some(tx.hash()))
+        .with_chain_params(ChainParams::mainnet());
+    match spend {
+        Some(height) => reader.with_spend_height(height),
+        None => reader,
+    }
+    .run()
+    .unwrap()
+}
+
+/// #1720: the async reader, the same facts through a tracker.
+async fn at_spend_height_async(tx: &Transaction, tip: Option<u32>, spend: Option<u32>) -> Verdict {
+    let bytes = tx.to_beef(false).unwrap();
+    let mut reader =
+        AsyncStreamVerifier::new(Some(tx.hash())).with_chain_params(ChainParams::mainnet());
+    if let Some(height) = spend {
+        reader = reader.with_spend_height(height);
+    }
+    reader
+        .run(&mut Chunk(Some(bytes)), &tracker_of(tx, tip))
+        .await
+        .unwrap()
+}
+
+fn tracker_of(tx: &Transaction, tip: Option<u32>) -> MockChainTracker {
+    let headers = facts(tx, tip);
+    let mut tracker = MockChainTracker::new(CHRONICLE + 99).with_mining_tip(headers.tip);
+    for (height, root) in headers.roots {
+        tracker.add_root(
+            height as u32,
+            bsv_rs::transaction::beef_stream::display_hex(&root),
+        );
+    }
+    tracker
+}
+
+#[tokio::test]
+async fn spend_height_1720_without_a_tip_judges_the_era_at_that_height_not_the_latest() {
+    // A Chronicle hash type on a coin proven before Chronicle: valid from the
+    // Chronicle height on, refused one block before it.
+    let tx = signed(0x61, Some(CHRONICLE - 1));
+    for (spend, valid) in [
+        (Some(CHRONICLE - 1), false),
+        (Some(CHRONICLE), true),
+        (None, true),
+    ] {
+        let sync = at_spend_height(&tx, None, spend);
+        let unsync = at_spend_height_async(&tx, None, spend).await;
+        assert_eq!(sync, unsync, "{spend:?}");
+        if valid {
+            assert!(sync.is_valid(), "{spend:?}: {sync:?}");
+        } else {
+            refused(sync, &tx, HASH_GATE);
+        }
+        // The height means what the tip's height + 1 means.
+        if let Some(height) = spend {
+            assert_eq!(at_spend_height(&tx, Some(height - 1), None), unsync);
+        }
+    }
+}
+
+#[tokio::test]
+async fn spend_height_1720_with_a_tip_is_not_read() {
+    let tx = signed(0x61, Some(CHRONICLE - 1));
+    for (tip, spend, valid) in [
+        (CHRONICLE - 1, CHRONICLE - 1, true),
+        (CHRONICLE - 2, CHRONICLE, false),
+    ] {
+        for verdict in [
+            at_spend_height(&tx, Some(tip), Some(spend)),
+            at_spend_height_async(&tx, Some(tip), Some(spend)).await,
+        ] {
+            if valid {
+                assert!(verdict.is_valid(), "{verdict:?}");
+            } else {
+                refused(verdict, &tx, HASH_GATE);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn spend_height_1720_answers_no_finality_and_without_one_today_holds() {
+    let mut tx = transaction(p2pk(), Some(CHRONICLE - 1));
+    tx.set_lock_time(1);
+    tx.inputs_mut()[0].sequence = 0;
+    sign(&mut tx, 0, 0x41);
+    for spend in [Some(CHRONICLE), None] {
+        for verdict in [
+            at_spend_height(&tx, None, spend),
+            at_spend_height_async(&tx, None, spend).await,
+        ] {
+            assert!(
+                matches!(verdict, Verdict::Unverifiable { txid, check: MiningCheck::Finality, .. } if txid == tx.hash()),
+                "{spend:?}: {verdict:?}"
+            );
+        }
+    }
+    // With a tip, the same lock time is judged final.
+    assert!(at_spend_height(&tx, Some(CHRONICLE), Some(CHRONICLE - 1)).is_valid());
+}
+
+#[test]
+fn spend_height_1720_without_a_tip_rules_the_p2sh_output_by_its_era() {
+    let mut tx = signed(0x41, Some(CHRONICLE - 1));
+    let p2sh = format!("a914{}87", "00".repeat(20));
+    tx.add_output(TransactionOutput::new(
+        1,
+        LockingScript::from_hex(&p2sh).unwrap(),
+    ))
+    .unwrap();
+    sign(&mut tx, 0, 0x41);
+    let bytes = tx.to_beef(false).unwrap();
+    let headers = facts(&tx, None);
+    let chain = ChainParams::mainnet();
+    let judged = |spend: Option<u32>| {
+        let reader = StreamVerifier::new(bytes.as_slice(), &headers, Some(tx.hash()))
+            .with_chain_params(chain.clone());
+        match spend {
+            Some(height) => reader.with_spend_height(height),
+            None => reader,
+        }
+        .run()
+        .unwrap()
+    };
+    for spend in [Some(GENESIS), None] {
+        assert!(
+            matches!(
+                judged(spend),
+                Verdict::SpendRefused {
+                    why: SpendRefusal::P2shOutput { vout: 1 },
+                    ..
+                }
+            ),
+            "{spend:?}"
+        );
+    }
+    // Before Genesis the output rule does not apply; the spend is then not judged.
+    assert!(matches!(
+        judged(Some(GENESIS - 1)),
+        Verdict::NotJudged {
+            cause: NotJudgedCause::PreGenesisSpend { .. },
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
+async fn spend_height_1720_without_chain_params_rules_the_p2sh_output_by_mainnets_genesis() {
+    // Without chain parameters the rule reads mainnet's Genesis height; the
+    // spend height alone, with no tip, still chooses the side of it.
+    let mut tx = signed(0x41, Some(CHRONICLE - 1));
+    let p2sh = format!("a914{}87", "00".repeat(20));
+    tx.add_output(TransactionOutput::new(
+        1,
+        LockingScript::from_hex(&p2sh).unwrap(),
+    ))
+    .unwrap();
+    sign(&mut tx, 0, 0x41);
+    let bytes = tx.to_beef(false).unwrap();
+    let headers = facts(&tx, None);
+    for (spend, refused) in [
+        (Some(GENESIS), true),
+        (None, true),
+        (Some(GENESIS - 1), false),
+    ] {
+        let mut sync = StreamVerifier::new(bytes.as_slice(), &headers, Some(tx.hash()));
+        let mut unsync = AsyncStreamVerifier::new(Some(tx.hash()));
+        if let Some(height) = spend {
+            sync = sync.with_spend_height(height);
+            unsync = unsync.with_spend_height(height);
+        }
+        let sync = sync.run().unwrap();
+        let unsync = unsync
+            .run(&mut Chunk(Some(bytes.clone())), &tracker_of(&tx, None))
+            .await
+            .unwrap();
+        assert_eq!(sync, unsync, "{spend:?}");
+        if refused {
+            assert!(
+                matches!(
+                    sync,
+                    Verdict::SpendRefused {
+                        why: SpendRefusal::P2shOutput { vout: 1 },
+                        ..
+                    }
+                ),
+                "{spend:?}: {sync:?}"
+            );
+        } else {
+            // Before Genesis the output rule does not apply.
+            assert!(sync.is_valid(), "{spend:?}: {sync:?}");
+        }
+    }
+}
+
+/// The two-input spend of the pause test, its second input a Chronicle hash
+/// type on a coin proven before Chronicle.
+fn two_inputs() -> Transaction {
+    let mut tx = signed(0x41, Some(CHRONICLE - 1));
+    let mut input =
+        TransactionInput::with_source_transaction(parent(p2pk(), Some(CHRONICLE - 2)), 0);
+    input.set_unlocking_script(UnlockingScript::new());
+    tx.add_input(input).unwrap();
+    sign(&mut tx, 0, 0x41);
+    sign(&mut tx, 1, 0x61);
+    tx
+}
+
+#[test]
+fn spend_height_1720_holds_across_a_pause_and_resume() {
+    let tx = two_inputs();
+    let bytes = tx.to_beef(false).unwrap();
+    let headers = facts(&tx, None);
+    let mut reader = StreamVerifier::new(bytes.as_slice(), &headers, None)
+        .with_chain_params(ChainParams::mainnet())
+        .with_spend_height(CHRONICLE - 1);
+    loop {
+        match reader.step_until(&mut || true).unwrap() {
+            bsv_rs::transaction::Timed::Paused => break,
+            bsv_rs::transaction::Timed::Progress(Progress::Stepped) => {}
+            other @ bsv_rs::transaction::Timed::Progress(_) => {
+                panic!("expected an input pause: {other:?}")
+            }
+        }
+    }
+    let cursor = bsv_rs::transaction::Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
+    let at = cursor.offset() as usize;
+    let resumed = |height: Option<u32>| {
+        let reader = StreamVerifier::resume(cursor.clone(), &bytes[at..], &headers)
+            .with_chain_params(ChainParams::mainnet());
+        match height {
+            Some(height) => reader.with_spend_height(height),
+            None => reader,
+        }
+        .run()
+        .unwrap()
+    };
+    match resumed(Some(CHRONICLE - 1)) {
+        Verdict::SpendRefused {
+            input: Some(1),
+            why: SpendRefusal::Script(message),
+            ..
+        } => assert_eq!(message, HASH_GATE),
+        other => panic!("the resumed input is judged at the height: {other:?}"),
+    }
+    // Not cursor state: a resume that does not reapply it is in the latest era.
+    assert!(resumed(None).is_valid());
+}
+
+/// A source that yields its bytes, then fails.
+struct Failing(Option<Vec<u8>>);
+impl bsv_rs::transaction::AsyncByteSource for Failing {
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        std::future::ready(match self.0.take() {
+            Some(bytes) => Ok(Some(bytes)),
+            None => Err(std::io::Error::other("paused")),
+        })
+    }
+}
+
+#[tokio::test]
+async fn spend_height_1720_holds_across_an_async_pause_and_resume() {
+    let tx = two_inputs();
+    let bytes = tx.to_beef(false).unwrap();
+    let tracker = tracker_of(&tx, None);
+    // The child is the last entry: its bytes and its one-byte proof flag.
+    let split = bytes.len() - tx.to_binary().len() - 1;
+    for (height, valid) in [(Some(CHRONICLE - 1), false), (None, true)] {
+        let mut reader = AsyncStreamVerifier::new(None)
+            .with_chain_params(ChainParams::mainnet())
+            .with_spend_height(CHRONICLE - 1);
+        let mut source = Failing(Some(bytes[..split].to_vec()));
+        assert!(reader.run(&mut source, &tracker).await.is_err());
+        let cursor =
+            bsv_rs::transaction::Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
+        let cursor_at = cursor.offset() as usize;
+        assert_eq!(cursor_at, split, "the pause stands before the child");
+        let mut resumed =
+            AsyncStreamVerifier::resume(cursor).with_chain_params(ChainParams::mainnet());
+        if let Some(height) = height {
+            resumed = resumed.with_spend_height(height);
+        }
+        let rest = bytes[cursor_at..].to_vec();
+        let verdict = resumed.run(&mut Chunk(Some(rest)), &tracker).await.unwrap();
+        if valid {
+            assert!(verdict.is_valid(), "{verdict:?}");
+        } else {
+            assert!(
+                matches!(&verdict, Verdict::SpendRefused { input: Some(1), why: SpendRefusal::Script(m), .. } if m == HASH_GATE),
+                "{verdict:?}"
+            );
+        }
+    }
 }
