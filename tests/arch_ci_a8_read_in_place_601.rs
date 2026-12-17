@@ -52,7 +52,9 @@ fn job<'a>(workflow: &'a str, id: &str) -> Option<&'a str> {
 
 /// Whether the step runs `line` as a command of its own (a comment naming it does not count).
 fn runs(step: &str, line: &str) -> bool {
-    step.lines().any(|l| l.trim() == line)
+    // a command a step runs through `sets` (#1183) is the command
+    step.lines()
+        .any(|l| l.trim().strip_prefix("sets ").unwrap_or(l.trim()) == line)
 }
 
 /// The `ref:` of the checkout of `repository` in `text`.

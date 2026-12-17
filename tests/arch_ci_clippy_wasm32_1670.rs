@@ -24,7 +24,8 @@ fn clippy_commands(ci: &str) -> Vec<String> {
     step.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(str::to_owned)
+        // a command the step runs through `sets` (#1183) is the command
+        .map(|l| l.strip_prefix("sets ").unwrap_or(l).to_owned())
         .collect()
 }
 

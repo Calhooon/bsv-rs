@@ -381,7 +381,9 @@ fn slices(step: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let flat = step.replace("\\\n", " ");
     for line in flat.lines() {
+        // a command a step runs through `sets` (#1183) is the command
         let line = line.trim();
+        let line = line.strip_prefix("sets ").unwrap_or(line);
         if let Some(list) = line.strip_prefix("for slice in ") {
             let list = list.split("; do").next().unwrap_or(list);
             out.extend(
@@ -426,9 +428,9 @@ fn the_features_workflow_builds_every_target_under_every_clippy_slice() {
         "Clippy slices whose targets features.yml does not build: {missing:?}"
     );
     for line in [
-        "cargo hack check --each-feature --clean-per-run --tests --benches --examples\n",
-        "cargo check --all-features --tests --benches --examples\n",
-        "cargo check --no-default-features --features \"$slice\" --tests --benches --examples\n",
+        "sets cargo hack check --each-feature --clean-per-run --keep-going --tests --benches --examples\n",
+        "sets cargo check --all-features --tests --benches --examples\n",
+        "sets cargo check --no-default-features --features \"$slice\" --tests --benches --examples\n",
     ] {
         assert!(
             targets.contains(line),
@@ -481,4 +483,169 @@ fn the_module_pairs_with_http_are_linted_and_built() {
         unbuilt.is_empty(),
         "module pairs with `http` whose targets features.yml does not build: {unbuilt:?}"
     );
+}
+
+/// The steps of `features.yml`'s `features` job: each `- name:` to the text
+/// of its step.
+fn features_job_steps(workflow: &str) -> Vec<(String, String)> {
+    let job = workflow
+        .split("\n  features:\n")
+        .nth(1)
+        .expect("features.yml has the `features` job");
+    let job = job.split("\n\n  # ").next().unwrap_or(job);
+    job.split("\n      - ")
+        .skip(1)
+        .map(|s| {
+            let name = s.lines().next().unwrap_or("").trim_start_matches("name: ");
+            (name.to_string(), s.to_string())
+        })
+        .collect()
+}
+
+/// What keeps a step of the `features` job from stopping at its first red
+/// feature set (#1183), or `None`: every command line of the step that runs
+/// cargo runs it through `sets`, the runner of `.github/scripts/feature_sets.py`
+/// that records each set's verdict and goes on, defined over a record the step
+/// empties first; each `cargo hack` carries `--keep-going`; and the step's last
+/// line is the verdict over that record, which names every red set and fails,
+/// with no `exit` or `return` before it.
+fn stops_at_a_red_set(step: &str) -> Option<String> {
+    const RECORD: &str = "--record \"$record\"";
+    let flat = step.replace("\\\n", " ");
+    let lines: Vec<&str> = flat
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    let runs_cargo: Vec<&&str> = lines
+        .iter()
+        .filter(|l| {
+            l.split_whitespace()
+                .skip_while(|w| w.contains('=') && !w.starts_with('-'))
+                .any(|w| w == "cargo")
+        })
+        .collect();
+    if runs_cargo.is_empty() {
+        return None;
+    }
+    let definition =
+        format!("sets() {{ python3 -B .github/scripts/feature_sets.py run {RECORD} -- \"$@\"; }}");
+    let verdict = format!("python3 -B .github/scripts/feature_sets.py verdict {RECORD}");
+    if !lines.contains(&definition.as_str()) {
+        return Some(format!("no `{definition}`"));
+    }
+    if lines.iter().filter(|l| l.contains("sets()")).count() != 1 {
+        return Some("`sets` is defined more than once".into());
+    }
+    if !lines.contains(&"rm -f \"$record\"") {
+        return Some("the record is not emptied before the first set".into());
+    }
+    for line in runs_cargo {
+        if !line.starts_with("sets cargo ") {
+            return Some(format!("`{line}` runs cargo outside `sets`"));
+        }
+        if line.contains(" hack ") && !line.contains("--keep-going") {
+            return Some(format!("`{line}` stops at its first red set"));
+        }
+    }
+    // An `exit` or a `return` anywhere ends the step before its verdict can
+    // decide it (a trap's text and a test's right side included).
+    let shell_words = |l: &str| -> bool {
+        l.split(|c: char| c.is_whitespace() || ";&|(){}'\"".contains(c))
+            .any(|w| w == "exit" || w == "return")
+    };
+    if let Some(line) = lines.iter().find(|l| shell_words(l)) {
+        return Some(format!("`{line}` ends the step before its verdict"));
+    }
+    if lines.last() != Some(&verdict.as_str()) {
+        return Some(format!("the step does not end with `{verdict}`"));
+    }
+    None
+}
+
+#[test]
+fn the_features_job_goes_on_after_a_red_set_and_names_each_1183() {
+    let steps = features_job_steps(&read(".github/workflows/features.yml"));
+    let mut judged = 0;
+    for (name, text) in &steps {
+        if text.contains("cargo check") || text.contains("cargo hack check") {
+            judged += 1;
+            assert_eq!(stops_at_a_red_set(text), None, "step `{name}`");
+        }
+    }
+    assert_eq!(
+        judged, 2,
+        "the features job's two steps that build feature sets: {steps:?}"
+    );
+}
+
+#[test]
+fn the_red_set_guard_sees_a_step_that_stops_1183() {
+    let steps = features_job_steps(&read(".github/workflows/features.yml"));
+    let (_, step) = steps
+        .iter()
+        .find(|(n, _)| n.starts_with("Build every test"))
+        .expect("the targets step");
+    assert_eq!(stops_at_a_red_set(step), None);
+    let plants = [
+        (
+            "sets cargo check --all-features",
+            "cargo check --all-features",
+        ),
+        (
+            "sets cargo clean -p bsv-rs\n",
+            "PATH=x cargo clean -p bsv-rs\n",
+        ),
+        (" --keep-going --tests", " --tests"),
+        ("          rm -f \"$record\"\n", ""),
+        (
+            "feature_sets.py run --record",
+            "feature_sets.py run --record /dev/null #",
+        ),
+        (
+            "          sets cargo hack",
+            "          sets() { \"$@\" || true; }\n          sets cargo hack",
+        ),
+        (
+            "          python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"",
+            "",
+        ),
+        (
+            "          python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"",
+            "          exit 0\n          python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"",
+        ),
+        (
+            "          python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"",
+            "          [ -s \"$record\" ] && exit 0\n          python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"",
+        ),
+    ];
+    for (from, to) in plants {
+        assert!(step.contains(from), "`{from}` is in the step");
+        assert!(
+            stops_at_a_red_set(&step.replacen(from, to, 1)).is_some(),
+            "the guard misses `{from}` planted as `{to}`"
+        );
+    }
+}
+
+/// `ci.yml`'s Clippy step runs every slice through the same runner and ends
+/// with its verdict, so a second red slice shows in the run of the first
+/// (#1183).
+#[test]
+fn the_clippy_step_goes_on_after_a_red_slice_and_names_each_1183() {
+    let ci = read(".github/workflows/ci.yml");
+    let step = ci
+        .split("\n      - name: Clippy\n")
+        .nth(1)
+        .expect("ci.yml has the Clippy step");
+    let step = step.split("\n      - ").next().unwrap_or(step);
+    assert_eq!(stops_at_a_red_set(step), None);
+    let slice = "sets cargo clippy --no-default-features --features \"$slice\" -- -D warnings";
+    assert!(step.contains(slice), "the slice loop runs through `sets`");
+    let planted = step.replacen(
+        slice,
+        "cargo clippy --no-default-features --features \"$slice\" -- -D warnings",
+        1,
+    );
+    assert!(stops_at_a_red_set(&planted).is_some());
 }
