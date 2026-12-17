@@ -1,7 +1,8 @@
 //! The uploader's private HTTP send helpers (`exchange`, `get_upload_info`,
 //! `upload_file`, `upload_request`), moved unchanged from `uploader.rs` for its
 //! line ceiling with the host-check additions; a pure move, each method `pub(super)` so `uploader.rs` calls it
-//! as before.
+//! as before. Beside them `answered` (an exchange whose answer must be a
+//! success) and `post_json`, the steps the uploader's JSON doors share.
 
 use super::*;
 
@@ -34,6 +35,40 @@ impl StorageUploader {
         }
     }
 
+    /// One exchange as [`Self::exchange`] makes it, its answer refused unless
+    /// it is a success: `{refused}: HTTP {status}`, the status read by the one
+    /// classifier (`status_error`).
+    #[cfg(feature = "http")]
+    pub(super) async fn answered<B>(
+        &self,
+        what: &str,
+        refused: &str,
+        build: B,
+    ) -> Result<crate::util::idle_gap::Answer>
+    where
+        B: FnOnce(&crate::util::idle_gap::Activity) -> crate::util::idle_gap::Request,
+    {
+        let answer = self.exchange(what, build).await?;
+        if !answer.status.is_success() {
+            return Err(status_error(
+                &answer,
+                format!("{refused}: HTTP {}", answer.status),
+            ));
+        }
+        Ok(answer)
+    }
+
+    /// The build of a POST of `body` as JSON to `url` on this uploader's
+    /// client, under the idle gap's `activity`.
+    #[cfg(feature = "http")]
+    pub(super) fn post_json<'a>(
+        &'a self,
+        url: &'a str,
+        body: &'a serde_json::Value,
+    ) -> impl FnOnce(&crate::util::idle_gap::Activity) -> crate::util::idle_gap::Request + 'a {
+        move |activity| crate::util::idle_gap::json_request(self.client.post(url), body, activity)
+    }
+
     #[cfg(feature = "http")]
     pub(super) async fn get_upload_info(
         &self,
@@ -48,17 +83,12 @@ impl StorageUploader {
         });
 
         let answer = self
-            .exchange("Failed to get upload info", |activity| {
-                crate::util::idle_gap::json_request(self.client.post(&url), &body, activity)
-            })
+            .answered(
+                "Failed to get upload info",
+                "Upload info request failed",
+                self.post_json(&url, &body),
+            )
             .await?;
-
-        if !answer.status.is_success() {
-            return Err(status_error(
-                &answer,
-                format!("Upload info request failed: HTTP {}", answer.status),
-            ));
-        }
 
         let info: UploadInfo = parse_json(answer.body, "Failed to parse upload info")?;
 

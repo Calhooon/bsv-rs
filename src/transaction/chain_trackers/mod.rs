@@ -35,7 +35,6 @@
 
 mod block_headers_service;
 mod header_window;
-#[cfg(feature = "http")]
 mod request;
 mod whatsonchain;
 #[cfg(test)]

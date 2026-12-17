@@ -192,11 +192,7 @@ impl HttpsOverlayLookupFacilitator {
             // check, as the reference's `allowHTTP` path uses `defaultFetch`
             // (`ts-stack@edf6e03` `LookupResolver.ts:729`; bsv-rs#1244).
             #[cfg(feature = "http")]
-            client: if allow_http {
-                crate::outward_client::outward_client()
-            } else {
-                crate::outward_client::public_outward_client()
-            },
+            client: facilitator_client(allow_http),
             allow_http,
             beef_parse_budget: crate::transaction::BeefParseBudget::unbounded(),
         }
@@ -462,11 +458,7 @@ impl HttpsOverlayBroadcastFacilitator {
             // `allowHTTP` path (`ts-stack@edf6e03` `SHIPBroadcaster.ts:330`;
             // bsv-rs#1244).
             #[cfg(feature = "http")]
-            client: if allow_http {
-                crate::outward_client::outward_client()
-            } else {
-                crate::outward_client::public_outward_client()
-            },
+            client: facilitator_client(allow_http),
             allow_http,
             timeout_ms: super::DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS,
         }
@@ -544,6 +536,17 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
             }
             answer.steak(&tagged_beef.topics)
         }
+    }
+}
+
+/// A facilitator's client: the plain one when `allow_http` is set, else the
+/// secure one that checks and pins every resolved address (bsv-rs#1244).
+#[cfg(feature = "http")]
+fn facilitator_client(allow_http: bool) -> reqwest::Client {
+    if allow_http {
+        crate::outward_client::outward_client()
+    } else {
+        crate::outward_client::public_outward_client()
     }
 }
 

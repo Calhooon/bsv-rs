@@ -33,8 +33,7 @@
 use async_trait::async_trait;
 use std::fmt;
 
-#[cfg(feature = "http")]
-use super::request::{read_answer, response_cap};
+use super::request::Service;
 use crate::transaction::endpoint_text::{bounded_endpoint_text, bounded_key_text};
 use crate::transaction::{ChainTracker, ChainTrackerError};
 
@@ -130,12 +129,10 @@ impl BlockHeadersServiceConfig {
 /// ```
 pub struct BlockHeadersServiceTracker {
     config: BlockHeadersServiceConfig,
-    #[cfg(feature = "http")]
-    client: reqwest::Client,
-    /// The cap on the configured service's response body before it is buffered
-    /// (default 8 MiB); changed with [`Self::with_max_response_bytes`].
-    #[cfg(feature = "http")]
-    max_response_bytes: usize,
+    /// The client and the cap on the configured service's response body
+    /// before it is buffered (default 8 MiB); the cap changed with
+    /// `with_max_response_bytes`.
+    service: Service,
 }
 
 // The configuration through its redacting `Debug` (`credential_debug.rs`); the HTTP
@@ -198,11 +195,7 @@ impl BlockHeadersServiceTracker {
     fn holding(config: BlockHeadersServiceConfig) -> Self {
         Self {
             config,
-            #[cfg(feature = "http")]
-            client: crate::outward_client::outward_client(),
-            #[cfg(feature = "http")]
-            max_response_bytes:
-                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
+            service: Service::new(),
         }
     }
 
@@ -223,7 +216,7 @@ impl BlockHeadersServiceTracker {
         mut self,
         max_response_bytes: usize,
     ) -> Result<Self, ChainTrackerError> {
-        self.max_response_bytes = response_cap(max_response_bytes)?;
+        self.service.set_cap(max_response_bytes)?;
         Ok(self)
     }
 
@@ -239,14 +232,17 @@ impl BlockHeadersServiceTracker {
         self.config.auth_token.as_deref()
     }
 
-    /// A GET of `url` with the configured bearer token, when one is set.
-    #[cfg(feature = "http")]
-    fn get(&self, url: &str) -> reqwest::RequestBuilder {
-        let request = self.client.get(url);
-        match self.config.auth_token {
-            Some(ref token) => request.header("Authorization", format!("Bearer {token}")),
-            None => request,
-        }
+    /// The answer to a GET of `url` with the configured bearer token, when
+    /// one is set, read as a `T` (`Service::ask`).
+    async fn ask<T: serde::de::DeserializeOwned>(
+        &self,
+        url: &str,
+        not_found: Option<u32>,
+    ) -> Result<T, ChainTrackerError> {
+        let bearer = self.config.auth_token.as_deref();
+        self.service
+            .ask(url, bearer, self.config.timeout_ms, not_found)
+            .await
     }
 }
 
@@ -258,7 +254,6 @@ impl Default for BlockHeadersServiceTracker {
 
 #[async_trait]
 impl ChainTracker for BlockHeadersServiceTracker {
-    #[cfg(feature = "http")]
     async fn is_valid_root_for_height(
         &self,
         root: &str,
@@ -274,13 +269,7 @@ impl ChainTracker for BlockHeadersServiceTracker {
         }
 
         let url = format!("{}/api/v1/chain/header/{}", self.config.base_url, height);
-        let header: HeaderResponse = read_answer(
-            self.get(&url),
-            self.config.timeout_ms,
-            Some(height),
-            self.max_response_bytes,
-        )
-        .await?;
+        let header: HeaderResponse = self.ask(&url, Some(height)).await?;
 
         // Handle both possible field names
         let merkle_root = header
@@ -294,16 +283,6 @@ impl ChainTracker for BlockHeadersServiceTracker {
         Ok(merkle_root.to_lowercase() == root.to_lowercase())
     }
 
-    #[cfg(not(feature = "http"))]
-    async fn is_valid_root_for_height(
-        &self,
-        _root: &str,
-        _height: u32,
-    ) -> Result<bool, ChainTrackerError> {
-        Err(super::http_not_enabled())
-    }
-
-    #[cfg(feature = "http")]
     async fn current_height(&self) -> Result<u32, ChainTrackerError> {
         use serde::Deserialize;
 
@@ -316,13 +295,7 @@ impl ChainTracker for BlockHeadersServiceTracker {
         }
 
         let url = format!("{}/api/v1/chain/tip", self.config.base_url);
-        let info: ChainInfo = read_answer(
-            self.get(&url),
-            self.config.timeout_ms,
-            None,
-            self.max_response_bytes,
-        )
-        .await?;
+        let info: ChainInfo = self.ask(&url, None).await?;
 
         // Handle various possible field names
         info.height
@@ -331,11 +304,6 @@ impl ChainTracker for BlockHeadersServiceTracker {
             .ok_or_else(|| {
                 ChainTrackerError::InvalidResponse("Missing height in response".to_string())
             })
-    }
-
-    #[cfg(not(feature = "http"))]
-    async fn current_height(&self) -> Result<u32, ChainTrackerError> {
-        Err(super::http_not_enabled())
     }
 }
 

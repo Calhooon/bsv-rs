@@ -653,3 +653,51 @@ fn the_request_reader_matches_a_plain_oracle_over_generated_payloads_1489() {
     assert!(checked >= 500, "only {checked} payloads");
     assert!(disagreements > 0, "no payload was refused by either reader");
 }
+
+/// The writers' empty path, search and body, each the reference's
+/// `writeVarIntNum(-1)` (`AuthFetch.ts:420,431,493`), nine bytes of `0xFF`,
+/// and a field that is not empty its length and bytes: the bytes written out
+/// here by hand, so the writers' one helper of each form cannot drift unseen.
+#[test]
+fn the_writers_mark_an_empty_path_search_and_body_as_the_reference_does_1328() {
+    let none = [0xFF; 9];
+    let request = HttpRequest {
+        request_id: [7; 32],
+        method: "GET".into(),
+        path: String::new(),
+        search: String::new(),
+        headers: vec![("x-bsv-a".into(), "b".into())],
+        body: Vec::new(),
+    };
+    let mut expected = vec![7; 32];
+    expected.extend_from_slice(&[3, b'G', b'E', b'T']);
+    expected.extend_from_slice(&none);
+    expected.extend_from_slice(&none);
+    expected.extend_from_slice(&[1, 7]);
+    expected.extend_from_slice(b"x-bsv-a");
+    expected.extend_from_slice(&[1, b'b']);
+    expected.extend_from_slice(&none);
+    assert_eq!(request.to_payload(), expected);
+
+    let request = HttpRequest {
+        path: "/p".into(),
+        search: "?q".into(),
+        headers: Vec::new(),
+        body: vec![9],
+        ..request
+    };
+    let mut expected = vec![7; 32];
+    expected.extend_from_slice(&[3, b'G', b'E', b'T', 2, b'/', b'p', 2, b'?', b'q', 0, 1, 9]);
+    assert_eq!(request.to_payload(), expected);
+
+    let response = super::HttpResponse {
+        request_id: [7; 32],
+        status: 200,
+        headers: Vec::new(),
+        body: Vec::new(),
+    };
+    let mut expected = vec![7; 32];
+    expected.extend_from_slice(&[200, 0]);
+    expected.extend_from_slice(&none);
+    assert_eq!(response.to_payload(), expected);
+}

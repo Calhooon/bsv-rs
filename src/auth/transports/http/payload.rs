@@ -127,37 +127,16 @@ impl HttpRequest {
         payload.extend_from_slice(&self.request_id);
 
         // Write method (varint length + string)
-        let method_bytes = self.method.as_bytes();
-        payload.extend(write_varint(len_field(method_bytes.len())));
-        payload.extend_from_slice(method_bytes);
+        write_field(&mut payload, self.method.as_bytes());
 
-        // Write path (varint length + string, or -1 if empty)
-        if self.path.is_empty() {
-            payload.extend(write_varint(-1));
-        } else {
-            let path_bytes = self.path.as_bytes();
-            payload.extend(write_varint(len_field(path_bytes.len())));
-            payload.extend_from_slice(path_bytes);
-        }
-
-        // Write search (varint length + string, or -1 if empty)
-        if self.search.is_empty() {
-            payload.extend(write_varint(-1));
-        } else {
-            let search_bytes = self.search.as_bytes();
-            payload.extend(write_varint(len_field(search_bytes.len())));
-            payload.extend_from_slice(search_bytes);
-        }
+        // Write path and search (varint length + string, or -1 if empty)
+        write_optional_field(&mut payload, self.path.as_bytes());
+        write_optional_field(&mut payload, self.search.as_bytes());
 
         write_headers(&mut payload, &self.headers);
 
         // Write body (varint length + bytes, or -1 if empty)
-        if self.body.is_empty() {
-            payload.extend(write_varint(-1));
-        } else {
-            payload.extend(write_varint(len_field(self.body.len())));
-            payload.extend_from_slice(&self.body);
-        }
+        write_optional_field(&mut payload, &self.body);
 
         payload
     }
@@ -193,12 +172,7 @@ impl HttpResponse {
         write_headers(&mut payload, &self.headers);
 
         // Write body (varint length + bytes, or -1 if empty)
-        if self.body.is_empty() {
-            payload.extend(write_varint(-1));
-        } else {
-            payload.extend(write_varint(len_field(self.body.len())));
-            payload.extend_from_slice(&self.body);
-        }
+        write_optional_field(&mut payload, &self.body);
 
         payload
     }
@@ -557,12 +531,24 @@ fn read_varint(bytes: &[u8]) -> Result<(i64, usize)> {
 fn write_headers(payload: &mut Vec<u8>, headers: &[(String, String)]) {
     payload.extend(write_varint(len_field(headers.len())));
     for (key, value) in headers {
-        let key_bytes = key.as_bytes();
-        payload.extend(write_varint(len_field(key_bytes.len())));
-        payload.extend_from_slice(key_bytes);
-        let val_bytes = value.as_bytes();
-        payload.extend(write_varint(len_field(val_bytes.len())));
-        payload.extend_from_slice(val_bytes);
+        write_field(payload, key.as_bytes());
+        write_field(payload, value.as_bytes());
+    }
+}
+
+/// `bytes` as a varint of their length and the bytes themselves.
+fn write_field(payload: &mut Vec<u8>, bytes: &[u8]) {
+    payload.extend(write_varint(len_field(bytes.len())));
+    payload.extend_from_slice(bytes);
+}
+
+/// `bytes` as [`write_field`] writes them, or varint(-1) alone when there are
+/// none (the TypeScript SDK's convention for an empty path, search or body).
+fn write_optional_field(payload: &mut Vec<u8>, bytes: &[u8]) {
+    if bytes.is_empty() {
+        payload.extend(write_varint(-1));
+    } else {
+        write_field(payload, bytes);
     }
 }
 
