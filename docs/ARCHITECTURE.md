@@ -161,7 +161,8 @@ not call it and no required check is one of its jobs
 A speed change's guards run in `speed-guards.yml` (#1344), started by a dispatch
 alone with the change's two commits: the conformance corpus and the node oracle on
 both (red when the two commits' pins differ), the fuzz targets whose library the
-compiler builds differently on the two commits and the nightly's probe of the diff on
+compiler builds differently on the two commits and that a changed path can reach by the
+code they run, and the nightly's probe of the diff on
 the head, a red probe cancelling the jobs still running. It gates nothing: no pull request, push
 or tag starts it and no required check is one of its jobs
 (`tests/arch_speed_guards_1344.rs`).

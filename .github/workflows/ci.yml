@@ -1062,8 +1062,9 @@ jobs:
   # (`-runs=0`): a seed that crashes, or a target whose own expectation a change made stale,
   # fails the pull request before it lands, where the nightly's fuzz job and the speed guards
   # would find it after. No new input is searched for (that stays the nightly's and the
-  # guards'). The targets are those a changed path reaches (`speed_guards.py reach`, by paths;
-  # the guards' `plan` asks the compiler instead), each built as the nightly builds it (its
+  # guards'). The targets are those a changed path reaches (`speed_guards.py reach`, the reach
+  # rule: by paths and the modules each target can run; the guards' `plan` also asks the
+  # compiler), each built as the nightly builds it (its
   # toolchain, cargo-fuzz's version, the target's sanitizer and features, read from nightly.yml). A change that reaches no target (a
   # document, a test, a workflow) ends green after the plan, building nothing. A push to main
   # and the scheduled run on main replay every target and save the caches a pull request

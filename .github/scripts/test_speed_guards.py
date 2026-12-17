@@ -5,6 +5,7 @@ planted in each place it can be."""
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -105,18 +106,26 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
 
     def test_a_module_file_reaches_the_targets_that_name_its_module(self) -> None:
         reached = chosen(["src/totp/core.rs"])
-        self.assertIn("fuzz_totp_validate", reached)
-        self.assertNotIn("fuzz_base58", reached)
-        self.assertNotIn("fuzz_beef_parser", reached)
         self.assertEqual(reached["fuzz_totp_validate"], ["src/totp/core.rs"])
+        # and, since totp invokes a macro whose body holds the word `impl` (`non_exhaustive_enum`),
+        # every target, as totp counts as a module every module can run
+        self.assertEqual(sorted(reached), sorted(speed_guards.fuzz_settings(NIGHTLY)["targets"]))
 
     def test_a_module_reaches_the_targets_of_the_modules_standing_on_it(self) -> None:
         # transaction stands on script: a target naming transaction alone is reached by script
         reached = chosen(["src/script/spend/step.rs"])
         for target in ("fuzz_script_spend", "fuzz_transaction_parser", "fuzz_beef_parser", "fuzz_verify_input"):
             self.assertIn(target, reached)
-        self.assertNotIn("fuzz_totp_validate", reached)
-        self.assertNotIn("fuzz_base58", reached)
+        # and the one Error every module returns carries script's refusal (a row of the module
+        # graph's test), so a target naming totp alone can run script's code too
+        self.assertIn("fuzz_totp_validate", reached)
+        self.assertIn("fuzz_base58", reached)
+
+    def test_an_upper_module_that_invokes_an_impl_writing_macro_reaches_every_target(self) -> None:
+        # overlay invokes macros whose body holds the word `impl` (`assert_no_drop`,
+        # `non_exhaustive_enum`): which type an invocation names is not read, so every target
+        reached = chosen(["src/overlay/lookup.rs"])
+        self.assertEqual(sorted(reached), sorted(speed_guards.fuzz_settings(NIGHTLY)["targets"]))
 
     def test_a_target_reached_through_the_closure_alone_is_chosen(self) -> None:
         # fuzz_cursor_resume and fuzz_beef_async_reader name `transaction::` and never
@@ -807,6 +816,324 @@ def run_verdict(the_plan: dict, cells: list, rows: str = "") -> tuple[int, dict,
                  "--rows", rows, "--output", str(root / "guards.json")]
             )
         return code, json.loads((root / "guards.json").read_text(encoding="utf-8")), stdout.getvalue()
+
+
+# The paths of three pairs dispatched to the guards (#1715's first runs), read from each pair's diff.
+FLAG_PAIR = [
+    ".cargo/mutants.d/primitives-number-large.toml", "changelog.d/x.md", "src/primitives/bignum_differential_tests.rs",
+    "src/primitives/number/large.rs", "src/primitives/number/large/mul.rs", "src/primitives/number/large/ntt.rs",
+    "src/primitives/number/large/ntt/field.rs", "src/primitives/number/large_tests.rs", "src/primitives/number/mod.rs",
+    "src/script/spend/arithmetic_room_tests.rs", "tests/number_mul_peak_514.rs",
+]
+MERKLE_PAIR = [
+    ".cargo/mutants.toml", "docs/DIVERGENCES.md", "src/transaction/CLAUDE.md", "src/transaction/merkle_path.rs",
+    "src/transaction/merkle_path_batch_tests.rs", "src/transaction/merkle_path_linear_tests.rs",
+    "src/transaction/merkle_path_verify.rs", "src/transaction/merkle_path_walk.rs", "src/transaction/mod.rs",
+    "src/transaction/verify.rs", "tests/transaction_verify_one_block_93.rs",
+]
+OVERLAY_FILE = "src/overlay/lookup.rs"
+
+
+def shipped_lists(paths: list[str]) -> dict[str, Any]:
+    """Planted lists of both trees where every shipped set reads the changed files a build of the
+    shipped crate compiles (the `src/` files that are no unit-test file and no document), as the
+    compiler's lists of the shipped set name every shipped file."""
+    lists = same_lists()
+    shipped = [p for p in paths if p.startswith("src/") and not p.endswith((".md", "_tests.rs"))]
+    shipped = [p for p in shipped if not p.startswith("src/primitives/number/")]
+    for side in ("base", "head"):
+        for key in lists[side]:
+            lists[side][key] = sorted(set(lists[side][key]) | set(shipped))
+    return lists
+
+
+def scratch_tree(folder: str) -> Path:
+    """A copy of what the reach rule reads: the manifest, `src/`, the fuzz targets and the module
+    graph's test."""
+    tree = Path(folder)
+    shutil.copy(ROOT / "Cargo.toml", tree / "Cargo.toml")
+    shutil.copytree(ROOT / "src", tree / "src")
+    shutil.copytree(ROOT / "fuzz" / "fuzz_targets", tree / "fuzz" / "fuzz_targets")
+    (tree / "tests").mkdir()
+    shutil.copy(ROOT / speed_guards.MODULE_GRAPH_TEST, tree / speed_guards.MODULE_GRAPH_TEST)
+    return tree
+
+
+def withhold_impl_macros(tree: Path) -> None:
+    """The copy's own macros whose body holds the word `impl` given another name at their
+    definition, so their invocations are no longer theirs: the modules that invoke them (nearly
+    every one today) then stop counting as every module's, and each other way a target can run a
+    module's code is seen alone."""
+    for path, text in speed_guards.source_files(tree).items():
+        code = speed_guards.rows_from_sources.code(text)
+        for name, body in speed_guards.macro_bodies(code):
+            if re.search(r"\bimpl\b", body):
+                text = re.sub(rf"\bmacro_rules!\s*{name}\b", f"macro_rules! {name}_withheld", text)
+        (tree / path).write_text(text, encoding="utf-8")
+
+
+def edit(tree: Path, rel: str, old: str, new: str) -> None:
+    text = (tree / rel).read_text(encoding="utf-8")
+    assert old in text, (rel, old)
+    (tree / rel).write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def plant_target(tree: Path, source: str) -> list[str]:
+    (tree / "fuzz" / "fuzz_targets" / "fuzz_planted.rs").write_text(source, encoding="utf-8")
+    return ["fuzz_totp_validate", "fuzz_planted"]
+
+
+class BothRules(unittest.TestCase):
+    """The guards' plan runs a target when the compiler's lists select it AND the reach rule (the
+    paths that can reach the code it runs) selects it; either rule not computed runs what the
+    other selects, a list not made runs every target."""
+
+    def test_the_flag_pair_runs_the_four_targets_of_its_flag(self) -> None:
+        outputs, plan = run_plan(",".join(FLAG_PAIR), base_tree=str(ROOT))
+        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]), NUMBER_TARGETS)
+        self.assertEqual(plan["fuzz_reach"], "the reach rule was computed on A and on B")
+        self.assertEqual(outputs["fuzz_count"], "4")
+
+    def test_the_merkle_pair_runs_every_target_since_every_module_can_run_transaction(self) -> None:
+        _, plan = run_plan(",".join(MERKLE_PAIR), base_tree=str(ROOT), lists=shipped_lists(MERKLE_PAIR))
+        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]), sorted(TARGETS))
+        base58 = next(e for e in plan["fuzz"] if e["target"] == "fuzz_base58")["reached_by"]
+        self.assertTrue(any(r.startswith("the reach rule selects it too") for r in base58), base58)
+
+    def test_test_files_alone_run_none_in_the_plan_and_in_the_replay(self) -> None:
+        paths = ["src/primitives/number/number_tests.rs", "src/transaction/merkle_path_603_tests.rs",
+                 "src/transaction/beef/parse_budget/ratio_tests.rs", "src/transaction/merkle_path_unit_tests.rs"]
+        _, plan = run_plan(",".join(paths), base_tree=str(ROOT), lists=shipped_lists(paths))
+        self.assertEqual(plan["fuzz"], [])
+        self.assertEqual(chosen(paths), {})
+
+    def test_an_upper_modules_file_runs_the_targets_that_can_run_it(self) -> None:
+        _, plan = run_plan(OVERLAY_FILE, base_tree=str(ROOT), lists=shipped_lists([OVERLAY_FILE]))
+        run = sorted(e["target"] for e in plan["fuzz"])
+        self.assertEqual(run, sorted(chosen([OVERLAY_FILE])))
+        # overlay invokes a macro whose body holds the word `impl`: every target can run it
+        self.assertEqual(run, sorted(TARGETS))
+        self.assertEqual(plan["fuzz_left_out"], [])
+
+    def test_the_switch_runs_every_target(self) -> None:
+        lists = same_lists()
+        for key, files in lists["head"].items():
+            if not key.endswith("/numbers"):
+                files += NUMBER_FILES
+        _, plan = run_plan("src/primitives/mod.rs", base_tree=str(ROOT), lists=lists)
+        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]), sorted(TARGETS))
+
+    def test_a_manifest_or_a_fuzz_crate_file_runs_every_target(self) -> None:
+        for path in ("Cargo.toml", "Cargo.lock", "fuzz/Cargo.toml", "fuzz/Cargo.lock"):
+            _, plan = run_plan(path, base_tree=str(ROOT))
+            self.assertEqual(len(plan["fuzz"]), len(TARGETS), path)
+
+    def test_a_targets_own_source_runs_it_alone(self) -> None:
+        _, plan = run_plan("fuzz/fuzz_targets/fuzz_base58.rs", base_tree=str(ROOT))
+        self.assertEqual([e["target"] for e in plan["fuzz"]], ["fuzz_base58"])
+
+    def test_a_reason_of_the_lists_no_path_explains_runs_whatever_the_reach(self) -> None:
+        lists = same_lists()
+        lists["head"]["address/shipped"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
+        _, plan = run_plan("docs/a.md", base_tree=str(ROOT), lists=lists)
+        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]),
+                         sorted(t for t in TARGETS if speed_guards.target_set(SETTINGS, t) == ("address", "shipped")))
+
+    def test_a_reach_rule_not_computed_leaves_the_lists_to_decide(self) -> None:
+        _, plan = run_plan(OVERLAY_FILE, lists=shipped_lists([OVERLAY_FILE]))
+        self.assertEqual(len(plan["fuzz"]), len(TARGETS))
+        self.assertIn("could not be computed on A", plan["fuzz_reach"])
+
+    def test_a_list_not_made_runs_every_target_whatever_the_reach(self) -> None:
+        lists = same_lists()
+        lists["base"]["address/shipped"] = "cargo exited 101"
+        _, plan = run_plan("docs/a.md", base_tree=str(ROOT), lists=lists)
+        self.assertEqual(len(plan["fuzz"]), len(TARGETS))
+
+
+class TheReachRuleGrowsWhereCodeCanRun(unittest.TestCase):
+    """Each way a target could run a module's code that its own names do not show, planted in a
+    copy of the tree: the reach rule selects the target, or every target when it cannot tell."""
+
+    def setUp(self) -> None:
+        self.folder = tempfile.mkdtemp()
+        self.tree = scratch_tree(self.folder)
+        withhold_impl_macros(self.tree)
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.folder)
+
+    def reached(self, paths: list[str], targets: list[str] | None = None) -> dict[str, list[str]]:
+        return speed_guards.select_targets(paths, targets or TARGETS, self.tree)
+
+    def test_an_upward_use_under_a_feature_grows_the_lower_modules_reach(self) -> None:
+        self.assertNotIn("fuzz_totp_validate", self.reached([OVERLAY_FILE]))
+        edit(self.tree, speed_guards.MODULE_GRAPH_TEST, "const ROWS: &[(&str, &str, usize, &str)] = &[\n",
+             'const ROWS: &[(&str, &str, usize, &str)] = &[\n    ("src/totp/core.rs", "use crate::overlay::LookupAnswer;", 1, "a planted use of overlay under its feature"),\n')
+        self.assertIn("fuzz_totp_validate", self.reached([OVERLAY_FILE]))
+
+    def test_an_upward_use_by_a_root_re_export_grows_the_reach(self) -> None:
+        edit(self.tree, speed_guards.MODULE_GRAPH_TEST, "const ROWS: &[(&str, &str, usize, &str)] = &[\n",
+             'const ROWS: &[(&str, &str, usize, &str)] = &[\n    ("src/totp/core.rs", "use crate::{Mnemonic};", 1, "a planted use of compat by its root name"),\n')
+        self.assertIn("fuzz_totp_validate", self.reached(["src/compat/bip39/mod.rs"]))
+        self.assertNotIn("fuzz_totp_validate", self.reached([OVERLAY_FILE]))
+
+    def test_an_impl_in_a_higher_module_for_a_lower_type_grows_the_reach(self) -> None:
+        self.assertNotIn("fuzz_totp_validate", self.reached([OVERLAY_FILE]))
+        (self.tree / "src" / "overlay" / "planted.rs").write_text(
+            "impl crate::totp::Totp {\n    pub fn planted() {}\n}\n", encoding="utf-8")
+        self.assertIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]))
+        # a trait of overlay's own on a totp type needs overlay named to call it: no edge
+        (self.tree / "src" / "overlay" / "planted.rs").write_text(
+            "pub struct Planted;\nimpl From<Planted> for crate::totp::Totp {\n    fn from(_: Planted) -> Self { todo!() }\n}\n",
+            encoding="utf-8")
+        self.assertNotIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]))
+        # the same impl written through a second name of the type
+        for source in ("type Planted = crate::totp::Totp;\nimpl Planted {\n    pub fn planted() {}\n}\n",
+                       "use crate::totp::Totp as Planted;\nimpl Planted {\n    pub fn planted() {}\n}\n"):
+            (self.tree / "src" / "overlay" / "planted.rs").write_text(source, encoding="utf-8")
+            self.assertIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]), source)
+        # or by a macro that writes the impl for the type it is given
+        (self.tree / "src" / "overlay" / "planted.rs").write_text(
+            "macro_rules! planted {\n    ($t:ty) => { impl $t { pub fn planted() {} } };\n}\nplanted!(crate::totp::Totp);\n",
+            encoding="utf-8")
+        self.assertIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]))
+        # the same impl written through a name that leads with an underscore, or by a path while a
+        # type of the same name is the file's own
+        for source in ("use crate::totp::Totp as _Planted;\nimpl _Planted {\n    pub fn planted() {}\n}\n",
+                       "type _Planted = crate::totp::Totp;\nimpl _Planted {\n    pub fn planted() {}\n}\n",
+                       "mod inner {\n    pub struct Totp;\n}\nimpl crate::totp::Totp {\n    pub fn planted() {}\n}\n"):
+            (self.tree / "src" / "overlay" / "planted.rs").write_text(source, encoding="utf-8")
+            self.assertIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]), source)
+
+    def test_an_impl_written_by_a_macro_of_another_file_grows_the_invoking_modules_reach(self) -> None:
+        # a macro of a file every module stands on, invoked in overlay with a totp type
+        (self.tree / "src" / "util" / "planted.rs").write_text(
+            "macro_rules! planted_impl {\n    ($t:ty) => { impl $t { pub fn planted() {} } };\n}\npub(crate) use planted_impl;\n",
+            encoding="utf-8")
+        with (self.tree / "src" / "util" / "mod.rs").open("a", encoding="utf-8") as mod:
+            mod.write("\npub(crate) mod planted;\n")
+        self.assertNotIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]))
+        for invocation in ("crate::util::planted::planted_impl!(crate::totp::Totp);\n",
+                           "use crate::util::planted::planted_impl as renamed;\nrenamed!(crate::totp::Totp);\n",
+                           "macro_rules! outer {\n    ($t:ty) => { crate::util::planted::planted_impl!($t); };\n}\nouter!(crate::totp::Totp);\n"):
+            (self.tree / "src" / "overlay" / "planted.rs").write_text(invocation, encoding="utf-8")
+            reached = self.reached(["src/overlay/planted.rs"])
+            self.assertIn("fuzz_totp_validate", reached, invocation)
+            self.assertEqual(sorted(reached), sorted(TARGETS), invocation)
+        # or by a macro of a file every module stands on that invokes the one that writes it
+        (self.tree / "src" / "util" / "outer.rs").write_text(
+            "macro_rules! outer {\n    ($t:ty) => { crate::util::planted::planted_impl!($t); };\n}\npub(crate) use outer;\n",
+            encoding="utf-8")
+        with (self.tree / "src" / "util" / "mod.rs").open("a", encoding="utf-8") as mod:
+            mod.write("\npub(crate) mod outer;\n")
+        (self.tree / "src" / "overlay" / "planted.rs").write_text("crate::util::outer::outer!(crate::totp::Totp);\n", encoding="utf-8")
+        self.assertIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]))
+        # the word `impl` anywhere in the body: opening a repetition, after an attribute's
+        # repetition, in an arm in parentheses, or for a type the macro declares itself (no arm is
+        # read, so that one counts too)
+        for body in ("($($t:ty),+) => {$( impl $t { pub fn planted() {} } )+};",
+                     "($(#[$m:meta])* $t:ty) => { $(#[$m])* impl $t { pub fn planted() {} } };",
+                     "($t:ty) => ( impl $t { pub fn planted() {} } );",
+                     "($name:ident) => { pub struct $name; impl $name { pub fn planted() {} } };"):
+            (self.tree / "src" / "util" / "planted.rs").write_text(
+                f"macro_rules! planted_impl {{\n    {body}\n}}\npub(crate) use planted_impl;\n", encoding="utf-8")
+            (self.tree / "src" / "overlay" / "planted.rs").write_text(
+                "crate::util::planted::planted_impl!(crate::totp::Totp);\n", encoding="utf-8")
+            with self.subTest(body=body):
+                self.assertIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]))
+        # the word in a comment, a string or a longer name is no `impl`
+        (self.tree / "src" / "util" / "planted.rs").write_text(
+            "macro_rules! planted_impl {\n    // impl\n    ($t:ty) => { const _: &str = \"impl\"; fn my_impl() {} };\n}\n"
+            "pub(crate) use planted_impl;\n", encoding="utf-8")
+        self.assertNotIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]))
+
+    def test_every_macro_of_the_tree_whose_body_holds_the_word_impl_writes_one(self) -> None:
+        # read here by its own means: each `macro_rules!` of `src/`, its body to the matching
+        # bracket, and whether the word `impl` is a token of it; the rule must name every such one
+        codes = {path: speed_guards.rows_from_sources.code(text) for path, text in speed_guards.source_files(ROOT).items()}
+        holding: set[str] = set()
+        for code in codes.values():
+            for found in re.finditer(r"macro_rules!\s*(\w+)", code):
+                depth, i = 0, found.end()
+                while i < len(code):
+                    c, i = code[i], i + 1
+                    depth += (c in "({[") - (c in ")}]")
+                    if depth == 0 and c in ")}]":
+                        break
+                if "impl" in re.findall(r"\w+", code[found.end() : i]):
+                    holding.add(found.group(1))
+        self.assertTrue({"metadata_only", "output_debug"} <= holding, sorted(holding))
+        missed = holding - speed_guards.impl_macros(codes)
+        self.assertEqual(missed, set(), sorted(missed))
+
+    def test_a_file_a_target_includes_reaches_that_target(self) -> None:
+        reached = self.reached(["tests/vectors/wallet_wire/planted.json"])
+        self.assertIn("fuzz_wire_decoders", reached)
+        self.assertNotIn("fuzz_base58", reached)
+        targets = plant_target(self.tree, 'const X: &str = include_str!(concat!(env!("A"), "b"));\nfn main() {}\n')
+        self.assertIn("fuzz_planted", self.reached(["docs/a.txt"], targets))
+
+    def test_a_file_another_module_declares_by_path_counts_its_impls_for_that_module(self) -> None:
+        (self.tree / "src" / "overlay" / "planted.rs").write_text(
+            "impl crate::totp::Totp {\n    pub fn planted() {}\n}\n", encoding="utf-8")
+        edit(self.tree, "src/compat/mod.rs", "\nmod ecies_bounds;", '\n#[path = "../overlay/planted.rs"]\nmod planted;\nmod ecies_bounds;')
+        # a change of compat now reaches the targets that can run totp
+        self.assertIn("fuzz_totp_validate", self.reached(["src/compat/bip32.rs"]))
+
+    def test_a_use_by_a_file_every_module_stands_on_reaches_every_target(self) -> None:
+        edit(self.tree, speed_guards.MODULE_GRAPH_TEST, "const ROWS: &[(&str, &str, usize, &str)] = &[\n",
+             'const ROWS: &[(&str, &str, usize, &str)] = &[\n    ("src/util/time.rs", "crate::overlay::now()", 1, "a planted use of overlay by a file every module stands on"),\n')
+        self.assertEqual(sorted(self.reached([OVERLAY_FILE])), sorted(TARGETS))
+
+    def test_a_target_naming_a_root_re_export_is_not_left_out(self) -> None:
+        targets = plant_target(self.tree, "use bsv_rs::Mnemonic;\nfn main() { let _ = Mnemonic::new; }\n")
+        self.assertIn("fuzz_planted", self.reached(["src/compat/bip39/mod.rs"], targets))
+        targets = plant_target(self.tree, "use bsv_rs::{Mnemonic, Result};\nfn main() {}\n")
+        self.assertIn("fuzz_planted", self.reached(["src/compat/bip39/mod.rs"], targets))
+
+    def test_a_target_whose_names_cannot_all_be_read_counts_every_module(self) -> None:
+        for source in ("use bsv_rs::*;\nfn main() {}\n", "use bsv_rs::{*};\nfn main() {}\n",
+                       "use bsv_rs;\nfn main() {}\n", "use bsv_rs::NoSuchName;\nfn main() {}\n",
+                       "fn main() { let _ = bsv_rs :: overlay::x; }\n", "use bsv_rs::{self as b};\nfn main() {}\n"):
+            targets = plant_target(self.tree, source)
+            reached = self.reached([OVERLAY_FILE], targets)
+            self.assertIn("fuzz_planted", reached, source)
+            self.assertIn("modules cannot all be read", reached["fuzz_planted"][0], source)
+        targets = plant_target(self.tree, "use bsv_rs as b;\nfn main() { let _ = b::overlay::x; }\n")
+        self.assertIn("fuzz_planted", self.reached([OVERLAY_FILE], targets))
+
+    def test_a_module_graph_that_cannot_be_read_reaches_every_target(self) -> None:
+        edit(self.tree, speed_guards.MODULE_GRAPH_TEST, "const ROWS: &[", "const ROWS_GONE: &[")
+        reached = self.reached(["src/totp/core.rs"])
+        self.assertEqual(sorted(reached), sorted(TARGETS))
+        self.assertIn("holds no ORDER or no ROWS table", reached["fuzz_base58"][0])
+        (self.tree / speed_guards.MODULE_GRAPH_TEST).unlink()
+        self.assertEqual(sorted(self.reached(["src/totp/core.rs"])), sorted(TARGETS))
+
+    def test_a_row_the_rule_cannot_read_reaches_every_target(self) -> None:
+        edit(self.tree, speed_guards.MODULE_GRAPH_TEST, "const ROWS: &[(&str, &str, usize, &str)] = &[\n",
+             'const ROWS: &[(&str, &str, usize, &str)] = &[\n    ("src/totp/core.rs", concat!("use crate::", "overlay::X;"), 1, "a row whose text is no literal"),\n')
+        self.assertEqual(sorted(self.reached(["src/totp/core.rs"])), sorted(TARGETS))
+
+    def test_a_file_another_module_includes_reaches_that_modules_targets(self) -> None:
+        (self.tree / "src" / "overlay" / "planted.txt").write_text("x", encoding="utf-8")
+        edit(self.tree, "src/totp/core.rs", "\nuse ", '\nconst PLANTED: &str = include_str!("../overlay/planted.txt");\nuse ')
+        self.assertIn("fuzz_totp_validate", self.reached(["src/overlay/planted.txt"]))
+        edit(self.tree, "src/totp/core.rs", '"../overlay/planted.txt"', '"../../tests/vectors/planted.json"')
+        self.assertIn("fuzz_totp_validate", self.reached(["tests/vectors/planted.json"]))
+        edit(self.tree, "src/totp/core.rs", 'include_str!("../../tests/vectors/planted.json")', 'include_str!(concat!("a", "b"))')
+        self.assertEqual(sorted(self.reached(["src/totp/core.rs"])), sorted(TARGETS))
+
+    def test_a_file_another_module_declares_by_path_reaches_that_modules_targets(self) -> None:
+        (self.tree / "src" / "overlay" / "planted.rs").write_text("", encoding="utf-8")
+        edit(self.tree, "src/totp/mod.rs", "\nmod ", '\n#[path = "../overlay/planted.rs"]\nmod planted;\nmod ')
+        self.assertIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]))
+
+    def test_a_file_declared_under_cfg_test_reaches_no_target(self) -> None:
+        (self.tree / "src" / "overlay" / "planted.rs").write_text("", encoding="utf-8")
+        edit(self.tree, "src/totp/mod.rs", "\nmod ", '\n#[cfg(test)]\n#[path = "../overlay/planted.rs"]\nmod planted;\nmod ')
+        self.assertNotIn("fuzz_totp_validate", self.reached(["src/overlay/planted.rs"]))
 
 
 class TheVerdict(unittest.TestCase):

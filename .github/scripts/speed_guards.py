@@ -12,8 +12,9 @@
 - `node-oracle`: the node oracle's harness (`sibling_harness.py run`) over its nine corpora
   at the tree's own pin, judged against the tree's own column (`tests/sibling/column.json`),
   run on each commit;
-- `fuzz`: the fuzz targets whose library the compiler builds differently on A and on B
-  (`select_by_lists`), each for ten minutes on B, from its checked-in corpus;
+- `fuzz`: the fuzz targets whose library the compiler builds differently on A and on B and
+  that a changed path can reach by the code they run (`select_by_lists` over `reach_by_path`),
+  each for ten minutes on B, from its checked-in corpus;
 - `mutation-probe`: the nightly's probe of a diff (`nightly.yml`, `probe_base` A and
   `probe_head` B), dispatched and waited for.
 
@@ -44,6 +45,21 @@ cannot be made, or a set with no list, runs every target. A file read through `i
 or `include_bytes!` is in the list as a source is. Removing a flag's `cfg` changes a file every
 list names, so every target runs then.
 
+The lists of the shipped set name every shipped file (the fuzz crate builds the library with
+every module on), so they alone run every target on any change of shipped code. A target the
+lists select therefore runs only when the reach rule selects it too (`reach_by_path`, on A's
+tree and on B's): a changed path reaches a target when it is a file of a module the target can
+run, those being the modules its own files name and every module those can run by the module
+graph's test (`module_graph`: the manifest, the order and each use against the order, a use by
+a file every module stands on counting as every module's) and each `impl` in a module for
+another's type (`impl_edges`: a module that invokes a macro, of any file, whose body holds the
+word `impl` counts as one every module can run), when it is a file one of those modules
+reads into its build (`borrowed_files`) or the target's own files include
+(`target_includes`), or when it reaches every build; a unit-test file reaches none. A reason of the lists that is no changed path (a list not made, a file
+outside the tree) runs the target whatever the reach rule says, and a reach rule that cannot be
+computed on either tree leaves the lists to decide. Each target left out names the rule that
+left it out.
+
 The probe's guard reads that the nightly's probe ran to its end with its evidence whole (the
 run's conclusion `success`); a probe of a diff is red on a mutant its confirmations left alive,
 so the guard is too; it is no clean mutation pass of the tree: it judges the mutants on the
@@ -66,7 +82,7 @@ the workflow's outputs (`key=value`, one a line): the fuzz matrix, its count and
 toolchain and tool versions read from B's `nightly.yml`. `pins` prints the corpus and fixture
 commits of a `ci.yml` and, as a multi-line output, its node fixture list.
 `verdict` writes `guards.json` and exits 1 naming each red guard, 0 when every guard is green.
-`reach` is the selection by paths (`select_targets`), read by `ci.yml`'s corpus replay (`fuzz corpus replay`)
+`reach` is the reach rule alone (`select_targets`), read by `ci.yml`'s corpus replay (`fuzz corpus replay`)
 on a pull request and a group of the merge queue: it writes the targets the diff reaches, each
 with the nightly's sanitizer and features (every target with `--every`, a run on main), and
 prints their count, the toolchain and cargo-fuzz's version. With `--shard k --shards n` it writes
@@ -94,7 +110,10 @@ from typing import Any
 # trusted: it is the checkout this script was fetched in and run from, never a tree it is
 # pointed at to read or measure.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import affected_tests as affected  # noqa: E402
 import cli_paths  # noqa: E402
+import rows_from_sources  # noqa: E402
+import speed_stage1  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -141,7 +160,200 @@ def manifest_modules(manifest: str, root: Path) -> dict[str, list[str]]:
     return {n: [m for m in table[n] if m in modules] for n in sorted(modules)}
 
 
-def closure(modules: dict[str, list[str]], named: set[str]) -> set[str]:
+# The test that holds every use of one module by another (#1331): each module with the modules
+# it may use (`ORDER`), the modules every module may use (`OPEN`), and each use against the
+# order that stands, by its file and its text (`ROWS`). It reads every path into the crate with
+# every feature on, so a use under a feature's `cfg` is in it; a use it meets in neither table
+# fails it, and so does a row no use matches. The reach rule takes its edges from these tables.
+MODULE_GRAPH_TEST = "tests/arch_module_graph_1331.rs"
+RUST_STRING = r'"((?:[^"\\]|\\.)*)"'
+
+
+def const_block(text: str, name: str) -> str | None:
+    """The body of `const <name>: ... = &[ ... ];` in a Rust source, or None."""
+    found = re.search(rf"^const {name}\b[^=]*=\s*&\[", text, flags=re.MULTILINE)
+    if not found:
+        return None
+    end = text.find("\n];", found.end())
+    return None if end < 0 else text[found.end() : end]
+
+
+def module_graph(root: Path, modules: dict[str, list[str]], exported: dict[str, str],
+                 borrowed: dict[str, set[str]] | None = None) -> tuple[dict[str, set[str]], list[str]]:
+    """Each module with every module whose code it can run: the modules the manifest builds it
+    on (`manifest_modules`), the ones the module order lets it use, and, for each use against
+    that order (a lower module's line under a higher module's feature, a module every module
+    stands on that names a higher one), the module it names. A row of a file no module owns
+    (`src/error*`, `src/util/`, the crate root's helpers) is a use by every module, since every
+    module stands on those files, and a row of a file another subtree declares by `#[path]`
+    (`borrowed`) is also a use by each module that declares it. Beside the graph, each reason it
+    could not be read whole; the caller then runs every target."""
+    graph = {m: set(deps) for m, deps in modules.items()}
+    every = set(modules)
+    path = root / MODULE_GRAPH_TEST
+    if not path.is_file():
+        return graph, [f"{MODULE_GRAPH_TEST} is not in the tree, so no use between modules is known"]
+    text = path.read_text(encoding="utf-8")
+    problems: list[str] = []
+    order = const_block(text, "ORDER")
+    rows = const_block(text, "ROWS")
+    if order is None or rows is None:
+        return graph, [f"{MODULE_GRAPH_TEST} holds no ORDER or no ROWS table"]
+    entries = re.findall(r'\(\s*"(\w+)",\s*&\[([^\]]*)\]\s*,?\s*\)', order)
+    if len(entries) != len(re.findall(r'\(\s*"', order)):
+        problems.append(f"an entry of ORDER in {MODULE_GRAPH_TEST} is not read")
+    placed = set()
+    for name, deps in entries:
+        placed.add(name)
+        if name in graph:
+            graph[name] |= {d for d in re.findall(r'"(\w+)"', deps) if d in modules}
+    problems += [f"module {m} has no entry in ORDER of {MODULE_GRAPH_TEST}" for m in sorted(every - placed)]
+    found = re.findall(rf'\(\s*"(src/[^"]+)",\s*{RUST_STRING},\s*\d+\s*,\s*{RUST_STRING}\s*,?\s*\)', rows, flags=re.DOTALL)
+    if len(found) != len(re.findall(r'\(\s*"src/', rows)):
+        problems.append(f"a row of ROWS in {MODULE_GRAPH_TEST} is not read")
+    for file, used, _ in found:
+        home = file[len("src/") :].split("/", 1)[0].removesuffix(".rs")
+        named = {w for w in re.findall(r"[A-Za-z_]\w*", used) if w in modules}
+        heads = re.findall(r"\bcrate::([A-Za-z_]\w*)", used)
+        for body in affected.crate_groups(used, "crate"):
+            heads += affected.group_heads(body)
+        named |= {exported[h] for h in heads if exported.get(h) in modules}
+        if not named or any(h not in modules and h not in exported for h in heads):
+            named = set(every)
+        homes = {home} | (borrowed or {}).get(file, set())
+        for user in sorted(homes & every) if homes <= every else sorted(every):
+            graph[user] |= named - {user}
+    return graph, problems
+
+
+# An `impl` item: at the start of the source or after the end of an item, a block's opening or
+# an attribute (an `impl Trait` type follows `->`, `(`, `,` or `:` instead), on a line of its own
+# or not (a macro's body).
+IMPL_HEAD = re.compile(r"(?:\A|[;{}\]])\s*(?:unsafe\s+)?impl\b([^{;]*)\{")
+# A type's name: camel case, after any leading underscores (`_Planted` is one, as rustc reads it).
+TYPE = r"_*[A-Z]\w*"
+TYPE_NAME = re.compile(rf"\b(?:struct|enum|trait|union)\s+({TYPE})")
+# A second name of a type: `type X = ...;` and a renaming import `use a::B as X;`.
+ALIAS = re.compile(rf"\btype\s+({TYPE})\b[^=;]*=([^;]*);")
+RENAME = re.compile(rf"\b({TYPE})\s+as\s+({TYPE})")
+USE = re.compile(r"\buse\s[^;]*;")
+# A macro's definition, its name and the opening of its body; the word `impl` as a token of a
+# macro's body (comments are out and literals emptied before it is read; `my_impl` is another
+# word, `$impl` is counted); and a second name of a macro (`use a::m as n;`).
+MACRO_DEFINITION = re.compile(r"\bmacro_rules\s*!\s*(\w+)\s*([({\[])")
+MACRO_IMPL = re.compile(r"\bimpl\b")
+MACRO_RENAME = re.compile(r"\b(\w+)\s+as\s+(\w+)")
+# A path into the standard library or serde names no type of this crate.
+FOREIGN_PATH = re.compile(r"\b(?:std|core|alloc|fmt|serde|io|error|hash|ops|cmp|convert|iter|borrow|future|task|pin)(?:\s*::\s*\w+)+")
+
+
+def macro_bodies(code: str) -> list[tuple[str, str]]:
+    """Each `macro_rules!` definition of a source (comments out, literals emptied): its name
+    and its body."""
+    out: list[tuple[str, str]] = []
+    for found in MACRO_DEFINITION.finditer(code):
+        opening, depth, end = found.group(2), 1, found.end()
+        while end < len(code) and depth:
+            depth += (code[end] == opening) - (code[end] == rows_from_sources.CLOSING[opening])
+            end += 1
+        out.append((found.group(1), code[found.end() : end]))
+    return out
+
+
+def impl_macros(codes: dict[str, str]) -> set[str]:
+    """The names of every macro, of any file, that can write an `impl`: one whose body holds the
+    word `impl` anywhere (`MACRO_IMPL`), whatever arm, repetition, attribute or parenthesis it
+    stands in, one whose body invokes such a macro, and each second name a `use ... as` gives one
+    of these. No arm is read, so a macro writing an `impl` only for a type it declares itself
+    counts too: an over-count, the price of a rule no form of a macro can escape."""
+    bodies = [body for code in codes.values() for body in macro_bodies(code)]
+    found = {name for name, body in bodies if MACRO_IMPL.search(body)}
+    renames = [pair for code in codes.values() for statement in USE.findall(code) for pair in MACRO_RENAME.findall(statement)]
+    while True:
+        more = {name for name, body in bodies if name not in found and invokes(body, found)}
+        more |= {new for old, new in renames if old in found and new not in found}
+        if not more:
+            return found
+        found |= more
+
+
+def invokes(code: str, macros: set[str]) -> bool:
+    """Whether a source invokes one of the named macros (`name!`, by any path)."""
+    return any(re.search(rf"\b{re.escape(m)}\s*!", code) for m in macros)
+
+
+def impl_edges(files: dict[str, str], tests: set[str], modules: dict[str, Any],
+               borrowed: dict[str, set[str]] | None = None) -> dict[str, set[str]]:
+    """The modules whose code can run a module's `impl` without naming that module: each `impl`
+    under `src/<h>/` whose header names no type of `h`'s own (a value of one is made by code that
+    names `h`; a name is `h`'s own when only `h` defines it or the impl's file does) and whose
+    self type or trait is a type of another subtree gives that subtree an edge to `h` (an
+    inherent method or a trait method on a lower module's value runs `h`'s code); a type of a file
+    every module stands on gives every module that edge. A blanket `impl<T: Bound> Trait for T`
+    counts its trait and its bounds alike, a second name of a type (a `type` alias, an import
+    renamed by `as`) is read as the names it stands for, and a name written after `::` is the
+    path's type, never the file's own of that name. A file under `src/<h>/` that invokes a macro
+    (of any file, a file every module stands on among them) whose body holds the word `impl`
+    (`impl_macros`) gives every module an edge to `h`: which type the invocation names is not
+    read, and any type can be named. A file another subtree declares
+    by `#[path]` (`borrowed`) counts for each module that declares it as well as its path's."""
+    definers: dict[str, set[str]] = {}
+    aliases: dict[str, set[str]] = {}
+    codes = {path: rows_from_sources.code(text) for path, text in files.items() if path not in tests}
+    for path, code in codes.items():
+        for name in TYPE_NAME.findall(code):
+            definers.setdefault(name, set()).add(top_of(path))
+        for name, value in ALIAS.findall(code):
+            aliases.setdefault(name, set()).update(re.findall(rf"\b({TYPE})", value))
+        for statement in USE.findall(code):
+            for value, name in RENAME.findall(statement):
+                aliases.setdefault(name, set()).add(value)
+    writers = impl_macros(codes)
+    edges: dict[str, set[str]] = {}
+    for path, code in sorted(codes.items()):
+        homes = {top_of(path)} | (borrowed or {}).get(path, set())
+        for home in sorted(homes & set(modules)):
+            file_edges(code, home, writers, definers, aliases, modules, edges)
+    return edges
+
+
+def file_edges(code: str, home: str, writers: set[str], definers: dict[str, set[str]], aliases: dict[str, set[str]],
+               modules: dict[str, Any], edges: dict[str, set[str]]) -> None:
+    """The edges one file's `impl`s give, counted for the module `home` (`impl_edges`)."""
+    if invokes(code, writers):
+        for user in modules:
+            if user != home:
+                edges.setdefault(user, set()).add(home)
+    # a type the file itself defines is that type, unless a path names the type: a file cannot
+    # also import one of the name
+    defined = set(TYPE_NAME.findall(code))
+    for found in IMPL_HEAD.finditer(code):
+        head = " ".join(found.group(1).split())
+        generics = set()
+        if head.startswith("<"):
+            depth = 0
+            for i, c in enumerate(head):
+                depth += {"<": 1, ">": -1}.get(c, 0)
+                if depth == 0:
+                    generics = set(re.findall(rf"(?:^|[<,]\s*)({TYPE})", head[1:i]))
+                    break
+        names = set(re.findall(rf"\b({TYPE})", FOREIGN_PATH.sub(" ", head))) - generics
+        local = defined - set(re.findall(rf"::\s*({TYPE})", head))
+        todo = sorted(n for n in names if n not in local)
+        while todo:
+            for more in aliases.get(todo.pop(), set()) - names - generics:
+                names.add(more)
+                todo.append(more)
+        if any(definers.get(n) == {home} or n in local for n in names):
+            continue
+        for n in names:
+            for definer in definers.get(n, set()):
+                for user in ([definer] if definer in modules else sorted(modules)):
+                    if user != home:
+                        edges.setdefault(user, set()).add(home)
+
+
+def closure(modules: dict[str, Any], named: set[str]) -> set[str]:
     """Every module the named modules may use, the named included."""
     out: set[str] = set()
     todo = sorted(named)
@@ -184,66 +396,215 @@ def target_files(target: str, fuzz_dir: Path) -> list[str]:
     return files
 
 
-def target_modules(target: str, fuzz_dir: Path, modules: dict[str, list[str]], root: Path) -> set[str]:
-    """The crate modules a target names in its own files (a path segment `<module>::`), and
-    every module those may use."""
-    named: set[str] = set()
-    for rel in target_files(target, fuzz_dir):
-        text = (root / rel).read_text(encoding="utf-8")
-        for name in modules:
-            if re.search(rf"\b{re.escape(name)}::", text):
-                named.add(name)
-    return closure(modules, named)
+TARGET_INCLUDE = re.compile(r'\binclude(?:_str|_bytes)?\s*!\s*\(\s*(?:concat\s*!\s*\(\s*)?"([^"\\]+)"\s*(\)|,)')
 
 
-def select_targets(
-    paths: list[str], targets: list[str], root: Path
-) -> dict[str, list[str]]:
-    """The targets the changed `paths` reach, each with the paths that reach it:
+def target_includes(files: list[str], root: Path) -> list[str]:
+    """The paths a target's own files read into its build by `include!`, `include_str!` or
+    `include_bytes!`, relative to the repository: a literal names its file; a `concat!` that
+    opens with a literal folder (`concat!("../vectors/", $file)`) names that folder, written
+    with its closing `/`, every file under it counting; an include whose path opens with no
+    literal names `""`, so every path counts."""
+    out: list[str] = []
+    for rel in files:
+        code = affected.TOKEN.sub(lambda m: "" if m.group(0).startswith("/") else m.group(0), (root / rel).read_text(encoding="utf-8"))
+        for found in INCLUDE_ANY.finditer(code):
+            literal = TARGET_INCLUDE.match(code, found.start())
+            if literal is None:
+                out.append("")
+                continue
+            path = os.path.normpath(str(Path(rel).parent / literal.group(1)))
+            folder = literal.group(2) == "," and literal.group(1).endswith("/")
+            out.append(path + "/" if folder else path if literal.group(2) == ")" else str(Path(path).parent) + "/")
+    return sorted(set(out))
 
-    - a target's own file (`target_files`) or its corpus folder reaches that target;
-    - `fuzz/Cargo.toml`, the crate's `Cargo.toml` and `build.rs` reach every target;
-    - a file of a module (`src/<module>/...` or `src/<module>.rs`) reaches every target whose
-      modules (`target_modules`) hold it;
-    - any other file under `src/` (the crate root, `src/util/`, `src/error.rs`, ...) is read by
-      every module, so it reaches every target;
-    - nothing else reaches a target (documents, a module's guide under `src/` among them,
-      tests, benches, workflows)."""
+
+def named_modules(text: str, modules: dict[str, Any], exported: dict[str, str], root: Path) -> tuple[set[str], str | None]:
+    """The crate modules a fuzz target's code (comments out, literals emptied) names, read as a
+    test binary's row reads them (`affected_tests.used_modules`: a `bsv_rs::<m>` path, a root
+    re-export named through the crate, an item of a `bsv_rs::{...}` group, the crate under an
+    alias), and the reason it names more than that reading can tell, when it does: a glob, the
+    crate named bare (`use bsv_rs;`, `bsv_rs ::` spaced), or a name after `bsv_rs::` that is no
+    module, no root re-export and no file every module stands on. With a reason, the caller
+    takes every module."""
+    named = {m for m in affected.used_modules(text, modules, exported) if m in modules}
+    crates = {"bsv_rs", *re.findall(r"\bbsv_rs\s+as\s+([a-z_]\w*)", text)}
+    for crate in sorted(crates):
+        c = re.escape(crate)
+        if re.search(rf"\b{c}::\*", text) or any("*" in body for body in affected.crate_groups(text, crate)):
+            return named, f"it imports every name of `{crate}::` by a glob"
+        bare = r"\bbsv_rs\b(?!::)(?!\s+as\b)" if crate == "bsv_rs" else rf"\b{c}\s+::"
+        if re.search(bare, text):
+            return named, f"it names `{crate}` where no module can be read after it"
+        heads = re.findall(rf"\b{c}::([A-Za-z_]\w*)", text)
+        for body in affected.crate_groups(text, crate):
+            heads += affected.group_heads(body)
+        for head in heads:
+            below = head not in modules and ((root / "src" / head).is_dir() or (root / "src" / f"{head}.rs").is_file())
+            if head not in modules and head not in exported and not below:
+                return named, f"it names `{crate}::{head}`, which is no module, no root re-export and no file every module stands on"
+    return named, None
+
+
+def source_files(root: Path) -> dict[str, str]:
+    """Every `.rs` file under `src/`, by its path from the root, with its text."""
+    return {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace")
+            for p in sorted((root / "src").rglob("*.rs"))}
+
+
+def top_of(path: str) -> str:
+    """The top-level name under `src/` a path stands in: `src/x/..` and `src/x.rs` are `x`."""
+    return path[len("src/") :].split("/", 1)[0].removesuffix(".rs")
+
+
+INCLUDE_LITERAL = re.compile(r'\binclude(?:_str|_bytes)?\s*!\s*\(\s*"([^"\\]+)"\s*\)')
+INCLUDE_ANY = re.compile(r"\binclude(?:_str|_bytes)?\s*!")
+DOC_INCLUDE = re.compile(r'\bdoc\s*=\s*include_str\s*!\s*\(\s*"[^"\\]+"\s*\)')
+
+
+def borrowed_files(files: dict[str, str], tests: set[str]) -> tuple[dict[str, set[str]], list[str]]:
+    """The files the build reads into a top-level name other than the one their path stands in:
+    a `#[path]` declaration that reaches into another subtree, and a file an `include!`,
+    `include_str!` or `include_bytes!` reads (outside a `#[doc = ...]`, which is no code), each
+    to the names that read it; beside them each read whose path is no literal. Unit-test files
+    (`tests`) are left out: the build of a fuzz target reads none."""
+    out: dict[str, set[str]] = {}
+    problems: list[str] = []
+    for path, text in sorted(files.items()):
+        if path in tests:
+            continue
+        home = top_of(path)
+        if path == "src/lib.rs":
+            # the crate root declares each top-level name in its own subtree; a `#[path]` there
+            # could place one anywhere, which this does not follow
+            if re.search(r"#\[\s*path\b", rows_from_sources.code(text)):
+                problems.append(f"{path} declares a module by `#[path]`")
+        elif "path" in text:
+            # without a `#[path]` a declaration names a file under the declaring file's own folder;
+            # a `#[path]` in a form the declarations' reading does not follow is not followed here
+            plain = sum(1 for line in text.splitlines() if speed_stage1.PATH_ATTRIBUTE.match(line))
+            if plain != len(re.findall(r"#\[\s*path\b", rows_from_sources.code(text))):
+                problems.append(f"{path} declares a module by a `#[path]` this does not read")
+            for child, test in speed_stage1.declared_modules(path, text):
+                if not test and child in files and top_of(child) != home:
+                    out.setdefault(child, set()).add(home)
+        if not INCLUDE_ANY.search(text):
+            continue
+        test_lines = speed_stage1.uncounted_lines(text)
+        code = affected.TOKEN.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)) if m.group(0).startswith("/") else m.group(0), text)
+        code = DOC_INCLUDE.sub(lambda m: " " * len(m.group(0)), code)
+        for found in INCLUDE_ANY.finditer(code):
+            line = code.count("\n", 0, found.start()) + 1
+            if line in test_lines:
+                continue
+            literal = INCLUDE_LITERAL.match(code, found.start())
+            if literal is None:
+                problems.append(f"{path}:{line} includes a file named by no literal")
+                continue
+            out.setdefault(os.path.normpath(str(Path(path).parent / literal.group(1))), set()).add(home)
+    return out, problems
+
+
+def reach_rule(targets: list[str], root: Path) -> dict[str, Any]:
+    """What the reach rule reads from the tree at `root`: the modules (`manifest_modules`), each
+    target's own files and the modules it can run (`named_modules` closed over `module_graph`),
+    the targets whose names could not all be read (with every module), the unit-test files, the
+    borrowed files, and each reason the graph or a read could not be made whole."""
     fuzz_dir = root / "fuzz" / "fuzz_targets"
-    modules = manifest_modules((root / "Cargo.toml").read_text(encoding="utf-8"), root)
-    own = {t: target_files(t, fuzz_dir) for t in targets}
-    reach = {t: target_modules(t, fuzz_dir, modules, root) for t in targets}
-    chosen: dict[str, list[str]] = {}
+    manifest = manifest_modules((root / "Cargo.toml").read_text(encoding="utf-8"), root)
+    exported = affected.reexports(root)
+    files = source_files(root)
+    tests = speed_stage1.uncounted_files(files)
+    borrowed, unread = borrowed_files(files, tests)
+    graph, problems = module_graph(root, manifest, exported, borrowed)
+    for user, used in impl_edges(files, tests, manifest, borrowed).items():
+        graph[user] |= used
+    own = {t: target_files(t, fuzz_dir) if (fuzz_dir / f"{t}.rs").is_file() else [] for t in targets}
+    reads = {t: target_includes(own[t], root) for t in targets}
+    reach: dict[str, set[str]] = {}
+    unknown: dict[str, str] = {}
+    for t in targets:
+        if not (fuzz_dir / f"{t}.rs").is_file():
+            unknown[t] = f"{t}'s source is not in this tree, so every module counts as its"
+            reach[t] = set(manifest)
+            continue
+        text = "\n".join(rows_from_sources.code((root / rel).read_text(encoding="utf-8")) for rel in own[t])
+        named, why = named_modules(text, manifest, exported, root)
+        if why:
+            unknown[t] = f"{t}'s modules cannot all be read ({why}), so every module counts as its"
+            named = set(manifest)
+        reach[t] = closure(graph, named)
+    return {"modules": manifest, "graph": graph, "own": own, "reads": reads, "reach": reach, "unknown": unknown,
+            "tests": tests, "borrowed": borrowed, "problems": problems + unread}
 
-    def add(target: str, path: str) -> None:
-        chosen.setdefault(target, [])
-        if path not in chosen[target]:
-            chosen[target].append(path)
+
+def reach_by_path(paths: list[str], targets: list[str], root: Path) -> dict[str, dict[str, str]]:
+    """The targets the changed `paths` can reach by the code each target can run, each with the
+    paths (or the reason) that reach it. A target's modules are the ones its own files name
+    (`named_modules`) and every module those can run (`module_graph`, closed by `closure`).
+
+    - a path of `EVERY_TARGET` or under `EVERY_TARGET_UNDER` other than a target's own corpus
+      or a document reaches every target; a target's own file or its corpus folder reaches
+      that target, and so does a file its own files include (`target_includes`);
+    - a unit-test file under `src/` (declared under `cfg(test)`, `speed_stage1.uncounted_files`,
+      held so by `tests/arch_src_files_declared_1187.rs`) and a document under `src/` reach none;
+    - a file the build reads into another subtree (`borrowed_files`) reaches the targets of the
+      modules that read it, and every target when a file every module stands on reads it;
+    - a file of a module (`src/<module>/...` or `src/<module>.rs`) reaches every target whose
+      modules hold it; any other file under `src/` (the crate root, `src/util/`, `src/error.rs`)
+      is one every module stands on, so it reaches every target;
+    - nothing else reaches a target (documents, tests, benches, workflows).
+
+    When the module graph, a target's names or a read of a file cannot be made, every path
+    that would reach some target reaches every target, its reason named."""
+    rule = reach_rule(targets, root)
+    manifest, own, reach, unknown = rule["modules"], rule["own"], rule["reach"], rule["unknown"]
+    problems, tests, borrowed = rule["problems"], rule["tests"], rule["borrowed"]
+    chosen: dict[str, dict[str, str]] = {}
+
+    def add(target: str, path: str, reason: str | None = None) -> None:
+        chosen.setdefault(target, {}).setdefault(path, reason or path)
+
+    def every(path: str, reason: str) -> None:
+        for t in targets:
+            add(t, path, reason)
 
     for path in paths:
-        if path in ("fuzz/Cargo.toml", "Cargo.toml", "build.rs"):
-            for t in targets:
-                add(t, path)
-            continue
-        if path.startswith("fuzz/"):
-            for t in targets:
-                if path in own[t]:
-                    add(t, path)
-                if path.startswith(f"fuzz/corpus/{t}/"):
-                    add(t, path)
-            continue
-        if not path.startswith("src/") or path.endswith(".md"):
-            continue
-        parts = path.split("/")
-        module = None
-        if len(parts) > 2 and parts[1] in modules:
-            module = parts[1]
-        elif len(parts) == 2 and parts[1].endswith(".rs") and parts[1][:-3] in modules:
-            module = parts[1][:-3]
         for t in targets:
-            if module is None or module in reach[t]:
+            if any(path == read or (read.endswith("/") and path.startswith(read)) or not read for read in rule["reads"][t]):
                 add(t, path)
+        corpus = [t for t in targets if path.startswith(f"fuzz/corpus/{t}/")]
+        if corpus:
+            add(corpus[0], path)
+            continue
+        if path in EVERY_TARGET or (path.startswith(EVERY_TARGET_UNDER) and not path.endswith(".md")):
+            holders = [t for t in targets if path in own[t]]
+            for t in holders or targets:
+                add(t, path)
+            continue
+        homes = borrowed.get(path, set())
+        if not path.startswith("src/") and not homes:
+            continue
+        if path in tests or (path.endswith(".md") and not homes):
+            continue
+        if problems:
+            every(path, f"{path}: {problems[0]}, so every target runs")
+            continue
+        module = top_of(path) if path.startswith("src/") else None
+        users = homes | ({module} if module else set())
+        if not users <= set(manifest):
+            every(path, path)
+            continue
+        for t in targets:
+            if users & reach[t]:
+                add(t, path, f"{path} ({unknown[t]})" if t in unknown else path)
     return {t: chosen[t] for t in targets if t in chosen}
+
+
+def select_targets(paths: list[str], targets: list[str], root: Path) -> dict[str, list[str]]:
+    """The targets the changed `paths` reach by the reach rule (`reach_by_path`), each with its
+    reasons, in the order the paths came."""
+    return {t: list(reasons.values()) for t, reasons in reach_by_path(paths, targets, root).items()}
 
 
 # --- what nightly.yml says of each target --------------------------------------------------
@@ -553,56 +914,108 @@ def compiler_lists(
 
 
 def select_by_lists(
-    paths: list[str], settings: dict[str, Any], lists: dict[str, dict[str, list[str] | str]]
+    paths: list[str],
+    settings: dict[str, Any],
+    lists: dict[str, dict[str, list[str] | str]],
+    reach: dict[str, dict[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The fuzz targets to run and the ones left out, each with its reasons. A target is left
-    out only when the compiler builds the same library for it on A and on B: its build set's
-    list made on both sides, the two lists equal, no changed path in them, no file in them
+    """The fuzz targets to run and the ones left out, each with its reasons. The compiler's lists
+    select a target unless the compiler builds the same library for it on A and on B: its build
+    set's list made on both sides, the two lists equal, no changed path in them, no file in them
     outside the tree, and no changed path that reaches every build (`EVERY_TARGET`,
     `EVERY_TARGET_UNDER`). A list not made on either side, or a target whose set has no list,
-    runs every target."""
+    selects every target.
+
+    With `reach` (`reach_by_path`, the paths that can reach each target by the code it runs),
+    a target the lists select runs only when the reach rule selects it too: a reason of the
+    lists that is a changed path (in the list, moved between the lists, a path of every build,
+    its corpus) stands only when that path reaches the target by `reach`; any other reason of
+    the lists (a list not made, a file outside the tree, a list moved by an entry that is no
+    changed path) runs the target whatever `reach` says. `reach` None is a reach rule that could
+    not be computed: the lists alone decide. Each target left out names the rule that left it
+    out."""
     targets = settings["targets"]
-    every: list[str] = []
+    every: list[tuple[str | None, str]] = []
     for path in paths:
         if path in EVERY_TARGET:
-            every.append(f"{path} reaches the build of every target")
+            every.append((path, f"{path} reaches the build of every target"))
         elif path.startswith(EVERY_TARGET_UNDER):
             parts = path.split("/")
             if not (len(parts) > 3 and parts[1] == "corpus" and parts[2] in targets):
-                every.append(f"{path} reaches the build of every target")
+                every.append((path, f"{path} reaches the build of every target"))
     for side, name in (("base", "A"), ("head", "B")):
         for key, got in sorted(lists.get(side, {}).items()):
             if isinstance(got, str):
-                every.append(f"the list of {key} could not be made on {name} ({got}), so every target runs")
+                every.append((None, f"the list of {key} could not be made on {name} ({got}), so every target runs"))
     for target in targets:
         key = set_key(*target_set(settings, target))
         for side, name in (("base", "A"), ("head", "B")):
             if key not in lists.get(side, {}):
-                every.append(f"{target}'s set {key} has no list on {name}, so every target runs")
+                every.append((None, f"{target}'s set {key} has no list on {name}, so every target runs"))
+    changed = set(paths)
     chosen: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
     for target in targets:
         sanitizer, features = target_set(settings, target)
         key = set_key(sanitizer, features)
         entry: dict[str, Any] = {"target": target, "sanitizer": sanitizer, "features": features}
-        reasons = list(every)
-        reasons += [f"{p} is its own corpus" for p in paths if p.startswith(f"fuzz/corpus/{target}/")]
-        if not every:
+        reasons: list[tuple[str | None, str]] = list(every)
+        reasons += [(p, f"{p} is its own corpus") for p in paths if p.startswith(f"fuzz/corpus/{target}/")]
+        if not any(path is None for path, _ in every):
             a, b = set(lists["base"][key]), set(lists["head"][key])
             outside = sorted(f for f in a | b if f.startswith("/"))
             if outside:
-                reasons.append(f"the list of {key} names a file outside the tree ({outside[0]})")
-            if a != b:
-                moved = sorted(a ^ b)
-                reasons.append(f"the list of {key} differs between A and B ({', '.join(moved[:3])})")
-            reasons += [f"{p} is in the list of {key}" for p in paths if p in a | b]
-        if reasons:
-            entry["reached_by"] = reasons[:5]
-            chosen.append(entry)
-        else:
-            entry["reason"] = f"the library is the same on A and B for this set ({key}) and no changed file is in its list"
+                reasons.append((None, f"the list of {key} names a file outside the tree ({outside[0]})"))
+            moved = sorted(a ^ b)
+            if moved:
+                text = f"the list of {key} differs between A and B ({', '.join(moved[:3])})"
+                reasons += [(f, text) for f in moved if f in changed]
+                if any(f not in changed for f in moved):
+                    reasons.append((None, text))
+            reasons += [(p, f"{p} is in the list of {key}") for p in paths if p in a | b]
+        if not reasons:
+            entry["reason"] = (f"left out by the compiler's lists: the library is the same on A and B for this set "
+                               f"({key}) and no changed file is in its list")
             left.append(entry)
+            continue
+        if reach is not None:
+            reached = reach.get(target, {})
+            kept = [(p, r) for p, r in reasons if p is None or p in reached]
+            if not kept:
+                lists_said = sorted({p for p, _ in reasons if p is not None})
+                entry["reason"] = (f"left out by the reach rule: the compiler's lists select it ({', '.join(lists_said[:3])}), "
+                                   f"but no changed path can reach the code it runs")
+                left.append(entry)
+                continue
+            reasons = kept
+            entry["reached_by"] = list(dict.fromkeys(r for _, r in reasons))[:4]
+            via = sorted({reached[p] for p, _ in reasons if p is not None})
+            if via:
+                entry["reached_by"].append(f"the reach rule selects it too ({'; '.join(via[:3])})")
+        else:
+            entry["reached_by"] = list(dict.fromkeys(r for _, r in reasons))[:5]
+        chosen.append(entry)
     return chosen, left
+
+
+def reach_of_pair(paths: list[str], targets: list[str], trees: dict[str, Path]) -> tuple[dict[str, dict[str, str]] | None, str]:
+    """The reach rule over both commits (`reach_by_path` on A's tree and on B's, joined: a
+    target runs when a changed path can reach the code it runs on either side), or None with
+    the reason it could not be computed on a side (a tree without the crate's manifest or its
+    sources, or a read that failed), when the lists alone decide."""
+    out: dict[str, dict[str, str]] = {}
+    for side, tree in trees.items():
+        name = "A" if side == "base" else "B"
+        if not (tree / "Cargo.toml").is_file() or not (tree / "src").is_dir():
+            return None, f"the reach rule could not be computed on {name} (its tree holds no crate), so the compiler's lists alone decide"
+        try:
+            got = reach_by_path(paths, targets, tree)
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            return None, f"the reach rule could not be computed on {name} ({error}), so the compiler's lists alone decide"
+        for target, reasons in got.items():
+            for path, reason in reasons.items():
+                out.setdefault(target, {}).setdefault(path, reason)
+    return out, "the reach rule was computed on A and on B"
 
 
 def make_plan(
@@ -628,7 +1041,9 @@ def make_plan(
     if lists is None:
         scratch = Path(tempfile.mkdtemp(prefix="speed-guards-lists-"))
         lists = compiler_lists({"base": base_tree, "head": root}, settings, target_dir or scratch / "target", scratch)
-    matrix, left = select_by_lists(paths, settings, lists)
+    reach, reach_note = reach_of_pair(paths, settings["targets"], {"base": base_tree, "head": root})
+    print(reach_note, file=sys.stderr)
+    matrix, left = select_by_lists(paths, settings, lists, reach)
     shard_of = fuzz_shards(settings, REPLAY_SHARDS)
     for entry in matrix:
         entry["shard"] = shard_of[(entry["sanitizer"], entry["features"])]
@@ -638,6 +1053,7 @@ def make_plan(
         "paths": paths,
         "fuzz": matrix,
         "fuzz_left_out": left,
+        "fuzz_reach": reach_note,
         "fuzz_toolchain": settings["toolchain"],
         "cargo_fuzz": settings["cargo_fuzz"],
         "pins": pins,

@@ -146,10 +146,11 @@ counted has no verdict.
    step of each commit's own `ci.yml`) and the node oracle's harness at each
    commit's own pin, on A and on B; the fuzz targets whose library the
    compiler builds differently on A and on B (the files it reads for each
-   sanitizer and feature set, listed on both; a target left out is named
-   with its reason, and a list that cannot be made runs every target), ten
-   minutes each on B, twenty at a time (the first red target cancels the
-   others); and the
+   sanitizer and feature set, listed on both) and that a changed path can
+   reach by the code they run (the reach rule, read on both trees; a target
+   left out is named with its reason and the rule that left it out, and a
+   list that cannot be made runs every target), ten minutes each on B,
+   twenty at a time (the first red target cancels the others); and the
    nightly's probe of the diff from A to B, dispatched and waited for, a red
    probe cancelling the run's jobs still running. Its artifact `guards` holds
    `guards.json`, every guard with its verdict (B's; A's outcome beside it),
