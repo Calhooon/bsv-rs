@@ -3,6 +3,9 @@
 # docs/DEPENDENTS.md, "The lock at the dependents' lines of 2026-11-28". Pin-move PRs refresh these records.
 # The toolbox's row moved to the tip of its `beta` line on 2026-12-05, its port to 0.9, and to that
 # line's tip again on 2026-12-15 (docs/DEPENDENTS.md, "The toolbox's row at its 0.9 line").
+# Four rows (bsv-wallet-infra-cloudflare, chaintracks-cloudflare, bsv-middleware-rs, bsv-middleware-cloudflare)
+# moved on 2026-12-17 to the tips of their `main` lines, each of which asks a 0.9 requirement
+# (docs/DEPENDENTS.md, "The rows at their consumers' 0.9 lines (2026-12-17)").
 # Three rows' revisions commit no Cargo.lock (the toolbox, bsv-middleware-rs, bsv-middleware-cloudflare):
 # the job resolves their graphs afresh on every run.
 # Version requirements belong to the consumers; this lock never widens one.
@@ -67,35 +70,34 @@ wasm_check_args = ["--workspace", "--lib"]
 id = "bsv-wallet-infra-cloudflare"
 repository = "Calhooon/bsv-wallet-infra-cloudflare"
 branch = "main"
-rev = "7f430ccd3e1a7cb861ac4b5ced7987c91578a64c"
+rev = "208f7482a23824f7b42e4f6129b16d831396e861"
 private = false
-requirement = "0.8.11"
+requirement = "0.9.8"
 sdk_features = ["auth", "wallet", "transaction", "wasm"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
 targets = ["wasm32-unknown-unknown"]
 features = []
 check_args = ["--workspace", "--lib"]
-# Three tests are not run until this row re-pins: each builds a BEEF whose BUMP places leaves outside its one-level tree
-# (the unit test `door::beef_measure::tests::the_counts_are_the_parses`, and the "one BUMP of many leaves" case of
-# `the_estimate_bounds_the_parse` and `the_inline_door_holds_its_request_under_the_ceiling` in `tests/beef_measure.rs`)
-# and expects it to parse; 0.8.14's reader refuses such a BUMP.
-test_args = ["--workspace", "--lib", "--tests", "--", "--skip", "door::beef_measure::tests::the_counts_are_the_parses", "--skip", "the_estimate_bounds_the_parse", "--skip", "the_inline_door_holds_its_request_under_the_ceiling"]
+test_args = ["--workspace", "--lib", "--tests"]
 
 [[consumer]]
 id = "chaintracks-cloudflare"
 repository = "Calhooon/chaintracks-cloudflare"
 branch = "main"
-rev = "54336437beab04f6878fe71cbbe338130cf96e78"
+rev = "05fe1b5d76384f74eed9a4ca133b76edd883401e"
 private = false
-requirement = "0.8.12"
+requirement = "0.9.3"
 sdk_features = ["block"]
 sdk_default_features = false
 manifests = ["Cargo.toml"]
 targets = ["wasm32-unknown-unknown"]
 features = []
 check_args = ["--workspace", "--lib"]
-test_args = ["--workspace", "--lib", "--tests"]
+# Two unit tests are not run: each asserts that the resolved bsv-rs is 0.9.3, the version its lock holds
+# (`health::tests::health_names_the_bsv_rs_the_lock_carries` and
+# `storage_host_tests::get_info_answers_the_reference_members_with_this_services_values`), which any later patch fails.
+test_args = ["--workspace", "--lib", "--tests", "--", "--skip", "health::tests::health_names_the_bsv_rs_the_lock_carries", "--skip", "storage_host_tests::get_info_answers_the_reference_members_with_this_services_values"]
 
 [[consumer]]
 id = "bsv-messagebox-cloudflare"
@@ -116,9 +118,9 @@ test_args = ["--workspace", "--lib"]  # its integration suite's version guard (t
 id = "bsv-middleware-rs"
 repository = "Calhooon/bsv-middleware-rs"
 branch = "main"
-rev = "4a99c088e94ba56177f4a069542c9371c2d81d05"
+rev = "23ec7708804b44698cb4ce9dd9a379d621846d9f"
 private = false
-requirement = "0.8.12"
+requirement = "0.9.6"
 sdk_features = ["auth", "wallet", "transaction"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
@@ -131,9 +133,9 @@ test_args = ["--workspace", "--lib", "--tests"]
 id = "bsv-middleware-cloudflare"
 repository = "Calhooon/bsv-middleware-cloudflare"
 branch = "main"
-rev = "751e4877205663ce272f11896a916bff29cc9f98"
+rev = "fdbc463ec2e0dca7b21ee7e20037a2857e042c2e"
 private = false
-requirement = "0.8.12"
+requirement = "0.9.6"
 sdk_features = ["auth", "wallet", "transaction", "wasm"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
