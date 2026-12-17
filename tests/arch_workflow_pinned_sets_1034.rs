@@ -814,7 +814,7 @@ fn judge_pins(
                     _ => None,
                 }
             })
-            .ok_or(format!("no `const {pin}: &str` in the judge's test"))?;
+            .ok_or_else(|| format!("no `const {pin}: &str` in the judge's test"))?;
         if workflow(path).as_ref() != Some(value) {
             return Err(format!("`{pin}` is not the text of {path}"));
         }
