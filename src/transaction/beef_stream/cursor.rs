@@ -289,7 +289,7 @@ impl Cursor {
             };
             let n = r.read_var_int()?;
             let outputs = Self::read_outputs(r, n)?;
-            index.txs.insert(
+            index.put(
                 txid,
                 TxEntry {
                     at,
@@ -350,7 +350,9 @@ impl Cursor {
                 }
                 match index.txs.get_mut(&txid) {
                     Some(entry) if entry.raw && !prevs.is_empty() => {
+                        index.held.remove(entry);
                         entry.prevs = prevs.into_boxed_slice();
+                        index.held.add(entry);
                     }
                     _ => return Err(bad("edges of no raw transaction")),
                 }

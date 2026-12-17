@@ -3312,6 +3312,7 @@ transaction/beef_stream/headers.rs			pub struct HeadersFn<F>(pub F)
 transaction/beef_stream/headers.rs			pub trait Headers
 transaction/beef_stream/headers.rs	trait Headers		fn carries(&self, height: u64, root: &Hash32) -> bool
 transaction/beef_stream/headers.rs	trait Headers		fn mining_tip(&self) -> Option<ChainTip>
+transaction/beef_stream/held.rs	impl BeefIndex		pub fn held_bytes(&self) -> u64
 transaction/beef_stream/index.rs			impl Default for BeefIndex
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn deferred(&self) -> (u64, u64)
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn entries(&self) -> u64

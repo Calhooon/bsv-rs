@@ -37,7 +37,7 @@ const SOURCE_NAMES: [&str; 7] = [
 ];
 
 /// The files that name `rand`, each compiled for tests alone, with the generated inputs it seeds.
-const SEEDED: [(&str, &str); 8] = [
+const SEEDED: [(&str, &str); 9] = [
     (
         "src/overlay/historian.rs",
         "its `#[cfg(test)]` module's random ancestries",
@@ -53,6 +53,10 @@ const SEEDED: [(&str, &str); 8] = [
     (
         "src/transaction/beef/proof_fold_trim_tests.rs",
         "the generated blocks",
+    ),
+    (
+        "src/transaction/beef_stream/held_tests.rs",
+        "the generated BEEFs and the steps paused and resumed",
     ),
     (
         "src/transaction/merkle_path_batch_tests.rs",

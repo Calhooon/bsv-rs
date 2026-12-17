@@ -160,6 +160,9 @@ mod decoder;
 mod element;
 pub use element::{Bump, Element, InputRef, Leaf, Node, OutputRef, Refusal, Step, TxBody};
 mod headers;
+mod held;
+#[cfg(test)]
+mod held_tests;
 pub use headers::{Headers, HeadersFn};
 mod index;
 mod stream;
@@ -641,6 +644,9 @@ pub struct BeefIndex {
     /// The transactions read ahead of a parent, held until it arrives
     /// (bsv-rs#240).
     deferred: Deferred,
+    /// The retained outputs, their bytes and the edges, counted at each
+    /// change of `txs` (#91). Derived; never stored.
+    held: held::Held,
 }
 
 /// The outpoints the unproven transactions of a BEEF spend: what a first

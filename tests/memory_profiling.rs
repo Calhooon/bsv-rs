@@ -555,6 +555,80 @@ fn test_beef_stream_memory_is_flat_per_element() {
     }
 }
 
+/// The heap the streaming reader holds follows the bytes its index counts
+/// (#91): on the deep chain under its subject, parents first, at 1,000, 4,000
+/// and 16,000 links, with spends checked and without, the most
+/// `BeefIndex::held_bytes` answers over the reading's steps is at most the
+/// peak (the model counts each slot as laid out and no spare capacity, so
+/// the heap is that or more), and the peak above the stream's own chunk is
+/// between `LEAST` and `MOST` times it: the index table's growth step (a
+/// table holds its old and new slots for a moment while it doubles, and
+/// stands between half and seven eighths full), read at the same point of
+/// the doubling at each depth (2.47 to 2.58 measured, dhat's counts the same
+/// on every run). A part of the index the count leaves out raises the ratio
+/// past `MOST` (the edges left out: 3.23), and a part counted twice lowers
+/// it under `LEAST` (the transaction slots twice: 1.40).
+#[cfg(feature = "transaction")]
+#[test]
+fn test_beef_stream_peak_follows_held_bytes_91() {
+    use beef_chain::{funding_root, subject, ChainSource, HEIGHT};
+    use bsv_rs::transaction::beef_stream::{Progress, StreamVerifier};
+    use std::collections::HashMap;
+
+    // The stream's chunk and the element in hand (the flat pin above holds
+    // them under 32 KiB at every depth).
+    const STREAM: u64 = 32 * 1024;
+    const LEAST: f64 = 2.25;
+    const MOST: f64 = 2.75;
+
+    /// The peak heap of a reading, and the most `held_bytes` answered.
+    fn read(n: usize, spends: bool) -> (u64, u64) {
+        let headers = HashMap::from([(HEIGHT, funding_root())]);
+        let mut most = 0u64;
+        let peak = {
+            let _profiler = dhat::Profiler::builder().testing().build();
+            let source = ChainSource::new(n);
+            let tip = Some(subject(n));
+            let mut reader = if spends {
+                StreamVerifier::new(source, &headers, tip)
+            } else {
+                StreamVerifier::structure_only(source, &headers, tip)
+            };
+            loop {
+                let progress = reader.step().expect("the chain reads");
+                most = most.max(reader.index().held_bytes());
+                if let Progress::Verdict(verdict) = progress {
+                    assert!(verdict.is_valid(), "{verdict:?}");
+                    break;
+                }
+            }
+            dhat::HeapStats::get().max_bytes as u64
+        };
+        (peak, most)
+    }
+
+    let _serial = serial();
+
+    println!("\n=== BEEF stream, the peak against held_bytes ===");
+    for n in [1_000, 4_000, 16_000] {
+        for spends in [false, true] {
+            let (peak, held) = read(n, spends);
+            let ratio = peak.saturating_sub(STREAM) as f64 / held as f64;
+            println!(
+                "  N={n} spends {spends}: peak {peak} B, held_bytes {held} B, ratio {ratio:.3}"
+            );
+            assert!(
+                held <= peak,
+                "N={n}: held_bytes {held} B above the peak {peak} B"
+            );
+            assert!(
+                (LEAST..=MOST).contains(&ratio),
+                "N={n}, spends {spends}: the peak above the chunk is {ratio:.3} times held_bytes"
+            );
+        }
+    }
+}
+
 /// The streaming reader on a BEEF made of proven transactions with many
 /// inputs, their parents outside the BEEF (the shape of a BEEF of mined
 /// ancestors). The index holds one entry per element; under a subject it
