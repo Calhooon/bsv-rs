@@ -316,8 +316,12 @@ cut 2 (`docs/lanes/ci-speed-2.md`). The gates that were each a runner of
 their own, its setup longer than the gate for most of them, are steps of two
 jobs, one checkout, one toolchain setup and one `Swatinem/rust-cache` restore
 each: `lint` carries Rustfmt, Clippy (`--all-targets --all-features`, then
-each published slice alone), deny, ratchet, and ruff and mypy over the repository's
-Python scripts (#1339); `checks` carries mutants-entries (#663),
+each published slice alone), deny, ratchet, ruff and mypy over the repository's
+Python scripts (#1339), and public text (#1187: the lines a change adds, its commits'
+messages and a pull request's body, refused for a long dash or an en dash outside the bytes
+recorded from outside the tree, a closing keyword before an issue number, and a dependent named outside
+`docs/DEPENDENTS.md` and `docs/dependents.lock`, a bot's body and messages read for a closing
+keyword alone, `.github/scripts/public_text.py`); `checks` carries mutants-entries (#663),
 front-pages (`.github/scripts/test_front_pages.py` and `test_changelog_breaks.py`), judge-tests (#97: the node oracle's judge and
 its harness, `.github/scripts/test_sibling_*.py`), workflows (#1340: actionlint with
 shellcheck reading every `run:` block, the same shellcheck over the repository's own
@@ -348,7 +352,8 @@ events. The guard refuses, naming the job and the gate:
 - a gate whose step is gone, or a step with an `id:` that no verdict names;
 - a gate that does not run after an earlier gate failed (its `if:` is
   `${{ !cancelled() && steps.ready.outcome == 'success' }}`, the setup green;
-  `secrets`, and in `checks` `package size` and `landing commit`, also on a docs-only plan:
+  `secrets`, in `lint` `public text`, and in `checks` `package size` and `landing commit`,
+  also on a docs-only plan:
   `${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}`);
 - a gate that prints no `PASS <gate>` or `FAIL <gate>` line of its own (its
   exit trap), but `zizmor` in `checks`, whose `run:` is the scanner's one

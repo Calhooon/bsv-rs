@@ -4,7 +4,8 @@
 //! when the plan reads the change as docs only (`docs_only`), their gates skipped and read
 //! as `SKIP` by the verdict step, `secrets` still scanning the commits and `checks`'
 //! `package size` still measuring the package (its Markdown is packaged) and its landing
-//! commit still judging a group of the merge queue (it builds nothing); `semver` installs
+//! commit still judging a group of the merge queue (it builds nothing), and `lint`'s
+//! `public text` still reading the change's text (it builds nothing either); `semver` installs
 //! and checks nothing on a docs-only change and reports green from a last step (#689). Each
 //! step after the
 //! plan carries the condition or a condition that implies it: a step without one would
@@ -177,10 +178,9 @@ fn test_suite_refusals(ci: &str) -> Vec<String> {
 }
 
 /// `lint`'s and `checks`' refusals: each step after the plan under `docs_only`'s negation or
-/// waiting on `ready` (which carries it), `secrets` and `checks`' `package size` and landing
-/// commit running on a docs-only change, the verdict step reading a docs-only skip as `SKIP`
-/// for every gate but those (`package size` and `landing commit` in `checks` alone, the job
-/// they are steps of). A docs-only group of the merge queue takes this exit too, and the
+/// waiting on `ready` (which carries it), `secrets`, `checks`' `package size` and landing
+/// commit and `lint`'s `public text` running on a docs-only change, the verdict step reading a
+/// docs-only skip as `SKIP` for every gate but those (each in the job it is a step of). A docs-only group of the merge queue takes this exit too, and the
 /// landing commit is the gate a group alone is judged by.
 fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
     let mut errors = Vec::new();
@@ -190,7 +190,8 @@ fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
         let verdict = step.name == "Every gate passed";
         let secrets = step.id.as_deref() == Some("secrets")
             || (name == "checks"
-                && matches!(step.id.as_deref(), Some("package-size" | "landing-commit")));
+                && matches!(step.id.as_deref(), Some("package-size" | "landing-commit")))
+            || (name == "lint" && step.id.as_deref() == Some("public-text"));
         let ready = step.id.as_deref() == Some("ready");
         let ok = if verdict {
             condition == VERDICT
@@ -200,6 +201,10 @@ fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
                 && step
                     .text
                     .contains("[ \"$DOCS_ONLY\" = true ] && [ \"$gate\" != secrets ]")
+                && (name != "lint"
+                    || step.text.contains(
+                        "[ \"$gate\" != secrets ] && [ \"$gate\" != \"public text\" ]; then",
+                    ))
                 && (name != "checks"
                     || step.text.contains(
                         "[ \"$gate\" != secrets ] && [ \"$gate\" != \"package size\" ] && [ \"$gate\" != \"landing commit\" ]; then",
@@ -215,6 +220,9 @@ fn gate_job_refusals(ci: &str, name: &str) -> Vec<String> {
                 step.name
             ));
         }
+    }
+    if name == "lint" && !found.iter().any(|s| s.id.as_deref() == Some("public-text")) {
+        errors.push("lint: no public text step after the plan: a docs-only change would not have its text read".to_owned());
     }
     if name == "checks" && !found.iter().any(|s| s.id.as_deref() == Some("secrets")) {
         errors.push("checks: no secrets step after the plan".to_owned());
@@ -423,6 +431,22 @@ fn a_step_without_the_exit_is_refused_by_name() {
             "        id: landing-commit\n",
             "        id: landing-message\n",
             "checks: no landing commit step after the plan",
+        ),
+        // the public text read on a docs-only change too (#1187)
+        (
+            "        id: public-text\n        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}\n",
+            "        id: public-text\n        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n",
+            "lint: `public text` runs under",
+        ),
+        (
+            " && [ \"$gate\" != \"public text\" ]; then",
+            "; then",
+            "lint: `Every gate passed` runs under",
+        ),
+        (
+            "        id: public-text\n",
+            "        id: public-words\n",
+            "lint: no public text step after the plan",
         ),
         (
             "      - name: package size\n        id: package-size\n",

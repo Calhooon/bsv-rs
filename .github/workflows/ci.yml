@@ -1518,6 +1518,44 @@ jobs:
             tools/ratchet/run --check --summary "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: public text
+        id: public-text
+        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSHED_OVER: ${{ github.event.before }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_OPENER: ${{ github.event.pull_request.user.type }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS public text"; else echo "FAIL public text"; fi' EXIT
+          # The public text a change adds (.github/scripts/public_text.py, #1187): its added lines,
+          # its commits' messages and a pull request's body, each refused for a long dash or an en
+          # dash (outside the folders of recorded bytes), a closing keyword before an issue number,
+          # and a dependent named outside the two files that name them. The base is the commit the
+          # change stands on, as the ratchet reads it: a pull request's merge commit's first parent
+          # (its commits those up to the second), a group's base, a push's previous tip; a run
+          # with none reads nothing. A pull request a bot account opened (the event's own account
+          # type) has its body and messages read for a closing keyword alone. It builds nothing,
+          # so a docs-only change is read too.
+          python3 -B -m unittest discover -s .github/scripts -p 'test_public_text.py'
+          body=()
+          if [ -n "$PR_BODY" ]; then
+            printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+            body=(--body "$RUNNER_TEMP/pr-body.md")
+          fi
+          bot=()
+          if [ "$PR_OPENER" = Bot ]; then bot=(--bot); fi
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base="$(git rev-parse 'HEAD^1')"; messages="$base..HEAD^2" ;;
+            merge_group) base="$GROUP_BASE"; messages="$base..HEAD" ;;
+            *) base="$PUSHED_OVER"; messages="$base..HEAD" ;;
+          esac
+          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            echo "public text: no base commit on a $GITHUB_EVENT_NAME run; nothing is read"
+            exit 0
+          fi
+          python3 -B .github/scripts/public_text.py check --base "$base" --messages "$messages" ${body[@]+"${body[@]}"} ${bot[@]+"${bot[@]}"}
+
       - name: Every gate passed
         if: ${{ !cancelled() }}
         env:
@@ -1529,6 +1567,7 @@ jobs:
             ${{ steps.clippy.outcome }} Clippy
             ${{ steps.deny.outcome }} deny
             ${{ steps.ratchet.outcome }} ratchet
+            ${{ steps.public-text.outcome }} public text
         run: |
           # One line per gate, "<outcome> <gate>", no line skipped: the block's own final
           # newline is cut, so a blank line, an empty outcome or an empty gate name is a FAIL
@@ -1545,7 +1584,7 @@ jobs:
               failed+=("gate $pos (no name)")
             elif [ "$outcome" = success ]; then
               echo "PASS $gate"
-            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ] && [ "$gate" != secrets ]; then
+            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ] && [ "$gate" != secrets ] && [ "$gate" != "public text" ]; then
               echo "SKIP $gate (docs-only: nothing to build, #668)"
             else
               echo "FAIL $gate (gate $pos: ${outcome:-not run})"

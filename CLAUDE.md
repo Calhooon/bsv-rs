@@ -73,6 +73,7 @@ tools/gates/run                 # the gates CI's plan selects for what the worki
 tools/gates/run --fast          # every gate that needs no cargo
 tools/gates/run --all           # every gate
 tools/gates/run --only clippy   # one gate; --list names them
+tools/gates/run --body pr-body.md   # public-text also reads the pull request's body
 ```
 
 Four required checks are not run here, each a row of the table with its reason that `--list` prints: `dependents`, `tests (32-bit, affected)`, `fuzz corpus replay` and `sibling-judge`. `--quiet` prints only what did not pass; the exit status is 1 on a failure, 3 when a gate could not run here, and 2 when the tool itself cannot start.
