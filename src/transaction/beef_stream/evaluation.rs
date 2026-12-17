@@ -4,7 +4,7 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use crate::block::ChainParams;
-use crate::script::{NotJudgedCause, ScriptFlags};
+use crate::script::{NotJudgedCause, ScriptFlags, Word};
 use crate::transaction::WorkBudget;
 
 use super::{
@@ -17,6 +17,8 @@ pub(super) struct Evaluation {
     pub(super) work: WorkBudget,
     pub(super) memory: Option<usize>,
     pub(super) chain: Option<ChainParams>,
+    /// The caller's spend height, read only when no tip is given (#1720).
+    pub(super) spend_height: Option<u32>,
 }
 
 impl Evaluation {
@@ -24,7 +26,17 @@ impl Evaluation {
         work: WorkBudget::NONE,
         memory: None,
         chain: None,
+        spend_height: None,
     };
+
+    /// The height of the block an unproven transaction would be mined in:
+    /// the tip's height + 1, else the caller's spend height, else none (the
+    /// latest era).
+    pub(super) fn spend_height(&self, tip: Option<ChainTip>) -> Option<u64> {
+        tip.map_or(self.spend_height.map(u64::from), |t| {
+            Some(u64::from(t.height) + 1)
+        })
+    }
 
     pub(super) fn flags(
         &self,
@@ -38,11 +50,14 @@ impl Evaluation {
                         .map_err(|_| NotJudgedCause::SourceHeightOverflow { height })
                 })
                 .transpose()?;
-            return super::super::verification_flags::verification_flags(
-                chain,
-                tip.map(|t| t.height),
-                source_height,
-            )
+            return match tip {
+                Some(tip) => super::super::verification_flags::verification_flags(
+                    chain,
+                    Some(tip.height),
+                    source_height,
+                ),
+                None => chain.word_for_input(Word::Standard, self.spend_height, source_height),
+            }
             .map(Some);
         }
         Ok(None)
@@ -52,8 +67,9 @@ impl Evaluation {
 impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// Selects the node's standard script word from these chain parameters,
     /// the headers' mining tip + 1 and each source's verified BUMP height.
-    /// With no tip the latest era in the parameters applies; an unproven
-    /// source takes the spend's era. Unsupported chain facts return
+    /// With no tip the spend height given by [`Self::with_spend_height`]
+    /// applies, else the latest era in the parameters; an unproven source
+    /// takes the spend's era. Unsupported chain facts return
     /// [`Verdict::NotJudged`], with a typed cause, before script execution.
     ///
     /// Proven transactions still rely on their BUMP and run no script.
@@ -65,9 +81,38 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         self.evaluation.chain = Some(chain);
         self
     }
+
+    /// Sets the spend's height: the height of the block the unproven
+    /// transactions would be mined in, the chain's tip height + 1.
+    ///
+    /// Read only when the headers answer no mining tip. It then chooses the
+    /// era of each unproven transaction, as the tip's height + 1 does: the
+    /// script word under [`Self::with_chain_params`], and the P2SH output
+    /// rule. With a tip, the tip decides and this height is not read. It
+    /// answers no mining check: finality and coinbase maturity still need a
+    /// tip and are [`Verdict::Unverifiable`] without one, as with no height.
+    /// Without either, the latest era the parameters know applies.
+    ///
+    /// This is local configuration, not cursor state: reapply it after every
+    /// `resume`, as the chain's parameters are. Set it before stepping any
+    /// transaction.
+    #[must_use]
+    pub fn with_spend_height(mut self, height: u32) -> Self {
+        self.evaluation.spend_height = Some(height);
+        self
+    }
 }
 
 impl AsyncStreamVerifier {
+    /// As [`StreamVerifier::with_spend_height`]: read only when the chain
+    /// tracker answers no mining tip. Reapply after `resume` and set before
+    /// feeding any transaction.
+    #[must_use]
+    pub fn with_spend_height(mut self, height: u32) -> Self {
+        self.evaluation.spend_height = Some(height);
+        self
+    }
+
     /// As [`StreamVerifier::with_chain_params`], using the chain tracker's tip.
     /// Reapply after `resume` and set before feeding any transaction.
     #[must_use]

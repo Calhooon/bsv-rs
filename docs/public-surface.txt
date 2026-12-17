@@ -3301,7 +3301,9 @@ transaction/beef_stream/element.rs	struct TxBody		pub raw: Vec<u8>
 transaction/beef_stream/element.rs	struct TxBody		pub version: u32
 transaction/beef_stream/evaluation.rs			pub fn verify_stream_two_pass_with_chain_params<R: Read + Seek, H: Headers>(source: R, headers: H, subject: Option<Hash32>, chain: &ChainParams) -> std::io::Result<Verdict>
 transaction/beef_stream/evaluation.rs	impl AsyncStreamVerifier		pub fn with_chain_params(mut self, chain: ChainParams) -> Self
+transaction/beef_stream/evaluation.rs	impl AsyncStreamVerifier		pub fn with_spend_height(mut self, height: u32) -> Self
 transaction/beef_stream/evaluation.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn with_chain_params(mut self, chain: ChainParams) -> Self
+transaction/beef_stream/evaluation.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn with_spend_height(mut self, height: u32) -> Self
 transaction/beef_stream/headers.rs			impl<F: Fn(u64, &Hash32) -> bool> Headers for HeadersFn<F>
 transaction/beef_stream/headers.rs			impl<F> fmt::Debug for HeadersFn<F>
 transaction/beef_stream/headers.rs			impl<H: Headers + ?Sized> Headers for &H

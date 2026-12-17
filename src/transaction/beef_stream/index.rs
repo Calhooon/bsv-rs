@@ -728,7 +728,7 @@ fn refuse_p2sh_output<T: TxFields>(
 ) -> Result<(), Stop> {
     // [SRC] sibling@87f0461 Properties/P2SH.lean:198-204. Without
     // chain parameters the default path reads the tip's Genesis
-    // height, mainnet's without a tip.
+    // height, mainnet's without a tip; the spend's height is #1720's.
     let genesis_height = evaluation.chain.as_ref().map_or_else(
         || {
             tip.map_or_else(
@@ -738,7 +738,8 @@ fn refuse_p2sh_output<T: TxFields>(
         },
         |chain| chain.genesis_height,
     );
-    if tip.is_none_or(|t| u64::from(t.height) + 1 >= u64::from(genesis_height)) {
+    let spend_height = evaluation.spend_height(tip);
+    if spend_height.is_none_or(|height| height >= u64::from(genesis_height)) {
         for vout in 0..body.output_count() {
             let (at, _, script) = body.output(vout);
             if matches!(script, [0xa9, 0x14, hash @ .., 0x87] if hash.len() == 20) {
