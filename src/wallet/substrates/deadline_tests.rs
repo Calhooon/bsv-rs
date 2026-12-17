@@ -36,7 +36,7 @@ fn stalling_stub() -> (String, Arc<AtomicUsize>) {
             let Ok(mut stream) = incoming else { break };
             let mut buf = [0u8; 2048];
             // Read the request, count it, then hold the connection open.
-            let _ = stream.read(&mut buf);
+            drop(stream.read(&mut buf));
             counter.fetch_add(1, Ordering::SeqCst);
             held.push(stream);
         }
@@ -55,10 +55,13 @@ fn answering_stub() -> String {
         for incoming in listener.incoming() {
             let Ok(mut stream) = incoming else { break };
             let mut buf = [0u8; 2048];
-            let _ = stream.read(&mut buf);
-            let _ = stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
-            let _ = stream.flush();
+            drop(stream.read(&mut buf));
+            drop(
+                stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                ),
+            );
+            drop(stream.flush());
         }
     });
     format!("http://{addr}")

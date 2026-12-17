@@ -62,7 +62,7 @@ fn spawn_stall_server() -> String {
                 Ok(mut s) => {
                     std::thread::spawn(move || {
                         let mut buf = [0u8; 2048];
-                        let _ = s.read(&mut buf); // consume the request, answer nothing
+                        drop(s.read(&mut buf)); // consume the request, answer nothing
                         std::thread::sleep(Duration::from_secs(3_600));
                     });
                 }
@@ -83,13 +83,13 @@ fn spawn_immediate_server(status_line: &'static str, body: &'static str) -> Stri
             match stream {
                 Ok(mut s) => {
                     let mut buf = [0u8; 4096];
-                    let _ = s.read(&mut buf);
+                    drop(s.read(&mut buf));
                     let resp = format!(
                         "HTTP/1.1 {status_line}\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{body}",
                         body.len()
                     );
-                    let _ = s.write_all(resp.as_bytes());
-                    let _ = s.flush();
+                    drop(s.write_all(resp.as_bytes()));
+                    drop(s.flush());
                 }
                 Err(_) => break,
             }

@@ -174,7 +174,7 @@ async fn the_revoke_door_sends_the_shared_bundles_full_bytes_1164() {
     // The door reaches createAction with the shared bundle; the stub wallet's
     // signAction answers nothing after it, which is orthogonal here.
     let client = RegistryClient::new(wallet.clone(), RegistryClientConfig::new());
-    let _ = client.revoke_own_registry_entry(&records[0]).await;
+    drop(client.revoke_own_registry_entry(&records[0]).await);
 
     let creates = wallet.creates.lock().unwrap().clone();
     assert_eq!(creates.len(), 1);
@@ -252,9 +252,11 @@ async fn the_update_door_sends_the_shared_bundles_full_bytes_1164() {
     assert_eq!(records.len(), 1);
 
     let client = RegistryClient::new(wallet.clone(), RegistryClientConfig::new());
-    let _ = client
-        .update_definition(&records[0], records[0].definition.clone())
-        .await;
+    drop(
+        client
+            .update_definition(&records[0], records[0].definition.clone())
+            .await,
+    );
 
     let creates = wallet.creates.lock().unwrap().clone();
     assert_eq!(creates.len(), 1);

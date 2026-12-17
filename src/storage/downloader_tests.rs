@@ -61,13 +61,14 @@ fn the_default_downloader_client_carries_no_total_1162() {
 async fn a_slow_download_that_keeps_moving_is_read_whole_1162() {
     hold_to_wall_pace();
     let url = serve(|mut s| async move {
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n")
-            .await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n")
+                .await,
+        );
         for _ in 0..15 {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            let _ = s.write_all(b"a").await;
-            let _ = s.flush().await;
+            drop(s.write_all(b"a").await);
+            drop(s.flush().await);
         }
     })
     .await;
@@ -92,10 +93,11 @@ async fn a_slow_download_that_keeps_moving_is_read_whole_1162() {
 async fn a_stalled_download_is_cut_by_the_idle_gap_1162() {
     hold_to_wall_pace();
     let url = serve(|mut s| async move {
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
-            .await;
-        let _ = s.flush().await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
+                .await,
+        );
+        drop(s.flush().await);
         tokio::time::sleep(Duration::from_secs(5)).await;
     })
     .await;
@@ -125,13 +127,14 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
     hold_to_wall_pace();
     let url = serve(|mut s| async move {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n")
-            .await;
-        let _ = s.flush().await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n")
+                .await,
+        );
+        drop(s.flush().await);
         tokio::time::sleep(Duration::from_millis(250)).await;
-        let _ = s.write_all(b"abc").await;
-        let _ = s.flush().await;
+        drop(s.write_all(b"abc").await);
+        drop(s.flush().await);
     })
     .await;
     let d = downloader(400);
@@ -150,10 +153,11 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
 
     let url = serve(|mut s| async move {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n")
-            .await;
-        let _ = s.flush().await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n")
+                .await,
+        );
+        drop(s.flush().await);
         tokio::time::sleep(Duration::from_secs(5)).await;
     })
     .await;
@@ -185,8 +189,8 @@ async fn the_downloader_answers_the_one_class_for_every_fault_98() {
         build_downloader_client(d.allow_http, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let answer = |head: &'static str| {
         serve(move |mut s| async move {
-            let _ = s.write_all(head.as_bytes()).await;
-            let _ = s.flush().await;
+            drop(s.write_all(head.as_bytes()).await);
+            drop(s.flush().await);
         })
     };
     let closed = {
@@ -226,10 +230,11 @@ async fn the_downloader_answers_the_one_class_for_every_fault_98() {
         );
     }
     let url = serve(|mut s| async move {
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
-            .await;
-        let _ = s.flush().await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
+                .await,
+        );
+        drop(s.flush().await);
         tokio::time::sleep(Duration::from_secs(5)).await;
     })
     .await;
@@ -265,10 +270,11 @@ async fn a_download_body_cut_on_the_way_may_have_been_received_98() {
     let client =
         build_downloader_client(d.allow_http, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let url = serve(|mut s| async move {
-        let _ = s
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
-            .await;
-        let _ = s.flush().await;
+        drop(
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa")
+                .await,
+        );
+        drop(s.flush().await);
     })
     .await;
     let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
@@ -303,8 +309,8 @@ async fn a_download_error_names_its_host_redacted_1671() {
     };
     let answer = |head: &'static str, hold: bool| {
         serve(move |mut s| async move {
-            let _ = s.write_all(head.as_bytes()).await;
-            let _ = s.flush().await;
+            drop(s.write_all(head.as_bytes()).await);
+            drop(s.flush().await);
             if hold {
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }

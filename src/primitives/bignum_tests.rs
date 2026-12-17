@@ -144,7 +144,7 @@ mod tests {
     #[should_panic(expected = "BigNumber requires")]
     fn test_to_bytes_be_overflow() {
         let n = BigNumber::from_hex("123456").unwrap();
-        let _ = n.to_bytes_be(2); // Should panic
+        drop(n.to_bytes_be(2)); // Should panic
     }
 
     /// `to_bytes_be_checked` pads the minimal magnitude to `len`, or answers

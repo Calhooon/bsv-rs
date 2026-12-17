@@ -186,15 +186,15 @@ impl Run {
                 }
                 1 => {
                     self.count("read to_binary");
-                    let _ = s.to_binary();
+                    drop(s.to_binary());
                 }
                 2 => {
                     self.count("read to_hex");
-                    let _ = s.to_hex();
+                    drop(s.to_hex());
                 }
                 3 => {
                     self.count("read to_asm");
-                    let _ = s.to_asm();
+                    drop(s.to_asm());
                 }
                 4 => {
                     self.count("read chunks_bounded");

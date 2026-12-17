@@ -68,7 +68,7 @@ fn the_default_bounds_the_heap_held_linking_a_wide_fan_in_749c() {
 
     // Warm one-time initializers (hashers, lazily-built tables) before the
     // profiler so the measured peak is the link's own heap, not a first-call cost.
-    let _ = Transaction::from_beef(&bytes, Some(subject));
+    drop(Transaction::from_beef(&bytes, Some(subject)));
 
     let profiler = dhat::Profiler::builder().testing().build();
     let result = Transaction::from_beef(&bytes, Some(subject));

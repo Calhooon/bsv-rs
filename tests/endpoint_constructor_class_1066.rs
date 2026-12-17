@@ -313,7 +313,7 @@ async fn a_tracker_and_an_additional_host_are_asked_as_their_origins_1066() {
     // no override for the service: the tracker is asked the SLAP question
     // and the additional host the lookup
     let question = LookupQuestion::new("ls_origin_1066b", serde_json::json!({}));
-    let _ = resolver.query(&question, Some(1_000)).await;
+    drop(resolver.query(&question, Some(1_000)).await);
     let mut asked = asked.lock().unwrap().clone();
     asked.sort();
     asked.dedup();

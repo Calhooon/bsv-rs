@@ -428,4 +428,50 @@ mod tests {
 
         assert_eq!(event.host, "host3");
     }
+
+    /// A success that leaves the score where it was emits nothing: at 100ms
+    /// the third success reads 50 before and after (the bonus is held at
+    /// half the latency), so a difference read where there is none is caught
+    /// (#1736: the mutants `-` to `+` and `-` to `/` of `emit_rank_change`).
+    #[test]
+    fn an_unmoved_score_emits_no_rank_change_1736() {
+        let tracker = HostReputationTracker::new();
+        let mut rx = tracker.subscribe();
+
+        tracker.record_success("host1", 100);
+        tracker.record_success("host1", 100);
+        let moved = rx.try_recv().expect("the first success moves the score");
+        assert_eq!((moved.old_rank, moved.new_rank), (1500.0, 70.0));
+        let moved = rx.try_recv().expect("the second success moves the score");
+        assert_eq!((moved.old_rank, moved.new_rank), (70.0, 50.0));
+
+        tracker.record_success("host1", 100);
+        assert!(
+            rx.try_recv().is_none(),
+            "a score of 50 kept at 50 emits nothing"
+        );
+    }
+
+    /// The bound is strict: two scores exactly `f64::EPSILON` apart emit
+    /// nothing and two scores further apart emit one event (#1736: the
+    /// mutant `>` to `>=` of `emit_rank_change`).
+    #[test]
+    fn a_move_of_exactly_epsilon_emits_nothing_and_a_wider_one_emits_1736() {
+        let tracker = HostReputationTracker::new();
+        let mut rx = tracker.subscribe();
+
+        let one = 1.0_f64;
+        tracker.emit_rank_change("host1".into(), one + f64::EPSILON, one, format_args!("at"));
+        assert!(
+            rx.try_recv().is_none(),
+            "a move of exactly EPSILON emits nothing"
+        );
+
+        let wider = one + 2.0 * f64::EPSILON;
+        tracker.emit_rank_change("host1".into(), wider, one, format_args!("past"));
+        let event = rx.try_recv().expect("a move past EPSILON emits one event");
+        assert_eq!((event.old_rank, event.new_rank), (wider, one));
+        assert_eq!(event.reason, "past");
+        assert!(rx.try_recv().is_none(), "one event, not two");
+    }
 }

@@ -241,7 +241,7 @@ fn route(from: &mut End, to: &End) {
     let callback = to.callback.clone();
     tokio::spawn(async move {
         while let Some(message) = sent.recv().await {
-            let _ = deliver(&callback, message).await;
+            drop(deliver(&callback, message).await);
         }
     });
 }

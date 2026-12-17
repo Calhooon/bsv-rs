@@ -252,7 +252,7 @@ fn generated() -> &'static Tree {
             "bsv-rs-fuzz-corpus-regenerates-802-{}",
             std::process::id()
         ));
-        let _ = fs::remove_dir_all(&out);
+        drop(fs::remove_dir_all(&out));
         if let Some(path) = sibling() {
             assert!(
                 path.is_file(),

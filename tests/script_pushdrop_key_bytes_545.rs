@@ -79,7 +79,7 @@ async fn the_local_store_pushes_the_wallet_key_as_returned_545() {
         let config = KVStoreConfig::default().with_encrypt(false);
         let store = LocalKVStore::new(wallet.clone(), config).unwrap();
         // The counting wallet answers createAction with no transaction.
-        let _ = store.set("alpha", "one", None).await;
+        drop(store.set("alpha", "one", None).await);
         sites::assert_pushed_as_returned("local store", &wallet).await;
     }
 }
@@ -126,7 +126,7 @@ async fn the_global_store_pushes_the_wallet_key_as_returned_545() {
         .expect("a resolver");
         let store =
             GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver);
-        let _ = store.set("alpha", "one", None).await;
+        drop(store.set("alpha", "one", None).await);
         sites::assert_pushed_as_returned("global store", &wallet).await;
     }
 }
@@ -139,7 +139,7 @@ async fn the_registry_pushes_the_wallet_key_as_returned_545() {
         let wallet = sites::wallet(form);
         let client = RegistryClient::new(wallet.clone(), RegistryClientConfig::new());
         let basket = BasketDefinitionData::new("basket_545", "Basket 545");
-        let _ = client.register_definition(basket.into()).await;
+        drop(client.register_definition(basket.into()).await);
         sites::assert_pushed_as_returned("registry", &wallet).await;
     }
 }
@@ -159,7 +159,7 @@ async fn the_contacts_manager_pushes_the_wallet_key_as_returned_545() {
                 .public_key()
                 .to_hex(),
         );
-        let _ = manager.add_contact(contact).await;
+        drop(manager.add_contact(contact).await);
         sites::assert_pushed_as_returned("contacts manager", &wallet).await;
     }
 }
@@ -185,9 +185,11 @@ async fn the_identity_reveal_pushes_the_wallet_key_as_returned_545() {
         let mut wallet = sites::wallet(form);
         wallet.keyring = Some(serde_json::from_value(witness["keyring"].clone()).unwrap());
         let client = IdentityClient::new(wallet.clone(), IdentityClientConfig::default());
-        let _ = client
-            .publicly_reveal_attributes(certificate.clone(), names.clone())
-            .await;
+        drop(
+            client
+                .publicly_reveal_attributes(certificate.clone(), names.clone())
+                .await,
+        );
         sites::assert_pushed_as_returned("identity reveal", &wallet).await;
     }
 }

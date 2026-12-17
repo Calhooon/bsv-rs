@@ -107,14 +107,16 @@ async fn the_storage_download_escape_reaches_the_host() {
     )
     .expect("a client");
     let host = format!("http://127.0.0.1:{port}/");
-    let _ = downloader
-        .try_hosts(
-            &client,
-            "uhrp://test",
-            std::slice::from_ref(&host),
-            &[0u8; 32],
-        )
-        .await;
+    drop(
+        downloader
+            .try_hosts(
+                &client,
+                "uhrp://test",
+                std::slice::from_ref(&host),
+                &[0u8; 32],
+            )
+            .await,
+    );
     assert!(
         !server
             .received_requests()

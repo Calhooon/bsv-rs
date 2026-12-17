@@ -54,7 +54,7 @@ async fn a_single_current_token_keeps_one_input_and_unlocker_343() {
 async fn local_same_value_collapses_multiple_tokens_343() {
     let h = setup(false, 2).await;
     if let Store::Local(store) = &h.store {
-        let _ = store.set("alpha", "one", None).await;
+        drop(store.set("alpha", "one", None).await);
     }
     assert_spends(&h);
 }

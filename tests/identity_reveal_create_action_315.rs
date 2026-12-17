@@ -60,9 +60,11 @@ async fn created(certificate: &WalletCertificate, w: &Witness) -> (Value, String
     let mut wallet = Counting::of_scalar(9);
     wallet.keyring = Some(w.keyring.clone().into_iter().collect());
     let client = IdentityClient::new(wallet.clone(), config());
-    let _ = client
-        .publicly_reveal_attributes(certificate.clone(), w.fields_to_reveal.clone())
-        .await;
+    drop(
+        client
+            .publicly_reveal_attributes(certificate.clone(), w.fields_to_reveal.clone())
+            .await,
+    );
     assert_eq!(
         wallet.calls().last(),
         Some(&wallet_call!(create_action)),
@@ -163,9 +165,11 @@ async fn the_left_out_options_are_the_wallets_to_decide() {
         let mut wallet = Counting::of_scalar(9);
         wallet.keyring = Some(w.keyring.clone().into_iter().collect());
         let client = IdentityClient::new(wallet.clone(), config());
-        let _ = client
-            .publicly_reveal_attributes(v.certificate.clone(), w.fields_to_reveal.clone())
-            .await;
+        drop(
+            client
+                .publicly_reveal_attributes(v.certificate.clone(), w.fields_to_reveal.clone())
+                .await,
+        );
         let args = wallet.created.lock().unwrap().clone().unwrap();
         let options = args.options.unwrap();
         assert_eq!(options.sign_and_process, None, "{}", w.name);

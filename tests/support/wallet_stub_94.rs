@@ -86,7 +86,7 @@ fn ok_json(body: &str, close: bool) -> Vec<u8> {
 /// Serves one connection until the far side closes it (or, closing, after
 /// one answer).
 fn serve(mut stream: TcpStream, answer: &[u8], close: bool) {
-    let _ = stream.set_nodelay(true);
+    drop(stream.set_nodelay(true));
     let mut pending = Vec::new();
     while read_request(&mut stream, &mut pending) {
         if stream.write_all(answer).is_err() || close {

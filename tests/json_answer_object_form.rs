@@ -381,11 +381,11 @@ async fn a_websocket_message_is_read_from_its_named_members_alone_1670() {
         let (stream, _) = listener.accept().await.unwrap();
         let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
         // The client's own message first, then the two answers.
-        let _ = ws.next().await;
+        drop(ws.next().await);
         ws.send(Message::text(array.to_string())).await.unwrap();
         ws.send(Message::text(object.to_string())).await.unwrap();
         // Held open until the test ends.
-        let _ = ws.next().await;
+        drop(ws.next().await);
     });
 
     let transport = WebSocketTransport::new(WebSocketTransportOptions::new(&url)).unwrap();

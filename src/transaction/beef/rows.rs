@@ -168,10 +168,10 @@ mod sealed {
         pub(super) fn copy(&self) -> Self {
             let index = OnceLock::new();
             if let Some(filled) = self.index.get() {
-                let _ = index.set(Index {
+                drop(index.set(Index {
                     at: filled.at.clone(),
                     twins: filled.twins,
-                });
+                }));
             }
             Self {
                 txs: self.txs.clone(),

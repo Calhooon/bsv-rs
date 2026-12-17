@@ -279,7 +279,7 @@ impl WalletClient {
                 return Ok(connected);
             }
             let connected = http::connect(self.substrate_type, self.originator.clone()).await?;
-            let _ = self.connected.set(connected);
+            drop(self.connected.set(connected));
             self.connected
                 .get()
                 .ok_or_else(|| Error::WalletError("no wallet substrate connected".to_string()))

@@ -70,7 +70,10 @@ fn a_refused_fan_in_link_holds_near_the_form_ceiling_749() {
     let (bytes, subject) = fanin_beef(300, 300);
 
     // Warm one-time initializers before any profiler.
-    let _ = Transaction::from_beef(&bytes, Some(subject.parse().unwrap()));
+    drop(Transaction::from_beef(
+        &bytes,
+        Some(subject.parse().unwrap()),
+    ));
 
     let parsed = Beef::from_binary(&bytes).expect("parses");
 

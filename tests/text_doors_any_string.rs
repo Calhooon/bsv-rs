@@ -357,7 +357,9 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             (
                 $name,
                 Box::new(move |s: &str| {
-                    let _ = $f(s);
+                    // one form for every door: some answers are `Copy`
+                    #[allow(dropping_copy_types)]
+                    drop($f(s));
                 }) as Box<dyn Fn(&str)>,
             )
         };
@@ -758,7 +760,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             stopped.push(format!("{name}: {count} of {}", strings.len()));
         }
     }
-    let _ = std::panic::take_hook();
+    drop(std::panic::take_hook());
     std::panic::set_hook(Box::new(move |info| hook(info)));
     assert!(stopped.is_empty(), "doors that stopped: {stopped:#?}");
 }

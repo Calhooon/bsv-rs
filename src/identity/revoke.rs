@@ -274,10 +274,11 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
             .sign_and_broadcast(&signable, &reference, source, &outpoint, broadcaster)
             .await;
         if done.is_err() {
-            let _ = self
-                .wallet
-                .abort_action(AbortActionArgs { reference }, self.originator)
-                .await;
+            drop(
+                self.wallet
+                    .abort_action(AbortActionArgs { reference }, self.originator)
+                    .await,
+            );
         }
         done
     }

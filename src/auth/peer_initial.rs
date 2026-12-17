@@ -134,7 +134,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
         .await;
         let waiter = self.pending_handshakes.write().await.remove(&our_nonce);
         if let Some(tx) = waiter {
-            let _ = tx.send(result.clone());
+            drop(tx.send(result.clone()));
         }
         result?;
         if let Some(certificates) = self

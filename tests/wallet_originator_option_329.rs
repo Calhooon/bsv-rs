@@ -289,7 +289,7 @@ mod identity {
     async fn contacts(config: ContactsManagerConfig) -> Option<String> {
         let wallet = Recording::new();
         let manager = ContactsManager::new(wallet.clone(), config);
-        let _ = manager.list_contacts_with_refresh(true).await;
+        drop(manager.list_contacts_with_refresh(true).await);
         wallet.first().1
     }
 
@@ -314,7 +314,7 @@ mod kvstore {
     async fn local(config: KVStoreConfig) -> Option<String> {
         let wallet = Recording::new();
         let store = LocalKVStore::new(wallet.clone(), config).unwrap();
-        let _ = store.get("key", "default").await;
+        drop(store.get("key", "default").await);
         wallet.first().1
     }
 
@@ -362,7 +362,7 @@ mod kvstore {
         .expect("a resolver");
         let store =
             GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver);
-        let _ = store.set("key", "value", None).await;
+        drop(store.set("key", "value", None).await);
         wallet.first().1
     }
 
@@ -384,9 +384,11 @@ mod registry {
     async fn registry(config: RegistryClientConfig) -> Option<String> {
         let wallet = Recording::new();
         let client = RegistryClient::new(wallet.clone(), config);
-        let _ = client
-            .list_own_registry_entries(DefinitionType::Basket)
-            .await;
+        drop(
+            client
+                .list_own_registry_entries(DefinitionType::Basket)
+                .await,
+        );
         wallet.first().1
     }
 

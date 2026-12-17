@@ -232,7 +232,7 @@ fn route(mut sent: mpsc::UnboundedReceiver<AuthMessage>, to: Callback) {
                 let callback = to.lock().unwrap();
                 callback.as_ref().expect("the peer is started")(message)
             };
-            let _ = verdict.await;
+            drop(verdict.await);
         }
     });
 }

@@ -269,7 +269,7 @@ fn merge_beefs_answers_as_the_merge_beef_loop_on_generated_bundles() {
         let mut target = Beef::new();
         if rng.random_bool(0.1) {
             let held = source(&mut rng, &pool, &blocks);
-            let _ = target.merge_beef(&held);
+            drop(target.merge_beef(&held));
         }
         if compare(&format!("case {case}"), &target, &sources) {
             one_pass += 1;
@@ -575,7 +575,7 @@ fn merge_beefs_into_a_held_target_answers_as_the_loop() {
             .map(|_| source(&mut rng, &pool, &blocks))
             .collect();
         let mut target = Beef::new();
-        let _ = target.merge_beef(&source(&mut rng, &pool, &blocks));
+        drop(target.merge_beef(&source(&mut rng, &pool, &blocks)));
         compare(&format!("held case {case}"), &target, &sources);
     }
 }

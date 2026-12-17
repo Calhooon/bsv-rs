@@ -239,21 +239,25 @@ fn the_linked_reader_with_a_parse_budget_agrees_with_the_plain_linked_reader_or_
 #[test]
 fn every_door_config_takes_the_lever_1390() {
     // Overlay.
-    let _ = LookupResolverConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1));
-    let _ = TopicBroadcasterConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1));
+    drop(LookupResolverConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1)));
+    drop(TopicBroadcasterConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1)));
     // Key-value store (shared by the global and local stores).
-    let _ = KVStoreConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1));
+    drop(KVStoreConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1)));
     // Storage.
-    let _ = StorageDownloaderConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1));
+    drop(StorageDownloaderConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1)));
     // Identity.
-    let _ = IdentityClientConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1));
-    let _ = ContactsManagerConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1));
+    drop(IdentityClientConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1)));
+    drop(ContactsManagerConfig::default().with_beef_parse_budget(BeefParseBudget::shared(1)));
     // Registry.
-    let _ = bsv_rs::registry::RegistryClientConfig::default()
-        .with_beef_parse_budget(BeefParseBudget::shared(1));
+    drop(
+        bsv_rs::registry::RegistryClientConfig::default()
+            .with_beef_parse_budget(BeefParseBudget::shared(1)),
+    );
     // The overlay history builders (both forms).
-    let _ = bsv_rs::overlay::SyncHistorian::<u8, u8>::new(|_, _, _| None)
-        .with_beef_parse_budget(BeefParseBudget::shared(1));
+    drop(
+        bsv_rs::overlay::SyncHistorian::<u8, u8>::new(|_, _, _| None)
+            .with_beef_parse_budget(BeefParseBudget::shared(1)),
+    );
     // That the default leaves a read unchanged (unbounded) is shown
     // behaviourally by `the_resolver_reads_an_output_under_a_default_budget_1390`.
 }
@@ -263,11 +267,15 @@ fn every_door_config_takes_the_lever_1390() {
 #[cfg(feature = "http")]
 #[test]
 fn the_http_door_configs_take_the_lever_1390() {
-    let _ = bsv_rs::wallet::substrates::HttpWalletJson::new(None, None)
-        .unwrap()
-        .with_beef_parse_budget(BeefParseBudget::shared(1));
-    let _ = bsv_rs::overlay::HttpsOverlayLookupFacilitator::new(false)
-        .with_beef_parse_budget(BeefParseBudget::shared(1));
+    drop(
+        bsv_rs::wallet::substrates::HttpWalletJson::new(None, None)
+            .unwrap()
+            .with_beef_parse_budget(BeefParseBudget::shared(1)),
+    );
+    drop(
+        bsv_rs::overlay::HttpsOverlayLookupFacilitator::new(false)
+            .with_beef_parse_budget(BeefParseBudget::shared(1)),
+    );
 }
 
 // ===========================================================================
@@ -508,7 +516,7 @@ async fn a_parse_budget_decline_is_reputation_neutral_at_query_and_discovery_139
         )
         .expect("a resolver");
         let question = LookupQuestion::new(service, serde_json::json!({}));
-        let _ = query_resolver.query(&question, Some(5000)).await;
+        drop(query_resolver.query(&question, Some(5000)).await);
         assert!(
             tracker.snapshot(&host).is_none(),
             "a {decline:?} decline records no host failure at query: {:?}",
@@ -526,9 +534,11 @@ async fn a_parse_budget_decline_is_reputation_neutral_at_query_and_discovery_139
                 .with_slap_trackers(Some(vec![slap.clone()])),
         )
         .expect("a resolver");
-        let _ = discovery_resolver
-            .find_competent_hosts("ls_arm_disc_1390")
-            .await;
+        drop(
+            discovery_resolver
+                .find_competent_hosts("ls_arm_disc_1390")
+                .await,
+        );
         assert!(
             tracker.snapshot(&slap).is_none(),
             "a {decline:?} decline records no tracker failure at discovery: {:?}",

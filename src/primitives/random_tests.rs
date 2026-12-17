@@ -137,17 +137,17 @@ fn a_private_key_drawn_fallibly_answers_a_failed_draw_as_its_error() {
 fn the_panicking_doors_panic_in_the_words_they_panicked_in_before() {
     let key = panic_text(|| {
         let _refused = refuse_after(0);
-        let _ = crate::primitives::PrivateKey::random();
+        drop(crate::primitives::PrivateKey::random());
     });
     assert!(key.starts_with("Error: "), "{key}");
     let p256 = panic_text(|| {
         let _refused = refuse_after(0);
-        let _ = crate::primitives::p256::P256PrivateKey::random();
+        drop(crate::primitives::p256::P256PrivateKey::random());
     });
     assert!(p256.starts_with("Error: "), "{p256}");
     let symmetric = panic_text(|| {
         let _refused = refuse_after(0);
-        let _ = crate::primitives::SymmetricKey::random();
+        drop(crate::primitives::SymmetricKey::random());
     });
     assert!(
         symmetric.starts_with("Failed to generate random bytes: "),

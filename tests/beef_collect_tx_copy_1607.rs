@@ -59,7 +59,7 @@ fn the_whole_beef_reader_keeps_one_copy_of_each_transactions_bytes_1607() {
     let input = bytes.len();
 
     // Warm any one-time initializer before the measured parse.
-    let _ = Beef::from_binary(&bytes).unwrap();
+    drop(Beef::from_binary(&bytes).unwrap());
 
     let (counted, _beef) = heap_count::least_heap(
         || bytes.clone(),

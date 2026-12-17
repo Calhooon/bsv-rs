@@ -123,9 +123,9 @@ async fn serve(body: &Value) -> String {
             sent += size;
         }
         if declared.is_none() {
-            let _ = stream.write_all(b"0\r\n\r\n").await;
+            drop(stream.write_all(b"0\r\n\r\n").await);
         }
-        let _ = stream.shutdown().await;
+        drop(stream.shutdown().await);
     });
     format!("http://{addr}")
 }

@@ -67,7 +67,7 @@ async fn written(value: &str) -> LockingScript {
     let wallet = Counting::of_scalar(9);
     // The wallet omits the signed result, so the action ends in an error after
     // its output is written.
-    let _ = store(&wallet).set("alpha", value, None).await;
+    drop(store(&wallet).set("alpha", value, None).await);
     let created = wallet.created.lock().unwrap();
     let outputs = created
         .as_ref()

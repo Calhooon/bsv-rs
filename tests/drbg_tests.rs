@@ -90,8 +90,8 @@ fn test_drbg_reseed_changes_output() {
     let mut drbg2 = HmacDrbg::new(entropy, nonce, &[]);
 
     // Generate once to advance state
-    let _ = drbg1.generate(32);
-    let _ = drbg2.generate(32);
+    drop(drbg1.generate(32));
+    drop(drbg2.generate(32));
 
     // Reseed one of them
     drbg1.reseed(b"new entropy", &[]);

@@ -134,7 +134,7 @@ async fn the_identity_token_publishes_the_fields_and_keyring_in_their_order() {
             .collect(),
     );
     let certificate = signed_certificate();
-    let _ = reveal(&wallet, certificate.clone(), &["email", "name"]).await;
+    drop(reveal(&wallet, certificate.clone(), &["email", "name"]).await);
     let created = wallet.created.lock().unwrap().clone();
     let outputs = created.expect("createAction reached").outputs.unwrap();
     let script = LockingScript::from_binary(&outputs[0].locking_script).unwrap();
@@ -400,25 +400,27 @@ async fn an_acquire_request_writes_the_fields_and_keyring_in_their_order() {
     let fields = pairs(&NAMES, |n| format!("value of {n}"));
     let keyring = pairs(&NAMES, |n| to_base64(n.as_bytes()));
     let (client, sent) = transceiver(Vec::new());
-    let _ = client
-        .acquire_certificate(
-            AcquireCertificateArgs {
-                certificate_type: to_base64(&[1; 32]),
-                certifier: TWO_G.to_string(),
-                acquisition_protocol: AcquisitionProtocol::Direct,
-                fields: fields.iter().cloned().collect(),
-                serial_number: Some(to_base64(&[2; 32])),
-                revocation_outpoint: Some(format!("{}.0", "00".repeat(32))),
-                signature: Some("3006020101020101".to_string()),
-                certifier_url: None,
-                keyring_revealer: Some(KeyringRevealer::Certifier),
-                keyring_for_subject: Some(keyring.iter().cloned().collect()),
-                privileged: None,
-                privileged_reason: None,
-            },
-            None,
-        )
-        .await;
+    drop(
+        client
+            .acquire_certificate(
+                AcquireCertificateArgs {
+                    certificate_type: to_base64(&[1; 32]),
+                    certifier: TWO_G.to_string(),
+                    acquisition_protocol: AcquisitionProtocol::Direct,
+                    fields: fields.iter().cloned().collect(),
+                    serial_number: Some(to_base64(&[2; 32])),
+                    revocation_outpoint: Some(format!("{}.0", "00".repeat(32))),
+                    signature: Some("3006020101020101".to_string()),
+                    certifier_url: None,
+                    keyring_revealer: Some(KeyringRevealer::Certifier),
+                    keyring_for_subject: Some(keyring.iter().cloned().collect()),
+                    privileged: None,
+                    privileged_reason: None,
+                },
+                None,
+            )
+            .await,
+    );
     let sent = sent.lock().unwrap().clone();
     let field_bytes = record_bytes(&fields, |v| v.as_bytes().to_vec());
     let keyring_bytes = record_bytes(&keyring, |v| from_base64(v).unwrap());

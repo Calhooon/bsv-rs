@@ -486,7 +486,7 @@ fn a_bignumbers_divide_at_newtons_threshold_enters_the_top_rung_once_514() {
     assert_eq!(quotient.mul(&b).add(&rest), a);
     // one limb short in the divisor: the recursion's, no top rung
     let short = big_number(&value(false, &draw.limbs(t - 1, Shape::AllOnes)));
-    let _ = (a.div(&short), a.mod_floor(&short));
+    drop((a.div(&short), a.mod_floor(&short)));
     assert_eq!(rungs()[2], 0, "a divisor under the threshold");
 }
 

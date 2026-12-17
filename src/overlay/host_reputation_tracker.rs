@@ -357,12 +357,12 @@ impl HostReputationTracker {
         reason: fmt::Arguments<'_>,
     ) {
         if (old_rank - new_rank).abs() > f64::EPSILON {
-            let _ = self.rank_change_tx.send(RankChangeEvent {
+            drop(self.rank_change_tx.send(RankChangeEvent {
                 host,
                 old_rank,
                 new_rank,
                 reason: reason.to_string(),
-            });
+            }));
         }
     }
 

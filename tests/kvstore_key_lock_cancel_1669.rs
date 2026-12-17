@@ -77,7 +77,7 @@ impl GateWallet {
     /// the test cancels, or releases by hand); every later call proceeds.
     async fn gate(&self) {
         if self.inner.calls.fetch_add(1, Ordering::SeqCst) == 0 {
-            let _ = self.inner.release.acquire().await;
+            drop(self.inner.release.acquire().await);
         }
     }
 }
@@ -214,13 +214,13 @@ async fn a_cancelled_local_set_frees_the_key_1669() {
     let holder = tokio::spawn({
         let store = Arc::clone(&store);
         async move {
-            let _ = store.set("alpha", "one", None).await;
+            drop(store.set("alpha", "one", None).await);
         }
     });
     wait_for_hold(&gate).await;
     // Drop the holder's future while it holds alpha's lock.
     holder.abort();
-    let _ = holder.await;
+    drop(holder.await);
 
     // The next set on the same key must finish within the bound.
     let next = timeout(Duration::from_millis(500), store.set("alpha", "two", None)).await;
@@ -238,7 +238,7 @@ async fn a_cancelled_local_waiter_frees_the_key_1669() {
     let holder = tokio::spawn({
         let store = Arc::clone(&store);
         async move {
-            let _ = store.set("alpha", "one", None).await;
+            drop(store.set("alpha", "one", None).await);
         }
     });
     wait_for_hold(&gate).await;
@@ -247,16 +247,16 @@ async fn a_cancelled_local_waiter_frees_the_key_1669() {
     let waiter = tokio::spawn({
         let store = Arc::clone(&store);
         async move {
-            let _ = store.set("alpha", "two", None).await;
+            drop(store.set("alpha", "two", None).await);
         }
     });
     sleep(Duration::from_millis(150)).await;
     waiter.abort();
-    let _ = waiter.await;
+    drop(waiter.await);
 
     // Let the holder finish and release alpha.
     gate.release_one();
-    let _ = holder.await;
+    drop(holder.await);
 
     let next = timeout(
         Duration::from_millis(500),
@@ -277,12 +277,12 @@ async fn a_cancelled_local_set_frees_only_its_own_key_1669() {
     let holder = tokio::spawn({
         let store = Arc::clone(&store);
         async move {
-            let _ = store.set("alpha", "one", None).await;
+            drop(store.set("alpha", "one", None).await);
         }
     });
     wait_for_hold(&gate).await;
     holder.abort();
-    let _ = holder.await;
+    drop(holder.await);
 
     // A different key was never locked by the cancelled holder (a control:
     // green on both the pre-#1669 and the fixed code; the wedge is per-key).
@@ -298,12 +298,12 @@ async fn a_cancelled_global_set_frees_the_key_1669() {
     let holder = tokio::spawn({
         let store = Arc::clone(&store);
         async move {
-            let _ = store.set("alpha", "one", None).await;
+            drop(store.set("alpha", "one", None).await);
         }
     });
     wait_for_hold(&gate).await;
     holder.abort();
-    let _ = holder.await;
+    drop(holder.await);
 
     let next = timeout(Duration::from_millis(500), store.set("alpha", "two", None)).await;
     assert!(

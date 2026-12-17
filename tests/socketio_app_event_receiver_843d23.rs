@@ -96,7 +96,7 @@ fn route(from: &mut End, to: &End) -> JoinHandle<()> {
                 callback.as_ref().map(|callback| callback(message))
             };
             if let Some(verdict) = verdict {
-                let _ = verdict.await;
+                drop(verdict.await);
             }
         }
     })
@@ -163,8 +163,8 @@ async fn the_app_event_listener_hands_back_this_crates_receiver_843d23() {
     // listener's sender is dropped with its state and `recv` answers `None`.
     to_bob.abort();
     to_alice.abort();
-    let _ = to_bob.await;
-    let _ = to_alice.await;
+    drop(to_bob.await);
+    drop(to_alice.await);
     *bob.callback.lock().unwrap() = None;
     *alice.callback.lock().unwrap() = None;
     drop(bob);

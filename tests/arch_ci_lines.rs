@@ -3533,7 +3533,7 @@ fn tracked_files_with_first_lines() -> Vec<(String, String)> {
         .map(|path| {
             let mut head = Vec::new();
             if let Ok(file) = fs::File::open(root.join(path)) {
-                let _ = file.take(256).read_to_end(&mut head);
+                drop(file.take(256).read_to_end(&mut head));
             }
             let text = String::from_utf8_lossy(&head);
             let first = text.split('\n').next().unwrap_or("").to_string();

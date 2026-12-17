@@ -283,7 +283,7 @@ async fn a_connection_reset_before_an_answer_is_a_transport_fault() {
     let peer = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut one = [0u8; 1];
-        let _ = stream.read(&mut one);
+        drop(stream.read(&mut one));
         drop(stream);
     });
     let wallet = HttpWalletJson::new(

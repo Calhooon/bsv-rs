@@ -132,7 +132,7 @@ fn changes() -> Vec<Change> {
         Box::new(|b| {
             let last = b.txs().iter().rev().find(|t| !t.is_txid_only());
             if let Some(txid) = last.map(BeefTx::txid) {
-                let _ = b.edit_tx(txid, |tx| tx.set_lock_time(tx.lock_time() ^ 1));
+                drop(b.edit_tx(txid, |tx| tx.set_lock_time(tx.lock_time() ^ 1)));
             }
         }),
         // An output of 2^53 satoshis: the amount refusal, ahead of any
@@ -144,7 +144,7 @@ fn changes() -> Vec<Change> {
                 .rev()
                 .find(|t| t.tx().is_some_and(|tx| !tx.outputs().is_empty()));
             if let Some(txid) = last.map(BeefTx::txid) {
-                let _ = b.edit_tx(txid, |tx| tx.outputs_mut()[0].satoshis = Some(1 << 53));
+                drop(b.edit_tx(txid, |tx| tx.outputs_mut()[0].satoshis = Some(1 << 53)));
             }
         }),
         // A push of a held txid: two entries of one txid.

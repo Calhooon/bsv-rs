@@ -1225,7 +1225,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(tag: &str) -> Self {
         let path = std::env::temp_dir().join(format!("bsv-rs-guides-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
+        drop(fs::remove_dir_all(&path));
         for (rel, body) in [
             ("CLAUDE.md", "the root"),
             ("src/CLAUDE.md", "a module"),
@@ -1256,7 +1256,7 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        drop(fs::remove_dir_all(&self.0));
     }
 }
 

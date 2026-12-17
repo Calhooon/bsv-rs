@@ -83,7 +83,7 @@ fn a_non_ascii_text_beside_the_scheme_does_not_panic_1072() {
         "\u{212A}",
         "uhrp:\u{0130}",
     ] {
-        let _ = normalize_url(input);
+        drop(normalize_url(input));
         assert!(!is_valid_url(input));
     }
 }

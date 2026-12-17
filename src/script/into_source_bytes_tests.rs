@@ -264,8 +264,8 @@ fn a_hand_built_script_whose_bytes_were_read_is_handed_back() {
         op: 0x00,
         data: Some(vec![0x07]),
     }]);
-    let _ = script.to_binary();
-    let _ = script.to_hex();
+    drop(script.to_binary());
+    drop(script.to_hex());
     assert!(
         script.into_source_bytes().is_err(),
         "a hand-built script with cached bytes was routed to the Bytes path"

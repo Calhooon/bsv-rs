@@ -60,7 +60,7 @@ impl Case {
         });
         spend.set_flags(self.flags);
         // Accepts and refusals both cost time; their verdict belongs to the harness.
-        let _ = black_box(spend.validate());
+        drop(black_box(spend.validate()));
     }
 }
 

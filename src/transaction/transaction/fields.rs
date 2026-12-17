@@ -483,9 +483,9 @@ impl Transaction {
         let tx = Self::from_whole(&bin, TRAILING_DATA)?;
         // Filled on a value no one else holds yet, through `&self`.
         let (_, raw_bytes_cache, hex_cache) = tx.fields.caches();
-        let _ = raw_bytes_cache.set(bin);
+        drop(raw_bytes_cache.set(bin));
         if let Some(hex) = hex {
-            let _ = hex_cache.set(hex);
+            drop(hex_cache.set(hex));
         }
         Ok(tx)
     }
@@ -545,12 +545,12 @@ impl Transaction {
         let (hash, hex) = (hash.get().copied(), hex.get().cloned());
         self.fields.write();
         let (hash_cache, raw_bytes_cache, hex_cache) = self.fields.caches();
-        let _ = raw_bytes_cache.set(bytes);
+        drop(raw_bytes_cache.set(bytes));
         if let Some(hash) = hash {
             let _ = hash_cache.set(hash);
         }
         if let Some(hex) = hex {
-            let _ = hex_cache.set(hex);
+            drop(hex_cache.set(hex));
         }
         self
     }

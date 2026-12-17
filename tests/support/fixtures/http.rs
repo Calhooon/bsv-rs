@@ -232,7 +232,7 @@ async fn errors(server: &MockServer) -> Vec<Value> {
     let peer = async move {
         let (stream, _) = listener.accept().await.unwrap();
         stream.readable().await.unwrap();
-        let _ = stream.try_read(&mut [0u8; 1]);
+        drop(stream.try_read(&mut [0u8; 1]));
         drop(stream);
     };
     let (result, ()) = futures::join!(invoke(&wallet, CreateAction, args.clone()), peer);

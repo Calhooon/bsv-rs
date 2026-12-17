@@ -65,7 +65,7 @@ impl Bump {
         };
         let mut decoder = BeefDecoder::new();
         // A frame's header: read whole, it yields nothing.
-        let _ = decoder.next(&mut &HEADER[..]);
+        drop(decoder.next(&mut &HEADER[..]));
         let Step::Element(Element::Bump(mut bump)) = decoder.next(&mut bin).map_err(back)? else {
             // Stopped inside the BUMP: the refusal names the field cut short.
             return Err(decoder.finish().map_or_else(back, |()| {

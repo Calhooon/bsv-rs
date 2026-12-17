@@ -87,7 +87,7 @@ pub(crate) async fn with_the_clock_held<F: std::future::Future>(f: F) -> F::Outp
     });
     let out = f.await;
     drop(done);
-    let _ = holder.await;
+    drop(holder.await);
     out
 }
 

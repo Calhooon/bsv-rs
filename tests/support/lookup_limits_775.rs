@@ -186,7 +186,7 @@ pub(crate) fn host_answering(content_type: &str, body: Vec<u8>) -> String {
 }
 
 fn serve(mut stream: TcpStream, head: &str, pieces: Vec<Vec<u8>>, count: &Mutex<usize>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    drop(stream.set_read_timeout(Some(Duration::from_secs(2))));
     // The request: its head, then the body its Content-Length declares.
     let mut request = Vec::new();
     let mut buffer = [0u8; 4096];
@@ -229,5 +229,5 @@ fn serve(mut stream: TcpStream, head: &str, pieces: Vec<Vec<u8>>, count: &Mutex<
         }
     }
     // Hold the connection: the client's refusal is its own, not an EOF.
-    let _ = stream.read(&mut buffer);
+    drop(stream.read(&mut buffer));
 }

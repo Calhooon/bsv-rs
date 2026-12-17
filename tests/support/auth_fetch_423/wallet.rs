@@ -335,7 +335,7 @@ impl WalletInterface for TestWallet {
         originator: Option<&str>,
     ) -> Result<ListCertificatesResult> {
         {
-            let _ = (args, originator);
+            drop((args, originator));
             Ok(ListCertificatesResult {
                 total_certificates: 1,
                 certificates: vec![
@@ -350,7 +350,7 @@ impl WalletInterface for TestWallet {
         originator: Option<&str>,
     ) -> Result<ProveCertificateResult> {
         {
-            let _ = (args, originator);
+            drop((args, originator));
             Ok(ProveCertificateResult {
                 keyring_for_verifier: serde_json::from_value(self.row["held"]["keyring"].clone())
                     .unwrap(),

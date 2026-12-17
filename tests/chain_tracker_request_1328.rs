@@ -43,8 +43,8 @@ async fn authorization_sent(
     tracker: &dyn ChainTracker,
     server: &MockServer,
 ) -> Vec<Option<String>> {
-    let _ = tracker.is_valid_root_for_height(ROOT, HEIGHT).await;
-    let _ = tracker.current_height().await;
+    drop(tracker.is_valid_root_for_height(ROOT, HEIGHT).await);
+    drop(tracker.current_height().await);
     server
         .received_requests()
         .await

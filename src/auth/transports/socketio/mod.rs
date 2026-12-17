@@ -384,7 +384,7 @@ pub async fn run_dispatch_with_idle_timeout_secs<F, S>(
         };
         match frame {
             EngineIoPacket::Ping(payload) => {
-                let _ = sink.send_engineio(&EngineIoPacket::Pong(payload));
+                drop(sink.send_engineio(&EngineIoPacket::Pong(payload)));
             }
             EngineIoPacket::Message(payload) => {
                 let Ok(sio) = SocketIoPacket::decode(&payload) else {
@@ -415,7 +415,7 @@ pub async fn run_dispatch_with_idle_timeout_secs<F, S>(
                             }
                         };
                         if let Some(fut) = fut_opt {
-                            let _ = fut.await;
+                            drop(fut.await);
                         }
                     }
                 }
@@ -454,11 +454,11 @@ where
             let tx = tx.clone();
             Box::pin(async move {
                 let (event_name, data) = parse_app_event_payload(&payload);
-                let _ = tx.unbounded_send(AppEvent {
+                drop(tx.unbounded_send(AppEvent {
                     sender,
                     event_name,
                     data,
-                });
+                }));
                 Ok(())
             })
         })
