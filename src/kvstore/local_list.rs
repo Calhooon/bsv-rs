@@ -4,8 +4,7 @@ use crate::kvstore::{KVStoreEntry, KVStoreQuery};
 use crate::script::LockingScript;
 use crate::transaction::Beef;
 use crate::wallet::{
-    GetPublicKeyArgs, ListOutputsArgs, ListOutputsResult, OutputInclude, QueryMode,
-    WalletInterface, WalletOutput,
+    ListOutputsArgs, ListOutputsResult, OutputInclude, QueryMode, WalletInterface, WalletOutput,
 };
 use crate::Result;
 
@@ -34,23 +33,11 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
                 self.originator(),
             )
             .await?;
-        let key = self
-            .wallet
-            .get_public_key(
-                GetPublicKeyArgs {
-                    identity_key: true,
-                    ..Default::default()
-                },
-                self.originator(),
-            )
-            .await?;
+        let key = crate::kvstore::wallet_identity_key(&self.wallet, self.originator()).await?;
         let beef = self.listed_beef(&listed)?;
         let mut entries = Vec::new();
         for output in &listed.outputs {
-            if let Some(entry) = self
-                .list_entry(output, beef.as_ref(), &key.public_key)
-                .await
-            {
+            if let Some(entry) = self.list_entry(output, beef.as_ref(), &key).await {
                 entries.push(entry);
             }
         }

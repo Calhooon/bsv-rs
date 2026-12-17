@@ -27,8 +27,23 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         let locking_script = self
             .token_lock(key, value, controller, protocol_id, options)
             .await?;
+        self.retry_on_double_spend(|| {
+            self.set_tokens(key, controller, protocol_id, options, &locking_script)
+        })
+        .await
+    }
+
+    /// `operation` under the store's double-spend retry, the one policy
+    /// `set` and `remove` share: the overlay's attempts, synchronised through
+    /// the store's topic broadcaster, a synchronisation failure
+    /// `Error::KvStoreError`.
+    pub(super) async fn retry_on_double_spend<T, F, Fut>(&self, operation: F) -> Result<T>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
         with_wallet_double_spend_retry(
-            || self.set_tokens(key, controller, protocol_id, options, &locking_script),
+            operation,
             || self.topic_broadcaster(),
             Error::KvStoreError,
             // The default limits reproduce today's link exactly (bsv-rs #749);

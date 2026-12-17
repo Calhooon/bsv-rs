@@ -108,10 +108,6 @@ impl Multisig {
     /// `Error::CryptoError` when the threshold is not 1 to 16, when the number
     /// of keys is not 1 to 16, or when the threshold exceeds the number of
     /// keys.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "key count and length bounded"
-    )]
     pub fn lock_from_keys(&self, pubkeys: &[PublicKey]) -> Result<LockingScript> {
         let m = self.threshold;
         let n = pubkeys.len();
@@ -137,22 +133,8 @@ impl Multisig {
         // OP_M
         chunks.push(ScriptChunk::new_opcode(small_int_to_opcode(m)?));
 
-        // Push each compressed pubkey
-        for pk in pubkeys {
-            let compressed = pk.to_compressed();
-            chunks.push(ScriptChunk::new(
-                compressed.len() as u8,
-                Some(compressed.to_vec()),
-            ));
-        }
-
-        // OP_N
-        chunks.push(ScriptChunk::new_opcode(small_int_to_opcode(n as u8)?));
-
-        // OP_CHECKMULTISIG
-        chunks.push(ScriptChunk::new_opcode(OP_CHECKMULTISIG));
-
-        Ok(LockingScript::from_chunks(chunks))
+        // Each compressed pubkey, OP_N, OP_CHECKMULTISIG
+        close_lock(chunks, pubkeys.iter().map(PublicKey::to_compressed))
     }
 
     /// Creates an unlock template for spending a multisig output.
@@ -239,10 +221,6 @@ impl ScriptTemplate for Multisig {
     /// `interpreter.cpp:1538-1633`), refusing a key it reaches under STRICTENC,
     /// so with `j` the highest index of such a key the lock is refused when
     /// the `n - 1 - j` keys after it cannot meet the threshold.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "key count bounded above here"
-    )]
     fn lock(&self, params: &[u8]) -> Result<LockingScript> {
         if params.is_empty() || !params.len().is_multiple_of(33) {
             return Err(Error::CryptoError(
@@ -290,15 +268,27 @@ impl ScriptTemplate for Multisig {
                 )));
             }
         }
-        for key in keys {
-            chunks.push(ScriptChunk::new(33, Some(key.to_vec())));
-        }
-
-        chunks.push(ScriptChunk::new_opcode(small_int_to_opcode(n as u8)?));
-        chunks.push(ScriptChunk::new_opcode(OP_CHECKMULTISIG));
-
-        Ok(LockingScript::from_chunks(chunks))
+        close_lock(chunks, keys.iter().copied())
     }
+}
+
+/// The rest of a multisig lock after its `OP_M`: each 33-byte key pushed,
+/// `OP_N`, then `OP_CHECKMULTISIG`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "both locks bound the key count to 16 before"
+)]
+fn close_lock(
+    mut chunks: Vec<ScriptChunk>,
+    keys: impl ExactSizeIterator<Item = [u8; 33]>,
+) -> Result<LockingScript> {
+    let n = keys.len();
+    for key in keys {
+        chunks.push(ScriptChunk::new(33, Some(key.to_vec())));
+    }
+    chunks.push(ScriptChunk::new_opcode(small_int_to_opcode(n as u8)?));
+    chunks.push(ScriptChunk::new_opcode(OP_CHECKMULTISIG));
+    Ok(LockingScript::from_chunks(chunks))
 }
 
 #[cfg(test)]

@@ -117,6 +117,19 @@ mod token_spends;
 mod token_validation;
 pub mod types;
 
+/// The wallet's identity key as hex text, asked under `originator`: the
+/// controller each store writes its tokens under and judges them against.
+async fn wallet_identity_key<W: crate::wallet::WalletInterface + ?Sized>(
+    wallet: &W,
+    originator: Option<&str>,
+) -> crate::Result<String> {
+    let args = crate::wallet::GetPublicKeyArgs {
+        identity_key: true,
+        ..Default::default()
+    };
+    Ok(wallet.get_public_key(args, originator).await?.public_key)
+}
+
 // Re-export main types
 pub use types::{
     KVStoreConfig, KVStoreEntry, KVStoreGetOptions, KVStoreLookupResult, KVStoreQuery,

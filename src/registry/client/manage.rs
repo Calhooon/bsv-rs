@@ -19,10 +19,20 @@ impl<W: WalletInterface> RegistryClient<W> {
     /// budget; the one door `revoke_own_registry_entry` and `update_definition`
     /// both authenticate through. Returns the re-derived record and the wallet's
     /// identity key the operator was judged by (the update reuses the key).
+    /// A record with no locking script is refused first, before anything is
+    /// read or asked.
     async fn authenticated_owned(
         &self,
         record: &RegistryRecord,
     ) -> Result<(RegistryRecord, String)> {
+        // The words are kept (a caller may match them): a record's txid is a
+        // `Txid` since #843, so only the locking script can be missing.
+        if record.token.locking_script.is_empty() {
+            return Err(Error::RegistryError(
+                "Invalid registry record - missing txid or lockingScript".to_string(),
+            ));
+        }
+
         let authenticated =
             authenticate::authenticate_record(record, &self.config.beef_parse_budget)?;
         let identity_key = self.get_identity_key_hex().await?;
@@ -166,15 +176,6 @@ impl<W: WalletInterface> RegistryClient<W> {
         &self,
         record: &RegistryRecord,
     ) -> Result<BroadcastResult> {
-        // Validate record
-        // The words are kept (a caller may match them): a record's txid is a
-        // `Txid` since #843, so only the locking script can be missing.
-        if record.token.locking_script.is_empty() {
-            return Err(Error::RegistryError(
-                "Invalid registry record - missing txid or lockingScript".to_string(),
-            ));
-        }
-
         // Re-derive the record from its own BEEF and judge its operator
         // (`authenticateRegistryRecord`, `RegistryClient.ts:453-513`, `:524`; #1075).
         let (authenticated, _identity_key) = self.authenticated_owned(record).await?;
@@ -244,15 +245,6 @@ impl<W: WalletInterface> RegistryClient<W> {
         record: &RegistryRecord,
         mut updated_data: DefinitionData,
     ) -> Result<BroadcastResult> {
-        // Validate record has required fields
-        // The words are kept (a caller may match them): a record's txid is a
-        // `Txid` since #843, so only the locking script can be missing.
-        if record.token.locking_script.is_empty() {
-            return Err(Error::RegistryError(
-                "Invalid registry record - missing txid or lockingScript".to_string(),
-            ));
-        }
-
         // Re-derive the record from its own BEEF and judge its operator
         // (`authenticateRegistryRecord`, `RegistryClient.ts:453-513`, `:594`; #1075).
         let (authenticated, identity_key) = self.authenticated_owned(record).await?;

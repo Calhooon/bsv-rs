@@ -1806,6 +1806,27 @@ async fn get_entry_returns_the_key_asked_for_1671() {
     assert!(out.contains("value: <17 bytes>"), "{out}");
 }
 
+/// A value whose TTL has passed reads as absent at both single-key doors,
+/// `get` answering the default and `get_entry` `None`, and one whose TTL has
+/// not passed reads as written: the one rule both doors read through (#1328).
+#[tokio::test]
+async fn an_expired_value_reads_as_absent_at_both_single_key_doors_1328() {
+    let wallet = MockWallet::new();
+    let store = LocalKVStore::new(wallet, KVStoreConfig::default()).unwrap();
+    let ttl = |secs| Some(KVStoreSetOptions::new().with_ttl(std::time::Duration::from_secs(secs)));
+
+    store.set("k", "expired", ttl(0)).await.unwrap();
+    assert_eq!(store.get("k", "default").await.unwrap(), "default");
+    assert!(store.get_entry("k", None).await.unwrap().is_none());
+
+    store.set("k", "live", ttl(3600)).await.unwrap();
+    assert_eq!(store.get("k", "default").await.unwrap(), "live");
+    assert_eq!(
+        store.get_entry("k", None).await.unwrap().unwrap().value,
+        "live"
+    );
+}
+
 #[tokio::test]
 async fn test_local_kvstore_set_overwrite() {
     let wallet = MockWallet::new();

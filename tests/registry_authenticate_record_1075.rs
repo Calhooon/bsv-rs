@@ -303,6 +303,27 @@ async fn the_record_is_judged_before_the_identity_key_is_asked_1075() {
     }
 }
 
+/// A record with no locking script is refused by both doors in the words a
+/// caller may match, before the wallet is asked anything: the one check
+/// `authenticated_owned` makes first for revoke and update alike (#1328).
+#[tokio::test]
+async fn a_record_with_no_locking_script_is_refused_before_the_wallet_is_asked_1328() {
+    let vector = vector();
+    let operator = vector["operator"].as_str().unwrap();
+    for case in vector["cases"].as_array().unwrap() {
+        let name = format!("{} {}", case["definition_type"], case["operation"]);
+        let mut record = honest(case, operator);
+        record.token.locking_script = String::new();
+        let (result, wallet) = run(case, &record).await;
+        assert_eq!(
+            words(&result),
+            "Invalid registry record - missing txid or lockingScript",
+            "{name}"
+        );
+        assert!(wallet.calls().is_empty(), "{name}: {:?}", wallet.calls());
+    }
+}
+
 async fn run_failing_key(case: &Value, record: &RegistryRecord) -> (bsv_rs::Result<()>, Counting) {
     let wallet = Counting::of_scalar(9);
     wallet.fail.lock().unwrap().push("get_public_key");
