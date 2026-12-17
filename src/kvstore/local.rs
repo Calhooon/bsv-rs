@@ -6,8 +6,8 @@
 
 use crate::transaction::Txid;
 use crate::wallet::{
-    Counterparty, CreateActionInput, DecryptArgs, EncryptArgs, GetPublicKeyArgs, ListOutputsArgs,
-    Protocol, SecurityLevel, WalletInterface,
+    Counterparty, CreateActionInput, DecryptArgs, EncryptArgs, ListOutputsArgs, Protocol,
+    SecurityLevel, WalletInterface,
 };
 use crate::{Error, Result};
 
@@ -122,23 +122,10 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     ///
     /// Returns an error if key is empty or if wallet operations fail.
     pub async fn get(&self, key: &str, default_value: &str) -> Result<String> {
-        if key.is_empty() {
-            return Err(Error::KvStoreInvalidKey);
-        }
-
-        let result = self.lookup_value(key, 5).await?;
-
-        if !result.value_exists {
-            return Ok(default_value.to_string());
-        }
-
-        // Check for TTL expiration
-        let (value, is_expired) = decode_value_with_ttl(&result.value);
-        if is_expired {
-            return Ok(default_value.to_string());
-        }
-
-        Ok(value)
+        Ok(self
+            .live_value(key)
+            .await?
+            .map_or_else(|| default_value.to_string(), |(value, _)| value))
     }
 
     /// Get a value by key with additional options.
@@ -173,42 +160,15 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         key: &str,
         options: Option<KVStoreGetOptions>,
     ) -> Result<Option<KVStoreEntry>> {
-        if key.is_empty() {
-            return Err(Error::KvStoreInvalidKey);
-        }
-
-        let result = self.lookup_value(key, 5).await?;
-
-        if !result.value_exists {
+        let Some((value, result)) = self.live_value(key).await? else {
             return Ok(None);
-        }
-
-        // Check for TTL expiration
-        let (value, is_expired) = decode_value_with_ttl(&result.value);
-        if is_expired {
-            return Ok(None);
-        }
+        };
 
         let options = options.unwrap_or_default();
         let protocol_id = &self.config.protocol_id;
 
         // Get controller public key
-        let pubkey_result = self
-            .wallet
-            .get_public_key(
-                GetPublicKeyArgs {
-                    identity_key: true,
-                    protocol_id: None,
-                    key_id: None,
-                    counterparty: None,
-                    ..Default::default()
-                },
-                self.originator(),
-            )
-            .await?;
-
-        // public_key is already a hex string
-        let controller = pubkey_result.public_key;
+        let controller = super::wallet_identity_key(&self.wallet, self.originator()).await?;
 
         let mut entry = KVStoreEntry::new(key, &value, &controller, protocol_id);
 
@@ -469,10 +429,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     pub async fn batch_get(&self, keys: &[&str]) -> Result<Vec<Option<String>>> {
         let mut results = Vec::with_capacity(keys.len());
         for key in keys {
-            if key.is_empty() {
-                return Err(Error::KvStoreInvalidKey);
-            }
-            let lookup = self.lookup_value(key, 5).await?;
+            let lookup = self.single_key_lookup(key).await?;
             if lookup.value_exists {
                 results.push(Some(lookup.value));
             } else {
@@ -543,6 +500,27 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     // =========================================================================
     // Internal Helper Methods
     // =========================================================================
+
+    /// The key's current output read for a single-key door: an empty key
+    /// refused before the wallet is asked, then at most five outputs listed.
+    async fn single_key_lookup(&self, key: &str) -> Result<LookupValueResult> {
+        if key.is_empty() {
+            return Err(Error::KvStoreInvalidKey);
+        }
+        self.lookup_value(key, 5).await
+    }
+
+    /// The key's value with the read it came from, `None` when the key holds
+    /// no value or its TTL has passed.
+    async fn live_value(&self, key: &str) -> Result<Option<(String, LookupValueResult)>> {
+        let result = self.single_key_lookup(key).await?;
+        if !result.value_exists {
+            return Ok(None);
+        }
+        // Check for TTL expiration
+        let (value, is_expired) = decode_value_with_ttl(&result.value);
+        Ok((!is_expired).then_some((value, result)))
+    }
 
     fn originator(&self) -> Option<&str> {
         self.config.originator.as_deref()

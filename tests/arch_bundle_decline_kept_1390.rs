@@ -250,7 +250,7 @@ const SITES: &[(&str, usize)] = &[
     ("exempt", 1),
     ("kept", 10),
     ("match", 4),
-    ("propagated", 52),
+    ("propagated", 55),
     ("skip", 7),
     ("surfaced", 2),
 ];
@@ -1064,7 +1064,7 @@ fn every_handed_site_is_one_the_scan_reads_1325() {
     assert_eq!(handed, HANDED.len(), "each handed row names one site");
     assert_eq!(HANDED.len(), 2);
     assert_eq!(found.len(), SITES.iter().map(|(_, n)| n).sum::<usize>());
-    assert_eq!(found.len(), 82);
+    assert_eq!(found.len(), 85);
 }
 
 #[test]

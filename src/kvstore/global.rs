@@ -3,14 +3,11 @@
 //! Stores entries on the overlay network where they can be discovered
 //! by other users via lookup services.
 
-use crate::overlay::{
-    with_wallet_double_spend_retry, LookupResolver, NetworkPreset, TopicBroadcaster,
-    TopicBroadcasterConfig,
-};
+use crate::overlay::{LookupResolver, NetworkPreset, TopicBroadcaster, TopicBroadcasterConfig};
 use crate::transaction::Broadcaster;
 use crate::transaction::Transaction;
 use crate::transaction::Txid;
-use crate::wallet::{GetPublicKeyArgs, WalletInterface};
+use crate::wallet::WalletInterface;
 use crate::{Error, Result};
 use std::fmt;
 
@@ -312,16 +309,9 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         // here after the work, and on an unwind if this future is cancelled --
         // which is the point, a cancelled operation must not wedge the key.
         let lock = self.key_lock.acquire(key).await;
-        let result = with_wallet_double_spend_retry(
-            || self.remove_internal(key, &controller, &options),
-            || self.topic_broadcaster(),
-            Error::KvStoreError,
-            // The default limits reproduce today's link exactly (bsv-rs #749);
-            // the configured parse budget bounds the base parse (bsv-rs#1244).
-            crate::transaction::BeefLinkLimits::default(),
-            self.config.beef_parse_budget.clone(),
-        )
-        .await;
+        let result = self
+            .retry_on_double_spend(|| self.remove_internal(key, &controller, &options))
+            .await;
         drop(lock);
         result
     }
@@ -499,23 +489,9 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             return Ok(key.clone());
         }
 
-        let result = self
-            .wallet
-            .get_public_key(
-                GetPublicKeyArgs {
-                    identity_key: true,
-                    protocol_id: None,
-                    key_id: None,
-                    counterparty: None,
-                    ..Default::default()
-                },
-                self.originator(),
-            )
-            .await?;
-
-        // public_key is already a hex string from GetPublicKeyResult
-        *cache = Some(result.public_key.clone());
-        Ok(result.public_key)
+        let key = super::wallet_identity_key(&self.wallet, self.originator()).await?;
+        *cache = Some(key.clone());
+        Ok(key)
     }
 
     async fn broadcast_to_overlay(&self, beef: &[u8]) -> Result<()> {

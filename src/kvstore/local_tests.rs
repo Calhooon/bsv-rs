@@ -12,12 +12,12 @@ use crate::wallet::{
     CreateActionArgs, CreateActionResult, CreateHmacArgs, CreateHmacResult, CreateSignatureResult,
     DecryptResult, DiscoverByAttributesArgs, DiscoverByIdentityKeyArgs, DiscoverCertificatesResult,
     EncryptResult, GetHeaderArgs, GetHeaderResult, GetHeightResult, GetNetworkResult,
-    GetPublicKeyResult, GetVersionResult, InternalizeActionArgs, InternalizeActionResult,
-    ListActionsArgs, ListActionsResult, ListCertificatesArgs, ListCertificatesResult,
-    ListOutputsResult, ProveCertificateArgs, ProveCertificateResult, RelinquishCertificateArgs,
-    RelinquishCertificateResult, RelinquishOutputArgs, RelinquishOutputResult,
-    RevealCounterpartyKeyLinkageResult, RevealSpecificKeyLinkageResult, SignActionArgs,
-    SignActionResult, VerifyHmacArgs, VerifyHmacResult, WalletCertificate,
+    GetPublicKeyArgs, GetPublicKeyResult, GetVersionResult, InternalizeActionArgs,
+    InternalizeActionResult, ListActionsArgs, ListActionsResult, ListCertificatesArgs,
+    ListCertificatesResult, ListOutputsResult, ProveCertificateArgs, ProveCertificateResult,
+    RelinquishCertificateArgs, RelinquishCertificateResult, RelinquishOutputArgs,
+    RelinquishOutputResult, RevealCounterpartyKeyLinkageResult, RevealSpecificKeyLinkageResult,
+    SignActionArgs, SignActionResult, VerifyHmacArgs, VerifyHmacResult, WalletCertificate,
     WalletRevealCounterpartyArgs, WalletRevealSpecificArgs,
 };
 
