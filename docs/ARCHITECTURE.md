@@ -302,8 +302,9 @@ declare `pub` with its whole signature, written by
 Suite's plan step and `tests/arch_public_surface_843.rs` (#843). Every target
 of the package denies `unreachable_pub` (`Cargo.toml`'s `[lints.rust]`, #1336),
 so a `pub` item is one a caller reaches, and the
-count of the text's item lines is held to a budget that moves only in the
-commit adding or removing an item (`tests/arch_public_surface_budget_1331.rs`,
+count of the text's item lines is held to a budget that a commit adding or
+removing an item moves by a fragment of its own under `docs/public-surface.d/`
+(`tests/arch_public_surface_budget_1331.rs`,
 [ARCH-RULES.md](ARCH-RULES.md) rule 12).
 [DEPENDENTS.md](DEPENDENTS.md).
 
