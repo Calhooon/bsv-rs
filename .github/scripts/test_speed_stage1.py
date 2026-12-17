@@ -2181,6 +2181,49 @@ class RunVerdict(unittest.TestCase):
         self.assertEqual(self.judged(HEAP_ALONE, [])[:2], (f"VERDICT: SLOWER (`{OTHER}`)", 1))
         self.assertEqual(self.judged(PLANTED, [])[:2], (f"VERDICT: SLOWER (`{ROW}`)", 1))
 
+    def verdict_of(self, result: dict) -> tuple[str, int, list[str]]:
+        """The `verdict` command's first line, exit and lines on a written `stage1.json`."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stage1.json"
+            path.write_text(json.dumps(result), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = speed_stage1.main(["verdict", str(path)])
+        printed = out.getvalue().splitlines()
+        return printed[0], code, printed
+
+    def test_1183_a_run_that_selected_no_bench_is_no_row_read_and_red(self) -> None:
+        # run 49943087469: no bench selected, `rows 0`, and the line read `VERDICT: LEVEL`, green
+        result = speed_stage1.compare([], A, B, [], [], speed_stage1.chosen_benches(CARGO))
+        line, code, printed = self.verdict_of(result)
+        self.assertEqual((line, code), ("VERDICT: NO ROW READ (no bench target was selected, so none was built or counted)", 1))
+        self.assertEqual(printed[1], "rows 0 moved 0 faster 0 slower 0 new 0 removed 0")
+        self.assertIn(speed_stage1.NO_TARGET_COUNTED, printed)
+        # with rows claimed too: the line says no row was read, never `LEVEL`
+        self.assertEqual(speed_stage1.run_verdict(speed_stage1.compare([], A, B, [], [ROW]))[1], False)
+
+    def test_1183_a_run_whose_benches_listed_no_row_is_no_row_read(self) -> None:
+        found = [cell("base", {}), cell("head", {}), cell("again", {})]
+        line, code, _ = self.verdict_of(speed_stage1.compare(found, A, B, ["script_bench"], []))
+        self.assertEqual((line, code), ("VERDICT: NO ROW READ (the bench targets counted listed no row: script_bench)", 1))
+
+    def test_1183_a_run_whose_rows_stood_on_one_side_alone_is_no_row_read(self) -> None:
+        found = [cell("base", {}), cell("head", {ROW: counts(10, 1, 1)}), cell("again", {})]
+        result = speed_stage1.compare(found, A, B, ["script_bench"], [])
+        self.assertEqual(result["new"], [ROW])
+        line, code, _ = self.verdict_of(result)
+        self.assertEqual((line, code), ("VERDICT: NO ROW READ (every row read stood on one side alone: new 1, removed 0)", 1))
+
+    def test_1183_a_record_run_or_a_refusal_with_no_row(self) -> None:
+        # a record of two builds that read no row records nothing: not green
+        found = [cell("base", {}), cell("head", {}, features="wallet,a8-numbers"), cell("again", {})]
+        result = speed_stage1.compare(found, A, B, ["script_bench"], [])
+        self.assertTrue(result["record_only"])
+        self.assertEqual(self.verdict_of(result)[:2], ("VERDICT: NO ROW READ (the bench targets counted listed no row: script_bench)", 1))
+        # a refusal is read first, as before
+        refused = speed_stage1.compare([cell("base", {})], A, B, ["script_bench"], [])
+        self.assertTrue(self.verdict_of(refused)[0].startswith("VERDICT: UNJUDGED (refused: "))
+
     def test_a_record_run_with_a_slower_row_is_still_green(self) -> None:
         line, code, printed = self.judged(PLANTED, [ROW], features="wallet,a8-numbers")
         self.assertEqual((line, code), ("VERDICT: RECORD ONLY", 0))

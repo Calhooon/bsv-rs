@@ -40,7 +40,8 @@ for the files it reads to build the library (`library_list`: dep-info, with the 
 resolves in the fuzz crate's graph and the `cfg` flags of the fuzz build), on A's tree and on
 B's. A target runs when its set's two lists differ, when a changed file is in either, when
 either names a file outside the tree (a generated one), or when a changed path reaches every
-build (`EVERY_TARGET`: the manifests, the build script, the toolchain, `fuzz/`); a list that
+build (`EVERY_TARGET`: the manifests, the build script, the toolchain, `fuzz/` but the seed
+generator `fuzz/corpus-gen/`, which no target's build reads, `NO_TARGET_UNDER`); a list that
 cannot be made, or a set with no list, runs every target. A file read through `include_str!`
 or `include_bytes!` is in the list as a source is. Removing a flag's `cfg` changes a file every
 list names, so every target runs then.
@@ -543,9 +544,10 @@ def reach_by_path(paths: list[str], targets: list[str], root: Path) -> dict[str,
     paths (or the reason) that reach it. A target's modules are the ones its own files name
     (`named_modules`) and every module those can run (`module_graph`, closed by `closure`).
 
-    - a path of `EVERY_TARGET` or under `EVERY_TARGET_UNDER` other than a target's own corpus
-      or a document reaches every target; a target's own file or its corpus folder reaches
-      that target, and so does a file its own files include (`target_includes`);
+    - a path of `EVERY_TARGET` or under `EVERY_TARGET_UNDER` other than a target's own corpus,
+      a path under `NO_TARGET_UNDER` or a document reaches every target; a target's own file or
+      its corpus folder reaches that target, and so does a file its own files include
+      (`target_includes`); a path under `NO_TARGET_UNDER` reaches no other;
     - a unit-test file under `src/` (declared under `cfg(test)`, `speed_stage1.uncounted_files`,
       held so by `tests/arch_src_files_declared_1187.rs`) and a document under `src/` reach none;
     - a file the build reads into another subtree (`borrowed_files`) reaches the targets of the
@@ -576,6 +578,8 @@ def reach_by_path(paths: list[str], targets: list[str], root: Path) -> dict[str,
         corpus = [t for t in targets if path.startswith(f"fuzz/corpus/{t}/")]
         if corpus:
             add(corpus[0], path)
+            continue
+        if path.startswith(NO_TARGET_UNDER):
             continue
         if path in EVERY_TARGET or (path.startswith(EVERY_TARGET_UNDER) and not path.endswith(".md")):
             holders = [t for t in targets if path in own[t]]
@@ -745,7 +749,8 @@ PACKAGE = "bsv-rs"
 # (and so any file it generates), the toolchain files and cargo's configuration (the flags and
 # the compiler), and B's `nightly.yml` (each target's toolchain, sanitizer and features). Every
 # path under `fuzz/` does too (the fuzz crate, its manifest and the targets' own sources),
-# except a target's own corpus folder, which reaches that target alone.
+# except a target's own corpus folder, which reaches that target alone, and a path under
+# `NO_TARGET_UNDER`, which reaches none.
 EVERY_TARGET = (
     "Cargo.toml",
     "Cargo.lock",
@@ -757,6 +762,17 @@ EVERY_TARGET = (
     ".github/workflows/nightly.yml",
 )
 EVERY_TARGET_UNDER = ("fuzz/",)
+
+# The folders under `fuzz/` no target's build reads: `fuzz/corpus-gen/`, the generator of the
+# seeds, a package of its own workspace that no target depends on. The seeds it writes stand
+# under `fuzz/corpus/<target>/` and reach their own target. Proved by the compiler: for each
+# feature set of the nightly (`shipped`, `a8`, `numbers`), every target's build names its files
+# in its dep-info, and none names a file under the folder:
+#   RUSTFLAGS="--cfg fuzzing -C debug-assertions=off" cargo +<the nightly's toolchain> check \
+#     --manifest-path fuzz/Cargo.toml --bins --features <set>
+#   find "$CARGO_TARGET_DIR" -name '*.d' -print0 | xargs -0 grep -l corpus-gen   # prints nothing
+# A target whose own files include a file there (`target_includes`) is still reached by it.
+NO_TARGET_UNDER = ("fuzz/corpus-gen/",)
 
 # How long one of the compiler's reads may take before its list counts as not made.
 LIST_TIMEOUT = 600
@@ -923,7 +939,7 @@ def select_by_lists(
     select a target unless the compiler builds the same library for it on A and on B: its build
     set's list made on both sides, the two lists equal, no changed path in them, no file in them
     outside the tree, and no changed path that reaches every build (`EVERY_TARGET`,
-    `EVERY_TARGET_UNDER`). A list not made on either side, or a target whose set has no list,
+    `EVERY_TARGET_UNDER` but `NO_TARGET_UNDER`). A list not made on either side, or a target whose set has no list,
     selects every target.
 
     With `reach` (`reach_by_path`, the paths that can reach each target by the code it runs),
@@ -939,7 +955,7 @@ def select_by_lists(
     for path in paths:
         if path in EVERY_TARGET:
             every.append((path, f"{path} reaches the build of every target"))
-        elif path.startswith(EVERY_TARGET_UNDER):
+        elif path.startswith(EVERY_TARGET_UNDER) and not path.startswith(NO_TARGET_UNDER):
             parts = path.split("/")
             if not (len(parts) > 3 and parts[1] == "corpus" and parts[2] in targets):
                 every.append((path, f"{path} reaches the build of every target"))

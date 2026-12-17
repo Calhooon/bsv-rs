@@ -34,8 +34,8 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # commit, the cells read with more than one toolchain, valgrind, recipe or codegen-unit
 # setting), never for a new or removed row. The last step prints the run's verdict, one line
 # (`speed_stage1.py verdict`; docs/SPEED-LOOP.md, "The run's verdict"), after stage1.json is
-# uploaded, and the run ends by it: `KEEP`, `LEVEL` and `RECORD ONLY` green, `DROP`, `SLOWER`
-# and `UNJUDGED` red.
+# uploaded, and the run ends by it: `KEEP`, `LEVEL` and `RECORD ONLY` green, `DROP`, `SLOWER`,
+# `UNJUDGED` and `NO ROW READ` red.
 #
 # The input `benches` narrows the run to the bench targets it names (empty, every one): the plan
 # refuses a name that is no target it reads, before any job starts, naming the targets; the
@@ -396,7 +396,8 @@ jobs:
       # The run's verdict, one line (docs/SPEED-LOOP.md, "The run's verdict"), read from
       # stage1.json after it is uploaded, so the record is kept whatever the line says; the step
       # ends by the line, so the run's colour is its verdict: green for KEEP, LEVEL and RECORD
-      # ONLY, red for DROP, SLOWER and UNJUDGED (a comparison refused or not written among them).
+      # ONLY, red for DROP, SLOWER, UNJUDGED (a comparison refused or not written among them) and
+      # NO ROW READ (no row compared, so nothing measured).
       - name: Say the verdict
         if: always()
         run: |
