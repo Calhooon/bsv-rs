@@ -105,7 +105,7 @@ enum Parsed {
 
 impl Parsed {
     fn of_bytes(bytes: &[u8]) -> Self {
-        Parsed::Script {
+        Self::Script {
             length: bytes.len(),
             head: to_hex(&bytes[..bytes.len().min(6)]),
             sha256: to_hex(&sha256(bytes)),
@@ -115,8 +115,8 @@ impl Parsed {
     /// The reference's recorded outcome of a case.
     fn recorded(case: &Value) -> Self {
         match case.get("error") {
-            Some(e) => Parsed::Error(e.as_str().unwrap().to_string()),
-            None => Parsed::Script {
+            Some(e) => Self::Error(e.as_str().unwrap().to_string()),
+            None => Self::Script {
                 length: case["length"].as_u64().unwrap() as usize,
                 head: case["head"].as_str().unwrap().to_string(),
                 sha256: case["sha256"].as_str().unwrap().to_string(),

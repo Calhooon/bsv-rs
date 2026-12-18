@@ -25,7 +25,7 @@ impl Number for Int {
                 "Non-minimally encoded script number".to_string(),
             ));
         }
-        Ok(Int::from_script_bytes(bytes))
+        Ok(Self::from_script_bytes(bytes))
     }
     fn try_encode(&self) -> Result<Vec<u8>, TryReserveError> {
         self.try_to_script_bytes()
@@ -34,7 +34,7 @@ impl Number for Int {
         self.to_script_bytes()
     }
     fn bits(&self) -> u64 {
-        Int::bits(self)
+        Self::bits(self)
     }
     #[cfg(test)]
     fn unary(self, opcode: u8) -> Self {
@@ -53,10 +53,10 @@ impl Int {
     /// interpreter maps to a decline (#514, the design's section 2.2).
     pub(super) fn try_unary(self, opcode: u8) -> Result<Self, TryReserveError> {
         Ok(match opcode {
-            OP_1ADD => self.try_add(Int::from_i64(1))?,
-            OP_1SUB => self.try_sub(Int::from_i64(1))?,
+            OP_1ADD => self.try_add(Self::from_i64(1))?,
+            OP_1SUB => self.try_sub(Self::from_i64(1))?,
             OP_2MUL => self.try_shl_bits(1)?,
-            OP_2DIV => self.try_div(Int::from_i64(2), Rungs::Every)?,
+            OP_2DIV => self.try_div(Self::from_i64(2), Rungs::Every)?,
             OP_NEGATE => self.neg(),
             OP_ABS => self.abs(),
             OP_NOT => truth(self.is_zero()),
@@ -90,7 +90,7 @@ impl Int {
             OP_GREATERTHANOREQUAL => truth(self >= other),
             OP_MIN => self.min(other),
             OP_MAX => self.max(other),
-            _ => Int::zero(),
+            _ => Self::zero(),
         })
     }
 }

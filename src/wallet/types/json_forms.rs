@@ -113,8 +113,8 @@ impl Serialize for KeyringRevealer {
         S: Serializer,
     {
         match self {
-            KeyringRevealer::Certifier => serializer.serialize_str("certifier"),
-            KeyringRevealer::PublicKey(key) => serializer.serialize_str(&key.to_hex()),
+            Self::Certifier => serializer.serialize_str("certifier"),
+            Self::PublicKey(key) => serializer.serialize_str(&key.to_hex()),
         }
     }
 }
@@ -125,7 +125,7 @@ impl<'de> Deserialize<'de> for KeyringRevealer {
         D: Deserializer<'de>,
     {
         match String::deserialize(deserializer)?.as_str() {
-            "certifier" => Ok(KeyringRevealer::Certifier),
+            "certifier" => Ok(Self::Certifier),
             // `validateKeyringRevealer` -> `validatePublicKey` (`ts-stack@edf6e03`
             // `validationHelpers.ts:1243-1246,185-191`), in its words (#582)
             key => crate::wallet::validate_public_key(key, "keyringRevealer")

@@ -43,26 +43,26 @@ enum Shape {
 impl Shape {
     fn fields(self) -> &'static [(&'static str, Self)] {
         match self {
-            Shape::Envelope => &[
-                ("isError", Shape::Scalar),
-                ("code", Shape::Scalar),
-                ("message", Shape::Scalar),
-                ("txid", Shape::Scalar),
-                ("tx", Shape::Bytes),
-                ("noSendChange", Shape::Strings),
-                ("sendWithResults", Shape::Sends),
-                ("reviewActionResults", Shape::Reviews),
+            Self::Envelope => &[
+                ("isError", Self::Scalar),
+                ("code", Self::Scalar),
+                ("message", Self::Scalar),
+                ("txid", Self::Scalar),
+                ("tx", Self::Bytes),
+                ("noSendChange", Self::Strings),
+                ("sendWithResults", Self::Sends),
+                ("reviewActionResults", Self::Reviews),
                 // its presence alone, which internalizeAction's held answer
                 // refuses (#1058); the createAction and signAction reading
                 // never reads it
-                ("signableTransaction", Shape::Presence),
+                ("signableTransaction", Self::Presence),
             ],
-            Shape::Send => &[("txid", Shape::Scalar), ("status", Shape::Scalar)],
-            Shape::Review => &[
-                ("txid", Shape::Scalar),
-                ("status", Shape::Scalar),
-                ("competingTxs", Shape::Strings),
-                ("competingBeef", Shape::Bytes),
+            Self::Send => &[("txid", Self::Scalar), ("status", Self::Scalar)],
+            Self::Review => &[
+                ("txid", Self::Scalar),
+                ("status", Self::Scalar),
+                ("competingTxs", Self::Strings),
+                ("competingBeef", Self::Bytes),
             ],
             _ => &[],
         }

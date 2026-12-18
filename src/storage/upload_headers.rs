@@ -361,10 +361,10 @@ fn is_decimal(text: &str) -> bool {
 impl fmt::Debug for RequiredHeaders {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RequiredHeaders::Absent => f.write_str("Absent"),
-            RequiredHeaders::NotObject => f.write_str("NotObject"),
-            RequiredHeaders::Oversized => f.write_str("Oversized"),
-            RequiredHeaders::Entries(entries) => {
+            Self::Absent => f.write_str("Absent"),
+            Self::NotObject => f.write_str("NotObject"),
+            Self::Oversized => f.write_str("Oversized"),
+            Self::Entries(entries) => {
                 let texts: Vec<(String, String)> = entries
                     .iter()
                     .map(|(name, value)| {

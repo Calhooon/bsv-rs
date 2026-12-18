@@ -54,19 +54,19 @@ const DOORS: [Door; 2] = [Door::Lookup, Door::Submit];
 impl Door {
     fn path(self) -> &'static str {
         match self {
-            Door::Lookup => "/lookup",
-            Door::Submit => "/submit",
+            Self::Lookup => "/lookup",
+            Self::Submit => "/submit",
         }
     }
 
     /// The door's answer from `url`, its timeout `timeout_ms`.
     async fn ask(self, url: &str, timeout_ms: u64) -> Result<()> {
         match self {
-            Door::Lookup => HttpsOverlayLookupFacilitator::new(true)
+            Self::Lookup => HttpsOverlayLookupFacilitator::new(true)
                 .lookup(url, &question(), Some(timeout_ms))
                 .await
                 .map(|_| ()),
-            Door::Submit => HttpsOverlayBroadcastFacilitator::new(true)
+            Self::Submit => HttpsOverlayBroadcastFacilitator::new(true)
                 .with_timeout_ms(timeout_ms)
                 .send(url, &tagged_beef())
                 .await

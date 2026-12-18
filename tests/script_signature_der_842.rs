@@ -117,36 +117,36 @@ impl Lock {
         let pubkey = key().public_key().to_compressed();
         let mut s = Script::new();
         match self {
-            Lock::Sig | Lock::SigNot | Lock::SigVerify => {
+            Self::Sig | Self::SigNot | Self::SigVerify => {
                 s.write_bin(&pubkey);
             }
-            Lock::MultiSigNot | Lock::MultiSigVerify => {
+            Self::MultiSigNot | Self::MultiSigVerify => {
                 s.write_opcode(OP_1).write_bin(&pubkey).write_opcode(OP_1);
             }
         }
         match self {
-            Lock::Sig => s.write_opcode(OP_CHECKSIG),
-            Lock::SigNot => s.write_opcode(OP_CHECKSIG).write_opcode(OP_NOT),
-            Lock::SigVerify => s.write_opcode(OP_CHECKSIGVERIFY).write_opcode(OP_1),
-            Lock::MultiSigNot => s.write_opcode(OP_CHECKMULTISIG).write_opcode(OP_NOT),
-            Lock::MultiSigVerify => s.write_opcode(OP_CHECKMULTISIGVERIFY).write_opcode(OP_1),
+            Self::Sig => s.write_opcode(OP_CHECKSIG),
+            Self::SigNot => s.write_opcode(OP_CHECKSIG).write_opcode(OP_NOT),
+            Self::SigVerify => s.write_opcode(OP_CHECKSIGVERIFY).write_opcode(OP_1),
+            Self::MultiSigNot => s.write_opcode(OP_CHECKMULTISIG).write_opcode(OP_NOT),
+            Self::MultiSigVerify => s.write_opcode(OP_CHECKMULTISIGVERIFY).write_opcode(OP_1),
         };
         s.to_hex()
     }
 
     fn opcode(self) -> &'static str {
         match self {
-            Lock::Sig | Lock::SigNot => "OP_CHECKSIG",
-            Lock::SigVerify => "OP_CHECKSIGVERIFY",
-            Lock::MultiSigNot => "OP_CHECKMULTISIG",
-            Lock::MultiSigVerify => "OP_CHECKMULTISIGVERIFY",
+            Self::Sig | Self::SigNot => "OP_CHECKSIG",
+            Self::SigVerify => "OP_CHECKSIGVERIFY",
+            Self::MultiSigNot => "OP_CHECKMULTISIG",
+            Self::MultiSigVerify => "OP_CHECKMULTISIGVERIFY",
         }
     }
 
     /// The verdict when the signature check answers `true`.
     fn passing(self) -> Result<bool, String> {
         match self {
-            Lock::SigNot | Lock::MultiSigNot => Err(FALSE.into()),
+            Self::SigNot | Self::MultiSigNot => Err(FALSE.into()),
             _ => Ok(true),
         }
     }
@@ -155,12 +155,12 @@ impl Lock {
     /// apply.
     fn failing(self) -> Result<bool, String> {
         match self {
-            Lock::Sig => Err(FALSE.into()),
-            Lock::SigNot | Lock::MultiSigNot => Ok(true),
-            Lock::SigVerify => {
+            Self::Sig => Err(FALSE.into()),
+            Self::SigNot | Self::MultiSigNot => Ok(true),
+            Self::SigVerify => {
                 Err("OP_CHECKSIGVERIFY requires that a valid signature is provided.".into())
             }
-            Lock::MultiSigVerify => Err(
+            Self::MultiSigVerify => Err(
                 "OP_CHECKMULTISIGVERIFY requires that a sufficient number of valid signatures are provided."
                     .into(),
             ),

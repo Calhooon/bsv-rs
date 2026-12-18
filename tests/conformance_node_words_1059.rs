@@ -320,14 +320,14 @@ const WORDS: [EraWord; 4] = [
 impl EraWord {
     fn era(self) -> ProtocolEra {
         match self {
-            EraWord::BlockPostGenesis | EraWord::StandardPostGenesis => ProtocolEra::PostGenesis,
+            Self::BlockPostGenesis | Self::StandardPostGenesis => ProtocolEra::PostGenesis,
             _ => ProtocolEra::PostChronicle,
         }
     }
 
     fn word(self) -> Word {
         match self {
-            EraWord::BlockPostGenesis | EraWord::BlockPostChronicle => Word::Block,
+            Self::BlockPostGenesis | Self::BlockPostChronicle => Word::Block,
             _ => Word::Standard,
         }
     }

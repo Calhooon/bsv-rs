@@ -46,14 +46,14 @@ impl ActionStatus {
     #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
-            ActionStatus::Completed => "completed",
-            ActionStatus::Unprocessed => "unprocessed",
-            ActionStatus::Sending => "sending",
-            ActionStatus::Unproven => "unproven",
-            ActionStatus::Unsigned => "unsigned",
-            ActionStatus::NoSend => "nosend",
-            ActionStatus::NonFinal => "nonfinal",
-            ActionStatus::Failed => "failed",
+            Self::Completed => "completed",
+            Self::Unprocessed => "unprocessed",
+            Self::Sending => "sending",
+            Self::Unproven => "unproven",
+            Self::Unsigned => "unsigned",
+            Self::NoSend => "nosend",
+            Self::NonFinal => "nonfinal",
+            Self::Failed => "failed",
         }
     }
 }

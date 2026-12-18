@@ -52,7 +52,7 @@ pub(super) struct Block {
 }
 
 impl Block {
-    pub(super) fn new(height: u32, leaves: Vec<String>) -> Block {
+    pub(super) fn new(height: u32, leaves: Vec<String>) -> Self {
         let leaves: Vec<MerkleHash> = leaves.into_iter().map(|l| l.parse().unwrap()).collect();
         let mut levels = vec![leaves];
         while levels.last().unwrap().len() > 1 {
@@ -64,7 +64,7 @@ impl Block {
                     .collect(),
             );
         }
-        Block { height, levels }
+        Self { height, levels }
     }
 
     /// The path proving the leaf at `o`: the leaf flagged txid where `flag`,

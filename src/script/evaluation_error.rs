@@ -19,8 +19,8 @@ pub enum ExecutionContext {
 impl fmt::Display for ExecutionContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ExecutionContext::UnlockingScript => write!(f, "UnlockingScript"),
-            ExecutionContext::LockingScript => write!(f, "LockingScript"),
+            Self::UnlockingScript => write!(f, "UnlockingScript"),
+            Self::LockingScript => write!(f, "LockingScript"),
         }
     }
 }
@@ -57,10 +57,10 @@ pub enum ScriptResource {
 impl fmt::Display for ScriptResource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ScriptResource::Stack => write!(f, "stack"),
-            ScriptResource::AltStack => write!(f, "alt-stack"),
-            ScriptResource::ElementSize => write!(f, "element-size"),
-            ScriptResource::Work => write!(f, "work"),
+            Self::Stack => write!(f, "stack"),
+            Self::AltStack => write!(f, "alt-stack"),
+            Self::ElementSize => write!(f, "element-size"),
+            Self::Work => write!(f, "work"),
         }
     }
 }

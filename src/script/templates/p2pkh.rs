@@ -122,7 +122,7 @@ impl P2PKH {
             });
         }
 
-        P2PKH::new().lock(&payload)
+        Self::new().lock(&payload)
     }
 
     /// Creates an unlock template for spending a P2PKH output.

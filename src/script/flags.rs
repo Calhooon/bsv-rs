@@ -114,9 +114,9 @@ impl ProtocolEra {
         if height < genesis_height {
             None
         } else if height < chronicle_height {
-            Some(ProtocolEra::PostGenesis)
+            Some(Self::PostGenesis)
         } else {
-            Some(ProtocolEra::PostChronicle)
+            Some(Self::PostChronicle)
         }
     }
 
@@ -134,7 +134,7 @@ impl ProtocolEra {
     /// (`src/protocol_era.cpp:95-98`).
     #[must_use]
     pub fn is_chronicle(self) -> bool {
-        matches!(self, ProtocolEra::PostChronicle)
+        matches!(self, Self::PostChronicle)
     }
 }
 
@@ -678,13 +678,13 @@ pub enum ScriptFlagsError {
 impl fmt::Display for ScriptFlagsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ScriptFlagsError::UnknownBits(bits) => {
+            Self::UnknownBits(bits) => {
                 write!(f, "unknown script verification flag bits {bits:#x}")
             }
-            ScriptFlagsError::UnknownName(name) => {
+            Self::UnknownName(name) => {
                 write!(f, "unknown script verification flag name '{name}'")
             }
-            ScriptFlagsError::NotApplicable(why) => f.write_str(why),
+            Self::NotApplicable(why) => f.write_str(why),
         }
     }
 }

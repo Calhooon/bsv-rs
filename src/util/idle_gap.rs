@@ -393,8 +393,8 @@ impl std::fmt::Debug for Answer {
 impl std::fmt::Debug for BodyFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BodyFailure::TooLarge => f.write_str("TooLarge"),
-            BodyFailure::Read(e) => f.debug_tuple("Read").field(&HttpErrorText(e)).finish(),
+            Self::TooLarge => f.write_str("TooLarge"),
+            Self::Read(e) => f.debug_tuple("Read").field(&HttpErrorText(e)).finish(),
         }
     }
 }
@@ -403,9 +403,9 @@ impl std::fmt::Debug for BodyFailure {
 impl std::fmt::Debug for Exchanged {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Exchanged::Answered(answer) => f.debug_tuple("Answered").field(answer).finish(),
-            Exchanged::NotSent(e) => f.debug_tuple("NotSent").field(&HttpErrorText(e)).finish(),
-            Exchanged::Idle(gap) => f.debug_tuple("Idle").field(gap).finish(),
+            Self::Answered(answer) => f.debug_tuple("Answered").field(answer).finish(),
+            Self::NotSent(e) => f.debug_tuple("NotSent").field(&HttpErrorText(e)).finish(),
+            Self::Idle(gap) => f.debug_tuple("Idle").field(gap).finish(),
         }
     }
 }

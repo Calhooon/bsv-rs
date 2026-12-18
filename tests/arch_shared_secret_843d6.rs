@@ -9,7 +9,8 @@
 //! `src/` (comments and literals opaque, `#[cfg(test)]` items included):
 //! (1) no `fn`, inherent or a trait's, whose name holds `shared_secret` or
 //! `counterparty_secret` names `PublicKey` in its return type (the tokens
-//! between `->` and the body, `;` or `where`); (2) the `fn`s whose return
+//! between `->` and the body, `;` or `where`), by its name or, inside an
+//! `impl` of `PublicKey` (inherent or a trait's), by `Self`; (2) the `fn`s whose return
 //! type names `SharedSecret` are exactly the six of `SIX_DOORS`, by file and
 //! name, each name holding a door word; (3) in
 //! `src/primitives/ec/shared_secret.rs`: a `derive(..)` names `Clone`
@@ -29,7 +30,9 @@
 //!
 //! The scan's bound, in one sentence: a lexical reading sees the tokens of
 //! `src/` as written, so it cannot see a type alias (`type Ecdh =
-//! PublicKey`, or an alias of `SharedSecret`), a return type written `Self`,
+//! PublicKey`, or an alias of `SharedSecret`), a return type written `Self`
+//! outside an `impl` of `PublicKey` (a trait's declaration; and rule 2 reads
+//! no `Self`: the type's crate-private constructor returns one),
 //! a signature or impl built by a macro, a re-export of the type under
 //! another name, a door whose name holds neither word, or an impl of a
 //! forbidden trait written in another file (the doc tests on the type catch
@@ -119,12 +122,14 @@ fn return_type<'a>(tokens: &'a [Token<'a>], at: usize) -> Vec<&'a str> {
         .collect()
 }
 
-/// Every door (file, line, name) whose return type names `PublicKey`.
+/// Every door (file, line, name) whose return type names `PublicKey`, by its
+/// name or by the `Self` of an `impl` of it.
 fn doors_returning_public_key(sources: &[(String, String)]) -> Vec<(String, usize, String)> {
     let mut found = Vec::new();
     for (path, text) in sources {
         let source = raw(text);
         let tokens = source.raw_tokens();
+        let blocks = arch_support::impl_blocks(&tokens);
         for (at, token) in tokens.iter().enumerate() {
             if token.text != "fn" || token.literal {
                 continue;
@@ -135,7 +140,12 @@ fn doors_returning_public_key(sources: &[(String, String)]) -> Vec<(String, usiz
             if !DOOR_WORDS.iter().any(|w| name.text.contains(w)) {
                 continue;
             }
-            if return_type(&tokens, at).contains(&"PublicKey") {
+            // Inside an `impl` of `PublicKey` the key's own name is written `Self`
+            // (`use_self` is denied): a door there that returns `Self` returns the key.
+            let returns = return_type(&tokens, at);
+            let own = returns.contains(&"Self")
+                && arch_support::self_type_at(&blocks, at) == Some("PublicKey");
+            if own || returns.contains(&"PublicKey") {
                 found.push((path.clone(), name.line, name.text.to_owned()));
             }
         }
@@ -326,6 +336,10 @@ fn the_rules_refuse_their_plants_843d6() {
         "pub fn derive_shared_secret(&self, k: &PublicKey) -> Result<PublicKey> { x }",
         "fn reveal_counterparty_secret(&self, c: &Counterparty) -> Result<PublicKey>;",
         "pub fn derive_shared_secret<T>(&self, k: T) -> PublicKey where T: Into<u8> { x }",
+        // The key's name as its own `impl` writes it, where `use_self` is denied.
+        "impl PublicKey { pub fn derive_shared_secret_point(&self, k: &PrivateKey) -> Result<Self> { x } }",
+        "impl Ecdh for crate::primitives::ec::PublicKey { fn reveal_counterparty_secret(&self) -> Self { x } }",
+        "#[cfg(test)]\nimpl PublicKey { fn a() -> u8 { 0 } fn derive_shared_secret(&self) -> Option<Self> { x } }",
     ] {
         assert_eq!(
             doors_returning_public_key(&plant(refused)).len(),
@@ -337,6 +351,12 @@ fn the_rules_refuse_their_plants_843d6() {
         "pub fn derive_shared_secret(&self, k: &PublicKey) -> Result<SharedSecret> { x }",
         "// fn derive_shared_secret() -> PublicKey",
         "fn derive_child(&self, k: &PublicKey) -> Result<PublicKey> { x }",
+        // A `Self` that is no `PublicKey`: another type's `impl`, a trait's
+        // declaration (the stated bound), a door that takes `Self` and returns none.
+        "impl PrivateKey { pub fn derive_shared_secret_scalar(&self) -> Result<Self> { x } }",
+        "impl From<PublicKey> for SharedSecret { fn shared_secret(p: PublicKey) -> Self { x } }",
+        "trait Ecdh: Sized { fn derive_shared_secret(&self) -> Self; }",
+        "impl PublicKey { pub fn derive_shared_secret(&self, k: &Self) -> Result<SharedSecret> { x } }",
     ] {
         assert!(
             doors_returning_public_key(&plant(passed)).is_empty(),

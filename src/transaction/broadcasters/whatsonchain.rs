@@ -60,9 +60,9 @@ impl WocBroadcastNetwork {
     /// Get the API path segment for this network.
     fn path_segment(self) -> &'static str {
         match self {
-            WocBroadcastNetwork::Mainnet => "main",
-            WocBroadcastNetwork::Testnet => "test",
-            WocBroadcastNetwork::Stn => "stn",
+            Self::Mainnet => "main",
+            Self::Testnet => "test",
+            Self::Stn => "stn",
         }
     }
 

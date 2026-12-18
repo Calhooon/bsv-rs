@@ -902,7 +902,10 @@ fn doors(surface: &str) -> (Vec<Door>, usize) {
         let borrowed = plain.contains("&[u8]")
             || has_word(&plain.replace("&str", " BORROWED_TEXT "), "BORROWED_TEXT")
             || plain.contains("&mut Reader")
-            || plain.contains("&mut WireReader");
+            || plain.contains("&mut WireReader")
+            // a cursor's own `impl` writes its name `Self` (`use_self` is denied)
+            || (plain.contains("&mut Self")
+                && matches!(owner.as_deref(), Some("Reader" | "WireReader")));
         let taken = plain.contains("Vec<u8>") || has_word(&plain, "String");
         let own_type =
             has_word(&returns, "Self") || owner.as_deref().is_some_and(|o| has_word(&returns, o));
@@ -1103,11 +1106,15 @@ fn the_signature_rule_finds_each_kind_of_door_843() {
         "a.rs\t\t\timpl FromStr for Thing",
         "a.rs\t\t\timpl<'de> Deserialize<'de> for Thing",
         "a.rs\t\t\timpl TryFrom<&[u8]> for Thing",
+        // a cursor taken by the name its own `impl` writes
+        "a.rs\timpl<'a> Reader<'a>\t\tpub fn from_cursor(r: &mut Self) -> Result<Self>",
+        "a.rs\timpl WireReader<'_>\t\tpub fn from_frame(r: &mut Self) -> Result<Self>",
         // no doors: a writer, a hash, a getter, a constructor from typed values
         "a.rs\timpl Thing\t\tpub fn to_binary(&self) -> Vec<u8>",
         "a.rs\t\t\tpub fn sha256(data: &[u8]) -> [u8; 32]",
         "a.rs\timpl Thing\t\tpub fn name(&self) -> &str",
         "a.rs\timpl Thing\t\tpub fn new(count: u32, strings: Vec<Strings>) -> Self",
+        "a.rs\timpl Thing\t\tpub fn merged(other: &mut Self) -> Self",
         "a.rs\t\t\timpl Display for Thing",
     ]
     .join("\n");
@@ -1125,6 +1132,8 @@ fn the_signature_rule_finds_each_kind_of_door_843() {
             "impl FromStr for Thing",
             "impl<'de> Deserialize<'de> for Thing",
             "impl TryFrom<&[u8]> for Thing",
+            "Reader::from_cursor",
+            "WireReader::from_frame",
         ]
     );
     assert_eq!(cursor_methods, 1);

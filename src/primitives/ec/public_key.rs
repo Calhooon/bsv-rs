@@ -278,7 +278,7 @@ impl PublicKey {
         &self,
         other_privkey: &super::PrivateKey,
         invoice_number: &str,
-    ) -> Result<PublicKey> {
+    ) -> Result<Self> {
         // 1. Compute shared secret using ECDH
         let shared_secret = self.derive_shared_secret(other_privkey)?;
 
@@ -327,7 +327,7 @@ impl PublicKey {
     ///
     /// `Error::PointAtInfinity` when the product is the point at infinity, as for a
     /// scalar of zero.
-    pub fn mul_scalar(&self, scalar_bytes: &[u8; 32]) -> Result<PublicKey> {
+    pub fn mul_scalar(&self, scalar_bytes: &[u8; 32]) -> Result<Self> {
         let scalar = bytes_to_scalar(scalar_bytes)?;
         Self::from_product(ProjectivePoint::from(*self.inner.as_affine()) * scalar)
     }
@@ -337,7 +337,7 @@ impl PublicKey {
     /// `mul_scalar(&key.to_bytes())`, with no byte copy of the scalar
     /// exported and left behind. The product is the ECDH shared secret when
     /// `self` is the other party's key.
-    pub(crate) fn mul_secret(&self, key: &super::PrivateKey) -> Result<PublicKey> {
+    pub(crate) fn mul_secret(&self, key: &super::PrivateKey) -> Result<Self> {
         let scalar = key.secret_scalar();
         let secret: &Scalar = &scalar;
         Self::from_product(ProjectivePoint::from(*self.inner.as_affine()) * secret)
@@ -345,7 +345,7 @@ impl PublicKey {
 
     /// The public key a scalar multiplication's product is, the identity
     /// refused.
-    fn from_product(result: ProjectivePoint) -> Result<PublicKey> {
+    fn from_product(result: ProjectivePoint) -> Result<Self> {
         let affine = result.to_affine();
         if affine.is_identity().into() {
             return Err(Error::PointAtInfinity);
@@ -403,7 +403,7 @@ impl PublicKey {
     ///
     /// `Error::PointAtInfinity` when the product is the point at infinity, as for a
     /// scalar of zero.
-    pub fn from_scalar_mul_generator(scalar_bytes: &[u8; 32]) -> Result<PublicKey> {
+    pub fn from_scalar_mul_generator(scalar_bytes: &[u8; 32]) -> Result<Self> {
         let scalar = bytes_to_scalar(scalar_bytes)?;
 
         let generator = ProjectivePoint::GENERATOR;
@@ -436,7 +436,7 @@ impl PublicKey {
     ///
     /// `Error::PointAtInfinity` when the sum is the point at infinity, as for a key
     /// and its negation.
-    pub fn add(&self, other: &PublicKey) -> Result<PublicKey> {
+    pub fn add(&self, other: &Self) -> Result<Self> {
         let self_point = ProjectivePoint::from(*self.inner.as_affine());
         let other_point = ProjectivePoint::from(*other.inner.as_affine());
 

@@ -49,7 +49,7 @@ impl Program {
     /// under the shared budget by [`Spend::materialise`], as the chunk fields
     /// were before #601).
     fn chunks(script: Script) -> Self {
-        Program::Chunks {
+        Self::Chunks {
             script,
             chunks: Arc::from([]),
             truncated: None,
@@ -193,9 +193,9 @@ impl Program {
     /// least.
     fn most_instructions(&self) -> usize {
         match self {
-            Program::Chunks { chunks, .. } => chunks.len(),
+            Self::Chunks { chunks, .. } => chunks.len(),
             #[cfg(feature = "a8-read-in-place")]
-            Program::Bytes { bytes } => bytes.len(),
+            Self::Bytes { bytes } => bytes.len(),
         }
     }
 }

@@ -374,9 +374,7 @@ impl<'de> Visitor<'de> for CheckedVisitor {
 
 impl<'de> Deserialize<'de> for Checked {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        deserializer
-            .deserialize_any(CheckedVisitor)
-            .map(|()| Checked)
+        deserializer.deserialize_any(CheckedVisitor).map(|()| Self)
     }
 }
 

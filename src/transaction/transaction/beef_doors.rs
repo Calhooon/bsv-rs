@@ -286,7 +286,7 @@ impl Transaction {
 
         // Collect all ancestors in dependency order
         let mut seen_txids: SeededHashSet<String> = SeededHashSet::default();
-        let mut ancestors: Vec<Transaction> = Vec::new();
+        let mut ancestors: Vec<Self> = Vec::new();
         // Every proof met, with the txid it proves, in the walk's order.
         let mut proofs: Vec<(Txid, MerklePath)> = Vec::new();
 
@@ -333,11 +333,11 @@ impl Transaction {
         &self,
         allow_partial: bool,
         seen_txids: &mut SeededHashSet<String>,
-        ancestors: &mut Vec<Transaction>,
+        ancestors: &mut Vec<Self>,
         proofs: &mut Vec<(Txid, MerklePath)>,
     ) -> Result<()> {
         let mut stack: Vec<Frame<'_>> = Vec::new();
-        let mut entering: Option<&Transaction> = Some(self);
+        let mut entering: Option<&Self> = Some(self);
         loop {
             if let Some(tx) = entering.take() {
                 enter_ancestor(tx, seen_txids, ancestors, proofs, &mut stack);

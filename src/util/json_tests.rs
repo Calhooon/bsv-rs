@@ -28,7 +28,7 @@ struct Outer {
 struct Inner {
     count: Option<u32>,
     label: Option<String>,
-    child: Option<Box<Inner>>,
+    child: Option<Box<Self>>,
     kinds: Option<Vec<Kind>>,
 }
 

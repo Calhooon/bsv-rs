@@ -90,36 +90,36 @@ impl SpendRefusal {
 impl fmt::Display for SpendRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SpendRefusal::NotJudged { input, cause } => {
+            Self::NotJudged { input, cause } => {
                 write!(f, "input {input} not judged: {cause}")
             }
-            SpendRefusal::ParentIsTxidOnly => write!(
+            Self::ParentIsTxidOnly => write!(
                 f,
                 "the parent is a txid-only entry: its output is not in the BEEF"
             ),
-            SpendRefusal::OutputNotAvailable { vout } => {
+            Self::OutputNotAvailable { vout } => {
                 write!(f, "the parent has no unspent output at vout {vout}")
             }
-            SpendRefusal::Script(reason) => f.write_str(reason),
+            Self::Script(reason) => f.write_str(reason),
             // The interpreter's own sentence, from the one place it lives
             // (`ScriptResourceLimit`'s `Display`, #228).
-            SpendRefusal::Resource(limit) => limit.fmt(f),
-            SpendRefusal::CreatesValue => {
+            Self::Resource(limit) => limit.fmt(f),
+            Self::CreatesValue => {
                 write!(f, "the transaction's outputs are worth more than its inputs")
             }
-            SpendRefusal::InputValueOutOfRange => write!(
+            Self::InputValueOutOfRange => write!(
                 f,
                 "an input value or running input total is outside MoneyRange"
             ),
-            SpendRefusal::P2shOutput { vout } => write!(
+            Self::P2shOutput { vout } => write!(
                 f,
                 "an exact P2SH output template at vout {vout} in a regular transaction mined after Genesis"
             ),
-            SpendRefusal::NonFinal { lock_time } => write!(
+            Self::NonFinal { lock_time } => write!(
                 f,
                 "the transaction is not final for mining in the next block under the supplied headers: lock_time {lock_time}"
             ),
-            SpendRefusal::PrematureCoinbase { height } => write!(
+            Self::PrematureCoinbase { height } => write!(
                 f,
                 "a proven coinbase output at height {height} has not matured for the next block"
             ),
@@ -187,7 +187,7 @@ pub enum Stop {
 
 impl From<Refusal> for Stop {
     fn from(r: Refusal) -> Self {
-        Stop::Invalid(r)
+        Self::Invalid(r)
     }
 }
 
@@ -263,13 +263,13 @@ impl Verdict {
     /// The reading ended without a refusal.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        matches!(self, Verdict::Valid { .. })
+        matches!(self, Self::Valid { .. })
     }
 }
 
 impl From<Refusal> for Verdict {
     fn from(r: Refusal) -> Self {
-        Verdict::Invalid {
+        Self::Invalid {
             offset: r.offset,
             kind: r.reason.kind(),
             reason: r.reason,
@@ -285,7 +285,7 @@ impl From<Stop> for Verdict {
                 txid,
                 input,
                 check,
-            } => Verdict::Unverifiable {
+            } => Self::Unverifiable {
                 offset,
                 txid,
                 input,
@@ -297,7 +297,7 @@ impl From<Stop> for Verdict {
                 txid,
                 why: SpendRefusal::NotJudged { input, cause },
                 ..
-            } => Verdict::NotJudged {
+            } => Self::NotJudged {
                 offset,
                 txid,
                 input,
@@ -308,7 +308,7 @@ impl From<Stop> for Verdict {
                 txid,
                 input,
                 why,
-            } => Verdict::SpendRefused {
+            } => Self::SpendRefused {
                 offset,
                 txid,
                 input,

@@ -45,8 +45,8 @@ const SERVICES: [Service; 3] = [Service::Arc, Service::Teranode, Service::WhatsO
 impl Service {
     fn path(self) -> &'static str {
         match self {
-            Service::Arc | Service::Teranode => "/v1/tx",
-            Service::WhatsOnChain => "/v1/bsv/main/tx/raw",
+            Self::Arc | Self::Teranode => "/v1/tx",
+            Self::WhatsOnChain => "/v1/bsv/main/tx/raw",
         }
     }
 
@@ -54,7 +54,7 @@ impl Service {
     fn broadcaster(self, url: &str, timeout_ms: u64) -> Box<dyn Broadcaster> {
         let url = url.to_string();
         match self {
-            Service::Arc => Box::new(
+            Self::Arc => Box::new(
                 ArcBroadcaster::with_config(ArcConfig {
                     url,
                     api_key: None,
@@ -62,7 +62,7 @@ impl Service {
                 })
                 .unwrap(),
             ),
-            Service::Teranode => Box::new(
+            Self::Teranode => Box::new(
                 TeranodeBroadcaster::with_config(
                     TeranodeConfig::new(url)
                         .with_api_key(None)
@@ -70,7 +70,7 @@ impl Service {
                 )
                 .unwrap(),
             ),
-            Service::WhatsOnChain => Box::new(WhatsOnChainBroadcaster::with_config(
+            Self::WhatsOnChain => Box::new(WhatsOnChainBroadcaster::with_config(
                 WocBroadcastConfig::default()
                     .with_network(WocBroadcastNetwork::Mainnet)
                     .with_api_key(None)
