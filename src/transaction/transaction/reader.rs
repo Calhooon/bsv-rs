@@ -335,8 +335,6 @@ mod index_width_1650_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::script::{LockingScript, UnlockingScript};
-    use crate::transaction::{TransactionInput, TransactionOutput};
 
     /// A one-input, one-output transaction with a short data-carrier script,
     /// serialized by this crate's own writer.

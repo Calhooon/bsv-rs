@@ -478,7 +478,7 @@ fn the_scoreboard_reads_the_size_record_beside_the_other_records_1352() {
     // the record it names is there and is the slices' file
     assert_ne!(
         budget_names(&read("docs/wasm-budgets.json")),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 
     let with_record = format!(", {WASM_BASELINE}");

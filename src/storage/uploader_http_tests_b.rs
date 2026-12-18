@@ -500,7 +500,7 @@ async fn test_uploader_renew_request_body() {
 #[tokio::test]
 async fn test_uploader_various_mime_types() {
     let mime_types = vec![
-        ("text/plain", b"Hello" as &[u8]),
+        ("text/plain", &b"Hello"[..]),
         ("application/json", b"{\"key\": \"value\"}"),
         ("image/jpeg", &[0xFF, 0xD8, 0xFF, 0xE0]),
         ("application/pdf", b"%PDF-1.4"),

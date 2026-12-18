@@ -2,7 +2,6 @@
 //! These describe inputs/results only. Production code writes every wire byte
 //! and HTTP request in the golden files.
 use bsv_rs::primitives::PublicKey;
-use bsv_rs::wallet::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};
 use bsv_rs::wallet::*;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};

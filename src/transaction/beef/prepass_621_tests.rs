@@ -327,13 +327,8 @@ fn the_pre_pass_is_the_round_trip_on_every_recorded_state_817_621() {
     let targets = targets(&f);
     let mut counts = Counts::default();
     let mut unbuilt = Vec::new();
-    for (group, build) in [
-        (
-            "writers",
-            writer_state as fn(&str, &Fixture) -> Option<Beef>,
-        ),
-        ("merge_door", merge_source),
-    ] {
+    let writers: fn(&str, &Fixture) -> Option<Beef> = writer_state;
+    for (group, build) in [("writers", writers), ("merge_door", merge_source)] {
         for c in v[group].as_array().unwrap() {
             let name = c["name"].as_str().unwrap();
             match build(name, &f) {

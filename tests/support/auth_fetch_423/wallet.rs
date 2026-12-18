@@ -1,6 +1,5 @@
 //! Recording wallet used only by the #423 HTTP witnesses.
 
-use bsv_rs::wallet::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};
 use bsv_rs::wallet::*;
 use bsv_rs::Result;
 use serde_json::Value;

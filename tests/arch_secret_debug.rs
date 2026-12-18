@@ -779,11 +779,11 @@ fn the_widened_rule_catches_the_cold_reads_five_misses() {
     let unseen = "#[derive(Debug)]\npub struct Material(pub [u8; 32]);\n\n#[derive(Debug)]\npub struct Blob {\n    bytes: Vec<u8>,\n}\n";
     assert_eq!(
         findings(unseen),
-        [] as [(
+        <[(
             usize,
             std::string::String,
             std::vec::Vec<std::string::String>
-        ); 0]
+        ); 0]>::default()
     );
 }
 
@@ -826,11 +826,11 @@ fn the_rule_catches_a_derived_header_set_or_url() {
     let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub urlish: String,\n    pub header: String,\n}\n";
     assert_eq!(
         findings(unseen),
-        [] as [(
+        <[(
             usize,
             std::string::String,
             std::vec::Vec<std::string::String>
-        ); 0]
+        ); 0]>::default()
     );
 }
 
@@ -863,11 +863,11 @@ fn the_rule_catches_a_derived_content_or_host_field_1669() {
     let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub host_count: u32,\n    pub data: Vec<u8>,\n}\n";
     assert_eq!(
         findings(unseen),
-        [] as [(
+        <[(
             usize,
             std::string::String,
             std::vec::Vec<std::string::String>
-        ); 0]
+        ); 0]>::default()
     );
 }
 
@@ -910,7 +910,10 @@ fn the_rule_catches_a_derived_keyring_body_or_payload_1671() {
         );
     }
     let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub bodyguard: u8,\n    pub payloadish: u32,\n}\n";
-    assert_eq!(findings(unseen), [] as [(usize, String, Vec<String>); 0]);
+    assert_eq!(
+        findings(unseen),
+        <[(usize, String, Vec<String>); 0]>::default()
+    );
 }
 
 /// What habit writes, each planted and caught (#1671): a derive spelled by
@@ -939,7 +942,10 @@ fn the_rule_reads_what_habit_writes_1671() {
     }
     let passed =
         "#[derive(Debug)]\npub struct Plain<X>\nwhere\n    X: Copy,\n{\n    pub count: X,\n}\n";
-    assert_eq!(findings(passed), [] as [(usize, String, Vec<String>); 0]);
+    assert_eq!(
+        findings(passed),
+        <[(usize, String, Vec<String>); 0]>::default()
+    );
     for (label, value) in [
         ("anything", "&self.body"),
         ("n", "&self.raw_payload"),
@@ -2618,7 +2624,7 @@ fn the_wrapper_name_rule_refuses_each_binding_it_does_not_read_1624() {
     );
     assert_eq!(
         unread_wrapper_names(&inner_use.tokens()),
-        [] as [(usize, std::string::String); 0]
+        <[(usize, std::string::String); 0]>::default()
     );
 }
 

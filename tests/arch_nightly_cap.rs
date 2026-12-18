@@ -896,7 +896,7 @@ fn the_nightly_names_no_second_line_1357() {
     }
     assert_eq!(
         second_line_remnants("toolchain: alphabeta_x\n"),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 }
 

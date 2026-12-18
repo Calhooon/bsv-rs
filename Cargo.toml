@@ -187,6 +187,13 @@ missing_docs = "deny"
 # type holding a script, a transaction or a frame from outside prints its indexes and
 # counts and none of those bytes (`tests/secret_debug.rs`, #1336)
 missing_debug_implementations = "deny"
+# an item is imported once: a `use` that names what is already in scope, by the prelude or a
+# glob, is refused (#1336)
+redundant_imports = "deny"
+# a value takes a type it already has, or reaches by a coercion, by that coercion written where
+# it happens (a typed `let`, a closure's return type, a call's argument), never by `as`; an
+# empty array of a type is `<[T; 0]>::default()` (#1336)
+trivial_casts = "deny"
 
 [lints.clippy]
 unwrap_used = "deny"

@@ -516,8 +516,7 @@ async fn the_revocation_retries_a_double_spend_answered_over_the_json_substrate(
                 .with_network_preset(NetworkPreset::Local)
                 .with_facilitator(Some(Arc::new(Lookup(LookupAnswer::OutputList {
                     outputs: vec![OutputListItem::new(lookup, 0)],
-                }))
-                    as Arc<dyn OverlayLookupFacilitator>))
+                }))))
                 .with_slap_trackers(Some(vec![]))
                 .with_host_overrides(Some(host_overrides)),
         )

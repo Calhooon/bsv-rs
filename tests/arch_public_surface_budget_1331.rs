@@ -708,7 +708,10 @@ fn a_fragment_out_of_form_or_a_stray_file_is_refused_1187() {
 #[test]
 fn a_missing_deny_or_an_allowance_of_the_lint_is_refused_1331() {
     let held = format!("//! docs\n{DENY}\npub mod error;\n");
-    assert_eq!(lint_sites(LIB, &held), [] as [std::string::String; 0]);
+    assert_eq!(
+        lint_sites(LIB, &held),
+        <[std::string::String; 0]>::default()
+    );
 
     let missing = "//! docs\npub mod error;\n";
     let errors = lint_sites(LIB, missing);
@@ -747,13 +750,13 @@ fn a_missing_deny_or_an_allowance_of_the_lint_is_refused_1331() {
     let in_comment = "// unreachable_pub is the library's lint\npub fn helper() {}\n";
     assert_eq!(
         lint_sites("src/wallet/helper.rs", in_comment),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 
     let listed = format!("{}\n#[path = \"bignum.rs\"]\nmod bignum;\n", ALLOWED[0].1);
     assert_eq!(
         lint_sites(ALLOWED[0].0, &listed),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     let elsewhere = lint_sites("src/primitives/other.rs", &listed);
     assert!(
@@ -801,7 +804,7 @@ fn a_listed_allowance_gone_or_written_twice_is_refused_1336() {
     let (file, allowed, _, _) = ALLOWED[0];
     assert_eq!(
         allowances_found(&each(&format!("{allowed}\nmod bignum;\n"))),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 
     let errors = allowances_found(&each("mod bignum;\n"));
@@ -838,9 +841,12 @@ fn an_item_allowance_widened_to_its_module_or_dropped_from_a_door_is_refused_133
     };
     assert_eq!(
         allowances_found(&sources(door(3))),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
-    assert_eq!(lint_sites(file, &door(3)), [] as [std::string::String; 0]);
+    assert_eq!(
+        lint_sites(file, &door(3)),
+        <[std::string::String; 0]>::default()
+    );
 
     let errors = allowances_found(&sources(door(2)));
     assert!(
@@ -985,6 +991,6 @@ fn the_debug_lint_missing_weakened_or_allowed_is_refused_1336() {
     let in_comment = "// missing_debug_implementations is the table's\npub struct A;\n";
     assert_eq!(
         debug_lint_sites("src/wallet/a.rs", in_comment),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 }

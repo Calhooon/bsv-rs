@@ -353,16 +353,14 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     let public = key.public_key();
     let public = &public;
     macro_rules! door {
-        ($name:expr, $f:expr) => {
-            (
-                $name,
-                Box::new(move |s: &str| {
-                    // one form for every door: some answers are `Copy`
-                    #[allow(dropping_copy_types)]
-                    drop($f(s));
-                }) as Box<dyn Fn(&str)>,
-            )
-        };
+        ($name:expr, $f:expr) => {{
+            let door: Box<dyn Fn(&str) + '_> = Box::new(move |s: &str| {
+                // one form for every door: some answers are `Copy`
+                #[allow(dropping_copy_types)]
+                drop($f(s));
+            });
+            ($name, door)
+        }};
     }
     let doors: Vec<Door> = vec![
         door!("script/bip276.rs decode_bip276", |s| script::decode_bip276(

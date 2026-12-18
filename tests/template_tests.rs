@@ -277,8 +277,8 @@ fn test_p2pkh_spend_validation() {
     // The actual signature verification would fail with a mock sighash.
 
     // Verify the scripts are well-formed
-    assert_ne!(locking_script.to_binary(), [] as [u8; 0]);
-    assert_ne!(unlocking_script.to_binary(), [] as [u8; 0]);
+    assert_ne!(locking_script.to_binary(), <[u8; 0]>::default());
+    assert_ne!(unlocking_script.to_binary(), <[u8; 0]>::default());
     assert_eq!(unlocking_script.chunks().len(), 2);
 }
 

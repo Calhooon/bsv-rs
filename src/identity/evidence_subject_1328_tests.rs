@@ -15,7 +15,7 @@
 use super::*;
 use crate::primitives::{sha256, to_hex};
 use crate::script::{LockingScript, UnlockingScript};
-use crate::transaction::{BeefParseBudget, MerklePath, TransactionInput, TransactionOutput, Txid};
+use crate::transaction::{BeefParseBudget, MerklePath, TransactionInput, TransactionOutput};
 
 fn op_true() -> LockingScript {
     LockingScript::from_binary(&[0x51]).unwrap()

@@ -178,7 +178,7 @@ fn a_frame_ends_at_its_last_element_and_a_cut_one_at_its_field_wire_beef_023_031
             other => panic!("{other:?} before the third element"),
         }
     }
-    assert_eq!(input, [] as [u8; 0]);
+    assert_eq!(input, <[u8; 0]>::default());
     assert_eq!(decoder.finish(), Ok(()));
 
     let cut = row("beef-031");

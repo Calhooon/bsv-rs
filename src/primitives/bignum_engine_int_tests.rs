@@ -39,8 +39,9 @@ fn the_text_readers_carry_no_value_to_num_bigint_514() {
     ];
     let (mut taken, mut refused) = (0u32, 0u32);
     for text in texts {
+        let from_hex: fn(&str) -> _ = BigNumber::from_hex;
         for (door, read) in [
-            ("from_hex", BigNumber::from_hex as fn(&str) -> _),
+            ("from_hex", from_hex),
             ("from_dec_str", BigNumber::from_dec_str),
         ] {
             let (answer, crossed) = crossed_by(|| read(text));

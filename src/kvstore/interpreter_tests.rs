@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::primitives::PrivateKey;
-use crate::script::templates::PushDrop;
 use crate::wallet::{KeyDeriver, Protocol};
 
 #[test]
@@ -95,7 +94,7 @@ fn test_interpret_basic_token() {
     assert_eq!(entry.key, "my_key");
     assert_eq!(entry.value, "my_value");
     assert_eq!(entry.protocol_id, "[1,\"kvstore\"]");
-    assert_eq!(entry.tags, [] as [String; 0]);
+    assert_eq!(entry.tags, <[String; 0]>::default());
 }
 
 #[test]

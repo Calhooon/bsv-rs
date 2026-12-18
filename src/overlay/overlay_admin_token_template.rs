@@ -273,7 +273,6 @@ pub fn is_slap_token(script: &LockingScript) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::primitives::PrivateKey;
 
     /// The writer's `expect` calls rest on these: the two protocols and the
     /// key ID it derives under are valid, at the security level it names,

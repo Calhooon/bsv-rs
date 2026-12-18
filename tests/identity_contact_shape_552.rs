@@ -48,7 +48,7 @@ fn new_and_the_setters_set_their_fields_552() {
     assert_eq!(bare.avatar_url, None);
     assert_eq!(bare.added_at, 0);
     assert_eq!(bare.notes, None);
-    assert_eq!(bare.tags, [] as [std::string::String; 0]);
+    assert_eq!(bare.tags, <[std::string::String; 0]>::default());
     assert_eq!(bare.metadata, None);
     assert_eq!(bare.badge_icon_url, "");
     assert_eq!(bare.badge_label, "");

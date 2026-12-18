@@ -362,7 +362,7 @@ fn a_slice_dropped_or_doubled_in_the_file_is_refused() {
     );
     assert_ne!(dropped, budgets, "the plant found no `app-layer` slice");
     let errors = lock_errors(&manifest, &lock, &dropped);
-    assert_ne!(errors, [] as [std::string::String; 0]);
+    assert_ne!(errors, <[std::string::String; 0]>::default());
     assert!(
         errors.iter().all(|e| e.contains("which 0 slices")),
         "{errors:?}"

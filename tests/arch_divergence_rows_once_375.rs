@@ -570,7 +570,7 @@ fn no_feature_line_of_the_root_guide_stands_twice() {
     );
     assert_eq!(
         feature_line_faults(FEATURES_SAMPLE),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     let line = FEATURES_SAMPLE
         .lines()

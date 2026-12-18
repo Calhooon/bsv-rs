@@ -312,7 +312,7 @@ mod transaction_tests {
             assert!(bump.block_height > 0);
             assert_ne!(
                 bump.path,
-                [] as [std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]
+                <[std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]>::default()
             );
         }
     }
@@ -339,7 +339,7 @@ mod transaction_tests {
         assert_eq!(bump.block_height, 100);
         assert_ne!(
             bump.path,
-            [] as [std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]
+            <[std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]>::default()
         );
         assert!(bump.contains(txid.parse().unwrap()));
     }
@@ -842,7 +842,6 @@ mod transaction_tests {
 
     mod beef_ancestry_tests {
         use super::*;
-        use bsv_rs::transaction::{Beef, MerklePath};
 
         /// Creates a test transaction with a unique version number
         fn create_test_tx(version: u32) -> Transaction {
@@ -1389,7 +1388,7 @@ mod transaction_tests {
             assert_eq!(mp.block_height, BRC74_BLOCK_HEIGHT);
             assert_ne!(
                 mp.path,
-                [] as [std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]
+                <[std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]>::default()
             );
         }
 
@@ -2319,7 +2318,7 @@ mod transaction_tests {
             let txids = mp.txids();
 
             // Should contain the marked txids
-            assert_ne!(txids, [] as [bsv_rs::Txid; 0]);
+            assert_ne!(txids, <[bsv_rs::Txid; 0]>::default());
         }
 
         #[test]

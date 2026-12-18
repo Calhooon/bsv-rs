@@ -253,7 +253,7 @@ fn the_proofs_of_one_block_merge_into_a_bundle_in_linear_time() {
 
     let pairs = |tx: &Transaction| {
         let before = pairs_hashed();
-        assert_ne!(tx.to_beef(true).unwrap(), [] as [u8; 0]);
+        assert_ne!(tx.to_beef(true).unwrap(), <[u8; 0]>::default());
         pairs_hashed() - before
     };
     let small_tx = one_block_sweep(SMALL);
@@ -405,7 +405,7 @@ fn the_token_bundle_merge_is_linear_in_the_count() {
         let before = pairs_hashed();
         let mut merged = Beef::new();
         merged.merge_beefs(sources).unwrap();
-        assert_ne!(merged.to_binary().unwrap(), [] as [u8; 0]);
+        assert_ne!(merged.to_binary().unwrap(), <[u8; 0]>::default());
         pairs_hashed() - before
     };
     let counts = (pairs(&small), pairs(&big));

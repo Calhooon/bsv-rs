@@ -12,7 +12,7 @@ use super::*;
 use crate::primitives::SeededHashMap;
 use crate::primitives::{Reader, Writer};
 use crate::script::{LockingScript, UnlockingScript};
-use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput, BEEF_V2};
+use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput};
 
 // The coinbase branch's index of the re-proven set (#1170).
 mod coinbase;

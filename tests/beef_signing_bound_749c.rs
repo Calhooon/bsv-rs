@@ -68,7 +68,6 @@ fn signing_parent(outs: u32) -> Transaction {
 /// struct backings (one `Transaction`, its input and its `n` outputs, each at its
 /// `size_of`) to the heap bound.
 fn clone_charges(n: u32) -> (u64, u64) {
-    use core::mem::size_of;
     let wire = signing_parent(n).to_binary().len() as u64;
     let structs = size_of::<Transaction>()
         // An input is charged less its held `source_output` (#1180), as the meter charges it.
@@ -201,7 +200,6 @@ fn padded_parent(outs: u64, filler: usize) -> Transaction {
 /// What one full clone of `tx` is charged, by the meter's arithmetic over this
 /// target's struct sizes: (wire, heap), as [`clone_charges`] counts them.
 fn one_clone(tx: &Transaction) -> (u64, u64) {
-    use core::mem::size_of;
     let wire = tx.to_binary().len() as u64;
     let structs = size_of::<Transaction>()
         + tx.inputs().len()
@@ -215,7 +213,6 @@ fn one_clone(tx: &Transaction) -> (u64, u64) {
 /// then one filler output sized to the byte (its length prefix three bytes
 /// across the probe and the sized parent).
 fn parent_of_heap(heap: u64) -> Transaction {
-    use core::mem::size_of;
     let per_output = 10 + size_of::<TransactionOutput>() as u64;
     let outs = (heap - 30_000) / per_output;
     let probe = 1_000usize;

@@ -31,9 +31,6 @@ use super::sizes::{
 };
 use super::*;
 use crate::script::{LockingScript, UnlockingScript};
-use crate::transaction::{
-    Beef, MerklePath, Transaction, TransactionInput, TransactionOutput, Txid,
-};
 
 fn parse_limit<T>(r: &Result<T>) -> bool {
     matches!(r, Err(crate::Error::BeefElementResourceLimit(_)))

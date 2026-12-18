@@ -181,9 +181,7 @@ async fn revoke_across(
         LookupResolver::new(
             LookupResolverConfig::default()
                 .with_network_preset(NetworkPreset::Local)
-                .with_facilitator(Some(
-                    Arc::new(Lookup(by_host)) as Arc<dyn OverlayLookupFacilitator>
-                ))
+                .with_facilitator(Some(Arc::new(Lookup(by_host))))
                 .with_slap_trackers(Some(vec![]))
                 .with_host_overrides(Some(host_overrides)),
         )
@@ -568,7 +566,7 @@ async fn a_review_without_double_spend_evidence_is_not_retried() {
         .await;
         assert_eq!(verdict, Err(refused));
         assert_eq!(wallet.creates.lock().unwrap().len(), 1);
-        assert_eq!(sent, [] as [std::string::String; 0]);
+        assert_eq!(sent, <[std::string::String; 0]>::default());
     }
 }
 

@@ -7,7 +7,7 @@
 //! it an `Err`; every reservation refused an `Err`.
 #![cfg(test)]
 
-use super::super::super::{to_bigint, with_engine_ceiling, Large, Limb};
+use super::super::super::{to_bigint, with_engine_ceiling, Large};
 use super::super::tests as below;
 use super::super::{divide_basecase, divide_by_top};
 use super::*;

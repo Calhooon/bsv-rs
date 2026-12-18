@@ -76,7 +76,6 @@ fn fanin_parent(n: u32) -> Transaction {
 /// backings (one `Transaction`, its input and its `n` outputs, each at its
 /// `size_of`) to the heap bound.
 fn repeat_charges(n: u32) -> (u64, u64) {
-    use core::mem::size_of;
     let stub_wire = fanin_parent(n).to_binary().len() as u64;
     let structs = size_of::<Transaction>()
         // An input is charged less its held `source_output` (#1180), as the meter charges it.

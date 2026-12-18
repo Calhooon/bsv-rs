@@ -7,7 +7,7 @@
 #![cfg(test)]
 
 use super::*;
-use field::{invmod, powmod, NTT_MAX_LOG};
+use field::{invmod, powmod};
 
 /// The table of a direction as the division builds it: at each level `h`,
 /// the powers of the root of order `2h` (its inverse going back).

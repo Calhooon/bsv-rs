@@ -290,7 +290,6 @@ pub fn get_hash_hex_from_url(url: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::primitives::hash::sha256;
 
     #[test]
     fn test_normalize_url_with_uhrp_prefix() {

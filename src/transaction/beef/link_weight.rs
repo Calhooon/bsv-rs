@@ -71,7 +71,6 @@ pub(super) fn bump_heap(mp: &MerklePath) -> u64 {
 /// alike (bsv-rs #749 fold-c, the declined-late / accepted sibling of the
 /// shared-proof fold).
 pub(super) fn stub_struct_heap(tx: &Transaction) -> u64 {
-    use core::mem::size_of;
     // Each input's struct is charged less its inline `source_output`
     // (#1180), for a stub, a full node (`node_form_heap`) and a signing
     // clone (`clone_weight`) alike. The input `Vec` backing holds that field

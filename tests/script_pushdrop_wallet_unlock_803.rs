@@ -295,7 +295,7 @@ async fn an_input_index_past_the_inputs_is_refused_in_the_references_words_befor
     assert_eq!(case["accepted"], false);
     assert_eq!(
         case["calls"].as_array().unwrap().as_slice(),
-        [] as [Value; 0]
+        <[Value; 0]>::default()
     );
     let (wallet, script) = unlock(&case).await;
     let error = script.unwrap_err();
@@ -313,7 +313,7 @@ async fn a_source_amount_past_21e14_is_refused_in_the_references_words_before_th
     assert_eq!(case["accepted"], false);
     assert_eq!(
         case["calls"].as_array().unwrap().as_slice(),
-        [] as [Value; 0]
+        <[Value; 0]>::default()
     );
     assert_eq!(case["source_satoshis"], 2_100_000_000_000_001u64);
     let (wallet, script) = unlock(&case).await;
@@ -506,7 +506,7 @@ async fn both_faults_at_once_are_refused_for_the_index_before_the_amount_803() {
     assert_eq!(case["source_satoshis"], 2_100_000_000_000_001u64);
     assert_eq!(
         case["calls"].as_array().unwrap().as_slice(),
-        [] as [Value; 0]
+        <[Value; 0]>::default()
     );
     let (wallet, script) = unlock(&case).await;
     let error = script.unwrap_err();

@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::script::LockingScript;
-use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput, Txid};
+use crate::transaction::{Beef, TransactionInput, TransactionOutput, Txid};
 use crate::wallet::{ListOutputsResult, Outpoint, ProtoWallet, WalletOutput};
 
 fn op_true() -> LockingScript {

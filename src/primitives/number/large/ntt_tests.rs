@@ -8,7 +8,6 @@
 //! an ignored test run by hand in a release build.
 
 #![cfg(test)]
-use super::super::mul::mag_mul;
 use super::super::{to_bigint, with_engine_ceiling, with_engine_grants, Large, Limb};
 use super::field::{powmod, PRIMES};
 use super::*;

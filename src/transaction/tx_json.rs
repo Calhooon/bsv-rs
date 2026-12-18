@@ -335,11 +335,11 @@ mod tests {
         assert_eq!(parsed["lockTime"], 0);
         assert_eq!(
             parsed["inputs"].as_array().unwrap().as_slice(),
-            [] as [serde_json::Value; 0]
+            <[serde_json::Value; 0]>::default()
         );
         assert_eq!(
             parsed["outputs"].as_array().unwrap().as_slice(),
-            [] as [serde_json::Value; 0]
+            <[serde_json::Value; 0]>::default()
         );
         assert_eq!(parsed["txid"].as_str().unwrap().len(), 64);
         assert_ne!(parsed["hex"].as_str().unwrap(), "");

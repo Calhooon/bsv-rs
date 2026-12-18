@@ -737,7 +737,7 @@ mod tests {
         // Derive 0 addresses
         let addresses = derive_addresses_for_path(&master, "m/44'/0'/0'/0", 0, 0, true).unwrap();
 
-        assert_eq!(addresses, [] as [String; 0]);
+        assert_eq!(addresses, <[String; 0]>::default());
     }
 
     #[test]
@@ -748,6 +748,6 @@ mod tests {
         // Derive 0 public keys
         let pubkeys = derive_public_keys_for_path(&master, "m/44'/0'/0'/0", 0, 0).unwrap();
 
-        assert_eq!(pubkeys, [] as [PublicKey; 0]);
+        assert_eq!(pubkeys, <[PublicKey; 0]>::default());
     }
 }

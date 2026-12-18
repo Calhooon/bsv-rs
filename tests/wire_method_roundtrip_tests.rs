@@ -490,7 +490,7 @@ mod signature_tests {
         // A DER signature: it parses, re-encodes to the same bytes and is 8 to
         // 72 bytes long (`r` and `s` are 1 to 33 bytes each); a fixed lower
         // bound fails on a key whose `r` or `s` has leading zero bytes (#16).
-        assert_ne!(sig_result.signature, [] as [u8; 0]);
+        assert_ne!(sig_result.signature, <[u8; 0]>::default());
         let parsed = bsv_rs::primitives::Signature::from_der(&sig_result.signature)
             .expect("a DER signature");
         assert_eq!(parsed.to_der(), sig_result.signature);
@@ -537,7 +537,7 @@ mod signature_tests {
             .await
             .unwrap();
 
-        assert_ne!(sig_result.signature, [] as [u8; 0]);
+        assert_ne!(sig_result.signature, <[u8; 0]>::default());
 
         let verify_result = transceiver
             .verify_signature(
@@ -802,7 +802,7 @@ mod reference_request_frames {
                 )
             );
         }
-        assert_eq!(last_request(&client), [] as [u8; 0]);
+        assert_eq!(last_request(&client), <[u8; 0]>::default());
     }
 }
 
@@ -1024,7 +1024,7 @@ mod key_linkage_tests {
         assert_eq!(counterparty_bytes, bob.identity_key().to_compressed());
         // Revelation time should be a non-empty ISO timestamp
         assert_ne!(revelation_time, "");
-        assert_ne!(linkage, [] as [u8; 0]);
+        assert_ne!(linkage, <[u8; 0]>::default());
     }
 
     /// The reason's length is an `i8`, -1 absent or 0 to 127; another negative
@@ -1094,7 +1094,7 @@ mod key_linkage_tests {
 
         assert_eq!(verifier, verifier_key.to_compressed());
         assert_eq!(counterparty, bob_pub.to_compressed());
-        assert_ne!(linkage, [] as [u8; 0]);
+        assert_ne!(linkage, <[u8; 0]>::default());
         assert_eq!(protocol.security_level, SecurityLevel::App);
         assert_eq!(protocol.protocol_name, "linkage test app");
         assert_eq!(key_id, "link-key-1");
@@ -2403,7 +2403,7 @@ mod complex_type_roundtrips {
         writer.write_optional_string_array(None);
         let mut reader = WireReader::new(writer.as_bytes());
         let read = reader.read_string_array().unwrap();
-        assert_eq!(read, [] as [std::string::String; 0]);
+        assert_eq!(read, <[std::string::String; 0]>::default());
     }
 
     /// Tests optional protocol ID roundtrip.

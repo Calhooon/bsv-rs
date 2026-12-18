@@ -1,7 +1,6 @@
 //! Contact action construction and PushDrop signing, kept separate from cache operations.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
-use super::record;
-use super::spend::{self, SpendWords};
+use super::spend::SpendWords;
 use super::*;
 use crate::script::templates::{LockPosition, PushDrop};
 use crate::script::LockingScript;

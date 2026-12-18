@@ -44,7 +44,7 @@ async fn a_lock_after_advertisement_names_no_host_as_in_the_reference_537() {
     let control = lock_position::relocked_before(&cases[0]);
     assert_eq!(
         hosts(&cases[0], control).await,
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 }
 

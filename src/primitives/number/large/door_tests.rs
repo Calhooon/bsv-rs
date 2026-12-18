@@ -9,7 +9,6 @@
 #![cfg(test)]
 use super::*;
 use crate::primitives::number::large::with_engine_ceiling;
-use num_bigint::BigInt;
 
 /// A limb's share of a 64-bit draw: the whole draw on 64-bit pointers, its
 /// low half on 32-bit ones.
@@ -85,7 +84,7 @@ fn each_operand_kind_gives_its_limbs_514() {
     );
     // an empty pattern is 0xa5 throughout
     assert_eq!(operand(2, 3, 0, &[]), [Limb::MAX / 0xff * 0xa5; 2]);
-    assert_eq!(operand(0, 1, 0, &[]), [] as [Limb; 0]);
+    assert_eq!(operand(0, 1, 0, &[]), <[Limb; 0]>::default());
 }
 
 #[test]

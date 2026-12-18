@@ -452,13 +452,15 @@ async fn a_socketio_message_is_read_from_its_named_members_alone_1670() {
         .collect();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = seen.clone();
-    let callback: Arc<Mutex<Option<Box<TransportCallback>>>> = Arc::new(Mutex::new(Some(
-        Box::new(move |m: bsv_rs::auth::AuthMessage| {
-            sink.lock().unwrap().push(m.message_type);
-            Box::pin(async { Ok(()) })
-                as std::pin::Pin<Box<dyn std::future::Future<Output = bsv_rs::Result<()>> + Send>>
-        }),
-    )));
+    let callback: Arc<Mutex<Option<Box<TransportCallback>>>> =
+        Arc::new(Mutex::new(Some(Box::new(
+            move |m: bsv_rs::auth::AuthMessage| -> std::pin::Pin<
+                Box<dyn std::future::Future<Output = bsv_rs::Result<()>> + Send>,
+            > {
+                sink.lock().unwrap().push(m.message_type);
+                Box::pin(async { Ok(()) })
+            },
+        ))));
     run_dispatch(Frames(frames), Quiet, callback).await;
     assert_eq!(*seen.lock().unwrap(), [MessageType::InitialResponse]);
 }

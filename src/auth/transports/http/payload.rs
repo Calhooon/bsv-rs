@@ -793,6 +793,6 @@ mod tests {
 
         let payload = response.to_payload();
         let decoded = HttpResponse::from_payload(&payload).unwrap();
-        assert_eq!(decoded.body, [] as [u8; 0]);
+        assert_eq!(decoded.body, <[u8; 0]>::default());
     }
 }

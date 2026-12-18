@@ -153,7 +153,7 @@ impl Suite {
 /// runner's `computeMerkleRootFromDisplayTxids` for full-block fixtures
 /// (bsv-rs has no full-block tree builder API).
 fn merkle_root_from_display_txids(txids: &[&str]) -> String {
-    assert_ne!(txids, [] as [&str; 0]);
+    assert_ne!(txids, <[&str; 0]>::default());
     let mut level: Vec<Vec<u8>> = txids
         .iter()
         .map(|t| {

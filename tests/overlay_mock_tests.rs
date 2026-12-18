@@ -281,7 +281,7 @@ async fn test_lookup_resolver_with_mock() {
 
     let config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(mock.clone()))
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(Some(host_overrides))
         .with_additional_hosts(None)
@@ -325,7 +325,7 @@ async fn test_lookup_resolver_empty_result() {
 
     let config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(mock))
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(Some(host_overrides))
         .with_additional_hosts(None)
@@ -368,7 +368,7 @@ async fn test_lookup_resolver_find_competent_hosts_cached() {
 
     let config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(mock.clone()))
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(Some(host_overrides))
         .with_additional_hosts(None)
@@ -420,7 +420,7 @@ async fn test_topic_broadcaster_with_mock_local() {
     let lookup_mock = Arc::new(MockLookupFacilitator::new());
     let resolver_config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(lookup_mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(lookup_mock))
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(None)
         .with_additional_hosts(None)
@@ -433,7 +433,7 @@ async fn test_topic_broadcaster_with_mock_local() {
 
     let config = TopicBroadcasterConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayBroadcastFacilitator>))
+        .with_facilitator(Some(mock.clone()))
         .with_resolver(Some(resolver))
         .with_require_ack_from_all_hosts(RequireAck::None)
         .with_require_ack_from_any_host(RequireAck::None)
@@ -476,7 +476,7 @@ async fn test_topic_broadcaster_all_reject() {
     let lookup_mock = Arc::new(MockLookupFacilitator::new());
     let resolver_config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(lookup_mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(lookup_mock))
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(None)
         .with_additional_hosts(None)
@@ -489,7 +489,7 @@ async fn test_topic_broadcaster_all_reject() {
 
     let config = TopicBroadcasterConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayBroadcastFacilitator>))
+        .with_facilitator(Some(mock.clone()))
         .with_resolver(Some(resolver))
         .with_require_ack_from_all_hosts(RequireAck::None)
         .with_require_ack_from_any_host(RequireAck::None)
@@ -538,7 +538,7 @@ async fn test_request_coalescing() {
 
     let config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(mock.clone()))
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(None)
         .with_additional_hosts(None)
@@ -603,7 +603,7 @@ async fn test_lookup_resolver_multiple_hosts() {
 
     let config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(mock.clone()))
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(Some(host_overrides))
         .with_additional_hosts(None)
@@ -653,7 +653,7 @@ async fn test_lookup_resolver_records_reputation() {
 
     let config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(mock))
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(Some(host_overrides))
         .with_additional_hosts(None)
@@ -692,7 +692,7 @@ async fn test_lookup_resolver_all_hosts_fail() {
 
     let config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Local)
-        .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(mock))
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(Some(host_overrides))
         .with_additional_hosts(None)

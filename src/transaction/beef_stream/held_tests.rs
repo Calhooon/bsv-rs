@@ -9,9 +9,9 @@ use rand::{RngExt, SeedableRng};
 
 use super::held::Held;
 use super::*;
-use crate::primitives::{SeededHashMap, Writer};
+use crate::primitives::Writer;
 use crate::script::{LockingScript, UnlockingScript};
-use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput, BEEF_V2};
+use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput};
 
 const HEIGHT: u64 = 1_000;
 const CASES: u64 = 120;
@@ -208,7 +208,6 @@ fn check(index: &BeefIndex, at: &str) -> Held {
 /// The bytes `held_bytes` answers, from a walk of the entries and of the
 /// transactions held for a parent, and the length of each table.
 fn held_bytes_walked(index: &BeefIndex, walked: Held) -> u64 {
-    use core::mem::size_of;
     let [_, script_bytes, slots, edges] = walked.counts();
     let wanted = index
         .wanted

@@ -236,7 +236,7 @@ fn test_reveal_specific_key_linkage() {
         wallet.identity_key_hex()
     );
     assert_eq!(result.proof_type, 0);
-    assert_ne!(result.linkage.encrypted_linkage, [] as [u8; 0]);
+    assert_ne!(result.linkage.encrypted_linkage, <[u8; 0]>::default());
 }
 
 #[test]
@@ -258,8 +258,8 @@ fn test_reveal_counterparty_key_linkage() {
     assert_eq!(result.linkage.verifier.to_hex(), verifier.to_hex());
     assert_eq!(result.linkage.counterparty.to_hex(), counterparty.to_hex());
     assert_ne!(result.revelation_time, "");
-    assert_ne!(result.linkage.encrypted_linkage, [] as [u8; 0]);
-    assert_ne!(result.linkage.encrypted_linkage_proof, [] as [u8; 0]);
+    assert_ne!(result.linkage.encrypted_linkage, <[u8; 0]>::default());
+    assert_ne!(result.linkage.encrypted_linkage_proof, <[u8; 0]>::default());
 
     verify_counterparty_proof(&wallet, &counterparty, verifier_key, result);
 }
@@ -270,7 +270,7 @@ fn verify_counterparty_proof(
     verifier_key: PrivateKey,
     result: RevealCounterpartyKeyLinkageResult,
 ) {
-    use crate::primitives::bsv::schnorr::{Schnorr, SchnorrProof};
+    use crate::primitives::bsv::schnorr::SchnorrProof;
     use crate::primitives::BigNumber;
 
     // Verifier decrypts and validates the Schnorr proof.

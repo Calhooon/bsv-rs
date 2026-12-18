@@ -164,8 +164,7 @@ async fn revoked(v: &Vector, w: &Witness) -> Counting {
                 .with_network_preset(NetworkPreset::Local)
                 .with_facilitator(Some(Arc::new(Lookup {
                     beef: v.revocation.lookup_beef.clone(),
-                })
-                    as Arc<dyn OverlayLookupFacilitator>))
+                })))
                 .with_slap_trackers(Some(vec![]))
                 .with_host_overrides(Some(host_overrides)),
         )

@@ -327,9 +327,7 @@ fn resolver_with_budget(answer: LookupAnswer, budget: BeefParseBudget) -> Lookup
     LookupResolver::new(
         LookupResolverConfig::default()
             .with_network_preset(NetworkPreset::Mainnet)
-            .with_facilitator(Some(
-                Arc::new(OneHost { answer }) as Arc<dyn OverlayLookupFacilitator>
-            ))
+            .with_facilitator(Some(Arc::new(OneHost { answer })))
             .with_slap_trackers(Some(vec!["https://slap-1390-tracker:8080".to_string()]))
             .with_beef_parse_budget(budget),
     )
@@ -393,7 +391,7 @@ async fn the_resolver_reads_an_output_under_a_default_budget_1390() {
             .with_network_preset(NetworkPreset::Mainnet)
             .with_facilitator(Some(Arc::new(OneHost {
                 answer: slap_answer(&root, service, host, extra),
-            }) as Arc<dyn OverlayLookupFacilitator>))
+            })))
             .with_slap_trackers(Some(vec!["https://slap-1390-tracker:8080".to_string()])),
     )
     .expect("a resolver");
@@ -426,9 +424,7 @@ async fn the_resolver_memo_reads_an_output_under_its_configured_budget_1390() {
         LookupResolver::new(
             LookupResolverConfig::default()
                 .with_network_preset(NetworkPreset::Mainnet)
-                .with_facilitator(Some(
-                    Arc::new(OneHost { answer }) as Arc<dyn OverlayLookupFacilitator>
-                ))
+                .with_facilitator(Some(Arc::new(OneHost { answer })))
                 .with_slap_trackers(Some(vec![]))
                 .with_host_overrides(Some(overrides))
                 .with_beef_parse_budget(budget),
@@ -508,9 +504,7 @@ async fn a_parse_budget_decline_is_reputation_neutral_at_query_and_discovery_139
         let query_resolver = LookupResolver::new(
             LookupResolverConfig::default()
                 .with_network_preset(NetworkPreset::Mainnet)
-                .with_facilitator(Some(
-                    Arc::new(DeclineHost(decline.clone())) as Arc<dyn OverlayLookupFacilitator>
-                ))
+                .with_facilitator(Some(Arc::new(DeclineHost(decline.clone()))))
                 .with_slap_trackers(Some(vec![]))
                 .with_host_overrides(Some(overrides)),
         )
@@ -528,9 +522,7 @@ async fn a_parse_budget_decline_is_reputation_neutral_at_query_and_discovery_139
         let discovery_resolver = LookupResolver::new(
             LookupResolverConfig::default()
                 .with_network_preset(NetworkPreset::Mainnet)
-                .with_facilitator(Some(
-                    Arc::new(DeclineHost(decline.clone())) as Arc<dyn OverlayLookupFacilitator>
-                ))
+                .with_facilitator(Some(Arc::new(DeclineHost(decline.clone()))))
                 .with_slap_trackers(Some(vec![slap.clone()])),
         )
         .expect("a resolver");
@@ -565,8 +557,8 @@ mod reach {
     use bsv_rs::kvstore::{GlobalKVStore, KVStoreConfig, LocalKVStore};
     use bsv_rs::overlay::{
         create_signed_overlay_admin_token, LookupAnswer, LookupResolver, LookupResolverConfig,
-        NetworkPreset, OutputListItem, OverlayLookupFacilitator, Protocol, RequireAck,
-        TopicBroadcaster, TopicBroadcasterConfig,
+        NetworkPreset, OutputListItem, Protocol, RequireAck, TopicBroadcaster,
+        TopicBroadcasterConfig,
     };
     use bsv_rs::primitives::PrivateKey;
     use bsv_rs::script::templates::PushDrop;
@@ -630,9 +622,7 @@ mod reach {
         LookupResolver::new(
             LookupResolverConfig::default()
                 .with_network_preset(preset)
-                .with_facilitator(Some(
-                    Arc::new(OneHost { answer }) as Arc<dyn OverlayLookupFacilitator>
-                ))
+                .with_facilitator(Some(Arc::new(OneHost { answer })))
                 .with_slap_trackers(Some(vec![]))
                 .with_host_overrides(Some(overrides)),
         )

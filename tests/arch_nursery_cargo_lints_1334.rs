@@ -76,7 +76,7 @@ const ADOPTED: &[&str] = &[
 
 /// The lints rustc leaves off that `Cargo.toml`'s `[lints.rust]` denies by name (#1336), each
 /// added here in the change that leaves it no site in any target.
-const RUSTC_ADOPTED: &[&str] = &["let_underscore_drop"];
+const RUSTC_ADOPTED: &[&str] = &["let_underscore_drop", "redundant_imports", "trivial_casts"];
 
 /// The groups of rustc that hold an adopted lint, never named by the table or a source: an
 /// allowance of one lowers the lint as its own name does.
@@ -367,11 +367,17 @@ redundant_feature_names = \"deny\"\nwildcard_dependencies = \"deny\"\n";
 
 #[test]
 fn the_table_reader_refuses_each_planted_fault_1334() {
-    assert_eq!(declined_refusals(GOOD), [] as [std::string::String; 0]);
-    assert_eq!(denied_refusals(GOOD, &[]), [] as [std::string::String; 0]);
+    assert_eq!(
+        declined_refusals(GOOD),
+        <[std::string::String; 0]>::default()
+    );
+    assert_eq!(
+        denied_refusals(GOOD, &[]),
+        <[std::string::String; 0]>::default()
+    );
     assert_eq!(
         form_refusals(GOOD, "1.100.1"),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 
     let no_reason = GOOD.replace("# c\n", "");
@@ -406,7 +412,7 @@ fn the_table_reader_refuses_each_planted_fault_1334() {
     );
     assert_eq!(
         denied_refusals(&table_form, &[]),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     assert_eq!(
         denied_refusals(GOOD, &["use_self"]),
@@ -416,7 +422,7 @@ fn the_table_reader_refuses_each_planted_fault_1334() {
     assert_eq!(denied_refusals(&adopted_allowed, &["use_self"]).len(), 1);
     assert_eq!(
         denied_refusals(&format!("{GOOD}use_self = \"deny\"\n"), &["use_self"]),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     assert_eq!(
         denied_refusals(GOOD, &["suboptimal_flops"]).len(),
@@ -456,7 +462,7 @@ fn the_rustc_table_reader_refuses_each_planted_fault_1336() {
     let adopted = &["let_underscore_drop"];
     assert_eq!(
         rustc_refusals(RUSTC_GOOD, adopted),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     let manifest = format!("[lints.rust]{RUSTC_GOOD}\n[lints.clippy]\nunwrap_used = \"deny\"\n");
     assert_eq!(

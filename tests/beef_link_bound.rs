@@ -332,7 +332,6 @@ fn the_default_headroom_is_stated_per_output_size() {
 /// BUMP's leaves and the stub's struct backings (one `Transaction`, its input and
 /// its `n` outputs, each at its `size_of`) to the heap bound.
 fn modeled_onset(script: &LockingScript, wire: u64) -> usize {
-    use core::mem::size_of;
     let heap = BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES;
     let admits = |n: usize| {
         let parent = spend(&[("aa".repeat(32), 0)], n, script);

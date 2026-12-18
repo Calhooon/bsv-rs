@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn test_to_bytes_be_min_variations() {
         // Zero returns empty
-        assert_eq!(BigNumber::zero().to_bytes_be_min(), [] as [u8; 0]);
+        assert_eq!(BigNumber::zero().to_bytes_be_min(), <[u8; 0]>::default());
 
         // One returns [1]
         assert_eq!(BigNumber::one().to_bytes_be_min(), vec![1]);
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn test_to_bytes_le_min() {
-        assert_eq!(BigNumber::zero().to_bytes_le_min(), [] as [u8; 0]);
+        assert_eq!(BigNumber::zero().to_bytes_le_min(), <[u8; 0]>::default());
         assert_eq!(BigNumber::from_u64(256).to_bytes_le_min(), vec![0, 1]);
     }
 

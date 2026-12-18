@@ -18,7 +18,6 @@ use bsv_rs::transaction::{
     Beef, BeefLinkLimits, Transaction, TransactionInput, TransactionOutput, Txid,
 };
 use bsv_rs::Error;
-use core::mem::size_of;
 
 /// A transaction spending each `(txid, vout)` with an empty unlock and paying
 /// `outputs` outputs of 1,000 satoshis locked by `OP_TRUE`.

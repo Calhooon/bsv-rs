@@ -4,7 +4,6 @@
 //! halves ask.
 
 #![cfg(test)]
-use super::super::super::with_engine_grants;
 use super::*;
 
 /// Each reservation of the transform refused in turn is an `Err`, by a

@@ -417,9 +417,7 @@ fn create_signed_token(
     controller: &PrivateKey,
     tags: Option<Vec<String>>,
 ) -> LockingScript {
-    use bsv_rs::wallet::{
-        Counterparty, CreateSignatureArgs, KeyDeriver, ProtoWallet, Protocol, SecurityLevel,
-    };
+    use bsv_rs::wallet::{Counterparty, KeyDeriver, ProtoWallet, Protocol, SecurityLevel};
     let protocol = Protocol::new(SecurityLevel::App, protocol_id);
     let mut fields = vec![
         serde_json::to_vec(&(1, protocol_id)).unwrap(),
@@ -891,7 +889,7 @@ fn test_interpreter_global_token_with_empty_tags() {
 
     let entry = entry.unwrap();
     // Empty tags array still results in empty tags vector.
-    assert_eq!(entry.tags, [] as [std::string::String; 0]);
+    assert_eq!(entry.tags, <[std::string::String; 0]>::default());
 }
 
 // =============================================================================
@@ -1573,7 +1571,7 @@ fn test_interpreter_old_format_without_tags() {
     assert_eq!(entry.key, "old_key");
     assert_eq!(entry.value, "old_value");
     // Old format should have no tags.
-    assert_eq!(entry.tags, [] as [std::string::String; 0]);
+    assert_eq!(entry.tags, <[std::string::String; 0]>::default());
 }
 
 // =============================================================================
@@ -1946,7 +1944,7 @@ fn test_entry_with_tags_builder() {
 #[test]
 fn test_config_empty_topics() {
     let config = KVStoreConfig::new().with_topics(vec![]);
-    assert_eq!(config.topics, [] as [std::string::String; 0]);
+    assert_eq!(config.topics, <[std::string::String; 0]>::default());
 }
 
 // =============================================================================

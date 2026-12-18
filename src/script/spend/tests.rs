@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 use super::*;
-use crate::script::flags::{ProtocolEra, ScriptFlags};
+use crate::script::flags::ProtocolEra;
 
 #[test]
 fn test_is_opcode_disabled() {
@@ -190,7 +190,7 @@ fn an_error_snapshot_copies_the_stack() {
         stack::snapshot(&[vec![1], vec![2, 3]]),
         vec![vec![1], vec![2, 3]]
     );
-    assert_eq!(stack::snapshot(&[]), [] as [Vec<u8>; 0]);
+    assert_eq!(stack::snapshot(&[]), <[Vec<u8>; 0]>::default());
 }
 
 /// A spend of `locking` (raw bytes) by an empty unlocking script at `version`.
@@ -435,7 +435,7 @@ fn from_alt_stack_returns_the_element_moved_there_and_removes_it_705() {
         "OP_FROMALTSTACK requires at least one item to be on the alt stack."
     );
     assert_eq!(error.stack, vec![vec![2u8]]);
-    assert_eq!(error.alt_stack, [] as [Vec<u8>; 0]);
+    assert_eq!(error.alt_stack, <[Vec<u8>; 0]>::default());
     assert_eq!(error.alt_stack_mem, 0);
 }
 
