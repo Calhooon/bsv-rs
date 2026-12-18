@@ -138,7 +138,7 @@ impl AsyncStreamVerifier {
             // release the index already holds): the decoder stands at a
             // boundary and the index carries the held set, so a resume re-drains
             // it. The reading before the first fold stands at the boundary too.
-            None => self.judge.cursor(&self.decoder),
+            None => self.judge.cursor_between(&self.decoder, &self.boundary),
         }
     }
 
@@ -251,9 +251,9 @@ impl AsyncStreamVerifier {
         };
         let mut input: &[u8] = chunk.get(self.chunk_at..).unwrap_or_default();
         let before = input.len();
-        let step = match self.decoder.next_raw(&mut input) {
+        let step = match self.decoder.next_bounded(&mut input) {
             Ok(step) => step,
-            Err(r) => return Next::Verdict(self.latch(r.into())),
+            Err(halt) => return Next::Verdict(self.latch(halt.into_verdict())),
         };
         let read = before - input.len();
         self.chunk_at += read;
@@ -316,9 +316,15 @@ impl AsyncStreamVerifier {
             Err(e) => return Some(Err(e)),
         };
         // The fold completed: drain the held element.
-        self.unfolded = None;
+        let folded_at = self.unfolded.take().map(|(element, _)| element.offset());
         if let Some(verdict) = folded {
             return Some(Ok(self.latch(verdict)));
+        }
+        // The entry is in: the caller's index bound, as the synchronous reader
+        // judges it (#91).
+        let read = self.decoder.elements_read().saturating_sub(1);
+        if let Some(Err(stop)) = folded_at.map(|at| self.judge.within_index(at, read)) {
+            return Some(Ok(self.latch(stop.into())));
         }
         // The element folded: the decoder now stands at the boundary
         // after it, which a cursor taken at the next element's pause

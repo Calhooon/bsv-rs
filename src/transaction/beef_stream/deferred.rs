@@ -449,12 +449,14 @@ impl Judge {
     /// Folds in the earliest held transaction that waits on nothing
     /// (bsv-rs#240), its scripts run under `spent` from the input a paused
     /// reading reached in it, else from its input 0: `None` when none waits on
-    /// nothing, `Some(Ok(true))` a pause, which `resume_at` then names.
+    /// nothing, `Some(Ok(true))` a pause, which `resume_at` then names. `read`
+    /// is the position of the last element read, which an index decline names.
     pub(super) fn release_next(
         &mut self,
         spent: &mut dyn FnMut() -> bool,
         evaluation: &Evaluation,
         tip: Option<ChainTip>,
+        read: u64,
     ) -> Option<Result<bool, Stop>> {
         let (at, txid) = self.index.deferred.next_ready()?;
         let from = match self.resume_at {
@@ -473,7 +475,9 @@ impl Judge {
                 });
                 Ok(true)
             }
-            Ok(_) => Ok(false),
+            // Folded in: the caller's index bound, the released transaction
+            // named at its own offset (#91).
+            Ok(_) => self.within_index(at, read).map(|()| false),
             Err(stop) => Err(stop),
         })
     }
@@ -499,9 +503,10 @@ impl AsyncStreamVerifier {
         } else {
             None
         };
-        while let Some(released) = self
-            .judge
-            .release_next(&mut || false, &self.evaluation, tip)
+        let read = self.decoder.elements_read().saturating_sub(1);
+        while let Some(released) =
+            self.judge
+                .release_next(&mut || false, &self.evaluation, tip, read)
         {
             if let Err(stop) = released {
                 return Ok(Some(stop.into()));

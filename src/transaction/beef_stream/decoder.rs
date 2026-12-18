@@ -15,16 +15,11 @@ use crate::transaction::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 
 use super::ambiguous_length::element_through_rule;
 use super::{
-    bump_root, check_transaction, BeefDecoder, Bump, BumpBuilder, BumpField, BumpFixed, BumpVarint,
-    Element, Frame, FrameField, FrameFixed, FrameVarint, Hash32, InputRef, Leaf, Node, OutputRef,
-    Phase, Reason, Refusal, St, Step, TxBody, TxBuilder, TxField, TxFixed, TxRun, TxVarint,
+    bump_root, check_transaction, truncated, BeefDecoder, Bump, BumpBuilder, BumpField, BumpFixed,
+    BumpVarint, Element, ElementBound, Frame, FrameField, FrameFixed, FrameVarint, Hash32,
+    InputRef, Leaf, Node, OutputRef, Phase, Reason, Refusal, St, Step, TxBody, TxBuilder, TxField,
+    TxFixed, TxRun, TxVarint,
 };
-
-impl Default for BeefDecoder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 impl BeefDecoder {
     /// A decoder at the start of a stream.
@@ -50,6 +45,7 @@ impl BeefDecoder {
             collect: false,
             deferred: None,
             poison: None,
+            bound: ElementBound::NONE,
         }
     }
 
@@ -179,6 +175,7 @@ impl BeefDecoder {
             collect,
             deferred,
             poison: _,
+            bound,
         } = self;
         let parts = Parts {
             frame,
@@ -189,15 +186,9 @@ impl BeefDecoder {
             run_left,
             collect: *collect,
             deferred,
+            bound,
         };
         (st, parts)
-    }
-}
-
-/// The refusal of a fixed-width field of `width` bytes that ran out.
-fn truncated(width: usize) -> Reason {
-    Reason::Truncated {
-        needed: width as u64,
     }
 }
 
@@ -220,6 +211,7 @@ struct Parts<'a> {
     run_left: &'a mut u64,
     collect: bool,
     deferred: &'a mut Option<Refusal>,
+    bound: &'a mut ElementBound,
 }
 
 /// A script has passed.
@@ -315,6 +307,9 @@ impl Parts<'_> {
                 let Some((value, _)) = self.varint(input)? else {
                     return Ok(Read::NeedMore);
                 };
+                if kind == BumpVarint::LeafOffset && !self.bound.admits_leaf(self.frame.k, bump) {
+                    return Ok(Read::NeedMore);
+                }
                 self.bump_varint(field, kind, bump, value).map(Read::Field)
             }
         }
@@ -334,8 +329,8 @@ impl Parts<'_> {
                 if !self.fixed(input, n) {
                     return Ok(Read::NeedMore);
                 }
-                if kind.in_raw_tx() {
-                    self.absorb(tx, n);
+                if kind.in_raw_tx() && !self.absorb(tx, n, 0) {
+                    return Ok(Read::NeedMore);
                 }
                 self.tx_fixed(field, kind, tx).map(Read::Field)
             }
@@ -343,8 +338,8 @@ impl Parts<'_> {
                 let Some((value, n)) = self.varint(input)? else {
                     return Ok(Read::NeedMore);
                 };
-                if kind.in_raw_tx() {
-                    self.absorb(tx, n);
+                if kind.in_raw_tx() && !self.absorb(tx, n, kind.promises(value)) {
+                    return Ok(Read::NeedMore);
                 }
                 self.tx_varint(field, kind, tx, value).map(Read::Field)
             }
@@ -403,11 +398,16 @@ impl Parts<'_> {
         *self.have >= n
     }
 
-    /// The `n` bytes of a raw transaction's field go to its hash and its body.
-    fn absorb(&self, tx: &mut TxBuilder, n: usize) {
-        let field = self.scratch.get(..n).unwrap_or_default();
-        tx.hasher.update(field);
-        tx.raw.extend_from_slice(field);
+    /// The `n` bytes of a raw transaction's field go to its hash and its body: `false`, and
+    /// nothing kept, when they and the `ahead` bytes the field promises pass the caller's bound.
+    fn absorb(&mut self, tx: &mut TxBuilder, n: usize, ahead: u64) -> bool {
+        let admitted = self.bound.admits_field(self.frame.k, tx, n, ahead);
+        if admitted {
+            let field = self.scratch.get(..n).unwrap_or_default();
+            tx.hasher.update(field);
+            tx.raw.extend_from_slice(field);
+        }
+        admitted
     }
 
     /// Passes the bytes of the script in hand from `input` into its

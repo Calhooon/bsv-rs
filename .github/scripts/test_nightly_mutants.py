@@ -5291,8 +5291,12 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # then its door and its two transforms, each with its field, and their plan type (9 to 15),
         # then its divide below Newton's threshold, `number/large/div.rs` (15 to 16),
         # then the divide's top rung, `number/large/div/newton.rs` (16 to 17).
+        # `beef_stream/memory_budget.rs` joined the BEEF set (47 files to 48): new code, the
+        # streaming readers' memory budget (#91). The set's files listed before and after
+        # (cargo-mutants 27.1.0, `--list`): 1,786 and 1,827 lines, 41 more: 31 in the new
+        # file, 7 in `decoder.rs`, 2 in `verdict.rs`, 1 in `reason.rs`.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 60, "beef": 47, "merkle": 7, "wire": 22,
+                         {"script": 60, "beef": 48, "merkle": 7, "wire": 22,
                           "substrates": 25, "identity": 28, "numbers": 18})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
@@ -5309,7 +5313,8 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # and once more when the divide's top rung joined it,
         # and once more when its readers of text joined it (59 more in the same 17 files),
         # and once more when the script number's byte doors joined the engine (4 more).
-        self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1543, "merkle": 222,
+        # and once more when the readers' memory budget joined the BEEF set (41 more).
+        self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1584, "merkle": 222,
                                                "wire": 746, "substrates": 1153, "identity": 995,
                                                "numbers": 1972})
 
@@ -5609,13 +5614,14 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         # two lone re-runs of 28.0 reserved: 239.7 minutes, inside the 240 (132 mutants and
         # 232.8 minutes on the 1,449 the set listed until the recount at v0.9.0, 1,511).
         # Twelve since the index's held counts joined the set (#91, 1,543 listed): 129
-        # mutants a shard, 229.3 minutes; eleven of 141 would pass the bound.
+        # mutants a shard, 229.3 minutes; eleven of 141 would pass the bound. Twelve still
+        # since the readers' memory budget joined it (#91, 1,584 listed): 232.8 minutes.
         derived = self.derived()
         self.assertEqual((derived["beef"]["shards"], derived["beef"]["longest"],
                           derived["beef"]["mutants"], derived["beef"]["rerun_reserve"]),
-                         (12, 229.3, 1543, 56.0))
+                         (12, 232.8, 1584, 56.0))
         self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
-                         "reserved, 1543 mutants listed over 1446 measured")
+                         "reserved, 1584 mutants listed over 1446 measured")
         # Every surface is counted from the same run, the newest measurement of each. The
         # number surface's three shards are its listing's (1,972 since the engine's readers of
         # text and the script number's byte doors joined it; 199.6 minutes at its 1,909 before,
@@ -5628,7 +5634,7 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         # it; 118.5 at its 313 before that, since `BigNumber`'s engine on the number type
         # joined it; 97.8 at its 230 before that).
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
-                         {"script": (24, 237.9), "beef": (12, 229.3), "merkle": (2, 211.0),
+                         {"script": (24, 237.9), "beef": (12, 232.8), "merkle": (2, 211.0),
                           "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),
                           "numbers": (3, 204.8)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))

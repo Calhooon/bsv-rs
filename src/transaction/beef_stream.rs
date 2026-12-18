@@ -60,7 +60,8 @@
 //!   no work bound; [`StreamVerifier::with_work_budget`] shares the counter
 //!   of `Transaction::verify_with_work_budget` and `SpendParams::work_limit`.
 //!   These are local policies, never invalid-script verdicts. The reader's
-//!   own bound is the charter's.
+//!   own bound is the charter's: none, unless the caller sets one
+//!   ([`StreamMemoryBudget`], [`Verdict::ReaderDeclined`], #91).
 //!
 //! # The format, at the pin
 //!
@@ -103,6 +104,7 @@
 //!     Verdict::SpendRefused { offset, why, .. } => { /* a spend said no */ }
 //!     Verdict::Unverifiable { check, .. } => { /* supply the mining context */ }
 //!     Verdict::NotJudged { input, cause, .. } => { /* scope or local work budget */ }
+//!     Verdict::ReaderDeclined(decline) => { /* a memory bound the caller set */ }
 //! }
 //! ```
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
@@ -149,6 +151,7 @@ use budget::WorkSpent;
 use deferred::{Deferred, TxFields};
 pub use evaluation::verify_stream_two_pass_with_chain_params;
 use evaluation::Evaluation;
+use reason::truncated;
 pub use reason::{Kind, Reason};
 pub use tip::ChainTip;
 mod atomic;
@@ -165,6 +168,9 @@ mod held;
 mod held_tests;
 pub use headers::{Headers, HeadersFn};
 mod index;
+mod memory_budget;
+use memory_budget::ElementBound;
+pub use memory_budget::{ReaderDecline, StreamMemoryBound, StreamMemoryBudget};
 mod stream;
 pub use stream::StreamError;
 mod verdict;
@@ -497,6 +503,8 @@ pub struct BeefDecoder {
     /// [`next_raw`](BeefDecoder::next_raw) or [`finish`](BeefDecoder::finish)
     /// answers that same refusal and reads no more.
     poison: Option<Refusal>,
+    /// The caller's bound on the element in hand, and its decline (#91).
+    bound: ElementBound,
 }
 
 impl BeefDecoder {
@@ -710,6 +718,8 @@ struct Judge {
     subject_checked: bool,
     /// A resumed reading's transaction paused inside, until it is read.
     resume_at: Option<Pending>,
+    /// The caller's bound on the index ([`StreamMemoryBudget::index_bytes`]).
+    index_limit: Option<u64>,
 }
 
 /// The reader over a [`Read`](std::io::Read): one step per element, a cursor between any

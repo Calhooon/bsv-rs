@@ -4,7 +4,7 @@
 use std::fmt;
 use std::io::Read;
 
-use super::{BeefDecoder, BeefStream, Element, Hash32, Refusal};
+use super::{BeefDecoder, BeefStream, Element, Hash32, ReaderDecline, Refusal};
 
 // ---------------------------------------------------------------------------
 // The stream over a reader
@@ -12,7 +12,8 @@ use super::{BeefDecoder, BeefStream, Element, Hash32, Refusal};
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::beef_stream::StreamError;
-/// What stops a [`BeefStream`]: the source failed, or the bytes are invalid.
+/// What stops a [`BeefStream`]: the source failed, the bytes are invalid, or
+/// the reader declined at its caller's memory bound.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum StreamError {
@@ -20,6 +21,10 @@ pub enum StreamError {
     Io(std::io::Error),
     /// The bytes are invalid.
     Refused(Refusal),
+    /// The reader stopped at a bound its caller set
+    /// ([`BeefStream::with_stream_memory_budget`]). Nothing is said about the
+    /// bytes: they are neither invalid nor valid by it.
+    ReaderDeclined(ReaderDecline),
 }
 }
 
@@ -74,12 +79,18 @@ impl<R: Read> Iterator for BeefStream<R> {
 }
 
 /// Terminal once it refuses: a [`BeefStream`] returns `None` after it yields a
-/// refusal or reaches the source's end, and once it has returned `None` it
+/// refusal or a decline or reaches the source's end, and once it has returned `None` it
 /// returns `None` to every later call, so a loop that does not break on
 /// `Some(Err(StreamError::Refused(..)))` cannot re-drive the decoder. A
 /// transport [`Io`](StreamError::Io) error is not terminal; the read may be
 /// retried.
 impl<R: Read> std::iter::FusedIterator for BeefStream<R> {}
+
+impl Default for BeefDecoder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 // The offset reached and whether a refusal ended the read, never a byte read.
 impl fmt::Debug for BeefDecoder {

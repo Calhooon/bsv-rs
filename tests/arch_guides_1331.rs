@@ -93,7 +93,9 @@ const LARGER: &[(&str, usize, &str)] = &[(
     // + 2,560: the row stating that no word of this crate judges a signature
     // without SIGHASH_FORKID, where the reference's and go-sdk's flag sets can,
     // and what the #417 and #654 rows say of the default's refusal.
-    428_512 + 8_192 + 2_560,
+    // + 1,024: the row stating that the streaming readers' memory budget is this
+    // crate's addition over the reference, off by default (#91).
+    428_512 + 8_192 + 2_560 + 1_024,
     "the list of every stated cross-SDK divergence, one row a matter",
 )];
 

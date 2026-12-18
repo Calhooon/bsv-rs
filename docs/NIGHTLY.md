@@ -1812,7 +1812,9 @@ mutants, 239.7 minutes (159.6 of mutants, 24.1 fixed, 56.0 reserved), Merkle two
 expected longest. The BEEF surface is 0.3 minutes inside the 240-minute bound: at
 1,519 listed mutants, eight more, it takes a twelfth shard (`shards_within`). It
 took it when the index's held counts (`beef_stream/held.rs`, #91) joined the set,
-32 more listed: twelve BEEF shards of at most 129 mutants, 229.3 minutes.
+32 more listed: twelve BEEF shards of at most 129 mutants, 229.3 minutes. The
+readers' memory budget (`beef_stream/memory_budget.rs`, #91) joined it with 41
+more listed (1,584): twelve still, of at most 132 mutants, 232.8 minutes.
 
 **A mutant that times out does not eat a shard.** One mutant's cost is bounded by
 the limits it is judged under: its pass's limit, then in its lone re-run (#781) the

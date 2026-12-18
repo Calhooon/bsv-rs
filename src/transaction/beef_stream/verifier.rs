@@ -27,6 +27,7 @@ impl Judge {
             subject,
             subject_checked: false,
             resume_at: None,
+            index_limit: None,
         }
     }
 
@@ -222,7 +223,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                     input: *input,
                 }),
             ),
-            _ => self.judge.cursor(&self.source.decoder),
+            _ => self
+                .judge
+                .cursor_between(&self.source.decoder, &self.boundary),
         }
     }
 
@@ -275,7 +278,8 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// `Interrupted` is read again), or an `InvalidData` error when it answers
     /// more bytes than the buffer it was handed. It says nothing of the bytes
     /// and latches no verdict, so the step may be called again. Invalid bytes,
-    /// a refused spend and a decline are a [`Verdict`], not an `Err`.
+    /// a refused spend and a decline (the caller's memory bound among them,
+    /// [`Verdict::ReaderDeclined`]) are a [`Verdict`], not an `Err`.
     pub fn step_until(&mut self, spent: &mut dyn FnMut() -> bool) -> std::io::Result<Timed> {
         if let Some(verdict) = &self.verdict {
             return Ok(Timed::Progress(Progress::Verdict(verdict.clone())));
@@ -284,8 +288,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         // step, under the caller's budget, ahead of the next element.
         if self.held.is_none() && self.judge.index.deferred.has_ready() {
             let tip = self.headers.mining_tip();
+            let read = self.source.decoder.elements_read().saturating_sub(1);
             return Ok(
-                match self.judge.release_next(spent, &self.evaluation, tip) {
+                match self.judge.release_next(spent, &self.evaluation, tip, read) {
                     Some(Ok(true)) => Timed::Paused,
                     Some(Err(stop)) => self.latch(stop.into()),
                     Some(Ok(false)) | None => Timed::Progress(Progress::Stepped),
@@ -298,6 +303,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             let element = match self.source.next_element_raw() {
                 Err(StreamError::Io(e)) => return Err(e),
                 Err(StreamError::Refused(r)) => return Ok(self.latch(r.into())),
+                Err(StreamError::ReaderDeclined(d)) => {
+                    return Ok(self.latch(Verdict::ReaderDeclined(d)))
+                }
                 Ok(element) => element,
             };
             if let Err(r) = self.judge.check_named_subject(&self.source.decoder) {
@@ -345,6 +353,16 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                 &self.evaluation,
                 self.headers.mining_tip(),
             ),
+        };
+        // The entry is in: the caller's index bound is judged by what the index
+        // holds now (#91), the element named at its own offset.
+        let read = self.source.decoder.elements_read().saturating_sub(1);
+        let folded = match folded {
+            Ok(None) => self
+                .judge
+                .within_index(element.offset(), read)
+                .map(|()| None),
+            other => other,
         };
         match folded {
             Ok(None) => {

@@ -17,6 +17,6 @@ exclude_re = [
   # errors (EQUIVALENT, 0.96), the rule read (EQUIVALENT, 0.96). In beef_stream/decoder.rs since
   # the file's split (#1187), the function moved as it stood; at line 78 since the decoder's typed
   # state (#1320), at line 68 since the terminal-after-refusal guard moved `Step` to element.rs
-  # (#1483).
-  '^src/transaction/beef_stream/decoder\.rs:69:9: replace BeefDecoder::take_deferred -> Option<Refusal> with None$',
+  # (#1483), at line 65 since `Default` moved beside the decoder's `Debug` in stream.rs (#91).
+  '^src/transaction/beef_stream/decoder\.rs:65:9: replace BeefDecoder::take_deferred -> Option<Refusal> with None$',
 ]

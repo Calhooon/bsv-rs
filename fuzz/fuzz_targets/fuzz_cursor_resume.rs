@@ -11,10 +11,17 @@
 //! counters are any value its writer can write, so the reading adds to them by
 //! saturating sums; a position that reaches `u64::MAX` (a stream past 2^64
 //! bytes) names no byte faithfully, and the cursor taken there is not held to
-//! the round trip (the reader may refuse an entry recorded past it).
+//! the round trip (the reader may refuse an entry recorded past it). The
+//! resumed reading is also run to its verdict with no memory budget on the
+//! reader and under a small one drawn from the input
+//! (`support/stream_budget_law.rs`, #91): the budget moves no verdict but to
+//! `Verdict::ReaderDeclined`, and the cursor taken at a decline round trips.
 use bsv_rs::transaction::beef_stream::{Hash32, HeadersFn};
-use bsv_rs::transaction::{Cursor, Progress, StreamVerifier, Timed};
+use bsv_rs::transaction::{Cursor, Progress, StreamMemoryBudget, StreamVerifier, Timed, Verdict};
 use libfuzzer_sys::fuzz_target;
+
+#[path = "support/stream_budget_law.rs"]
+mod stream_budget_law;
 
 /// The steps a reading is given before the target stops it (each step reads
 /// at least one byte or releases one held transaction, so a reading of the
@@ -29,6 +36,31 @@ fn round_trips(cursor: &Cursor) {
     assert_eq!(again.subject(), cursor.subject());
 }
 
+/// The verdict of a reading resumed from `cursor` under `budget`, the work and
+/// script memory limits of the target set, when it comes within the steps.
+fn resumed(cursor: &Cursor, rest: &[u8], budget: StreamMemoryBudget) -> Option<Verdict> {
+    let headers = HeadersFn(|_: u64, _: &Hash32| true);
+    let mut reader =
+        StreamVerifier::resume(cursor.clone(), rest, headers).with_stream_memory_budget(budget);
+    reader.set_work_limit(Some(1_000_000));
+    reader.set_memory_limit(Some(1 << 20));
+    for _ in 0..STEPS {
+        match reader.step().expect("a slice never fails to read") {
+            Progress::Stepped => {}
+            Progress::Verdict(verdict) => {
+                // A decline is a place to continue from: its cursor is one the
+                // writer writes.
+                let taken = reader.cursor();
+                if matches!(verdict, Verdict::ReaderDeclined(_)) && taken.offset() < u64::MAX {
+                    round_trips(&taken);
+                }
+                return Some(verdict);
+            }
+        }
+    }
+    None
+}
+
 fuzz_target!(|data: &[u8]| {
     let Some((len, body)) = data.split_first_chunk::<2>() else {
         return;
@@ -39,6 +71,16 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     round_trips(&cursor);
+    // The caller's memory budget (#91), a small one drawn from the bytes: a
+    // resumed reading under it answers what it answers with none, or the
+    // reader's decline.
+    let budget = stream_budget_law::drawn_from(data);
+    if let (Some(plain), Some(bounded)) = (
+        resumed(&cursor, rest, StreamMemoryBudget::new()),
+        resumed(&cursor, rest, budget.clone()),
+    ) {
+        stream_budget_law::holds(&plain, &bounded, &budget);
+    }
     let headers = HeadersFn(|_: u64, _: &Hash32| true);
     let mut reader = StreamVerifier::resume(cursor, rest, headers);
     reader.set_work_limit(Some(1_000_000));

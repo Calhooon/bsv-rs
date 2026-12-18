@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::{Hash32, Kind, Reason, Refusal};
+use super::{Hash32, Kind, ReaderDecline, Reason, Refusal};
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::beef_stream::SpendRefusal;
@@ -183,6 +183,11 @@ pub enum Stop {
         /// Why.
         why: SpendRefusal,
     },
+    /// The reader stopped at a bound its caller set
+    /// ([`StreamMemoryBudget`](super::StreamMemoryBudget)): local policy, never
+    /// invalid bytes and never an invalid spend. The index's public fold doors
+    /// take no budget and never answer it.
+    ReaderDeclined(ReaderDecline),
 }
 
 impl From<Refusal> for Stop {
@@ -257,13 +262,53 @@ pub enum Verdict {
         /// The typed scope, configuration or resource refusal.
         cause: crate::script::NotJudgedCause,
     },
+    /// The reader stopped at a bound its caller set
+    /// ([`StreamMemoryBudget`](super::StreamMemoryBudget)) before the reading
+    /// ended. Local policy: the bytes are neither invalid nor valid by it, and
+    /// the same bytes may read to their end under a larger budget.
+    ReaderDeclined(ReaderDecline),
 }
 
 impl Verdict {
-    /// The reading ended without a refusal.
+    /// The reading ended without a refusal. `false` for a decline: a reading
+    /// that stopped at a local bound did not reach its end.
     #[must_use]
     pub fn is_valid(&self) -> bool {
         matches!(self, Verdict::Valid { .. })
+    }
+
+    /// `true` when the reading stopped short of a verdict on the bytes: the
+    /// caller's memory bound ([`Verdict::ReaderDeclined`]), missing mining
+    /// context ([`Verdict::Unverifiable`]), the verifier's scope or work budget
+    /// ([`Verdict::NotJudged`]), or a spend the evaluator declined on a local
+    /// resource ([`SpendRefusal::is_decline`]). The BEEF is then neither valid
+    /// nor invalid by this reading: supply what was missing or try under a
+    /// larger budget. [`Verdict::Valid`], [`Verdict::Invalid`] and a spend
+    /// refused on its merits answer `false`. One match names every arm, so an
+    /// arm added here does not compile until it is classed.
+    ///
+    /// ```
+    /// use bsv_rs::transaction::beef_stream::{HeadersFn, StreamMemoryBudget};
+    /// use bsv_rs::transaction::StreamVerifier;
+    ///
+    /// // A BEEF V2 frame with no BUMP and no transaction, under a budget.
+    /// let bytes = [0x02, 0x00, 0xBE, 0xEF, 0x00, 0x00];
+    /// let headers = HeadersFn(|_: u64, _: &[u8; 32]| false);
+    /// let verdict = StreamVerifier::new(&bytes[..], headers, None)
+    ///     .with_stream_memory_budget(StreamMemoryBudget::new().with_element_bytes(Some(1)))
+    ///     .run()
+    ///     .unwrap();
+    /// assert!(verdict.is_valid() && !verdict.is_decline());
+    /// ```
+    #[must_use]
+    pub fn is_decline(&self) -> bool {
+        match self {
+            Verdict::ReaderDeclined(_)
+            | Verdict::Unverifiable { .. }
+            | Verdict::NotJudged { .. } => true,
+            Verdict::SpendRefused { why, .. } => why.is_decline(),
+            Verdict::Valid { .. } | Verdict::Invalid { .. } => false,
+        }
     }
 }
 
@@ -314,6 +359,7 @@ impl From<Stop> for Verdict {
                 input,
                 why,
             },
+            Stop::ReaderDeclined(decline) => Verdict::ReaderDeclined(decline),
         }
     }
 }

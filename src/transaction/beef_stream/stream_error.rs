@@ -12,6 +12,7 @@ impl fmt::Display for StreamError {
         match self {
             StreamError::Io(e) => write!(f, "the BEEF source failed: {e}"),
             StreamError::Refused(r) => r.fmt(f),
+            StreamError::ReaderDeclined(d) => d.fmt(f),
         }
     }
 }

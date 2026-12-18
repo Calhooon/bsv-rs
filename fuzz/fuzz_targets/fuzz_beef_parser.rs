@@ -16,6 +16,8 @@ mod identity_law;
 mod parse_budget_law;
 #[path = "support/rows_law.rs"]
 mod rows_law;
+#[path = "support/stream_budget_law.rs"]
+mod stream_budget_law;
 
 /// Headers that carry every root, so a BUMP's root is never the refusal and
 /// the reader walks on to the doors after it (the Lean's `Reason`s).
@@ -456,8 +458,24 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(Verdict::Valid { roots, .. }) = verify_stream_structure(data, &headers, None) {
         assert!(roots.is_empty(), "a root was accepted with no header");
     }
-    let _ = verify_stream_structure(data, EveryRoot, None);
-    let _ = verify_stream(data, EveryRoot, None);
+    let structure = verify_stream_structure(data, EveryRoot, None).expect("a slice reads");
+    let spends = verify_stream(data, EveryRoot, None).expect("a slice reads");
+
+    // The caller's memory budget (#91), a small one drawn from the bytes: it
+    // moves no verdict but to the reader's decline, on either reader and at
+    // the element door.
+    let budget = stream_budget_law::drawn_from(data);
+    let bounded = StreamVerifier::structure_only(data, EveryRoot, None)
+        .with_stream_memory_budget(budget.clone())
+        .run()
+        .expect("a slice reads");
+    stream_budget_law::holds(&structure, &bounded, &budget);
+    let bounded = StreamVerifier::new(data, EveryRoot, None)
+        .with_stream_memory_budget(budget.clone())
+        .run()
+        .expect("a slice reads");
+    stream_budget_law::holds(&spends, &bounded, &budget);
+    stream_budget_law::holds_for_the_elements(data, &budget);
 
     // Fuzz the BEEF parse and every walk over it - none may panic
     let Ok(mut beef) = Beef::from_binary(data) else {
