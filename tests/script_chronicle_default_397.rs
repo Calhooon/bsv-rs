@@ -169,8 +169,10 @@ fn issue_397_op_2div_runs_at_version_1_and_truncates_toward_zero() {
     opcode("OP_2DIV");
 }
 
-/// The reference's visible text: the gate's own words (`Spend.ts:586-591`)
-/// are rethrown by the DER wrapper's catch (`:622-625`).
+/// The reference's visible text at `ts-stack@edf6e03`: the gate's own words
+/// (`Spend.ts:586-591`) were rethrown by the DER wrapper's catch
+/// (`:622-625`); since `ts-stack@21972f250` the reference rethrows the gate's
+/// own, a stated row of docs/DIVERGENCES.md (#417).
 const HASH_GATE: &str = "The signature format is invalid.";
 
 #[test]

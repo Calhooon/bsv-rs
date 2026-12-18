@@ -24,14 +24,6 @@ const ACCEPTED: &[(usize, &str)] = &[
         209,
         "the pre-Genesis opcode count limit is absent in skipped branches",
     ),
-    (
-        408,
-        "the default skips the fork-ID gate; a failed CHECKMULTISIG followed by NOT succeeds (#429)",
-    ),
-    (
-        409,
-        "the default skips the fork-ID gate; a failed CHECKMULTISIG followed by NOT succeeds (#429)",
-    ),
 ];
 
 pub(super) fn assert_accepted(actual: &[usize]) {
@@ -42,14 +34,18 @@ pub(super) fn assert_accepted(actual: &[usize]) {
     );
 }
 
+/// Rows 408 and 409 (BIP66 example 8 without DERSIG, a CHECKMULTISIG of
+/// signatures without `SIGHASH_FORKID`): accepted by the default until it
+/// refused such a signature; the reference's default refuses both in the same
+/// words since ts-stack@21972f250, as the vector expects.
 #[test]
-fn issue_429_historical_invalid_multisig_rows_match_both_reference_defaults() {
+fn issue_429_historical_invalid_multisig_rows_are_refused_as_the_reference_default_refuses_them() {
     let recorded: serde_json::Value =
         serde_json::from_str(include_str!("../vectors/script_invalid_forkid_429.json")).unwrap();
     assert_eq!(recorded["node"], "v22.18.0");
     assert_eq!(
         recorded["reference"],
-        "ts-stack@edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9"
+        "ts-stack@9bb8cd0691d0c5037d1e3030f0febbeb2b252fb8"
     );
     let vectors = super::load_script_invalid_vectors();
     let cases = recorded["cases"].as_array().unwrap();
@@ -59,12 +55,20 @@ fn issue_429_historical_invalid_multisig_rows_match_both_reference_defaults() {
         let v = &vectors[index];
         assert_eq!(v.script_sig, c["unlock"].as_str().unwrap());
         assert_eq!(v.script_pub_key, c["lock"].as_str().unwrap());
-        assert_eq!(c["valid"], true);
+        let words = c["error"].as_str().unwrap();
+        assert_eq!(
+            words,
+            "Script evaluation error: The signature must use SIGHASH_FORKID."
+        );
         let v = super::SpendVector {
             script_sig: v.script_sig.clone(),
             script_pub_key: v.script_pub_key.clone(),
             comment: v.comment.clone(),
         };
-        assert_eq!(super::run_spend_vector(index, &v), Ok(true), "row {index}");
+        let refused = super::run_spend_vector(index, &v).unwrap_err();
+        assert!(
+            refused.starts_with(&format!("Vector {index}: Validation failed - {words}\n")),
+            "row {index}: {refused}"
+        );
     }
 }

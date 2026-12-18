@@ -161,17 +161,17 @@ fn spend(lock: &Script, unlock: &Script, work_limit: Option<u64>) -> Result<bool
 }
 
 /// `<pk> OP_CHECKSIG OP_ENDIF OP_RETURN <sig>x200` under `<sig>`, a sighash
-/// type without FORKID (the default mode's original digest): the CHECKSIG
-/// runs before the stray `OP_ENDIF`, and its scriptCode is cleaned of the
-/// signature's push (`CleanupScriptCode`, `interpreter.cpp:255-263`). The
-/// node's `FindAndDelete` walks `GetOp` with no depth (`script.h:202-224`)
-/// and deletes all two hundred pushes; this crate's `find_and_delete` walks
-/// the chunks, which after the stray `OP_ENDIF` are the pushes, and deletes
-/// them too. With the clamp they were the folded `OP_RETURN`'s data and were
-/// kept, and the longer scriptCode's hashing made a work budget of 1000
-/// decline (`ScriptResourceLimit`); now the script is judged unbalanced.
+/// type without FORKID. The node's `FindAndDelete` walks `GetOp` with no
+/// depth (`script.h:202-224`) and deletes all two hundred pushes; this crate's
+/// `find_and_delete` walks the chunks, which after the stray `OP_ENDIF` are
+/// the pushes, and deletes them too. With the clamp they were the folded
+/// `OP_RETURN`'s data and were kept, and the longer scriptCode's hashing made
+/// a work budget of 1000 decline (`ScriptResourceLimit`). The default mode
+/// now refuses the signature at its encoding, before any scriptCode is built
+/// or hashed, as the reference's default does since ts-stack@21972f250: the
+/// same verdict under every budget, never a decline.
 #[test]
-fn a_work_budget_reaches_the_unbalanced_verdict_the_nodes_scriptcode_gives_634() {
+fn a_work_budget_reaches_the_default_verdict_before_any_scriptcode_634_forkid_default() {
     let key = PrivateKey::from_hex(&"11".repeat(32)).unwrap();
     let mut sig = key.sign(&[7u8; 32]).unwrap().to_low_s().to_der();
     sig.push(0x01);
@@ -194,14 +194,11 @@ fn a_work_budget_reaches_the_unbalanced_verdict_the_nodes_scriptcode_gives_634()
     code.find_and_delete(&push(&sig));
     assert_eq!(code.to_hex(), tail(0).to_hex(), "the pushes are deleted");
 
-    let unbalanced = "OP_ENDIF requires a preceeding OP_IF.".to_string();
-    assert_eq!(
-        spend(&lock, &unlock, None),
-        Err((false, unbalanced.clone()))
-    );
+    let refused = "The signature must use SIGHASH_FORKID.".to_string();
+    assert_eq!(spend(&lock, &unlock, None), Err((false, refused.clone())));
     assert_eq!(
         spend(&tail(0), &unlock, Some(1000)),
-        Err((false, unbalanced.clone()))
+        Err((false, refused.clone()))
     );
-    assert_eq!(spend(&lock, &unlock, Some(1000)), Err((false, unbalanced)));
+    assert_eq!(spend(&lock, &unlock, Some(1000)), Err((false, refused)));
 }

@@ -325,7 +325,8 @@ fn the_version_bytes_read_unsigned_as_the_reference_reads_them_418() {
 /// `Transaction::verify` and the direct `Spend` in the default mode, as the
 /// reference's `Transaction.verify` passes `transactionVersion: tx.version`
 /// (`Transaction.ts:1446`) to a relaxed `Spend`; refused at version 1 in the
-/// reference's visible words. RED on `7a047467` at 0x80000000.
+/// DER wrapper's words, the reference's at `ts-stack@edf6e03`. RED on
+/// `7a047467` at 0x80000000.
 #[test]
 fn transaction_verify_at_version_2_31_admits_the_chronicle_hash_type_as_the_reference_does_418() {
     assert_eq!(chronicle_child(0x8000_0000), Ok(true));
@@ -518,8 +519,10 @@ fn a_version_of_0_is_strict_in_every_mode_as_at_1_418() {
 /// (base type 4, FORKID) in the default mode. At 0 and 1 the refusal is the
 /// reference's DER wrapper (#417, `Spend.ts:609-625`), the recorded words; at
 /// 2, `0x7FFFFFFF`, `0x80000000` and `0xFFFFFFFF` this crate's version-2
-/// sentence (#23's), where the reference keeps its wrapper at every version:
-/// the #417 stated difference, the same above 2^31 as at 2. A pin of
+/// sentence (#23's), where the reference at `ts-stack@edf6e03` kept its
+/// wrapper at every version (since `ts-stack@21972f250` it gives `The
+/// signature hash type is invalid.` at every version): the #417 stated
+/// difference, the same above 2^31 as at 2. A pin of
 /// `signature_encoding.rs`'s `relaxed_by_default` arm: RED with it planted
 /// back as the signed `transaction_version <= 1` in a scratch copy of the tip.
 #[test]

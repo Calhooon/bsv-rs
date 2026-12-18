@@ -18,8 +18,9 @@
 //! evaluation mode (no flag word passed). That mode enforces, for transaction
 //! version <= 1, MINIMALDATA (minimal pushes + minimally-encoded numbers),
 //! `LOW_S`, NULLDUMMY, CLEANSTACK and SIGPUSHONLY (push-only unlocking scripts,
-//! #816), and at every version strict DER/pubkey encodings. A signature
-//! without `SIGHASH_FORKID` uses the original digest (#429); it has no NULLFAIL, MINIMALIF or
+//! #816), and at every version strict DER/pubkey encodings and a signature
+//! with `SIGHASH_FORKID` (as the reference's default since `ts-stack@21972f250`);
+//! it has no NULLFAIL, MINIMALIF or
 //! `DISCOURAGE_UPGRADABLE_NOPS` rule; and it runs the post-genesis BSV opcode
 //! set (`OP_MUL/OP_CAT/OP_LSHIFT`... enabled; a second `OP_ELSE`, an undefined
 //! opcode executed and a truncated push reached are failures; no pre-genesis
@@ -41,7 +42,9 @@
 
 #[path = "support/conformance_script_allowlist.rs"]
 mod conformance_script_allowlist;
-use conformance_script_allowlist::{classify_chronicle_hash_type, EVALUATION_UNSUPPORTED_PINS};
+use conformance_script_allowlist::{
+    classify_chronicle_hash_type, EVALUATION_UNSUPPORTED_PINS, FORKID_REQUIRED,
+};
 #[path = "support/conformance_signature_words_417.rs"]
 mod conformance_signature_words_417;
 use conformance_signature_words_417::classify_signature_words_417;
@@ -289,6 +292,13 @@ fn classify_node_mismatch(ctx: &MismatchContext<'_>) -> Option<&'static str> {
             // redeem evaluation); bsv-rs treats P2SH as a plain hash puzzle.
             return Some("no P2SH redeem-script evaluation in bsv-rs (post-genesis rules)");
         }
+        if msg == "The signature must use SIGHASH_FORKID." && !has("SIGHASH_FORKID") {
+            // The default mode refuses a signature without the bit, as the
+            // reference's default does since ts-stack@21972f250 and the node
+            // in every block past the fork; every supported word requires
+            // the bit too, so a fixture of a word without it is no word here.
+            return Some(FORKID_REQUIRED);
+        }
         if msg.starts_with("Invalid opcode") && has("UTXO_AFTER_GENESIS") {
             // Post-genesis, OP_VERIF/OP_VERNOTIF in an UNEXECUTED branch are
             // tolerated; bsv-rs implements the pre-genesis/default rule that
@@ -324,8 +334,9 @@ fn classify_node_mismatch(ctx: &MismatchContext<'_>) -> Option<&'static str> {
         // as the reference orders the two (interpreter.cpp:291-294, then
         // 305-306), so a legacy signature whose base is undefined (the node's
         // "undefined hashtype but no STRICTENC" fixtures) is refused at the
-        // base test first. Since #429 legacy signatures run, so this class
-        // names only the undefined-type restriction still applied by default.
+        // base test first. A legacy signature with a defined base is refused
+        // at the fork-ID gate (`FORKID_REQUIRED` above); this class names the
+        // undefined-type restriction, checked before it.
         if msg.starts_with("The signature's hash type (") && !has("SIGHASH_FORKID") {
             return Some(
                 "the default mode enforces defined hash types (legacy fixtures without STRICTENC)",

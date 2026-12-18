@@ -1,6 +1,8 @@
 //! The default-mode census's enumerated capability classes and their pins.
-//! #429 re-judges every moved vector: the remaining legacy-signature gap
-//! is undefined hash types; see the changelog and the recorded 66-row audit.
+//! #429 re-judged every moved vector; since the default refuses a signature
+//! without `SIGHASH_FORKID`, a legacy signature is refused at the fork-ID gate,
+//! or at the hash type before it; the 66-row audit is recorded at
+//! ts-stack@9bb8cd069.
 //! #397 moves teranode.1388 (scope 0x21) from the legacy-FORKID class (36 to
 //! 35) to the version-1 Chronicle hash gate (1); totals are unchanged.
 //! #453 removes the 1,244-vector sighash exclusion: both recorded hashes
@@ -10,6 +12,11 @@ use super::MismatchContext;
 
 const CHRONICLE_HASH_TYPE: &str =
     "the default mode forbids SIGHASH_CHRONICLE at version <= 1 (a word would express the fixture)";
+
+/// A fixture signed without `SIGHASH_FORKID`, valid under a word without it:
+/// the default mode refuses the signature, and no supported word lacks it.
+pub(super) const FORKID_REQUIRED: &str =
+    "the default mode requires SIGHASH_FORKID (a word without it is not implemented)";
 
 /// The fixture has no flags and scope 0x21 (ALL | CHRONICLE, no FORKID).
 /// It was already refused, at the FORKID check; #397 refuses it earlier at
@@ -35,6 +42,15 @@ pub(super) fn classify_chronicle_hash_type(
 /// the assert and forces a re-audit.
 pub(super) const EVALUATION_UNSUPPORTED_PINS: &[(&str, usize)] = &[
     (CHRONICLE_HASH_TYPE, 1),
+    // The default refuses a signature without SIGHASH_FORKID (repin 968 ->
+    // 999 unsupported, run 4117 -> 4086, total unchanged): 61 fixtures valid
+    // under a word without the bit, 33 of them passing before, 28 refused
+    // before at a later check (strict encoding 57 -> 47, CLEANSTACK 198 ->
+    // 194, LOW_S 11 -> 1, NULLDUMMY 8 -> 4: the fork ID is checked first);
+    // NULLFAIL 2 -> 0, its two fixtures now refused as the node refuses
+    // them. Zero new mismatches; the 66-row audit recorded again at
+    // ts-stack@9bb8cd069 (`conformance_forkid_gate_429.rs`).
+    (FORKID_REQUIRED, 61),
     // 2026-09-23 repin (0.3.27, the five residual consensus rules): the class
     // "UTXO_AFTER_CHRONICLE opcode semantics not implemented" (5) is gone, the
     // census now sets the Chronicle gate from each fixture's flags and the five
@@ -52,10 +68,10 @@ pub(super) const EVALUATION_UNSUPPORTED_PINS: &[(&str, usize)] = &[
     // 30 version-2 fixtures that previously died at the always-on clean-stack
     // check now execute; 27 pass conformantly (moved to `run`) and 3 progress
     // to the CLTV/CSV gap below (5 -> 8). Zero new mismatches.
-    ("the default mode enforces CLEANSTACK at version <= 1 (a word would express the fixture)", 198),
-    ("the default mode enforces LOW_S at version <= 1 (a word would express the fixture)", 11),
+    ("the default mode enforces CLEANSTACK at version <= 1 (a word would express the fixture)", 194),
+    ("the default mode enforces LOW_S at version <= 1 (a word would express the fixture)", 1),
     ("the default mode enforces MINIMALDATA at version <= 1 (a word would express the fixture)", 181),
-    ("the default mode enforces NULLDUMMY at version <= 1 (a word would express the fixture; the census runs the default mode)", 8),
+    ("the default mode enforces NULLDUMMY at version <= 1 (a word would express the fixture; the census runs the default mode)", 4),
     // #816 repin (319 -> 318; the owner's word of 2026-11-09 23:5xZ): the
     // default mode requires a push-only unlocking script at version <= 1
     // alone, as the reference's `#shouldEnforceSigPushOnly()` does, so
@@ -73,7 +89,7 @@ pub(super) const EVALUATION_UNSUPPORTED_PINS: &[(&str, usize)] = &[
     // move here from the known-failure list. Zero new mismatches.
     (
         "strict DER/pubkey encodings are always enforced (SIGHASH_FORKID implies STRICTENC on the reference too)",
-        57,
+        47,
     ),
     (
         "the default mode permits SIGHASH_FORKID (fixture forbids the bit)",
@@ -94,7 +110,6 @@ pub(super) const EVALUATION_UNSUPPORTED_PINS: &[(&str, usize)] = &[
     ("no CLTV/CSV enforcement in bsv-rs (post-genesis NOPs)", 8),
     ("DISCOURAGE_UPGRADABLE_NOPS is not in the default mode (only under a word)", 20),
     ("MINIMALIF is not in the default mode (only under a word)", 6),
-    ("NULLFAIL is not in the default mode (only under a word)", 2),
     (
         "no P2SH redeem-script evaluation in bsv-rs (post-genesis rules)",
         72,

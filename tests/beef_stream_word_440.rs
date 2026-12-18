@@ -163,12 +163,14 @@ fn refused(verdict: Verdict, tx: &Transaction, message: &str) {
     }
 }
 
+/// The default refuses a signature without the bit as the live door does,
+/// in the same words (the reference's default since ts-stack@21972f250).
 #[test]
-fn original_digest_01_passes_default_but_the_live_door_requires_forkid() {
+fn original_digest_01_is_refused_by_default_as_the_live_door_requires_forkid() {
     for source_height in [Some(CHRONICLE - 1), None] {
         let tx = signed(0x01, source_height);
         for tip_height in [Some(CHRONICLE), None] {
-            assert!(verdict(&tx, tip_height, false).is_valid());
+            refused(verdict(&tx, tip_height, false), &tx, FORKID);
             refused(verdict(&tx, tip_height, true), &tx, FORKID);
         }
     }

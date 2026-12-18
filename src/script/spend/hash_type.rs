@@ -1,5 +1,5 @@
 //! Signature hash-type legality. The default's Chronicle gate is the
-//! transaction version, refused in the reference's visible words; under a word
+//! transaction version, refused in the DER wrapper's words (#417); under a word
 //! it is CHRONICLE, independently of the UTXO's opcode/number-length era
 //! (bsv-rs#22, #397).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
@@ -52,12 +52,13 @@ impl Spend {
                     return Err(self
                         .error("The signature must not use SIGHASH_CHRONICLE before Chronicle."));
                 }
-                // Spend.ts:586-591, :338-341: the default uses version > 1,
-                // read unsigned as the reference reads it (#418).
-                // The gate's own text (`... invalid before Chronicle.`) is
-                // thrown inside the try at :614-622, whose catch (:622-625) rethrows the
-                // DER wrapper's words (the default always enforces DER,
-                // :376-386); the caller sees only those.
+                // Spend.ts:595-601, :345-348 (`ts-stack@9bb8cd069`): the
+                // default uses version > 1, read unsigned as the reference
+                // reads it (#418). This crate answers the DER wrapper's words,
+                // the reference's until `ts-stack@21972f250`; since then its
+                // catch rethrows the gate's own (`... invalid before
+                // Chronicle.`, :640-641), a stated row of docs/DIVERGENCES.md
+                // (#417).
                 None if !relaxed_by_default(self.transaction_version) => {
                     return Err(self.error("The signature format is invalid."));
                 }

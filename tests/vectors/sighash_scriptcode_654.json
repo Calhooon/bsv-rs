@@ -2,6 +2,7 @@
   "issue": 654,
   "reference": "ts-stack@edf6e03 packages/sdk Spend, default mode (no flags), Node v22.18.0",
   "node": "bsv-script-lean@387dab35 eval/bsvs (bitcoin-sv v1.2.3 6504a3af rules): --flags <word>, --consensus true for the block words and false for the standard words, prevout height 967000, spend height 967896",
+  "node_columns": "lean, lean_code and lean_sighash carried from the previous recording, every case held unchanged there; rust from the cases file, ts_default run again",
   "words": {
     "block_post_chronicle": 4015663,
     "block_post_genesis": 869935,
@@ -30,8 +31,8 @@
         "block_post_chronicle": "Err(The signature must use SIGHASH_FORKID.)",
         "block_post_genesis": "Err(The signature must use SIGHASH_FORKID.)",
         "block_post_genesis_no_sigpushonly": "Err(The signature must use SIGHASH_FORKID.)",
-        "default": "Ok(true)",
-        "default_no_push_only": "Ok(true)",
+        "default": "Err(The signature must use SIGHASH_FORKID.)",
+        "default_no_push_only": "Err(The signature must use SIGHASH_FORKID.)",
         "standard_post_chronicle": "Err(The signature must use SIGHASH_FORKID.)",
         "standard_post_genesis": "Err(The signature must use SIGHASH_FORKID.)"
       },
@@ -72,7 +73,7 @@
         "block_post_genesis": "Err(Unlocking scripts can only contain push operations, and no other opcodes.)",
         "block_post_genesis_no_sigpushonly": "Err(The signature must use SIGHASH_FORKID.)",
         "default": "Err(Unlocking scripts can only contain push operations, and no other opcodes.)",
-        "default_no_push_only": "Ok(true)",
+        "default_no_push_only": "Err(The signature must use SIGHASH_FORKID.)",
         "standard_post_chronicle": "Err(Unlocking scripts can only contain push operations, and no other opcodes.)",
         "standard_post_genesis": "Err(Unlocking scripts can only contain push operations, and no other opcodes.)"
       },
@@ -440,8 +441,8 @@
         "block_post_chronicle": "Err(The signature must use SIGHASH_FORKID.)",
         "block_post_genesis": "Err(The signature must use SIGHASH_FORKID.)",
         "block_post_genesis_no_sigpushonly": "Err(The signature must use SIGHASH_FORKID.)",
-        "default": "Ok(true)",
-        "default_no_push_only": "Ok(true)",
+        "default": "Err(The signature must use SIGHASH_FORKID.)",
+        "default_no_push_only": "Err(The signature must use SIGHASH_FORKID.)",
         "standard_post_chronicle": "Err(The signature must use SIGHASH_FORKID.)",
         "standard_post_genesis": "Err(The signature must use SIGHASH_FORKID.)"
       },
@@ -481,8 +482,8 @@
         "block_post_chronicle": "Err(The signature must use SIGHASH_FORKID.)",
         "block_post_genesis": "Err(Unlocking scripts can only contain push operations, and no other opcodes.)",
         "block_post_genesis_no_sigpushonly": "Err(The signature must use SIGHASH_FORKID.)",
-        "default": "Ok(true)",
-        "default_no_push_only": "Ok(true)",
+        "default": "Err(The signature must use SIGHASH_FORKID.)",
+        "default_no_push_only": "Err(The signature must use SIGHASH_FORKID.)",
         "standard_post_chronicle": "Err(The signature must use SIGHASH_FORKID.)",
         "standard_post_genesis": "Err(Unlocking scripts can only contain push operations, and no other opcodes.)"
       },

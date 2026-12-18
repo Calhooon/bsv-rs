@@ -1,5 +1,5 @@
 {
-  "reference": "ts-stack@edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9",
+  "reference": "ts-stack@9bb8cd0691d0c5037d1e3030f0febbeb2b252fb8",
   "node": "v22.18.0",
   "cases": [
     {
@@ -11,8 +11,8 @@
       "lock": "5221038282263212c609d9ea2a6e3e172de238d8c39cabd5ac1ca10646e23fd5f515082103363d90d447b00c9c99ceac05b6262ee053441c7e55552ffe526bad8f83ff464052ae91",
       "flags": "",
       "comment": "BIP66 example 8, without DERSIG",
-      "lowSChecks": 1,
-      "valid": true
+      "lowSChecks": 0,
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "script-invalid-409",
@@ -23,8 +23,8 @@
       "lock": "5221038282263212c609d9ea2a6e3e172de238d8c39cabd5ac1ca10646e23fd5f515082103363d90d447b00c9c99ceac05b6262ee053441c7e55552ffe526bad8f83ff464052ae91",
       "flags": "DERSIG",
       "comment": "BIP66 example 8, with DERSIG",
-      "lowSChecks": 1,
-      "valid": true
+      "lowSChecks": 0,
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     }
   ]
 }

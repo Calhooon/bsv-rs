@@ -14,7 +14,8 @@ const LOW_S: &[&str] = &[
     "node.tx-valid.shared.0076",
     "node.tx-valid.shared.0078",
     "node.tx-valid.shared.0080",
-    // #429 reaches a later high-S signature after accepting a legacy one.
+    // #429 reached a later high-S signature after accepting a legacy one;
+    // the default refuses that legacy one at the fork-ID gate since.
     "node.tx-valid.shared.0055",
     "node.tx-valid.shared.0097",
 ];

@@ -90,7 +90,10 @@ const SLACK: usize = 32 * 1024;
 /// row: it is held to `RULES_CEILING` or `ROOT_CEILING` alone.
 const LARGER: &[(&str, usize, &str)] = &[(
     DIVERGENCES,
-    428_512 + 8_192,
+    // + 2,560: the row stating that no word of this crate judges a signature
+    // without SIGHASH_FORKID, where the reference's and go-sdk's flag sets can,
+    // and what the #417 and #654 rows say of the default's refusal.
+    428_512 + 8_192 + 2_560,
     "the list of every stated cross-SDK divergence, one row a matter",
 )];
 

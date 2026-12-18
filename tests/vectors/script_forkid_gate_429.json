@@ -1,5 +1,5 @@
 {
-  "reference": "ts-stack@edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9",
+  "reference": "ts-stack@9bb8cd0691d0c5037d1e3030f0febbeb2b252fb8",
   "node": "v22.18.0",
   "cases": [
     {
@@ -12,8 +12,8 @@
       "signedDigest": "original",
       "originalDigest": "531c1bc192cda351876f65083a8035d0f9d70488d3c8eb26844f438ba0e70f0e",
       "bip143Digest": "eaa84b02919f0a485709dafde9082f5e6d1d2e6b9e7a55997b3ea0e748b91b46",
-      "lowSChecks": 1,
-      "valid": true
+      "lowSChecks": 0,
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v1-bip143-default",
@@ -25,8 +25,8 @@
       "signedDigest": "bip143",
       "originalDigest": "531c1bc192cda351876f65083a8035d0f9d70488d3c8eb26844f438ba0e70f0e",
       "bip143Digest": "eaa84b02919f0a485709dafde9082f5e6d1d2e6b9e7a55997b3ea0e748b91b46",
-      "lowSChecks": 1,
-      "error": "Script evaluation error: The top stack element must be truthy after script evaluation."
+      "lowSChecks": 0,
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v2-original-default",
@@ -39,7 +39,7 @@
       "originalDigest": "e30605e83f6578348e51c0d19a0610427165fc47a78cee5bf51b0f53bfd4b2da",
       "bip143Digest": "1e274bad7bed9ccdf32c6743ec7dc3b76ebdd7cdc2034617b5a8c1556a670e3e",
       "lowSChecks": 0,
-      "valid": true
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v2-bip143-default",
@@ -52,7 +52,7 @@
       "originalDigest": "e30605e83f6578348e51c0d19a0610427165fc47a78cee5bf51b0f53bfd4b2da",
       "bip143Digest": "1e274bad7bed9ccdf32c6743ec7dc3b76ebdd7cdc2034617b5a8c1556a670e3e",
       "lowSChecks": 0,
-      "error": "Script evaluation error: The top stack element must be truthy after script evaluation."
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v1-original-forkid-strict-word",
@@ -65,7 +65,7 @@
       "originalDigest": "531c1bc192cda351876f65083a8035d0f9d70488d3c8eb26844f438ba0e70f0e",
       "bip143Digest": "eaa84b02919f0a485709dafde9082f5e6d1d2e6b9e7a55997b3ea0e748b91b46",
       "lowSChecks": 0,
-      "error": "Script evaluation error: The signature format is invalid."
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v1-bip143-forkid-strict-word",
@@ -78,7 +78,7 @@
       "originalDigest": "531c1bc192cda351876f65083a8035d0f9d70488d3c8eb26844f438ba0e70f0e",
       "bip143Digest": "eaa84b02919f0a485709dafde9082f5e6d1d2e6b9e7a55997b3ea0e748b91b46",
       "lowSChecks": 0,
-      "error": "Script evaluation error: The signature format is invalid."
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v2-original-forkid-strict-word",
@@ -91,7 +91,7 @@
       "originalDigest": "e30605e83f6578348e51c0d19a0610427165fc47a78cee5bf51b0f53bfd4b2da",
       "bip143Digest": "1e274bad7bed9ccdf32c6743ec7dc3b76ebdd7cdc2034617b5a8c1556a670e3e",
       "lowSChecks": 0,
-      "error": "Script evaluation error: The signature format is invalid."
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v2-bip143-forkid-strict-word",
@@ -104,7 +104,7 @@
       "originalDigest": "e30605e83f6578348e51c0d19a0610427165fc47a78cee5bf51b0f53bfd4b2da",
       "bip143Digest": "1e274bad7bed9ccdf32c6743ec7dc3b76ebdd7cdc2034617b5a8c1556a670e3e",
       "lowSChecks": 0,
-      "error": "Script evaluation error: The signature format is invalid."
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v1-original-forkid-implied-word",
@@ -117,7 +117,7 @@
       "originalDigest": "531c1bc192cda351876f65083a8035d0f9d70488d3c8eb26844f438ba0e70f0e",
       "bip143Digest": "eaa84b02919f0a485709dafde9082f5e6d1d2e6b9e7a55997b3ea0e748b91b46",
       "lowSChecks": 0,
-      "valid": true
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v1-bip143-forkid-implied-word",
@@ -130,7 +130,7 @@
       "originalDigest": "531c1bc192cda351876f65083a8035d0f9d70488d3c8eb26844f438ba0e70f0e",
       "bip143Digest": "eaa84b02919f0a485709dafde9082f5e6d1d2e6b9e7a55997b3ea0e748b91b46",
       "lowSChecks": 0,
-      "error": "Script evaluation error: The top stack element must be truthy after script evaluation."
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v2-original-forkid-implied-word",
@@ -143,7 +143,7 @@
       "originalDigest": "e30605e83f6578348e51c0d19a0610427165fc47a78cee5bf51b0f53bfd4b2da",
       "bip143Digest": "1e274bad7bed9ccdf32c6743ec7dc3b76ebdd7cdc2034617b5a8c1556a670e3e",
       "lowSChecks": 0,
-      "valid": true
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     },
     {
       "name": "v2-bip143-forkid-implied-word",
@@ -156,7 +156,7 @@
       "originalDigest": "e30605e83f6578348e51c0d19a0610427165fc47a78cee5bf51b0f53bfd4b2da",
       "bip143Digest": "1e274bad7bed9ccdf32c6743ec7dc3b76ebdd7cdc2034617b5a8c1556a670e3e",
       "lowSChecks": 0,
-      "error": "Script evaluation error: The top stack element must be truthy after script evaluation."
+      "error": "Script evaluation error: The signature must use SIGHASH_FORKID."
     }
   ]
 }

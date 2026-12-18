@@ -1,4 +1,6 @@
-//! #417: version-1 signature refusals in the reference's visible words.
+//! #417: version-1 signature refusals in the words the reference gave at
+//! `ts-stack@edf6e03`, its DER wrapper's; since `ts-stack@21972f250` it
+//! rethrows its own, a stated row of docs/DIVERGENCES.md.
 //! The adjacent Node 22 recorder observes hash-type checks before low-S and
 //! records the DER-off word separately: that state has no default-mode API.
 #![cfg(feature = "script")]
