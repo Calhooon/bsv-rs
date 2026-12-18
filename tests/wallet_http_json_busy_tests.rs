@@ -1,7 +1,7 @@
 //! The HTTP JSON substrate's busy answer (Calhooon/bsv-wallet-cli#44): the
 //! body's code `STORE_BUSY` or `ERR_SERVER_BUSY`, at any status, reads back as
-//! `Error::WalletBusy`, `Retry-After` in delta-seconds as `retry_after_ms`, an
-//! HTTP-date as `None`. A 502, 503 or 504 without that code (and without a
+//! `Error::WalletBusy`, `Retry-After` as `retry_after_ms`, delta seconds or an
+//! HTTP date, as a 429's wait is read. A 502, 503 or 504 without that code (and without a
 //! numeric wallet code), a refused or reset connection and a timeout read back
 //! as `Error::WalletTransport` (Calhooon/bsv-rs#73), with no promise about what
 //! the wallet did; every other answer keeps its `WalletError` text.
@@ -143,21 +143,85 @@ async fn the_first_of_two_retry_after_headers_wins() {
     );
 }
 
+/// A busy 503 whose `Retry-After` is `value`.
+fn busy_naming(value: &str) -> ResponseTemplate {
+    ResponseTemplate::new(503)
+        .insert_header("Retry-After", value)
+        .set_body_json(serde_json::json!({ "code": "STORE_BUSY", "message": "busy" }))
+}
+
+/// The busy answer `busy_naming` makes, with `wait` as its wait.
+fn busy_with(wait: Option<u64>) -> Error {
+    Error::WalletBusy {
+        detail: "busy".into(),
+        retry_after_ms: wait,
+    }
+}
+
+/// 0.8.2's pin `..._has_no_delay` turned over: a busy answer's dated wait is
+/// the wait from now to the date by the crate's clock, as a 429's is read.
 #[tokio::test]
-async fn a_busy_body_with_an_http_date_retry_after_has_no_delay() {
-    let err = create_action_against(
-        ResponseTemplate::new(503)
-            .insert_header("Retry-After", "Wed, 21 Oct 2026 07:28:00 GMT")
-            .set_body_json(serde_json::json!({ "code": "STORE_BUSY", "message": "busy" })),
-    )
-    .await;
-    assert_eq!(
-        err,
-        Error::WalletBusy {
-            detail: "busy".into(),
-            retry_after_ms: None,
-        }
+async fn a_busy_body_with_an_http_date_retry_after_carries_the_wait_to_it() {
+    // 2100-12-31T23:59:59Z, seconds since the epoch
+    const AT: u64 = 4_133_980_799;
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let before = now();
+    let err = create_action_against(busy_naming("Fri, 31 Dec 2100 23:59:59 GMT")).await;
+    let after = now();
+    let Error::WalletBusy {
+        retry_after_ms: Some(ms),
+        ..
+    } = err
+    else {
+        panic!("a dated busy wait is carried, got {err:?}");
+    };
+    assert!(
+        ((AT - after) * 1000..=(AT - before) * 1000).contains(&ms),
+        "{ms} ms is not the wait to the date"
     );
+}
+
+/// A busy answer whose `Retry-After` is a date passed asks no wait: 0, where
+/// 0.8.2 read `None`.
+#[tokio::test]
+async fn a_busy_body_with_a_retry_after_date_passed_has_a_wait_of_zero() {
+    for date in [
+        "Sun, 06 Nov 1994 08:49:37 GMT",
+        "Sunday, 06-Nov-94 08:49:37 GMT",
+        "Sun Nov  6 08:49:37 1994",
+    ] {
+        assert_eq!(
+            create_action_against(busy_naming(date)).await,
+            busy_with(Some(0)),
+            "{date}"
+        );
+    }
+}
+
+/// A busy answer whose `Retry-After` names no wait the one reader accepts is
+/// busy with none, and a delay too large for milliseconds saturates.
+#[tokio::test]
+async fn a_busy_body_with_an_unreadable_retry_after_has_no_wait_and_a_huge_one_saturates() {
+    for (value, wait) in [
+        ("soon", None),
+        ("-1", None),
+        ("1.5", None),
+        ("", None),
+        ("Fri, 31 Dec 2100 23:59:59", None),
+        ("99999999999999999999999", Some(u64::MAX)),
+        ("18446744073709552", Some(u64::MAX)),
+    ] {
+        assert_eq!(
+            create_action_against(busy_naming(value)).await,
+            busy_with(wait),
+            "Retry-After {value:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -175,6 +239,7 @@ async fn an_html_503_from_a_proxy_is_a_transport_fault() {
         Error::WalletTransport {
             status: Some(503),
             detail: format!("HTTP 503 Service Unavailable for createAction: {html}"),
+            retry_after_ms: Some(1000),
         }
     );
     assert!(!matches!(
@@ -191,6 +256,7 @@ async fn a_bare_503_is_a_transport_fault() {
         Error::WalletTransport {
             status: Some(503),
             detail: "HTTP 503 Service Unavailable for createAction: ".into(),
+            retry_after_ms: None,
         }
     );
 }
@@ -206,6 +272,7 @@ async fn a_503_with_a_message_and_no_code_is_a_transport_fault() {
         Error::WalletTransport {
             status: Some(503),
             detail: r#"HTTP 503 Service Unavailable for createAction: {"message":"busy"}"#.into(),
+            retry_after_ms: None,
         }
     );
 }
@@ -219,6 +286,7 @@ async fn a_502_and_a_504_are_transport_faults() {
         Error::WalletTransport {
             status: Some(502),
             detail: "HTTP 502 Bad Gateway for createAction: bad gateway".into(),
+            retry_after_ms: None,
         }
     );
 
@@ -228,6 +296,7 @@ async fn a_502_and_a_504_are_transport_faults() {
         Error::WalletTransport {
             status: Some(504),
             detail: "HTTP 504 Gateway Timeout for createAction: ".into(),
+            retry_after_ms: None,
         }
     );
 }
@@ -267,8 +336,13 @@ async fn a_refused_connection_is_a_transport_fault() {
         .await
         .expect_err("nothing listens");
     match err {
-        Error::WalletTransport { status, detail } => {
+        Error::WalletTransport {
+            status,
+            detail,
+            retry_after_ms,
+        } => {
             assert_eq!(status, None);
+            assert_eq!(retry_after_ms, None, "no answer, no wait");
             assert!(detail.starts_with("HTTP request failed: "), "{}", detail);
         }
         other => panic!("expected WalletTransport, got {other:?}"),
@@ -297,8 +371,13 @@ async fn a_connection_reset_before_an_answer_is_a_transport_fault() {
         .expect_err("the peer closed");
     peer.join().unwrap();
     match err {
-        Error::WalletTransport { status, detail } => {
+        Error::WalletTransport {
+            status,
+            detail,
+            retry_after_ms,
+        } => {
             assert_eq!(status, None);
+            assert_eq!(retry_after_ms, None, "no answer, no wait");
             assert!(detail.starts_with("HTTP request failed: "), "{}", detail);
         }
         other => panic!("expected WalletTransport, got {other:?}"),
@@ -325,8 +404,13 @@ async fn a_timeout_is_a_transport_fault() {
         .await
         .expect_err("the answer came too late");
     match err {
-        Error::WalletTransport { status, detail } => {
+        Error::WalletTransport {
+            status,
+            detail,
+            retry_after_ms,
+        } => {
             assert_eq!(status, None);
+            assert_eq!(retry_after_ms, None, "no answer, no wait");
             assert!(detail.starts_with("HTTP request failed: "), "{}", detail);
         }
         other => panic!("expected WalletTransport, got {other:?}"),
@@ -338,6 +422,7 @@ fn wallet_transport_displays_its_detail_and_is_neither_busy_nor_a_refusal() {
     let fault = Error::WalletTransport {
         status: Some(503),
         detail: "HTTP 503 Service Unavailable for createAction: ".into(),
+        retry_after_ms: None,
     };
     assert_eq!(
         fault.to_string(),
@@ -348,6 +433,7 @@ fn wallet_transport_displays_its_detail_and_is_neither_busy_nor_a_refusal() {
         Error::WalletTransport {
             status: None,
             detail: "HTTP 503 Service Unavailable for createAction: ".into(),
+            retry_after_ms: None,
         }
     );
     assert!(!matches!(

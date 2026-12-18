@@ -25,21 +25,6 @@ fn test_default_url() {
 }
 
 #[test]
-fn retry_after_delta_seconds_reads_as_milliseconds() {
-    assert_eq!(parse_retry_after_ms("2"), Some(2000));
-    assert_eq!(parse_retry_after_ms(" 0 "), Some(0));
-    assert_eq!(parse_retry_after_ms("99999999999999999999"), Some(u64::MAX));
-}
-
-#[test]
-fn retry_after_http_date_or_junk_reads_as_none() {
-    assert_eq!(parse_retry_after_ms("Wed, 21 Oct 2026 07:28:00 GMT"), None);
-    assert_eq!(parse_retry_after_ms(""), None);
-    assert_eq!(parse_retry_after_ms("-1"), None);
-    assert_eq!(parse_retry_after_ms("1.5"), None);
-}
-
-#[test]
 fn a_busy_code_without_message_or_description_is_its_own_detail() {
     assert_eq!(
         wallet_busy_from_response(r#"{"code":"STORE_BUSY"}"#, None, written()),
@@ -51,7 +36,7 @@ fn a_busy_code_without_message_or_description_is_its_own_detail() {
     assert_eq!(
         wallet_busy_from_response(
             r#"{"code":"STORE_BUSY","message":""}"#,
-            Some("3"),
+            Some(3000),
             written()
         ),
         Some(Error::WalletBusy {
@@ -67,7 +52,7 @@ fn a_body_without_a_busy_code_is_not_busy() {
         wallet_busy_from_response("store contended", None, written()),
         None
     );
-    assert_eq!(wallet_busy_from_response("", Some("1"), written()), None);
+    assert_eq!(wallet_busy_from_response("", Some(1000), written()), None);
     assert_eq!(
         wallet_busy_from_response(r#"{"message":"busy"}"#, None, written()),
         None

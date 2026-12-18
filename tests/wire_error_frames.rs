@@ -122,6 +122,7 @@ async fn every_wallet_error_variant_is_framed_as_the_same_constant() {
         Error::WalletTransport {
             status: Some(503),
             detail: "no answer".into(),
+            retry_after_ms: Some(1000),
         },
         Error::TransportFault {
             fault: TransportFault::NeverSent,

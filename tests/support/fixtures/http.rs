@@ -269,8 +269,13 @@ async fn error_case(
 
 fn transport_contract(error: Error) -> Value {
     match error {
-        Error::WalletTransport { status, detail } => {
+        Error::WalletTransport {
+            status,
+            detail,
+            retry_after_ms,
+        } => {
             assert_eq!(status, None);
+            assert_eq!(retry_after_ms, None);
             // The dependency's URL includes a dynamically allocated port and
             // its diagnostic is OS-specific. Pin the crate's contract, and
             // explicitly assert the invariant prefix instead of normalizing it.
