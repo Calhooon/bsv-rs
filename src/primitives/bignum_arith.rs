@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{engine, BigNumber};
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 impl BigNumber {
@@ -92,7 +93,7 @@ impl BigNumber {
         // Ensure positive result for negative dividends
         if engine::is_negative(&result) {
             Self {
-                inner: engine::add_owned_pair(result, engine::abs(&other.inner)),
+                inner: engine::add_abs_owned(result, &other.inner),
             }
         } else {
             Self { inner: result }
@@ -247,8 +248,13 @@ impl BigNumber {
         // Extended Euclidean algorithm over the operand reduced into
         // [0, modulus), so every remainder is non-negative and the last
         // non-zero one is the gcd itself, never its negation.
-        let mut old_r = self.reduced_into(modulus).into_owned().inner;
-        let mut r = modulus.inner.clone();
+        // The first pair is only read, so it is lent: the operand where it
+        // lies already in range, and the modulus.
+        let mut old_r = match self.reduced_into(modulus) {
+            Cow::Borrowed(value) => Cow::Borrowed(&value.inner),
+            Cow::Owned(value) => Cow::Owned(value.inner),
+        };
+        let mut r = Cow::Borrowed(&modulus.inner);
         let mut old_s = engine::one();
         let mut s = engine::zero();
 
@@ -257,14 +263,14 @@ impl BigNumber {
             // difference, then the current one takes its place
             let quotient = engine::div(&old_r, &r);
             let next_r = engine::sub_owned_rhs(&old_r, engine::mul(&quotient, &r));
-            old_r = std::mem::replace(&mut r, next_r);
+            old_r = std::mem::replace(&mut r, Cow::Owned(next_r));
 
             let next_s = engine::sub_owned_rhs(&old_s, engine::mul(&quotient, &s));
             old_s = std::mem::replace(&mut s, next_s);
         }
 
         // gcd must be 1 for inverse to exist
-        if old_r != engine::one() {
+        if *old_r != engine::one() {
             return None;
         }
 
@@ -298,9 +304,9 @@ impl BigNumber {
 
         // Both operands non-negative, so every engine answers in [0, |m|).
         let modulus = if modulus.is_negative() {
-            std::borrow::Cow::Owned(modulus.abs())
+            Cow::Owned(modulus.abs())
         } else {
-            std::borrow::Cow::Borrowed(modulus)
+            Cow::Borrowed(modulus)
         };
         if exp.is_zero() {
             return Self::one().modulo(&modulus);
@@ -313,11 +319,11 @@ impl BigNumber {
 
     /// `self` in `[0, modulus)` for a positive `modulus`: borrowed when it is
     /// there already (no allocation), else its residue.
-    fn reduced_into(&self, modulus: &Self) -> std::borrow::Cow<'_, Self> {
+    fn reduced_into(&self, modulus: &Self) -> Cow<'_, Self> {
         if self.is_negative() || self >= modulus {
-            std::borrow::Cow::Owned(self.modulo(modulus))
+            Cow::Owned(self.modulo(modulus))
         } else {
-            std::borrow::Cow::Borrowed(self)
+            Cow::Borrowed(self)
         }
     }
 

@@ -339,6 +339,11 @@ An entry is `KEEP` when every row it claims is kept by its own kind's line, no
 row of the counts reads `SLOWER` but a row a revert's counts acquit, and the
 guards are green. An entry that
 claims a count row and a memory row is not kept on the memory row alone.
+A landed change whose own run of every target reads a row `SLOWER` is
+reverted, or mended by a change that follows it; its entry then stays `OPEN`,
+naming those rows, until a run of every target on the pair of its A and the
+mending change's commit on the line reads none of them `SLOWER`, and then
+reads `KEEP` naming both runs.
 
 **What is not a speed change.** A change that gives up a check, a bound, a
 refusal, a typed shape or one of the reference's answers for time is a design

@@ -15,11 +15,11 @@ exclude_re = [
   # the limb before it shifted right by LIMB_BITS - part, so only its low `part` bits can be
   # set (it is 0 before the first limb). The two operands share no set bit, and on such
   # operands `|` and `^` give the same value, so every limb written is the same either way.
-  '^src/primitives/number/large\.rs:694:37: replace \| with \^ in shl$',
+  '^src/primitives/number/large\.rs:703:37: replace \| with \^ in shl$',
   # src/primitives/number/large.rs:586:37, `|` to `^` in `shr_toward_zero` (#514, step L1). The
   # rule: for `part` in 1 to LIMB_BITS - 1, `limb >> part` has its top `part` bits zero and
   # `above << (LIMB_BITS - part)` only those bits set: no shared set bit, the same value.
-  '^src/primitives/number/large\.rs:715:37: replace \| with \^ in shr_toward_zero$',
+  '^src/primitives/number/large\.rs:724:37: replace \| with \^ in shr_toward_zero$',
   # src/primitives/number/large.rs:287:17, :288:12, :288:19 and :290:24, the opposite-sign arms
   # of `small_sum` (#514). The rule: `small_sum`'s one caller (`Number::try_add_signed`,
   # `src/primitives/number/mod.rs`) calls it only where the sum or the difference of two values
@@ -50,10 +50,10 @@ exclude_re = [
   # and then `+ carry` cannot both overflow (where the first does, its wrapped sum is at most
   # B - 2 for limbs below B, and a carry of 1 does not pass B - 1), so `c1` and `c2` are never
   # both true, and on such operands `|` and `^` give the same value.
-  '^src/primitives/number/large\.rs:548:17: replace \| with \^ in add_carry$',
+  '^src/primitives/number/large\.rs:553:17: replace \| with \^ in add_carry$',
   # src/primitives/number/large.rs:435:18, `|` to `^` in `sub_borrow` (#514). The rule: `x - y`
   # and then `- borrow` cannot both borrow (where the first does, its difference is at least
   # 1, and a borrow of 1 does not pass below 0), so `b1` and `b2` are never both true, the same
   # value either way.
-  '^src/primitives/number/large\.rs:557:18: replace \| with \^ in sub_borrow$',
+  '^src/primitives/number/large\.rs:562:18: replace \| with \^ in sub_borrow$',
 ]

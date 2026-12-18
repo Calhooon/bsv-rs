@@ -76,7 +76,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
-use crate::primitives::encoding::{bounded_capacity, Reader, Writer};
+use crate::primitives::encoding::{bounded_capacity, var_int_len, Reader, Writer};
 use crate::primitives::hash::sha256d;
 
 mod cache;
@@ -311,7 +311,8 @@ fn compute_hash_prevouts(inputs: &[TxInput], scope: u32) -> [u8; 32] {
         return [0u8; 32];
     }
 
-    let mut writer = Writer::new();
+    // 36 bytes an input, reserved once
+    let mut writer = Writer::with_capacity(inputs.len().saturating_mul(36));
 
     for input in inputs {
         // Write txid as-is (internal byte order, same as stored in transaction)
@@ -339,13 +340,21 @@ fn compute_hash_sequence(inputs: &[TxInput], scope: u32) -> [u8; 32] {
         return [0u8; 32];
     }
 
-    let mut writer = Writer::new();
+    // 4 bytes an input, reserved once
+    let mut writer = Writer::with_capacity(inputs.len().saturating_mul(4));
 
     for input in inputs {
         writer.write_u32_le(input.sequence);
     }
 
     sha256d(writer.as_bytes())
+}
+
+/// An output's serialized length: its value's 8 bytes, its script's length
+/// prefix and its script.
+fn output_len(output: &TxOutput) -> usize {
+    let script = output.script.len();
+    script.saturating_add(8 + var_int_len(script as u64))
 }
 
 /// Computes the hash of outputs.
@@ -357,8 +366,11 @@ fn compute_hash_outputs(outputs: &[TxOutput], input_index: usize, scope: u32) ->
     let base_type = scope & SIGHASH_BASE_MASK;
 
     if base_type != SIGHASH_SINGLE && base_type != SIGHASH_NONE {
-        // SIGHASH_ALL: hash all outputs
-        let mut writer = Writer::new();
+        // SIGHASH_ALL: hash all outputs, their bytes reserved once
+        let len = outputs
+            .iter()
+            .fold(0usize, |len, output| len.saturating_add(output_len(output)));
+        let mut writer = Writer::with_capacity(len);
 
         for output in outputs {
             writer.write_u64_le(output.satoshis);
@@ -369,7 +381,7 @@ fn compute_hash_outputs(outputs: &[TxOutput], input_index: usize, scope: u32) ->
         sha256d(writer.as_bytes())
     } else if let (SIGHASH_SINGLE, Some(output)) = (base_type, outputs.get(input_index)) {
         // SIGHASH_SINGLE with valid index: hash only that output
-        let mut writer = Writer::new();
+        let mut writer = Writer::with_capacity(output_len(output));
 
         writer.write_u64_le(output.satoshis);
         writer.write_var_int(output.script.len() as u64);

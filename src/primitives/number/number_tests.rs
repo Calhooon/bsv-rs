@@ -370,7 +370,7 @@ fn positive(len: usize, fill: u8, top: u8) -> Vec<u8> {
 }
 
 /// The reservations `op` asks of the engine.
-fn reservations(op: impl FnOnce() -> Int) -> usize {
+fn reservations<T>(op: impl FnOnce() -> T) -> usize {
     use super::large::{engine_grants_left, with_engine_grants};
     with_engine_grants(1000, || {
         op();
@@ -428,4 +428,51 @@ fn a_borrowed_operation_reserves_nothing_for_an_operand_514() {
         }
     }
     assert_eq!(cases, 100);
+}
+
+/// The owned sum and difference and the magnitude's bytes reserve nothing
+/// for a small operand beside a large one (#514): a large value owned takes
+/// the sum in its own buffer (a sum grows it by the limb a carry may need), a
+/// small one owned beside a large one borrowed is the borrowed sum's one
+/// buffer, and a small value's bytes are the output's one reservation.
+/// Before, each widened the small operand into a buffer of its own first.
+#[test]
+fn an_owned_sum_reserves_nothing_for_a_small_operand_beside_a_large_one_514() {
+    let below = positive(32, 0x33, 0x33);
+    let small = vec![7];
+    let (large, seven) = (int(&below), int(&small));
+    let counted = [
+        // the large value's buffer holds the result
+        reservations(|| large.clone().add_ref(&seven)),
+        reservations(|| large.clone().sub_ref(&seven)),
+        reservations(|| large.clone().add(seven.clone())),
+        reservations(|| seven.clone().sub(large.clone())),
+        // a small value owned beside a large one: the result's buffer alone
+        reservations(|| seven.clone().add_ref(&large)),
+        reservations(|| seven.clone().sub_ref(&large)),
+        // a small value's bytes: the output's buffer alone
+        reservations(|| seven.magnitude_bytes(true)),
+        reservations(|| seven.try_magnitude_bytes_be()),
+    ];
+    assert_eq!(counted, [1, 0, 1, 0, 1, 1, 1, 1]);
+    let mut cases = 0;
+    for (a, b) in [(&below, &small), (&small, &below)] {
+        for (na, nb) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (mut xa, mut xb, mut ya, mut yb) = (big(a), big(b), int(a), int(b));
+            if na {
+                (xa, ya) = (-xa, ya.neg());
+            }
+            if nb {
+                (xb, yb) = (-xb, yb.neg());
+            }
+            agree(&(&xa + &xb), &ya.clone().add_ref(&yb));
+            agree(&(&xa - &xb), &ya.clone().sub_ref(&yb));
+            agree(&(&xa + &xb), &ya.clone().add(yb.clone()));
+            agree(&(&xa - &xb), &ya.clone().sub(yb));
+            assert_eq!(ya.magnitude_bytes(true), xa.magnitude().to_bytes_be());
+            assert_eq!(ya.magnitude_bytes(false), xa.magnitude().to_bytes_le());
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 8);
 }

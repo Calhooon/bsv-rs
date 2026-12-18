@@ -11,7 +11,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::div::DIV_NEWTON_THRESHOLD;
-use super::{abs, add, div, from_i128, mul, rem, Large, Limb, Rungs};
+use super::{abs, add, div, mul, rem, Large, Limb, Operand, Rungs};
 
 /// The longest operand the door builds, in limbs: past the transform's
 /// threshold and several of its lengths, short enough for the oracle's
@@ -222,9 +222,9 @@ fn full_dividend(
     if !largest || y.mag.is_empty() {
         return Ok(product);
     }
-    let mut rest = add(abs(y.try_clone()?), &from_i128(1)?, true)?;
+    let mut rest = add(abs(y.try_clone()?), Operand::Small(1), true)?;
     rest.negative = x.negative && !rest.mag.is_empty();
-    add(product, &rest, false)
+    add(product, Operand::Large(&rest), false)
 }
 
 /// The engine's quotient and remainder of `dividend` by `y`, the door's five

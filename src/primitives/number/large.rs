@@ -483,10 +483,15 @@ pub(super) fn is_even(value: &Large) -> bool {
 
 /// The magnitude's bits (0 for zero).
 pub(super) fn bits(value: &Large) -> u64 {
-    match value.mag.last() {
+    mag_bits(&value.mag)
+}
+
+/// The bit length of a magnitude's limbs, its top limb not zero.
+fn mag_bits(mag: &[Limb]) -> u64 {
+    match mag.last() {
         None => 0,
         Some(top) => {
-            let below = (value.mag.len() as u64 - 1) * u64::from(LIMB_BITS);
+            let below = (mag.len() as u64 - 1) * u64::from(LIMB_BITS);
             below + u64::from(LIMB_BITS - top.leading_zeros())
         }
     }
@@ -594,8 +599,12 @@ fn mag_rsub_in_place(a: &mut Vec<Limb>, b: &[Limb]) -> Result<(), TryReserveErro
     Ok(())
 }
 
-/// `a + b`, or `a - b` where `subtract`, computed in `a`'s buffer.
-pub(super) fn add(mut a: Large, b: &Large, subtract: bool) -> Result<Large, TryReserveError> {
+/// `a + b`, or `a - b` where `subtract`, computed in `a`'s buffer; a small
+/// `b` is read from the stack.
+pub(super) fn add(mut a: Large, b: Operand<'_>, subtract: bool) -> Result<Large, TryReserveError> {
+    let mut stack = STACK;
+    let [room, _] = &mut stack;
+    let b = b.lent(room);
     let b_negative = b.negative != subtract;
     if b.mag.is_empty() {
         return Ok(a);
@@ -603,21 +612,21 @@ pub(super) fn add(mut a: Large, b: &Large, subtract: bool) -> Result<Large, TryR
     if a.mag.is_empty() {
         a.mag.clear();
         reserve(&mut a.mag, b.mag.len())?;
-        a.mag.extend_from_slice(&b.mag);
+        a.mag.extend_from_slice(b.mag);
         return Ok(Large::from_parts(b_negative, a.mag));
     }
     if a.negative == b_negative {
-        mag_add_in_place(&mut a.mag, &b.mag)?;
+        mag_add_in_place(&mut a.mag, b.mag)?;
         return Ok(Large::from_parts(a.negative, a.mag));
     }
-    match mag_cmp(&a.mag, &b.mag) {
+    match mag_cmp(&a.mag, b.mag) {
         Ordering::Equal => Ok(Large::default()),
         Ordering::Greater => {
-            mag_sub_in_place(&mut a.mag, &b.mag);
+            mag_sub_in_place(&mut a.mag, b.mag);
             Ok(Large::from_parts(a.negative, a.mag))
         }
         Ordering::Less => {
-            mag_rsub_in_place(&mut a.mag, &b.mag)?;
+            mag_rsub_in_place(&mut a.mag, b.mag)?;
             Ok(Large::from_parts(b_negative, a.mag))
         }
     }

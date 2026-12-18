@@ -318,13 +318,13 @@ pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8> {
         n_in < params.inputs.len(),
         "input index {n_in} out of range"
     );
-    let mut w = Writer::new();
-    w.write_i32_le(params.version);
     let n_inputs = if anyone_can_pay {
         1
     } else {
         params.inputs.len()
     };
+    let mut w = Writer::with_capacity(original_preimage_bound(params, n_inputs));
+    w.write_i32_le(params.version);
     w.write_var_int(n_inputs as u64);
     // Under ANYONECANPAY the signed input alone, which the assert above holds
     // in range; else every input.
@@ -368,6 +368,23 @@ pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8> {
     w.write_u32_le(params.locktime);
     w.write_u32_le(scope);
     w.into_bytes()
+}
+
+/// A bound of [`build_sighash_preimage_original`]'s length, so its writer
+/// reserves once: the version and the counts' widest prefixes, an outpoint
+/// and a sequence an input written, the signed input's scriptCode at its
+/// whole length and widest prefix (the separators removed only shorten it),
+/// an empty one each other input's, every output whole (a SINGLE's null
+/// outputs are shorter), the lock time and the hash type.
+fn original_preimage_bound(params: &SighashParams<'_>, n_inputs: usize) -> usize {
+    let outputs = params.outputs.iter().fold(0usize, |len, output| {
+        len.saturating_add(8 + 9)
+            .saturating_add(output.script.len())
+    });
+    (4 + 9 + 9 + 4 + 4 + 9usize)
+        .saturating_add(n_inputs.saturating_mul(36 + 4 + 1))
+        .saturating_add(params.subscript.len())
+        .saturating_add(outputs)
 }
 
 /// `SerializeScriptCode` (`interpreter.cpp:1864-1892`): a length prefix of

@@ -743,10 +743,10 @@ fn an_operation_on_small_operands_is_computed_in_the_small_form_at_every_width_5
         for (name, op) in ops {
             let (result, built) = large_built_by(|| op(&a, &three));
             let stays_small = small(&a) && small(&result);
-            // a small operand is never widened into a buffer of its own,
-            // beside a small one (the result's own form built at once where
-            // it leaves the small range) or beside a large one (read from
-            // the stack)
+            // in each of these operations a small operand is never widened
+            // into a buffer of its own, beside a small one (the result's own
+            // form built at once where it leaves the small range) or beside
+            // a large one (read from the stack)
             assert_eq!(
                 built,
                 0,

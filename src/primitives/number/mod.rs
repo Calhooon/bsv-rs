@@ -59,7 +59,7 @@ thread_local! {
 
 pub(crate) use large::TextRefusal;
 #[cfg(test)]
-pub(crate) use large::{with_engine_ceiling, with_engine_grants, CROSSINGS};
+pub(crate) use large::{engine_grants_left, with_engine_ceiling, with_engine_grants, CROSSINGS};
 // Read by the script interpreter's tests alone: without the `script` feature nothing names it.
 #[cfg(all(test, feature = "script"))]
 pub(crate) use large::TRANSFORMS;
@@ -257,17 +257,22 @@ impl Int {
     // ------------------------------------------------------------------
 
     /// `self + other`, or `self - other` where `subtract`, the large form in
-    /// `self`'s buffer.
+    /// `self`'s buffer; a small operand beside a large one is read from the
+    /// stack, never widened into a buffer of its own (a small `self` beside a
+    /// large `other` is the borrowed sum's, one buffer for the result).
     fn try_add_signed(self, other: &Self, subtract: bool) -> Result<Self, TryReserveError> {
         if let Some((a, b)) = self.both_small(other) {
-            Self::small_sum(a, b, subtract)
-        } else {
-            let b = other.large_ref()?;
-            Ok(Self::from_large(large::add(
-                self.into_large()?,
-                &b,
+            return Self::small_sum(a, b, subtract);
+        }
+        match self.0 {
+            Repr::Large(value) => Ok(Self::from_large(large::add(
+                value,
+                other.operand(),
                 subtract,
-            )?))
+            )?)),
+            Repr::Small { .. } => {
+                large::sum_ref(self.operand(), other.operand(), subtract).map(Self::from_large)
+            }
         }
     }
 
@@ -386,7 +391,7 @@ impl Int {
     /// Two small operands whose product leaves the small range take one
     /// reservation, the product's, and never a buffer each. Both operands
     /// borrowed: the engine reads their limbs where they lie, so neither is
-    /// copied (a small operand beside a large one is widened).
+    /// copied (a small operand beside a large one is read from the stack).
     pub(crate) fn try_mul(&self, other: &Self, rungs: Rungs) -> Result<Self, TryReserveError> {
         if let (Some(a), Some(b)) = (self.as_small(), other.as_small()) {
             return match Self::checked(a.checked_mul(b)) {
@@ -431,12 +436,13 @@ impl Int {
         )?))
     }
 
+    // the tests' and the differential door's infallible forms
+    #[cfg(any(all(test, feature = "script"), feature = "internal-test-doors"))]
     /// `self + other`.
     pub(crate) fn add(self, other: Self) -> Self {
         refused(self.try_add(other))
     }
 
-    // the tests' and the differential door's infallible form
     #[cfg(any(all(test, feature = "script"), feature = "internal-test-doors"))]
     /// `self - other`.
     pub(crate) fn sub(self, other: Self) -> Self {
@@ -665,16 +671,14 @@ impl Int {
 
     /// The magnitude's bytes, big-endian or little-endian (`[0]` for zero).
     pub(crate) fn magnitude_bytes(&self, big_endian: bool) -> Vec<u8> {
-        let large = refused(self.large_ref());
-        refused(large::magnitude_bytes(&large, big_endian))
+        refused(large::magnitude_bytes(self.operand(), big_endian))
     }
 
     /// The magnitude's big-endian bytes through a fallible reservation, or
     /// `None` where the allocator cannot hold them (#1605). The bytes are
     /// [`magnitude_bytes`](Self::magnitude_bytes)' big-endian form.
     pub(crate) fn try_magnitude_bytes_be(&self) -> Option<Vec<u8>> {
-        let large = self.large_ref().ok()?;
-        large::magnitude_bytes(&large, true).ok()
+        large::magnitude_bytes(self.operand(), true).ok()
     }
 
     // ------------------------------------------------------------------

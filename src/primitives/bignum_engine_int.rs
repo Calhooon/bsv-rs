@@ -158,9 +158,15 @@ pub(crate) fn add_owned(a: E, b: &E) -> E {
     a.add_ref(b)
 }
 
-/// `a + b`, both taken.
-pub(crate) fn add_owned_pair(a: E, b: E) -> E {
-    a.add(b)
+/// `a + |b|`, `a` taken (`modulo`'s correction of a negative remainder):
+/// the engine's sum or difference in `a`'s buffer, `b` read where it lies
+/// and never copied for its magnitude.
+pub(crate) fn add_abs_owned(a: E, b: &E) -> E {
+    if b.is_negative() {
+        a.sub_ref(b)
+    } else {
+        a.add_ref(b)
+    }
 }
 
 /// `a - b`, `b` taken: `-(b - a)`, the engine's difference in `b`'s buffer.
