@@ -1,7 +1,7 @@
 //! #514, the design's step L7: the engine's readers of decimal and
 //! hexadecimal text against `num-bigint`'s own (`BigUint::from_str_radix`
-//! and `BigInt::from_str_radix`, the readers `BigNumber` uses without the
-//! flag) on the same text: the value in the engine's canonical form where
+//! and `BigInt::from_str_radix`, the readers `BigNumber` used before the
+//! crate's own engine) on the same text: the value in the engine's canonical form where
 //! both take it, the refusal in the same words where both refuse. A table of
 //! every lenient and refused form, every ASCII byte in each place of a text,
 //! and seeded digits at every count across the limb's and the decimal

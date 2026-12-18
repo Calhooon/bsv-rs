@@ -529,8 +529,8 @@ above it or the file's own `#![cfg(test)]`) or under a `cfg` other than `test`
 (`not(test)`, `any()`, a feature alone). A form the walk does not resolve fails
 with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the four
 forms `all(test, feature = "http")`, `all(test, feature = "websocket")`,
-`all(test, feature = "a8-read-in-place")` and `all(test, feature = "a8-numbers")`
-the tree uses today, held to
+`all(test, feature = "a8-read-in-place")` and `all(test, feature = "script")` (the number
+engine's unit tests that read the script number, #1520) the tree uses today, held to
 `TEST_CFGS`, in order, by the test. It replaces the one-file
 pins each file split added for its own test files (#1187); a split adds no pin
 of its own.
@@ -767,7 +767,7 @@ holds the two lists named here equal to `LARGER` and `NO_GUIDE`, in order.
 ## Feature and wasm builds
 
 A dispatch of `features.yml` takes the input `jobs`: empty, every job runs; a list of job
-ids (`-f jobs=tests-32-bit,tests-a8-numbers`), exactly those; a name that is no job fails
+ids (`-f jobs=tests-32-bit,tests-a8-read-in-place`), exactly those; a name that is no job fails
 the run at its `select` job before any other starts. A tag's call and the weekly run pass no
 input and run every job. Each job restores a build cache of its own key with the action and
 pin of `ci.yml`'s Test Suite, saved from `main` alone. `tests/arch_features_jobs_input.rs`
@@ -783,11 +783,12 @@ The `features` job (`features.yml`, on dispatch, before every tag and on the wee
 lockfile into `$RUNNER_TEMP/tools`, then runs:
 
 ```sh
-cargo hack check --each-feature --no-dev-deps --keep-going
+cargo hack check --each-feature --exclude-features a8-numbers --no-dev-deps --keep-going
 ```
 
-It checks all 24 declared features (every key of `Cargo.toml`'s `[features]`
-table but `default`), plus cargo-hack's empty and all-feature cases, without
+It checks all 24 declared features but `a8-numbers` (every key of `Cargo.toml`'s
+`[features]` table but `default`; `a8-numbers` is a name that does nothing until 0.10 and
+builds what `script` builds, #1520), plus cargo-hack's empty and all-feature cases, without
 dev-dependency feature unification. Each command of the job's two build steps runs through
 `.github/scripts/feature_sets.py run`, which records each feature set's verdict and goes on
 after a red one, and each step ends with `feature_sets.py verdict`, which names every red set in

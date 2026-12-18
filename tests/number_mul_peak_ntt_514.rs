@@ -8,15 +8,12 @@
 //! under twice the shorter, the multiply's worst shape below the transform,
 //! at a quarter and a half of each length and at 1.3 times it), read as a
 //! multiple of the operands'
-//! bytes beside `STEP_PEAK_MUL`. Under the unstable `a8-numbers` feature,
-//! the engine the interpreter reaches past `MUL_NTT_THRESHOLD`: the 64-bit
-//! transform on 64-bit pointers (the features workflow's whole suite with the
-//! flag reads it there) and the 32-bit one on 32-bit pointers (its 32-bit
-//! job), the lengths counted in the target's limbs; without the flag, today's
-//! engine (`num-bigint`, whose multiply copies nothing) at the shorter
-//! lengths, beside its own `STEP_PEAK_MUL` of 6.
+//! bytes beside `STEP_PEAK_MUL_TRANSFORM`: the engine the interpreter reaches past
+//! `MUL_NTT_THRESHOLD`, the 64-bit transform on 64-bit pointers and the
+//! 32-bit one on 32-bit pointers (the features workflow's 32-bit job), the
+//! lengths counted in the target's limbs.
 //!
-//! Read through `BigNumber`'s multiply, which under the flag is that engine:
+//! Read through `BigNumber`'s multiply, which is that engine:
 //! it copies both operands into the engine's form, as an `OP_MUL` step
 //! decodes them, then multiplies; so the reading is the step's arithmetic
 //! (the copies, the transform's buffers, the product). Through the
@@ -35,28 +32,25 @@ use bsv_rs::primitives::BigNumber;
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-/// Whether the build runs this crate's transform.
-const TRANSFORM: bool = cfg!(feature = "a8-numbers");
-
 /// The bytes of a limb: a pointer's.
 const LIMB_BYTES: usize = size_of::<usize>();
 
-/// `STEP_PEAK_MUL` of the build (`src/script/spend/arithmetic_room.rs`) as
+/// `STEP_PEAK_MUL_TRANSFORM` of the build (`src/script/spend/arithmetic_room.rs`) as
 /// this file writes it; with `internal-test-doors` and `script` the test
 /// reads the library's own figure and this one is held to it
 /// (a `const` assertion below).
-const WRITTEN_STEP_PEAK_MUL: u64 = if TRANSFORM { 7 } else { 6 };
+const WRITTEN_STEP_PEAK_MUL: u64 = 7;
 
-/// `STEP_PEAK_MUL` of the build, read from the library where the door is
+/// `STEP_PEAK_MUL_TRANSFORM` of the build, read from the library where the door is
 /// built, so the constant lowered below what a product holds fails here.
 #[cfg(all(feature = "internal-test-doors", feature = "script"))]
-const STEP_PEAK_MUL: f64 = bsv_rs::script::spend::STEP_PEAK_MUL_FOR_TEST as f64;
+const STEP_PEAK_MUL: f64 = bsv_rs::script::spend::STEP_PEAK_MUL_TRANSFORM_FOR_TEST as f64;
 #[cfg(not(all(feature = "internal-test-doors", feature = "script")))]
 const STEP_PEAK_MUL: f64 = WRITTEN_STEP_PEAK_MUL as f64;
 
 #[cfg(all(feature = "internal-test-doors", feature = "script"))]
 const _: () = assert!(
-    WRITTEN_STEP_PEAK_MUL == bsv_rs::script::spend::STEP_PEAK_MUL_FOR_TEST,
+    WRITTEN_STEP_PEAK_MUL == bsv_rs::script::spend::STEP_PEAK_MUL_TRANSFORM_FOR_TEST,
     "the figure this file writes is not the library's"
 );
 
@@ -92,9 +86,7 @@ fn number(limbs: usize, seed: u64, all_ones: bool) -> BigNumber {
 /// The length classes, `(shorter, longer, square)` in limbs.
 fn classes() -> Vec<(usize, usize, bool)> {
     let mut out = Vec::new();
-    // today's engine is read at the shorter lengths alone
-    let longest = if TRANSFORM { 18 } else { 12 };
-    for log in 10..=longest {
+    for log in 10..=18 {
         let n = 1usize << log;
         for d in [-1i64, 0, 1] {
             let half = ((n / 2) as i64 + d) as usize;
@@ -154,11 +146,7 @@ fn the_transforms_multiply_holds_at_most_step_peak_mul_at_every_length_class_514
     drop(profiler);
     eprintln!("the tables: {tables} bytes, the cap {TABLE_BYTES}");
     assert!(tables <= TABLE_BYTES, "the tables hold {tables} bytes");
-    assert_eq!(
-        tables > 0,
-        TRANSFORM,
-        "the tables are the transform's alone"
-    );
+    assert!(tables > 0, "the transform builds its tables");
 
     let mut worst = 0f64;
     let mut readings = Vec::new();

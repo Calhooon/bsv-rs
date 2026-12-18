@@ -1106,15 +1106,15 @@ on it (its `count_from`, `push_only` and the interpreter's `Bytes` program still
 need it), so under `full,http` its mutants then
 read `missed` (0 caught of 106 on its pull request's probe); its kills are the
 library's own tests, which `--lib` runs. The number surface's word is
-`full,http,a8-numbers,internal-test-doors` (#514): `src/primitives/number/`,
+`full,http,internal-test-doors` (#514): `src/primitives/number/`,
 `src/primitives/bignum_engine_int.rs` (`BigNumber`'s engine on the number type)
-and `src/script/spend/num_int.rs` are compiled only under that unstable feature, and
-the interpreter runs one engine at a time, so the script surface keeps its word
-for the shipped arm and leaves `num_int.rs` to the number surface
+and `src/script/spend/num_int.rs` are the engine every build runs since #514's
+switch, its differential doors built with `internal-test-doors`; the script surface
+leaves `num_int.rs` to the number surface so one file is measured once
 (`SURFACE_EXCLUDES`, a `--exclude` on its command); the number surface's tests are
-the library's unit tests alone (`LIB_ONLY_SURFACES`: the type's own, the flag's
-opcode arm against `num-bigint`'s own arithmetic, the engines' differential and `BigNumber`'s
-differential against its first engine). The other three
+the library's unit tests alone (`LIB_ONLY_SURFACES`: the type's own, the
+interpreter's opcode arm against `num-bigint`'s own arithmetic, the engine's
+differential and `BigNumber`'s differential against its first engine). The other three
 surfaces keep `full,http`. The same target selection
 applies to `cargo test --no-run`. The library commits no `Cargo.lock`, so each
 mutation job runs `cargo generate-lockfile` in its checkout before cargo-mutants
@@ -2075,7 +2075,7 @@ The fuzz job files its own crashes (below).
 
 ## Fuzz (#82)
 
-**What runs.** One job per target of `fuzz/Cargo.toml` (each pinned to the matrix by `tests/arch_fuzz_targets_dispatched.rs`; their rules are `fuzz/fuzz_targets/CLAUDE.md`), each built with `cargo fuzz build -O --features "$FUZZ_FEATURES"` (`a8` for the targets of the unstable `a8-read-in-place`, #601 step 3, `numbers` for those of the unstable `a8-numbers`, #514, `shipped`, which turns nothing on, for every other) on the pinned nightly (AddressSanitizer, but `-s none` for `fuzz_script_spend_default`, whose 128 MiB budget ASan's resident set takes past the 2,048 MB RSS limit, #398, for `fuzz_script_read_in_place`, two evaluations per mode under the node's 100 MB policy figure, #601 step 3, and for `fuzz_number_engine`, whose divides to three times Newton's threshold ASan's accounting takes past the same limit where a run without it holds under 60 MB, #514 step L5) (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for a fixed budget from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60))`): a crash is recorded and the run goes on. The budget is `FUZZ_MINUTES`, 10 minutes per target by default, set by the repository variable `NIGHTLY_FUZZ_MINUTES` (at most 30, under the job's 45-minute timeout); until cut 7 it was an hour (run 41347058507: 19 targets of 60 to 63 minutes each, six at a time, 4h07m of the night). The targets run at the plan's `max_parallel_fuzz`: the shards' figure by window (#791: 14 inside 01:00Z to 09:00Z, 6 outside, the dispatch input over both; a literal 6 until then), six after a tail (#791's fold). Every target runs every night within the budget. Each target is built from source on every run: the job restores and saves no cache, since it needs no saved state between runs (held by the same test).
+**What runs.** One job per target of `fuzz/Cargo.toml` (each pinned to the matrix by `tests/arch_fuzz_targets_dispatched.rs`; their rules are `fuzz/fuzz_targets/CLAUDE.md`), each built with `cargo fuzz build -O --features "$FUZZ_FEATURES"` (`a8` for the targets of the unstable `a8-read-in-place`, #601 step 3, `shipped`, which turns nothing on, for every other) on the pinned nightly (AddressSanitizer, but `-s none` for `fuzz_script_spend_default`, whose 128 MiB budget ASan's resident set takes past the 2,048 MB RSS limit, #398, for `fuzz_script_read_in_place`, two evaluations per mode under the node's 100 MB policy figure, #601 step 3, and for `fuzz_number_engine`, whose divides to three times Newton's threshold ASan's accounting takes past the same limit where a run without it holds under 60 MB, #514 step L5) (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for a fixed budget from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60))`): a crash is recorded and the run goes on. The budget is `FUZZ_MINUTES`, 10 minutes per target by default, set by the repository variable `NIGHTLY_FUZZ_MINUTES` (at most 30, under the job's 45-minute timeout); until cut 7 it was an hour (run 41347058507: 19 targets of 60 to 63 minutes each, six at a time, 4h07m of the night). The targets run at the plan's `max_parallel_fuzz`: the shards' figure by window (#791: 14 inside 01:00Z to 09:00Z, 6 outside, the dispatch input over both; a literal 6 until then), six after a tail (#791's fold). Every target runs every night within the budget. Each target is built from source on every run: the job restores and saves no cache, since it needs no saved state between runs (held by the same test).
 
 **Where the results land.**
 

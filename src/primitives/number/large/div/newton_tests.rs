@@ -581,8 +581,8 @@ fn the_long_script_numbers_seeds_reach_the_recursion_and_the_top_rung_514() {
     for (la, lb, top) in [(1500, 600, false), (76 * 1024, 36 * 1024, true)] {
         let (a, b) = (number(la, 0), number(lb, pattern.len() / 2));
         rungs();
-        let q = div(a.clone(), b.clone()).unwrap();
-        let r = rem(a.clone(), b.clone()).unwrap();
+        let q = div(a.clone(), b.clone(), super::super::super::Rungs::Every).unwrap();
+        let r = rem(a.clone(), b.clone(), super::super::super::Rungs::Every).unwrap();
         let [_, by_top, newton] = rungs();
         assert!(by_top > 0, "{la} by {lb} bytes takes the recursion");
         assert_eq!(newton > 0, top, "{la} by {lb} bytes");
@@ -604,7 +604,7 @@ fn the_long_script_numbers_seeds_reach_the_recursion_and_the_top_rung_514() {
 /// quotient of all ones over no remainder (the one correction) and over the
 /// largest, and a random dividend, each against `num-bigint`, `BigNumber`
 /// and the residues. Run with
-/// `cargo test --release --lib --features "full,a8-numbers" the_top_rung_to_a_quarter_mebibyte -- --ignored`.
+/// `cargo test --release --lib --features full the_top_rung_to_a_quarter_mebibyte -- --ignored`.
 #[test]
 #[ignore = "long operands, run in a release build"]
 fn the_top_rung_to_a_quarter_mebibyte_is_num_bigints_514() {
@@ -655,7 +655,7 @@ fn the_top_rung_to_a_quarter_mebibyte_is_num_bigints_514() {
 /// above it one level by hand over halves below it), this rung at four
 /// reciprocal bases, and `num-bigint`; the record is
 /// `docs/a8/sweep-514-l5.md`. Run with
-/// `cargo test --release --lib --features "full,a8-numbers" sweep_514_l5_top -- --ignored --nocapture`.
+/// `cargo test --release --lib --features full sweep_514_l5_top -- --ignored --nocapture`.
 #[test]
 #[ignore = "a timing, run by hand in a release build"]
 fn sweep_514_l5_top() {
@@ -679,18 +679,33 @@ fn sweep_514_l5_top() {
             let (mut q, mut work) = (vec![0; n], a.clone());
             let reps = 4 * t / n + 1;
             let recursive = if n < 2 * t {
-                let need = div_scratch(n - n / 2, n)
+                let need = div_scratch(n - n / 2, n, DIV_NEWTON_THRESHOLD)
                     .unwrap()
-                    .max(div_scratch(n, n).unwrap());
+                    .max(div_scratch(n, n, DIV_NEWTON_THRESHOLD).unwrap());
                 let mut scratch = vec![0; need];
                 below::least(reps, || {
                     work.copy_from_slice(&a);
                     if n < t {
-                        divide_blocks(&mut q, &mut work, &b, &mut scratch).unwrap();
+                        divide_blocks(&mut q, &mut work, &b, &mut scratch, DIV_NEWTON_THRESHOLD)
+                            .unwrap();
                     } else {
                         let (q0, q1) = q.split_at_mut(n / 2);
-                        divide_by_top(0, &mut scratch, q1, &mut work[n / 2..], &b).unwrap();
-                        divide_by_top(0, &mut scratch, q0, &mut work[..n + n / 2], &b).unwrap();
+                        divide_by_top(
+                            (0, DIV_NEWTON_THRESHOLD),
+                            &mut scratch,
+                            q1,
+                            &mut work[n / 2..],
+                            &b,
+                        )
+                        .unwrap();
+                        divide_by_top(
+                            (0, DIV_NEWTON_THRESHOLD),
+                            &mut scratch,
+                            q0,
+                            &mut work[..n + n / 2],
+                            &b,
+                        )
+                        .unwrap();
                     }
                 })
             } else {

@@ -1,11 +1,8 @@
-//! The interpreter's number arm under the UNSTABLE `a8-numbers` feature
-//! (#514): [`Number`] for the crate-private `Int`, and the differential door
-//! of the two engines. Declared by `spend/mod.rs` under the feature alone, so
-//! a build without it compiles nothing here; the shipped arm, `BigNumber`'s,
-//! is `num.rs`'s.
+//! The interpreter's number arm (#514): [`Number`] for the crate-private
+//! `Int`, and the differential door of the engine and its oracle.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::primitives::number::Int;
+use crate::primitives::number::{Int, Rungs};
 use crate::script::op::{
     OP_0NOTEQUAL, OP_1ADD, OP_1SUB, OP_2DIV, OP_2MUL, OP_ABS, OP_ADD, OP_BOOLAND, OP_BOOLOR,
     OP_DIV, OP_GREATERTHAN, OP_GREATERTHANOREQUAL, OP_LESSTHAN, OP_LESSTHANOREQUAL, OP_MAX, OP_MIN,
@@ -39,12 +36,14 @@ impl Number for Int {
     fn bits(&self) -> u64 {
         Int::bits(self)
     }
+    #[cfg(test)]
     fn unary(self, opcode: u8) -> Self {
         self.try_unary(opcode)
             .unwrap_or_else(|_| std::alloc::handle_alloc_error(std::alloc::Layout::new::<u64>()))
     }
+    #[cfg(test)]
     fn binary(self, other: Self, opcode: u8) -> Self {
-        self.try_binary(other, opcode)
+        self.try_binary(other, opcode, Rungs::Every)
             .unwrap_or_else(|_| std::alloc::handle_alloc_error(std::alloc::Layout::new::<u64>()))
     }
 }
@@ -57,7 +56,7 @@ impl Int {
             OP_1ADD => self.try_add(Int::from_i64(1))?,
             OP_1SUB => self.try_sub(Int::from_i64(1))?,
             OP_2MUL => self.try_shl_bits(1)?,
-            OP_2DIV => self.try_div(Int::from_i64(2))?,
+            OP_2DIV => self.try_div(Int::from_i64(2), Rungs::Every)?,
             OP_NEGATE => self.neg(),
             OP_ABS => self.abs(),
             OP_NOT => truth(self.is_zero()),
@@ -67,15 +66,20 @@ impl Int {
     }
 
     /// A binary arithmetic opcode's result, `self` the operand under the top
-    /// one, an engine refusal an `Err` (a zero divisor of `OP_DIV` and
-    /// `OP_MOD` is refused by the caller).
-    pub(super) fn try_binary(self, other: Self, opcode: u8) -> Result<Self, TryReserveError> {
+    /// one, a product or a divide on `rungs`, an engine refusal an `Err` (a
+    /// zero divisor of `OP_DIV` and `OP_MOD` is refused by the caller).
+    pub(super) fn try_binary(
+        self,
+        other: Self,
+        opcode: u8,
+        rungs: Rungs,
+    ) -> Result<Self, TryReserveError> {
         Ok(match opcode {
             OP_ADD => self.try_add(other)?,
             OP_SUB => self.try_sub(other)?,
-            OP_MUL => self.try_mul(&other)?,
-            OP_DIV => self.try_div(other)?,
-            OP_MOD => self.try_rem(other)?,
+            OP_MUL => self.try_mul(&other, rungs)?,
+            OP_DIV => self.try_div(other, rungs)?,
+            OP_MOD => self.try_rem(other, rungs)?,
             OP_BOOLAND => truth(!self.is_zero() && !other.is_zero()),
             OP_BOOLOR => truth(!self.is_zero() || !other.is_zero()),
             OP_NUMEQUAL | OP_NUMEQUALVERIFY => truth(self == other),
@@ -103,15 +107,16 @@ impl Spend {
         n.try_unary(opcode).map_err(|_| self.engine_declined(lens))
     }
 
-    /// A binary opcode's result; an engine refusal is a decline.
+    /// A binary opcode's result on the rungs its step was charged for
+    /// (`arithmetic_room`); an engine refusal is a decline.
     pub(super) fn binary_result(
         &self,
         a: Num,
         b: Num,
         opcode: u8,
-        lens: &[usize],
+        (lens, rungs): (&[usize], Rungs),
     ) -> Result<Num, ScriptEvaluationError> {
-        a.try_binary(b, opcode)
+        a.try_binary(b, opcode, rungs)
             .map_err(|_| self.engine_declined(lens))
     }
 
@@ -178,13 +183,13 @@ fn truth(holds: bool) -> Int {
 /// Barrett's products ride the transform), judged by the engine's own rule
 /// on the operands' magnitudes as the divide reads them
 /// (`can_take_top_rung`), so a divisor's zero padding, which lengthens its
-/// encoding and not its quotient, is charged what the divide builds. Under
-/// the unstable `a8-numbers` alone, the engine that builds them; the step's
-/// charge (`arithmetic_room.rs`) adds it to its multiple, before any operand
-/// is decoded. The cap is charged whatever the transform's length, so under
-/// a caller's `memory_limit` an `OP_MUL` whose shorter operand reaches the
-/// threshold, or a divide that can take the top rung, is declined under the
-/// flag where the default engine's step fits: a decline, never a verdict.
+/// encoding and not its quotient, is charged what the divide builds. The
+/// step's charge (`arithmetic_room.rs`) adds it to its multiple, before any
+/// operand is decoded. The cap is charged whatever the transform's length.
+/// Under a caller's `memory_limit` that does not hold the multiple and the
+/// cap together, such a step is not declined for them: it runs on the rungs
+/// below the transform, charged their multiple alone and building no table
+/// (`step_charge`, `Rungs::TableFree`, #1520).
 pub(super) fn transform_tables(opcode: u8, operands: &[&[u8]]) -> u64 {
     use crate::primitives::number::{
         can_take_top_rung, DIV_NEWTON_THRESHOLD_BYTES, MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES,
@@ -215,13 +220,14 @@ pub(super) fn transform_tables(opcode: u8, operands: &[&[u8]]) -> u64 {
     }
 }
 
-/// The differential door of the interpreter's two number engines (#514), built
-/// only with the UNSTABLE `a8-numbers` feature beside `internal-test-doors`:
-/// one operation on two script numbers through today's path (`ScriptNum`'s
-/// refusal, then the value and the arithmetic of `num-bigint`, the engine
-/// `BigNumber` holds without the flag, read and answered as a `BigInt` alone;
-/// with the flag `BigNumber` is on `Int` too, so neither its methods nor its
-/// canonical form sit on this side) and through `Int`, every answer compared.
+/// The differential door of the interpreter's number engine and its oracle
+/// (#514), built only with `internal-test-doors`: one operation on two script
+/// numbers through the oracle's path (`ScriptNum`'s refusal, then the value
+/// and the arithmetic of `num-bigint`, the engine `BigNumber` held before
+/// the crate's own, read and answered as a `BigInt` alone; `BigNumber` is on
+/// `Int` too, so neither its methods nor its canonical form sit on this side)
+/// and through `Int`, every answer compared. Its texts name the oracle's side
+/// `today`.
 #[cfg(feature = "internal-test-doors")]
 mod agree {
     use crate::primitives::number::bigint_script::{big_of_script_bytes, script_bytes_of_big};

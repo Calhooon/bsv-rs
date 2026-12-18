@@ -11,8 +11,8 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 async-trait = "0.1"
 futures = "0.3"
-# The first engine `fuzz_bignumber_readers` compares `BigNumber`'s readers with
-# (#514): the crate's own `num-bigint`, read directly.
+# The first engine, the oracle the number targets compare the crate's own engine
+# with (#514): `num-bigint`, read directly.
 num-bigint = "0.4"
 reqwest = { version = "0.12", default-features = false }
 serde = "1"
@@ -39,10 +39,6 @@ shipped = []
 # program (#601): `fuzz_script_cursor`, `fuzz_script_into_source_bytes` and
 # `fuzz_script_read_in_place` require it, each built alone under it.
 a8 = ["bsv-rs/a8-read-in-place"]
-# The unstable small-form number engine (#514): `fuzz_script_numbers`,
-# `fuzz_script_numbers_long`, `fuzz_bignumber_readers` and `fuzz_number_engine`
-# require it, each built alone under it.
-numbers = ["bsv-rs/a8-numbers"]
 
 [[bin]]
 name = "fuzz_script_parser"
@@ -314,28 +310,24 @@ doc = false
 [[bin]]
 name = "fuzz_script_numbers"
 path = "fuzz_targets/fuzz_script_numbers.rs"
-required-features = ["numbers"]
 test = false
 doc = false
 
 [[bin]]
 name = "fuzz_script_numbers_long"
 path = "fuzz_targets/fuzz_script_numbers_long.rs"
-required-features = ["numbers"]
 test = false
 doc = false
 
 [[bin]]
 name = "fuzz_bignumber_readers"
 path = "fuzz_targets/fuzz_bignumber_readers.rs"
-required-features = ["numbers"]
 test = false
 doc = false
 
 [[bin]]
 name = "fuzz_number_engine"
 path = "fuzz_targets/fuzz_number_engine.rs"
-required-features = ["numbers"]
 test = false
 doc = false
 

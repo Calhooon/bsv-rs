@@ -1,8 +1,7 @@
 #![no_main]
-//! `BigNumber`'s readers from text and from bytes on the engine of the
-//! unstable `a8-numbers` feature (#514), against `num-bigint`'s own readers
-//! (the engine `BigNumber` holds without the flag) on the same input. Built
-//! under the fuzz crate's `numbers` feature alone.
+//! `BigNumber`'s readers from text and from bytes on the crate's own engine
+//! (#514), against `num-bigint`'s own readers (the engine `BigNumber` held
+//! before it) on the same input.
 //!
 //! The input, read as text where it is UTF-8, goes to `from_hex` and
 //! `from_dec_str`; its bytes go to `from_bytes_be`, `from_bytes_le` and

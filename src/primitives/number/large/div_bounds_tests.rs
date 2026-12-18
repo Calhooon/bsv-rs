@@ -33,7 +33,7 @@ fn the_correction_reaches_its_bound_and_never_passes_it_514() {
         sub_at(&mut q, &[3]);
         for (r, want) in [(less_one(&b), 2), (vec![], 1)] {
             let a = dividend(&q, &b, &r);
-            let (got, rest) = mag_divrem(a, b.clone()).unwrap();
+            let (got, rest) = mag_divrem(a, b.clone(), DIV_NEWTON_THRESHOLD).unwrap();
             assert_eq!(value(false, &got), value(false, &q), "{m} by {n}");
             assert_eq!(value(false, &rest), value(false, &r), "{m} by {n}");
             let seen = corrections()[1];
@@ -43,7 +43,12 @@ fn the_correction_reaches_its_bound_and_never_passes_it_514() {
     // a digit: the divisor's third limb is what its top two do not say
     let b = [Limb::MAX, 0, 1 << (Limb::BITS - 1)];
     let q = [Limb::MAX - 3, Limb::MAX - 3];
-    let (got, _) = mag_divrem(dividend(&q, &b, &less_one(&b)), b.to_vec()).unwrap();
+    let (got, _) = mag_divrem(
+        dividend(&q, &b, &less_one(&b)),
+        b.to_vec(),
+        DIV_NEWTON_THRESHOLD,
+    )
+    .unwrap();
     assert_eq!(value(false, &got), value(false, &q));
     let seen = corrections()[0];
     assert!(seen[1] >= 1 && seen[2] == 0, "{seen:?}");
@@ -124,10 +129,17 @@ fn the_recursions_depth_bound_is_a_few_levels_past_its_halvings_514() {
     let (a, b) = normalized(&mut draw, m, n);
     let (mut want, mut left) = (vec![0; m], a.clone());
     divide_basecase(&mut want, &mut left, &b).unwrap();
-    let need = div_scratch(m, n).unwrap();
+    let need = div_scratch(m, n, DIV_NEWTON_THRESHOLD).unwrap();
     let (mut q, mut rest) = (vec![0; m], a);
     rungs();
-    divide_blocks(&mut q, &mut rest, &b, &mut vec![0; need]).unwrap();
+    divide_blocks(
+        &mut q,
+        &mut rest,
+        &b,
+        &mut vec![0; need],
+        DIV_NEWTON_THRESHOLD,
+    )
+    .unwrap();
     assert_eq!((&q, &rest), (&want, &left));
     // every level's two halves took a step by the divisor's top: one at the
     // top, then two a level for six levels
@@ -146,7 +158,8 @@ fn a_blocks_two_halves_ask_one_scratch_between_them_514() {
     for depth in 0..=DIV_DEPTH_LIMIT {
         for m in DIV_DC_THRESHOLD..DIV_NEWTON_THRESHOLD {
             let k = m / 2;
-            let half = |limbs: usize| by_top_scratch(limbs, m, depth).unwrap();
+            let half =
+                |limbs: usize| by_top_scratch(limbs, m, depth, DIV_NEWTON_THRESHOLD).unwrap();
             assert_eq!(
                 half(m - k).max(half(k)),
                 half(2).max(half(k)),
@@ -176,7 +189,7 @@ fn a_step_by_the_top_through_the_top_rung_takes_both_corrections_514() {
     );
     corrections();
     rungs();
-    let (got, rest) = mag_divrem(a, b).unwrap();
+    let (got, rest) = mag_divrem(a, b, DIV_NEWTON_THRESHOLD).unwrap();
     let [_, by_top, newton] = rungs();
     assert!(
         by_top > 0 && newton > 0,
@@ -205,9 +218,9 @@ fn the_top_rung_is_taken_exactly_where_its_rule_says_514() {
     ] {
         let (mut a, b) = normalized(&mut draw, m, n);
         let mut q = vec![0; m];
-        let mut scratch = vec![0; div_scratch(m, n).unwrap()];
+        let mut scratch = vec![0; div_scratch(m, n, DIV_NEWTON_THRESHOLD).unwrap()];
         rungs();
-        divide_blocks(&mut q, &mut a, &b, &mut scratch).unwrap();
+        divide_blocks(&mut q, &mut a, &b, &mut scratch, DIV_NEWTON_THRESHOLD).unwrap();
         assert_eq!(rungs()[2] > 0, takes_top_rung(m, n), "{m} by {n}");
     }
     let limb_bits = (LIMB_BYTES * 8) as u64;
@@ -215,4 +228,20 @@ fn the_top_rung_is_taken_exactly_where_its_rule_says_514() {
     assert!(can_take_top_rung(bits(2 * t - 1), bits(t)));
     assert!(!can_take_top_rung(bits(2 * t - 2), bits(t)));
     assert!(!can_take_top_rung(bits(4 * t), bits(t - 1)));
+}
+
+/// A block below the recursive threshold is the basecase's and asks no
+/// scratch at any depth, the deepest first: a recursion entered below the
+/// threshold is refused at once, not after the whole tree.
+#[test]
+fn a_block_below_the_recursive_threshold_asks_no_scratch_at_any_depth_514() {
+    for depth in (0..=DIV_DEPTH_LIMIT).rev() {
+        for (m, n) in [(1, 1), (2, 3), (DIV_DC_THRESHOLD - 1, DIV_DC_THRESHOLD - 1)] {
+            assert_eq!(
+                divide_scratch(m, n, depth, TOP),
+                Some(0),
+                "{m} by {n} at {depth}"
+            );
+        }
+    }
 }

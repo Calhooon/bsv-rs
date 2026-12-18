@@ -5822,9 +5822,10 @@ class NumberShardsHoldTheReRunsTheirRunMet(unittest.TestCase):
 
 
 class NumberSurface514(unittest.TestCase):
-    """#514: the number type of the unstable `a8-numbers` is measured under its feature and
-    the interpreter's shipped arm without it, so no mutant of either arm rewrites unbuilt
-    text (the probe of #514's pull request read every mutant of the new code missed)."""
+    """#514: the number type and the interpreter's arm over it are the number surface's,
+    measured with the differential doors built, and a gated module a surface measures is
+    built by its word, so no mutant rewrites unbuilt text (the probe of #514's pull request
+    read every mutant of code its word did not build missed)."""
 
     ROOT = Path(__file__).resolve().parents[2]
 
@@ -5871,7 +5872,7 @@ class NumberSurface514(unittest.TestCase):
                           f"{file} is `{feature}`'s and the {surface} surface does not build it")
         self.assertGreaterEqual(checked, 3)
 
-    def test_the_number_files_are_the_number_surface_s_under_the_flag(self):
+    def test_the_number_files_are_the_number_surface_s_with_the_doors(self):
         measured = nightly.measured_files(self.ROOT)
         self.assertEqual(sorted(f for f, s in measured.items() if s == "numbers"),
                          ["src/primitives/bignum_engine_int.rs",
@@ -5894,12 +5895,9 @@ class NumberSurface514(unittest.TestCase):
                           "src/script/spend/num_int.rs"])
         self.assertEqual(nightly.surface_of("src/script/spend/num_int.rs"), "numbers")
         self.assertEqual(nightly.surface_of("src/script/spend/num.rs"), "script")
-        self.assertIn("a8-numbers", nightly.surface_features("numbers").split(","))
         self.assertIn("internal-test-doors", nightly.surface_features("numbers").split(","))
-        # the shipped arm is measured as consumers build it
-        self.assertNotIn("a8-numbers", nightly.surface_features("script").split(","))
 
-    def test_the_script_command_leaves_the_flag_s_arm_to_the_number_surface(self):
+    def test_the_script_command_leaves_the_interpreter_s_number_arm_to_the_number_surface(self):
         script = nightly.mutation_args("script", "0/9", tests=[])
         at = script.index("--exclude")
         self.assertEqual(script[at + 1], "src/script/spend/num_int.rs")

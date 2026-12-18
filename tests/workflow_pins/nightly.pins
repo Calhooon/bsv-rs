@@ -172,6 +172,6 @@ EXPRESSIONS "jobs/source/steps/[8]/if" "${{ steps.diff.outputs.skip != 'true' }}
 EXPRESSIONS "jobs/source/steps/[9]/env/GH_TOKEN" "${{ github.token }}"
 EXPRESSIONS "jobs/source/steps/[9]/env/LINE" "${{ github.ref_name }}"
 EXPRESSIONS "jobs/source/steps/[9]/if" "${{ inputs.mode != 'complete' && inputs.probe_file == '' && inputs.probe_base == '' && steps.diff.outputs.skip != 'true' }}"
-HOLDERS "jobs/fuzz" "c7f5ffeb83bf74f4"
+HOLDERS "jobs/fuzz" "ee49d64a4c71f4e8"
 HOLDERS "jobs/bench" "ac6bf475e992b429"
 HOLDERS "jobs/ci-full-main" "aa6db49fcebf65d8"

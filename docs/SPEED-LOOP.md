@@ -511,7 +511,7 @@ both empty by default, which is the build of every run before them. One
 commit given to both sides, A with no feature and B with the engine's, counts
 the engine as shipped against the engine behind its flag on the same tree:
 
-`gh workflow run speed-stage1.yml --ref main -f base=<commit> -f head=<commit> -f benches='numbers; numbers_mib' -f head_features=a8-numbers`
+`gh workflow run speed-stage1.yml --ref main -f base=<commit> -f head=<commit> -f benches='numbers; numbers_mib' -f head_features=<feature>`
 
 The plan refuses a feature the manifest does not declare, and a narrowing it
 would use with any feature named, as the narrowing reads which files the build

@@ -278,7 +278,7 @@ const TEST_CFGS: &[&str] = &[
     "all(test,feature=\"http\")",
     "all(test,feature=\"websocket\")",
     "all(test,feature=\"a8-read-in-place\")",
-    "all(test,feature=\"a8-numbers\")",
+    "all(test,feature=\"script\")",
 ];
 
 fn is_test_cfg(cfg: &str) -> bool {

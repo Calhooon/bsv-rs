@@ -1,8 +1,7 @@
-//! The oracle of `BigNumber`'s differential tests under the UNSTABLE
-//! `a8-numbers` feature (#514): `bignum.rs` and its children built a second
-//! time over the first engine (`bignum_engine.rs`, `num-bigint`'s `BigInt`),
-//! so every public operation is compared with the same method's answer
-//! before the flag. Built in the unit tests alone.
+//! The oracle of `BigNumber`'s differential tests (#514): `bignum.rs` and its
+//! children built a second time over the first engine (`bignum_engine.rs`,
+//! `num-bigint`'s `BigInt`), so every public operation is compared with the
+//! same method's answer on that engine. Built in the unit tests alone.
 #![cfg(test)]
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 

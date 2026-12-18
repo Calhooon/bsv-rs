@@ -1,11 +1,10 @@
 #![no_main]
-//! The interpreter's two number engines on long operands (#514, behind the
-//! unstable `a8-numbers` feature): `fuzz_script_numbers`' comparison with the
+//! The interpreter's number engine and its oracle on long operands (#514):
+//! `fuzz_script_numbers`' comparison with the
 //! first operand's length read from two bytes, so both operands pass the
 //! multiply's thresholds above the basecase (`src/primitives/number/large/mul.rs`:
 //! Karatsuba, the unbalanced form and the Karatsuba square), which a length of
-//! one byte never reaches. Built under the fuzz crate's `numbers` feature
-//! alone. Never panics, save on a real difference.
+//! one byte never reaches. Never panics, save on a real difference.
 //!
 //! Input format: the first byte names the operation, the second's low bit the
 //! minimal-encoding rule, the third and fourth the first operand's length,

@@ -8,14 +8,7 @@ use crate::script::{
     script_num::ScriptNum,
 };
 
-#[cfg_attr(
-    feature = "a8-numbers",
-    allow(
-        unused_imports,
-        reason = "`Number`'s infallible arms are the default build's alone (#514)"
-    )
-)]
-use super::num::{Num, Number};
+use super::num::Num;
 use super::Spend;
 
 impl Spend {
@@ -35,12 +28,7 @@ impl Spend {
         let n = self.read_number(&buf)?;
         drop(buf);
 
-        // Owned arithmetic: the result takes the operand's digits
-        // (`num.rs`, bsv-rs#374).
-        #[cfg(not(feature = "a8-numbers"))]
-        let n = n.unary(opcode);
         // the engine's refusal a decline (#514, the design's section 2.2)
-        #[cfg(feature = "a8-numbers")]
         let n = self.unary_result(n, opcode, &lens)?;
         self.push_arithmetic_result(opcode, &lens, n)
     }
@@ -50,7 +38,8 @@ impl Spend {
         let buf2 = self.pop_stack()?;
         let buf1 = self.pop_stack()?;
         let lens = [buf1.len(), buf2.len()];
-        self.arithmetic_room(opcode, &[&buf1, &buf2])?;
+        // the rungs the step was charged for (#1520)
+        let rungs = self.arithmetic_room(opcode, &[&buf1, &buf2])?;
         // The top operand read first, as the reference reads `bn2` first
         // (`Spend.ts:1560-1561`); each operand's bytes leave as its number
         // arrives (bsv-rs#374), the number held in their place.
@@ -64,11 +53,9 @@ impl Spend {
             OP_MOD if bn2.is_zero() => return Err(self.error("OP_MOD cannot divide by zero!")),
             _ => {}
         }
-        // Owned where the engine reuses an operand's digits for the result.
-        #[cfg(not(feature = "a8-numbers"))]
-        let result = bn1.binary(bn2, opcode);
-        #[cfg(feature = "a8-numbers")]
-        let result = self.binary_result(bn1, bn2, opcode, &lens)?;
+        // Owned where the engine reuses an operand's digits for the result;
+        // the engine's refusal a decline (#514, the design's section 2.2).
+        let result = self.binary_result(bn1, bn2, opcode, (&lens, rungs))?;
         self.push_arithmetic_result(opcode, &lens, result)?;
 
         if opcode == OP_NUMEQUALVERIFY {

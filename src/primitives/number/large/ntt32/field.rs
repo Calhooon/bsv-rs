@@ -17,6 +17,10 @@ pub(super) const PRIMES: [Word; 3] = [119 * (1 << 23) + 1, 45 * (1 << 24) + 1, 7
 const GENERATORS: [Word; 3] = [3, 11, 3];
 
 /// The odd primes that divide each `p - 1`, and its power of two.
+#[allow(
+    dead_code,
+    reason = "read by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do)"
+)]
 const FACTORS: [(&[Word], u32); 3] = [(&[7, 17], 23), (&[3, 5], 24), (&[7], 26)];
 
 /// The primes' product, `M`, about 2^88.19: a coefficient of a product is

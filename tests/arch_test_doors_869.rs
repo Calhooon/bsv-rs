@@ -145,6 +145,10 @@ const DOORS: &[(&str, &str)] = &[
     ),
     (
         "src/script/spend/mod.rs",
+        "pub const STEP_PEAK_MUL_TRANSFORM_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_MUL_TRANSFORM;",
+    ),
+    (
+        "src/script/spend/mod.rs",
         "pub use num_int::number_engine_agree_for_test;",
     ),
     (
