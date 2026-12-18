@@ -527,14 +527,16 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     ///
     /// # Errors
     ///
-    /// [`Error::WalletError`] for an answer that is not UTF-8; and the call
-    /// path's errors (the type's doc).
+    /// [`Error::WalletError`] for an answer shorter than 7 or longer than 30
+    /// bytes, in the reference's words, or not UTF-8; and the call path's
+    /// errors (the type's doc).
     pub async fn get_version(&self, originator: Option<&str>) -> Result<String, Error> {
         let response = self
             .transmit(WalletCall::GetVersion, originator, &[])
             .await?;
 
-        // Go returns raw bytes, no length prefix
+        // Go returns raw bytes, no length prefix; the length is judged first
+        super::result_validation::version_length(response.len())?;
         String::from_utf8(response)
             .map_err(|e| Error::WalletError(format!("invalid version UTF-8: {e}")))
     }
@@ -730,5 +732,47 @@ mod tests {
         let transceiver = create_loopback();
         let result = transceiver.get_version(Some("test")).await.unwrap();
         assert_ne!(result, "");
+    }
+
+    /// A wire answering every call with a success frame of one version text.
+    struct VersionWire(Vec<u8>);
+
+    #[async_trait::async_trait]
+    impl WalletWire for VersionWire {
+        async fn transmit_to_wallet(&self, _: &[u8]) -> Result<Vec<u8>, Error> {
+            Ok([&[0u8][..], &self.0].concat())
+        }
+    }
+
+    /// The reference refuses a version answer outside 7 to 30 bytes, before
+    /// it reads the text (`ts-stack@9bb8cd06`
+    /// `packages/sdk/src/wallet/substrates/WalletWireTransceiver.ts:2077-2078`):
+    /// `if (version.length < 7 || version.length > 30) {`
+    /// `throw new Error('Wallet returned an invalid version')`.
+    #[tokio::test]
+    async fn a_version_answer_outside_7_to_30_bytes_is_refused_as_the_reference_refuses_it() {
+        for length in [0, 3, 6, 31, 64] {
+            let wire = WalletWireTransceiver::new(VersionWire(vec![b'v'; length]));
+            let answer = wire.get_version(None).await;
+            assert_eq!(
+                answer,
+                Err(Error::WalletError(
+                    "Wallet returned an invalid version".into()
+                )),
+                "{length} bytes"
+            );
+        }
+        for length in [7, 30] {
+            let wire = WalletWireTransceiver::new(VersionWire(vec![b'v'; length]));
+            assert_eq!(wire.get_version(None).await, Ok("v".repeat(length)));
+        }
+        // the bound is of bytes, before UTF-8: 31 bytes of invalid UTF-8
+        let wire = WalletWireTransceiver::new(VersionWire(vec![0xff; 31]));
+        assert_eq!(
+            wire.get_version(None).await,
+            Err(Error::WalletError(
+                "Wallet returned an invalid version".into()
+            ))
+        );
     }
 }

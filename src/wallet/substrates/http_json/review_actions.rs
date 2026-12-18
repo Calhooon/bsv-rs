@@ -148,13 +148,13 @@ fn read_members(
     let Some(request) = request else {
         return Err(refused(format!("Invalid {call} wallet error code")));
     };
+    if !matches!(data.get("sendWithResults"), Some(Value::Array(_))) {
+        return Err(refused("Invalid wallet error sendWithResults"));
+    }
     let send_with = match &request.binding {
         Binding::Action { send_with } => send_with,
         Binding::Internalize { tx } => return internalize_members(data, tx, budget),
     };
-    if !matches!(data.get("sendWithResults"), Some(Value::Array(_))) {
-        return Err(refused("Invalid wallet error sendWithResults"));
-    }
     // The projection carries `tx`'s bytes as base64 text (#1457); the result
     // validator and the member reading both read them from that text through
     // `projected_bytes`.
@@ -182,14 +182,15 @@ fn internalize_members(
     tx: &[u8],
     budget: &BeefParseBudget,
 ) -> Result<ReviewActionsRefusal, Error> {
-    const CALL: &str = "internalizeAction";
-    for member in ["tx", "noSendChange", "signableTransaction"] {
-        if data.contains_key(member) {
-            return Err(refused(format!("Invalid wallet error {member}")));
-        }
-    }
-    if !matches!(data.get("sendWithResults"), Some(Value::Array(_))) {
-        return Err(refused("Invalid wallet error sendWithResults"));
+    // The reference's order and words (`ts-stack@9bb8cd06`
+    // `validateInternalizeReview`, `HTTPWalletJSON.ts:271-317`, after its send
+    // results are an array, `:332-334`): any of the three members refused in
+    // one sentence, the txid, then each send result by its index.
+    if ["tx", "noSendChange", "signableTransaction"]
+        .iter()
+        .any(|member| data.contains_key(*member))
+    {
+        return Err(refused("Invalid wallet error internalizeAction review"));
     }
     let wrong_txid = || refused("Invalid wallet error txid");
     // The request's `tx` is a counterparty transaction the caller passed to
@@ -199,18 +200,14 @@ fn internalize_members(
         .map_err(|e| if e.is_decline() { e } else { wrong_txid() })?
         .atomic_txid
         .ok_or_else(wrong_txid)?;
-    let txid = hex32(data.get("txid").ok_or_else(wrong_txid)?, CALL, "txid")?;
+    let txid = data
+        .get("txid")
+        .and_then(txid_text)
+        .ok_or_else(wrong_txid)?;
     if txid != subject {
         return Err(wrong_txid());
     }
-    let sends = send_with_results(data.get("sendWithResults"), CALL)?;
-    let mut sent = SeededHashSet::default();
-    if sends
-        .iter()
-        .any(|s| s.txid != subject || !sent.insert(s.txid))
-    {
-        return Err(refused("Invalid wallet error sendWithResults"));
-    }
+    let sends = internalize_sends(data.get("sendWithResults"), subject)?;
     let allowed = SeededHashSet::from_iter([subject.to_string()]);
     let results = review_action_results(data.get("reviewActionResults"), &allowed, budget)?;
     Ok(ReviewActionsRefusal::with_members(
@@ -249,6 +246,14 @@ fn hex32(value: &Value, call: &str, field: &str) -> Result<Txid, Error> {
         return Err(invalid(call, field, "32 hexadecimal bytes"));
     }
     txid_of(text).ok_or_else(|| invalid(call, field, "32 hexadecimal bytes"))
+}
+
+/// A txid as the reference's `/^[0-9a-fA-F]{64}$/` reads it.
+fn txid_text(value: &Value) -> Option<Txid> {
+    value
+        .as_str()
+        .filter(|text| text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+        .and_then(txid_of)
 }
 
 fn txid_of(text: &str) -> Option<Txid> {
@@ -355,18 +360,43 @@ fn send_with_results(value: Option<&Value>, call: &str) -> Result<Vec<SendWithRe
             call,
             &format!("{field}.txid"),
         )?;
-        let status = match result.get("status").and_then(Value::as_str) {
-            Some("unproven") => SendWithResultStatus::Unproven,
-            Some("sending") => SendWithResultStatus::Sending,
-            Some("failed") => SendWithResultStatus::Failed,
-            _ => {
-                return Err(invalid(
-                    call,
-                    &format!("{field}.status"),
-                    "a supported status",
-                ))
-            }
-        };
+        let status = send_status(result)
+            .ok_or_else(|| invalid(call, &format!("{field}.status"), "a supported status"))?;
+        results.push(SendWithResult { txid, status });
+    }
+    Ok(results)
+}
+
+/// A send result's status, one of the three a send reports.
+fn send_status(result: &Map<String, Value>) -> Option<SendWithResultStatus> {
+    match result.get("status").and_then(Value::as_str)? {
+        "unproven" => Some(SendWithResultStatus::Unproven),
+        "sending" => Some(SendWithResultStatus::Sending),
+        "failed" => Some(SendWithResultStatus::Failed),
+        _ => None,
+    }
+}
+
+/// internalizeAction's send results (`HTTPWalletJSON.ts:292-315`): at most
+/// the cap and one, each an object whose txid is the subject's, once, and
+/// whose status a send's, each refused by its index.
+fn internalize_sends(value: Option<&Value>, subject: Txid) -> Result<Vec<SendWithResult>, Error> {
+    let items = match value {
+        Some(Value::Array(items)) if items.len() <= MAXIMUM_SEND_WITH_TRANSACTIONS + 1 => items,
+        _ => return Err(refused("Invalid wallet error sendWithResults")),
+    };
+    let mut sent = SeededHashSet::default();
+    let mut results = Vec::with_capacity(items.len());
+    for (i, item) in items.iter().enumerate() {
+        let wrong =
+            |field: &str| refused(format!("Invalid wallet error sendWithResults[{i}]{field}"));
+        let result = item.as_object().ok_or_else(|| wrong(""))?;
+        let txid = result
+            .get("txid")
+            .and_then(txid_text)
+            .filter(|txid| *txid == subject && sent.insert(*txid))
+            .ok_or_else(|| wrong(".txid"))?;
+        let status = send_status(result).ok_or_else(|| wrong(".status"))?;
         results.push(SendWithResult { txid, status });
     }
     Ok(results)
