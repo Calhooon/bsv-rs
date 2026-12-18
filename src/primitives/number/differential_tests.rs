@@ -1,9 +1,10 @@
 //! #514: the interpreter's two number engines against each other and against
 //! a plain oracle. Each case runs one operation on two script numbers through
-//! the differential door (`script::number_engine_agree_for_test`: today's
+//! the differential door (`script::number_engine_run_for_test`, `Int`'s
+//! answers) held by its oracle (`primitives::number_oracle::number_engine_agree`:
 //! `ScriptNum`'s refusal and `num-bigint`'s own arithmetic, each value read
-//! and answered as a `BigInt` alone) against the small-form `Int`, every
-//! answer compared, the canonical form included),
+//! and answered as a `BigInt` alone), every answer compared, the canonical
+//! form included),
 //! then compares the agreed result with an ORACLE written here in the plainest
 //! form: sign and magnitude over byte vectors, schoolbook addition,
 //! subtraction and multiplication, long division bit by bit. The oracle shares
@@ -16,7 +17,7 @@
 // The door is built with `internal-test-doors` alone.
 #[cfg(feature = "internal-test-doors")]
 mod cases {
-    use crate::script::number_engine_agree_for_test as agree;
+    use crate::primitives::number_oracle::number_engine_agree as agree;
 
     // ---------------------------------------------------------------------------
     // The oracle: a number is a sign and a magnitude, little-endian, no zero tail.

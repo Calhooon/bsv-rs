@@ -12,19 +12,23 @@
 //! dividend's sign) and two magnitudes by their lengths, kinds (random,
 //! every limb all ones, #378's witness, a repeated pattern), a seed and a
 //! pattern, so a few bytes name an operand at any threshold. Through the door
-//! `primitives::number_engine_mul_agree_for_test` (`#[doc(hidden)]`, built
-//! only with `internal-test-doors`). Never panics, save on a real difference.
+//! `primitives::number_engine_mul_for_test` (`#[doc(hidden)]`, built only
+//! with `internal-test-doors`), which hands the operands and the engine's
+//! answer back as bytes, held to `num-bigint` here
+//! (`tests/support/number_oracle_514.rs`). Never panics, save on a real difference.
 //!
 //! Input format: byte 0 the operation and the signs, bytes 1 to 4 the two
 //! lengths in limbs (little-endian; a product's at most 4096, a divide's
 //! quotient and divisor at most twice Newton's threshold and one), byte 5 the
 //! two kinds, byte 6 the seed, the rest the pattern. A divide whose byte 0
 //! has bit 6 set takes a dividend with no remainder.
-use bsv_rs::primitives::number_engine_mul_agree_for_test;
 use libfuzzer_sys::fuzz_target;
 
+#[path = "../../tests/support/number_oracle_514.rs"]
+mod oracle;
+
 fuzz_target!(|data: &[u8]| {
-    if let Err(detail) = number_engine_mul_agree_for_test(data) {
+    if let Err(detail) = oracle::number_engine_mul_agree(data) {
         panic!("the number engine differs: {detail}");
     }
 });

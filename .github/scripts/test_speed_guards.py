@@ -160,6 +160,20 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
             ["fuzz_http_json_responses", "fuzz_wire_decoders", "fuzz_wire_protocol"],
         )
 
+    def test_1520_a_targets_own_file_outside_the_fuzz_folder_reaches_it_alone(self) -> None:
+        # the number targets declare their oracle by `#[path]` in `tests/support/`: a change of
+        # it, or of the file it declares in turn, replays those three and no other target
+        numbers = ["fuzz_number_engine", "fuzz_script_numbers", "fuzz_script_numbers_long"]
+        fuzz_dir = ROOT / "fuzz" / "fuzz_targets"
+        for path in ("tests/support/number_oracle_514.rs", "tests/support/script_bytes_big_514.rs"):
+            holders = [t for t in speed_guards.fuzz_settings(NIGHTLY)["targets"] if path in speed_guards.target_files(t, fuzz_dir)]
+            self.assertEqual(holders, numbers, path)
+            self.assertEqual(chosen([path]), {t: [path] for t in numbers}, path)
+        # a support file no target declares reaches none, and beside the oracle it adds none
+        self.assertTrue((ROOT / "tests/support/wallet_call.rs").is_file())
+        self.assertEqual(chosen(["tests/support/wallet_call.rs"]), {})
+        self.assertEqual(sorted(chosen(["tests/support/wallet_call.rs", "tests/support/number_oracle_514.rs"])), numbers)
+
     def test_1183_the_seed_generator_reaches_no_target(self) -> None:
         # `fuzz/corpus-gen/` is a package of its own workspace that no target's build reads
         # (`NO_TARGET_UNDER`, the compiler's proof in its comment): a change of it alone, or of
@@ -885,13 +899,13 @@ def shipped_lists(paths: list[str]) -> dict[str, Any]:
 
 
 def scratch_tree(folder: str) -> Path:
-    """A copy of what the reach rule reads: the manifest, `src/`, the fuzz targets and the module
-    graph's test."""
+    """A copy of what the reach rule reads: the manifest, `src/`, the fuzz targets, the test
+    support files a target includes by path and the module graph's test."""
     tree = Path(folder)
     shutil.copy(ROOT / "Cargo.toml", tree / "Cargo.toml")
     shutil.copytree(ROOT / "src", tree / "src")
     shutil.copytree(ROOT / "fuzz" / "fuzz_targets", tree / "fuzz" / "fuzz_targets")
-    (tree / "tests").mkdir()
+    shutil.copytree(ROOT / "tests" / "support", tree / "tests" / "support")
     shutil.copy(ROOT / speed_guards.MODULE_GRAPH_TEST, tree / speed_guards.MODULE_GRAPH_TEST)
     return tree
 

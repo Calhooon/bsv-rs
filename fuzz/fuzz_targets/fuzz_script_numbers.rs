@@ -17,8 +17,12 @@
 //! pattern, repeated to each length (the second operand's from the pattern's
 //! middle): a divide's recursion and its top rung, and a product's transform,
 //! are reached from a few bytes.
-use bsv_rs::script::number_engine_agree_for_test;
 use libfuzzer_sys::fuzz_target;
+
+// The oracle: the interpreter's door (`script::number_engine_run_for_test`)
+// held to `num-bigint` here, in the caller.
+#[path = "../../tests/support/number_oracle_514.rs"]
+mod oracle;
 
 /// The longest operand of the long form, in bytes: a dividend of this length
 /// over a divisor of half of it has both the quotient and the divisor at the
@@ -67,7 +71,7 @@ fuzz_target!(|data: &[u8]| {
         long = built;
         (long.0.as_slice(), long.1.as_slice())
     };
-    if let Err(detail) = number_engine_agree_for_test(*op, a, b, rule & 1 == 1) {
+    if let Err(detail) = oracle::number_engine_agree(*op, a, b, rule & 1 == 1) {
         panic!("the number engines differ: {detail}");
     }
 });

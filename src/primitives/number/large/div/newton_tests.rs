@@ -509,8 +509,8 @@ fn rungs() -> [u64; 3] {
 #[cfg(feature = "internal-test-doors")]
 #[test]
 fn the_engine_door_divides_on_its_seed_shapes_at_every_rung_514() {
-    use super::super::super::number_engine_mul_agree_for_test as door;
     use super::super::DIV_DC_THRESHOLD;
+    use crate::primitives::number_oracle::number_engine_mul_agree as door;
     let input = |op: u8, la: usize, lb: usize, kinds: u8, seed: u8| {
         let (la, lb) = (u16::try_from(la).unwrap(), u16::try_from(lb).unwrap());
         let mut v = vec![op];

@@ -15,7 +15,7 @@
 //! an underscore; #843dforeign, the seven of a hand list until then, which
 //! left `indexmap` unread) less [`VOCABULARY`], each name of it with its
 //! reason. A site names a crate when a token is the crate's name at the root
-//! of a path (`num_bigint::BigInt`; `futures_channel`, `futures_util` and
+//! of a path (`k256::Scalar`; `futures_channel`, `futures_util` and
 //! `futures_core` count as `futures`, `tokio_tungstenite` as `tokio`), an
 //! identifier the file imports from it by a `use` (`use serde_json::Value;`
 //! then `Value`, an `as` rename read), or the name of one of this crate's own
@@ -45,7 +45,7 @@
 //! Every site found is refused unless [`ALLOWED`] names it (file, item,
 //! crate, reason; one row per site, a repeated item one row per copy), and a
 //! row matching no site fails too: the list only shrinks. The totals per
-//! crate are pinned in [`TOTALS`]: `num_bigint`, `futures`, `k256`, `p256`
+//! crate are pinned in [`TOTALS`]: `futures`, `k256`, `p256`
 //! and, since #843dforeign, `tokio` at 0; a crate with no pinned total has
 //! none to list.
 //!
@@ -202,7 +202,6 @@ fn roots_of(dependencies: &[(String, String)]) -> Vec<(&'static str, &'static st
 /// finding: a new site is a row and a raised total, a removed one a row
 /// deleted and a lowered total.
 const TOTALS: &[(&str, usize)] = &[
-    ("num_bigint", 0),
     ("futures", 0),
     ("k256", 0),
     ("p256", 0),
@@ -1210,20 +1209,20 @@ fn planted(text: &str) -> Vec<(String, &'static str)> {
 #[test]
 fn the_scan_refuses_a_planted_bigint_return_843d23() {
     assert_eq!(
-        planted("pub fn planted() -> num_bigint::BigInt { todo!() }"),
-        vec![("fn planted".to_string(), "num_bigint")]
+        planted("pub fn planted() -> k256::BigInt { todo!() }"),
+        vec![("fn planted".to_string(), "k256")]
     );
     // A method, labelled by its type; a crate-private one not read
     assert_eq!(
         planted(
-            "impl BigNumber {\n pub fn as_bigint(&self) -> &num_bigint::BigInt { &self.inner }\n \
-             pub(crate) fn hidden(&self) -> &num_bigint::BigInt { &self.inner }\n}"
+            "impl BigNumber {\n pub fn as_bigint(&self) -> &k256::BigInt { &self.inner }\n \
+             pub(crate) fn hidden(&self) -> &k256::BigInt { &self.inner }\n}"
         ),
-        vec![("fn BigNumber::as_bigint".to_string(), "num_bigint")]
+        vec![("fn BigNumber::as_bigint".to_string(), "k256")]
     );
     // A test module is not read
     assert_eq!(
-        planted("#[cfg(test)]\nmod tests { pub fn t() -> num_bigint::BigInt { todo!() } }"),
+        planted("#[cfg(test)]\nmod tests { pub fn t() -> k256::BigInt { todo!() } }"),
         <[(String, &str); 0]>::default()
     );
 }
@@ -1267,14 +1266,14 @@ fn the_scan_refuses_a_planted_field_843d23() {
             "use serde_json::Value;\n\
              pub struct Event {\n  #[serde(default)]\n  pub data: Value,\n  inner: tokio::sync::Mutex<u8>,\n  pub(crate) hidden: Value,\n}\n\
              pub struct Tuple(pub reqwest::Client, k256::Scalar);\n\
-             pub enum Shape { A(p256::PublicKey), B { x: num_bigint::BigInt }, C }\n\
+             pub enum Shape { A(p256::PublicKey), B { x: k256::BigInt }, C }\n\
              pub type Alias = futures_channel::mpsc::Receiver<u8>;"
         ),
         vec![
             ("Event.data".to_string(), "serde_json"),
             ("Tuple.0".to_string(), "reqwest"),
             ("Shape::A".to_string(), "p256"),
-            ("Shape::B".to_string(), "num_bigint"),
+            ("Shape::B".to_string(), "k256"),
             ("type Alias".to_string(), "futures"),
         ]
     );
@@ -1305,17 +1304,14 @@ fn the_scan_reads_an_enum_inside_non_exhaustive_enum_843d9() {
 fn the_scan_refuses_a_planted_impl_843d23() {
     assert_eq!(
         planted(
-            "use num_bigint::BigInt;\n\
+            "use k256::BigInt;\n\
              impl From<BigInt> for BigNumber { fn from(b: BigInt) -> Self { todo!() } }\n\
-             impl From<BigNumber> for num_bigint::BigInt { fn from(b: BigNumber) -> Self { todo!() } }\n\
+             impl From<BigNumber> for k256::BigInt { fn from(b: BigNumber) -> Self { todo!() } }\n\
              impl BigNumber { fn private(&self) -> BigInt { todo!() } }"
         ),
         vec![
-            ("impl From<BigInt> for BigNumber".to_string(), "num_bigint"),
-            (
-                "impl From<BigNumber> for num_bigint::BigInt".to_string(),
-                "num_bigint"
-            ),
+            ("impl From<BigInt> for BigNumber".to_string(), "k256"),
+            ("impl From<BigNumber> for k256::BigInt".to_string(), "k256"),
         ]
     );
 }
@@ -1359,7 +1355,6 @@ fn the_roots_are_the_manifests_dependencies_843dforeign() {
     // read, every dependency is a root or a vocabulary name with its reason,
     // and the vocabulary names nothing the manifest lacks
     for krate in [
-        "num_bigint",
         "futures",
         "tokio",
         "reqwest",

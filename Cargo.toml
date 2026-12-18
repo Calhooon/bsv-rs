@@ -77,10 +77,6 @@ cbc = { version = "0.2", features = ["alloc"] }
 
 # The wallet substrates narrow their numbers by `num_traits::ToPrimitive`.
 num-traits = "0.2"
-# NO PART OF THE API: the oracle of the differential doors `internal-test-doors` builds for
-# this repository's fuzz crate alone (#514); `BigNumber` and the interpreter run on the
-# crate's own engine (`src/primitives/number/`), and the tests read it as a dev-dependency.
-num-bigint = { version = "0.4", optional = true }
 
 # Randomness: read by `src/primitives/random.rs` alone (`tests/arch_one_random_source.rs`).
 # `wasm_js` on every build, so a wasm32-unknown-unknown build compiles with or without this
@@ -334,8 +330,10 @@ too_many_lines = "allow"
 
 [dev-dependencies]
 rand = "0.10"
-# The oracle of the number engine's tests, benches and differential doors (#514): the
-# first engine of `BigNumber`, read beside the crate's own.
+# The oracle of the number engine's tests and benches (#514): the first engine of
+# `BigNumber`, read beside the crate's own. A dev-dependency alone: the differential
+# doors of `internal-test-doors` hand bytes, and their callers (the unit tests and the
+# fuzz crate, which lists it itself) hold them to it.
 num-bigint = "0.4"
 num-integer = "0.1"
 criterion = "0.5"
@@ -409,7 +407,7 @@ tracing = ["dep:tracing"]
 # repository's own fuzz crate, which turns it on (`fuzz/Cargo.toml`); not
 # in `full`, never in a release note's features, and free to change or
 # vanish in any release (#869's fold).
-internal-test-doors = ["transaction", "dep:num-bigint"]
+internal-test-doors = ["transaction"]
 
 [[bench]]
 name = "hash_bench"

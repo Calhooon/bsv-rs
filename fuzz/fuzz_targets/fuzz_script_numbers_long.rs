@@ -10,8 +10,12 @@
 //! minimal-encoding rule, the third and fourth the first operand's length,
 //! little-endian (capped at the bytes available); the rest is the first
 //! operand then the second.
-use bsv_rs::script::number_engine_agree_for_test;
 use libfuzzer_sys::fuzz_target;
+
+// The oracle: the interpreter's door (`script::number_engine_run_for_test`)
+// held to `num-bigint` here, in the caller.
+#[path = "../../tests/support/number_oracle_514.rs"]
+mod oracle;
 
 fuzz_target!(|data: &[u8]| {
     let [op, rule, low, high, rest @ ..] = data else {
@@ -19,7 +23,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let cut = usize::from(u16::from_le_bytes([*low, *high])).min(rest.len());
     let (a, b) = rest.split_at(cut);
-    if let Err(detail) = number_engine_agree_for_test(*op, a, b, rule & 1 == 1) {
+    if let Err(detail) = oracle::number_engine_agree(*op, a, b, rule & 1 == 1) {
         panic!("the number engines differ: {detail}");
     }
 });

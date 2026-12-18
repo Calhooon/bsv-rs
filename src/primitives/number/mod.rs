@@ -67,7 +67,7 @@ pub(crate) use large::TRANSFORMS;
 // `internal-test-doors`.
 #[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
-pub use large::number_engine_mul_agree_for_test;
+pub use large::number_engine_mul_for_test;
 #[cfg(feature = "script")]
 pub(crate) use large::{
     can_take_top_rung, DIV_NEWTON_THRESHOLD_BYTES, MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES,
@@ -783,10 +783,6 @@ impl std::fmt::Debug for Int {
         write!(f, "Int({})", self.to_dec_string())
     }
 }
-
-// Today's side of the engines' comparisons, read from `num-bigint` alone.
-#[cfg(any(test, feature = "internal-test-doors"))]
-pub(crate) mod bigint_script;
 
 // they read the script number (`ScriptNum`) beside `Int`
 #[cfg(all(test, feature = "script"))]

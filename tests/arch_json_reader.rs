@@ -1756,6 +1756,18 @@ const SECOND_READS: &[(&str, &str, usize, &str)] = &[
 /// type's name).
 const UNREAD_SITES: &[(&str, &str, &str, &str)] = &[
     (
+        "src/primitives/mod.rs",
+        "path",
+        "../../tests/support/number_oracle_514.rs",
+        "the number engine's oracle, built under `cfg(test)` alone: it reads no JSON",
+    ),
+    (
+        "src/primitives/mod.rs",
+        "path",
+        "../../tests/support/script_bytes_big_514.rs",
+        "the oracle's script-byte helpers, built under `cfg(test)` alone: they read no JSON",
+    ),
+    (
         "src/auth/types.rs",
         "generic",
         "WireMember",

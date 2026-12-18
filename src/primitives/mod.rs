@@ -77,5 +77,15 @@ pub(crate) use narrow::{saturating_byte_count, saturating_usize, to_index};
 // repository's tests and fuzz crate alone.
 #[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
-pub use number::number_engine_mul_agree_for_test;
+pub use number::number_engine_mul_for_test;
+// The number engine's oracle, `num-bigint`'s side, the unit tests' and the
+// fuzz crate's one file (#514): with the doors, the doors' whole oracle.
+#[cfg(all(test, not(feature = "internal-test-doors")))]
+#[path = "../../tests/support/script_bytes_big_514.rs"]
+pub(crate) mod bigint_script;
+#[cfg(all(test, feature = "internal-test-doors"))]
+#[path = "../../tests/support/number_oracle_514.rs"]
+pub(crate) mod number_oracle;
+#[cfg(all(test, feature = "internal-test-doors"))]
+pub(crate) use number_oracle as bigint_script;
 pub use symmetric::SymmetricKey;
