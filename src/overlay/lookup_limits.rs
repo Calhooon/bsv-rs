@@ -192,7 +192,7 @@ pub(crate) fn resource_limit(limit: &str) -> Error {
 pub struct LookupByteBudget {
     max: usize,
     received: AtomicUsize,
-    parent: Option<Arc<LookupByteBudget>>,
+    parent: Option<Arc<Self>>,
 }
 
 impl LookupByteBudget {

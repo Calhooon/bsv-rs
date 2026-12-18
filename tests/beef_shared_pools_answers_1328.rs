@@ -280,12 +280,13 @@ fn the_shared_parse_pool_answers_as_before_its_reservation_was_shared_1328() {
     let refusals = out.iter().filter(|line| line.contains("err ")).count();
     assert!(refusals == 9, "not three refusals a reader: {out:#?}");
     // as the link's figures: the values, on the targets of 64 bits
-    #[cfg(target_pointer_width = "64")]
-    assert_eq!(
-        needs,
-        [(26120, Some(18615)), (7072, None), (520, None)],
-        "a parse's take from the pool moved"
-    );
+    if cfg!(target_pointer_width = "64") {
+        assert_eq!(
+            needs,
+            [(26120, Some(18615)), (7072, None), (520, None)],
+            "a parse's take from the pool moved"
+        );
+    }
     assert_eq!(
         (out.len(), digest(&out).as_str()),
         (

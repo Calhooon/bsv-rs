@@ -11,7 +11,7 @@ impl BigNumber {
 
     /// Adds two `BigNumber`s and returns a new `BigNumber`.
     #[must_use]
-    pub fn add(&self, other: &BigNumber) -> BigNumber {
+    pub fn add(&self, other: &Self) -> Self {
         Self {
             inner: engine::add(&self.inner, &other.inner),
         }
@@ -19,7 +19,7 @@ impl BigNumber {
 
     /// Subtracts other from self and returns a new `BigNumber`.
     #[must_use]
-    pub fn sub(&self, other: &BigNumber) -> BigNumber {
+    pub fn sub(&self, other: &Self) -> Self {
         Self {
             inner: engine::sub(&self.inner, &other.inner),
         }
@@ -28,7 +28,7 @@ impl BigNumber {
     /// `self * 2^bits`: a left shift of the magnitude, the sign kept (the
     /// reference's `bint::operator<<=`, OpenSSL `BN_lshift`).
     #[must_use]
-    pub fn shl_bits(&self, bits: u64) -> BigNumber {
+    pub fn shl_bits(&self, bits: u64) -> Self {
         Self {
             inner: engine::shl(&self.inner, bits),
         }
@@ -38,7 +38,7 @@ impl BigNumber {
     /// zero (the reference's `bint::operator>>=`, OpenSSL `BN_rshift`), not the
     /// floor shift of a two's-complement integer: `-7 >> 1` is `-3` here.
     #[must_use]
-    pub fn shr_bits_toward_zero(&self, bits: u64) -> BigNumber {
+    pub fn shr_bits_toward_zero(&self, bits: u64) -> Self {
         Self {
             inner: engine::shr_toward_zero(&self.inner, bits),
         }
@@ -46,7 +46,7 @@ impl BigNumber {
 
     /// Multiplies two `BigNumber`s and returns a new `BigNumber`.
     #[must_use]
-    pub fn mul(&self, other: &BigNumber) -> BigNumber {
+    pub fn mul(&self, other: &Self) -> Self {
         Self {
             inner: engine::mul(&self.inner, &other.inner),
         }
@@ -58,7 +58,7 @@ impl BigNumber {
     ///
     /// Panics if `other` is zero.
     #[must_use]
-    pub fn div(&self, other: &BigNumber) -> BigNumber {
+    pub fn div(&self, other: &Self) -> Self {
         assert!(!other.is_zero(), "Division by zero");
         Self {
             inner: engine::div(&self.inner, &other.inner),
@@ -84,7 +84,7 @@ impl BigNumber {
     /// assert_eq!(a.modulo(&b), BigNumber::from_i64(2));
     /// ```
     #[must_use]
-    pub fn modulo(&self, other: &BigNumber) -> BigNumber {
+    pub fn modulo(&self, other: &Self) -> Self {
         assert!(!other.is_zero(), "Division by zero");
 
         let result = engine::rem(&self.inner, &other.inner);
@@ -107,7 +107,7 @@ impl BigNumber {
     ///
     /// Panics if `other` is zero.
     #[must_use]
-    pub fn mod_floor(&self, other: &BigNumber) -> BigNumber {
+    pub fn mod_floor(&self, other: &Self) -> Self {
         assert!(!other.is_zero(), "Division by zero");
         Self {
             inner: engine::rem(&self.inner, &other.inner),
@@ -116,7 +116,7 @@ impl BigNumber {
 
     /// Returns the negation of this `BigNumber`.
     #[must_use]
-    pub fn neg(&self) -> BigNumber {
+    pub fn neg(&self) -> Self {
         Self {
             inner: engine::neg(&self.inner),
         }
@@ -124,7 +124,7 @@ impl BigNumber {
 
     /// Returns the absolute value of this `BigNumber`.
     #[must_use]
-    pub fn abs(&self) -> BigNumber {
+    pub fn abs(&self) -> Self {
         Self {
             inner: engine::abs(&self.inner),
         }
@@ -136,7 +136,7 @@ impl BigNumber {
     ///
     /// Panics if exp is negative.
     #[must_use]
-    pub fn pow(&self, exp: u32) -> BigNumber {
+    pub fn pow(&self, exp: u32) -> Self {
         Self {
             inner: engine::pow(&self.inner, exp),
         }
@@ -153,7 +153,7 @@ impl BigNumber {
     /// Note: This type also implements `Ord`, so you can use standard comparison
     /// operators (`<`, `>`, `<=`, `>=`, `==`).
     #[must_use]
-    pub fn compare(&self, other: &BigNumber) -> Ordering {
+    pub fn compare(&self, other: &Self) -> Ordering {
         engine::cmp(&self.inner, &other.inner)
     }
 
@@ -239,7 +239,7 @@ impl BigNumber {
     /// assert_eq!(a.mod_inverse(&BigNumber::from_i64(-7)), None);
     /// ```
     #[must_use]
-    pub fn mod_inverse(&self, modulus: &BigNumber) -> Option<BigNumber> {
+    pub fn mod_inverse(&self, modulus: &Self) -> Option<Self> {
         if !modulus.is_positive() {
             return None;
         }
@@ -292,7 +292,7 @@ impl BigNumber {
     ///
     /// Panics if modulus is zero or exp is negative.
     #[must_use]
-    pub fn mod_pow(&self, exp: &BigNumber, modulus: &BigNumber) -> BigNumber {
+    pub fn mod_pow(&self, exp: &Self, modulus: &Self) -> Self {
         assert!(!modulus.is_zero(), "Modulus cannot be zero");
         assert!(!exp.is_negative(), "Exponent cannot be negative");
 
@@ -303,7 +303,7 @@ impl BigNumber {
             std::borrow::Cow::Borrowed(modulus)
         };
         if exp.is_zero() {
-            return BigNumber::one().modulo(&modulus);
+            return Self::one().modulo(&modulus);
         }
         let base = self.reduced_into(&modulus);
         Self {
@@ -313,7 +313,7 @@ impl BigNumber {
 
     /// `self` in `[0, modulus)` for a positive `modulus`: borrowed when it is
     /// there already (no allocation), else its residue.
-    fn reduced_into(&self, modulus: &BigNumber) -> std::borrow::Cow<'_, BigNumber> {
+    fn reduced_into(&self, modulus: &Self) -> std::borrow::Cow<'_, Self> {
         if self.is_negative() || self >= modulus {
             std::borrow::Cow::Owned(self.modulo(modulus))
         } else {
@@ -323,7 +323,7 @@ impl BigNumber {
 
     /// Computes the GCD of self and other.
     #[must_use]
-    pub fn gcd(&self, other: &BigNumber) -> BigNumber {
+    pub fn gcd(&self, other: &Self) -> Self {
         Self {
             inner: engine::gcd(&self.inner, &other.inner),
         }
@@ -338,9 +338,9 @@ impl BigNumber {
     /// This is the order of the generator point G on the secp256k1 curve.
     /// All private keys must be in the range [1, n-1].
     #[must_use]
-    pub fn secp256k1_order() -> BigNumber {
+    pub fn secp256k1_order() -> Self {
         // 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
-        BigNumber::from_bytes_be(&[
+        Self::from_bytes_be(&[
             0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
             0xff, 0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c,
             0xd0, 0x36, 0x41, 0x41,
@@ -351,9 +351,9 @@ impl BigNumber {
     ///
     /// This is the prime that defines the finite field for secp256k1.
     #[must_use]
-    pub fn secp256k1_prime() -> BigNumber {
+    pub fn secp256k1_prime() -> Self {
         // 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
-        BigNumber::from_bytes_be(&[
+        Self::from_bytes_be(&[
             0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
             0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
             0xff, 0xff, 0xfc, 0x2f,

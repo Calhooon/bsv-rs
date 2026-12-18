@@ -47,7 +47,7 @@ impl Writer {
     /// Creates a new empty writer.
     #[must_use]
     pub fn new() -> Self {
-        Writer { data: Vec::new() }
+        Self { data: Vec::new() }
     }
 
     /// Creates a new writer with pre-allocated capacity.
@@ -57,7 +57,7 @@ impl Writer {
     /// * `capacity` - The number of bytes to pre-allocate
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
-        Writer {
+        Self {
             data: Vec::with_capacity(capacity),
         }
     }

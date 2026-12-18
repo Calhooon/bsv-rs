@@ -3489,7 +3489,7 @@ const TYPED_READ_CUSTOM: &[(&str, &str, &str)] = &[
     ("src/wallet/types/internalize_output.rs", "return Err ( D :: Error :: custom ( message )", NO_INPUT_TEXT),
     ("src/wallet/types/internalize_output.rs", "return Err ( D :: Error :: custom ( format ! ( \"The {field} parameter must be a plain object\" ) )", NO_INPUT_TEXT),
     ("src/wallet/types/json_forms.rs", "crate :: primitives :: from_base64 ( & String :: deserialize ( deserializer ) ? ) . map_err ( serde :: de :: Error :: custom", DECODER_CHARACTER),
-    ("src/wallet/types/json_forms.rs", "\"certifier\" = > Ok ( KeyringRevealer :: Certifier ) , key = > crate :: wallet :: validate_public_key ( key , \"keyringRevealer\" ) . map ( KeyringRevealer :: PublicKey ) . map_err ( serde :: de :: Error :: custom", NO_INPUT_TEXT),
+    ("src/wallet/types/json_forms.rs", "\"certifier\" = > Ok ( Self :: Certifier ) , key = > crate :: wallet :: validate_public_key ( key , \"keyringRevealer\" ) . map ( KeyringRevealer :: PublicKey ) . map_err ( serde :: de :: Error :: custom", NO_INPUT_TEXT),
     ("src/wallet/types/json_forms.rs", "hex :: decode ( text ) . map_err ( E :: custom", DECODER_CHARACTER),
     ("src/wallet/types/linkage.rs", "let security_level = SecurityLevel :: from_u8 ( level ) . ok_or_else ( | | serde :: de :: Error :: custom ( \"the security level is not 0, 1 or 2\" )", NO_INPUT_TEXT),
 ];

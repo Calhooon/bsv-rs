@@ -59,8 +59,8 @@ impl WocNetwork {
     #[must_use]
     pub fn base_url(&self) -> &'static str {
         match self {
-            WocNetwork::Mainnet => "https://api.whatsonchain.com/v1/bsv/main",
-            WocNetwork::Testnet => "https://api.whatsonchain.com/v1/bsv/test",
+            Self::Mainnet => "https://api.whatsonchain.com/v1/bsv/main",
+            Self::Testnet => "https://api.whatsonchain.com/v1/bsv/test",
         }
     }
 }

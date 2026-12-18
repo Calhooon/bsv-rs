@@ -489,9 +489,9 @@ enum Reader {
 impl Reader {
     fn name(self) -> &'static str {
         match self {
-            Reader::Whole => "verify_structure",
-            Reader::Stream => "stream (scripts false)",
-            Reader::StreamWithScripts => "stream (scripts true)",
+            Self::Whole => "verify_structure",
+            Self::Stream => "stream (scripts false)",
+            Self::StreamWithScripts => "stream (scripts true)",
         }
     }
 }

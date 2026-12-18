@@ -55,13 +55,13 @@ pub(crate) enum Layout {
     Action,
     Output,
     /// A var count (the nil count is absent), then each row.
-    Array(Vec<Layout>),
+    Array(Vec<Self>),
     /// An `i8` flag; the fields follow when it is 1.
-    Flag(Vec<Layout>),
+    Flag(Vec<Self>),
     /// A var length, then a frame of its own.
-    Framed(Vec<Layout>),
+    Framed(Vec<Self>),
     /// A `u8` tag choosing an arm; `other` reads on after a tag no arm names.
-    Branch(Vec<(u8, Vec<Layout>)>, Vec<Layout>),
+    Branch(Vec<(u8, Vec<Self>)>, Vec<Self>),
     /// An `i8` length then that many bytes (-1 absent): a privileged reason.
     Reason,
     /// createAction's unlocking script: a blob, or the nil length then its length.
@@ -96,10 +96,10 @@ pub(crate) enum Value {
     SendResults(Option<Vec<SendWithResult>>),
     Action(Box<WalletAction>),
     Output(Box<WalletOutput>),
-    Rows(Option<Vec<Vec<Value>>>),
-    Flag(i8, Vec<Value>),
-    Framed(Vec<Value>),
-    Branch(u8, Vec<Value>),
+    Rows(Option<Vec<Vec<Self>>>),
+    Flag(i8, Vec<Self>),
+    Framed(Vec<Self>),
+    Branch(u8, Vec<Self>),
     Reason(Option<Vec<u8>>),
     Unlock(Option<Vec<u8>>, u64),
     Originator(Vec<u8>),

@@ -42,8 +42,8 @@ impl Network {
     #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
-            Network::Mainnet => "mainnet",
-            Network::Testnet => "testnet",
+            Self::Mainnet => "mainnet",
+            Self::Testnet => "testnet",
         }
     }
 }
@@ -77,9 +77,9 @@ impl SecurityLevel {
     #[must_use]
     pub fn from_u8(value: u8) -> Option<Self> {
         match value {
-            0 => Some(SecurityLevel::Silent),
-            1 => Some(SecurityLevel::App),
-            2 => Some(SecurityLevel::Counterparty),
+            0 => Some(Self::Silent),
+            1 => Some(Self::App),
+            2 => Some(Self::Counterparty),
             _ => None,
         }
     }
@@ -93,7 +93,7 @@ impl SecurityLevel {
 
 impl From<SecurityLevel> for u8 {
     fn from(level: SecurityLevel) -> Self {
-        level as u8
+        level as Self
     }
 }
 
@@ -101,7 +101,7 @@ impl TryFrom<u8> for SecurityLevel {
     type Error = ();
 
     fn try_from(value: u8) -> Result<Self, Self::Error> {
-        SecurityLevel::from_u8(value).ok_or(())
+        Self::from_u8(value).ok_or(())
     }
 }
 
@@ -194,26 +194,26 @@ impl Counterparty {
     /// digit, a length other than 66, or no compressed point.
     pub fn from_hex(hex: &str) -> crate::Result<Self> {
         let pubkey = super::validation::validate_public_key(hex, "counterparty")?;
-        Ok(Counterparty::Other(pubkey))
+        Ok(Self::Other(pubkey))
     }
 
     /// Checks if this is the special "self" counterparty.
     #[must_use]
     pub fn is_self(&self) -> bool {
-        matches!(self, Counterparty::Self_)
+        matches!(self, Self::Self_)
     }
 
     /// Checks if this is the special "anyone" counterparty.
     #[must_use]
     pub fn is_anyone(&self) -> bool {
-        matches!(self, Counterparty::Anyone)
+        matches!(self, Self::Anyone)
     }
 
     /// Returns the public key if this is a specific counterparty.
     #[must_use]
     pub fn public_key(&self) -> Option<&PublicKey> {
         match self {
-            Counterparty::Other(pk) => Some(pk),
+            Self::Other(pk) => Some(pk),
             _ => None,
         }
     }

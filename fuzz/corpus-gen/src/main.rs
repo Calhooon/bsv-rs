@@ -146,7 +146,7 @@ impl Corpus {
         // night's artifact (docs/NIGHTLY.md) stays.
         let dir = base.join(target);
         fs::create_dir_all(&dir).unwrap();
-        Corpus {
+        Self {
             dir,
             seen: BTreeSet::new(),
             bytes: 0,

@@ -141,9 +141,9 @@ impl Code {
     /// The reference's code text.
     pub(super) fn as_str(self) -> &'static str {
         match self {
-            Code::InvalidEvidence => "invalid-evidence",
-            Code::Limit => "limit",
-            Code::Decline => "beef-parse-budget",
+            Self::InvalidEvidence => "invalid-evidence",
+            Self::Limit => "limit",
+            Self::Decline => "beef-parse-budget",
         }
     }
 }

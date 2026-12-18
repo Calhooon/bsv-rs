@@ -590,10 +590,10 @@ impl P256Signature {
     /// If S > n/2, returns a new signature with S' = n - S.
     /// Otherwise returns a clone of this signature.
     #[must_use]
-    pub fn to_low_s(&self) -> P256Signature {
+    pub fn to_low_s(&self) -> Self {
         // The signature type's own normalization: S' = n - S where S is high,
         // the signature as it is otherwise; both are valid signatures.
-        P256Signature {
+        Self {
             inner: self.inner.normalize_s(),
         }
     }

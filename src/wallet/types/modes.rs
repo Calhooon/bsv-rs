@@ -23,8 +23,8 @@ impl QueryMode {
     #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
-            QueryMode::Any => "any",
-            QueryMode::All => "all",
+            Self::Any => "any",
+            Self::All => "all",
         }
     }
 }
@@ -39,8 +39,8 @@ impl std::str::FromStr for QueryMode {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "any" => Ok(QueryMode::Any),
-            "all" => Ok(QueryMode::All),
+            "any" => Ok(Self::Any),
+            "all" => Ok(Self::All),
             _ => Err(crate::Error::WalletError(format!(
                 "Invalid query mode: expected 'any' or 'all', got a text of {} characters",
                 s.chars().count()
@@ -73,8 +73,8 @@ impl OutputInclude {
     #[must_use]
     pub fn as_str(&self) -> &'static str {
         match self {
-            OutputInclude::LockingScripts => "locking scripts",
-            OutputInclude::EntireTransactions => "entire transactions",
+            Self::LockingScripts => "locking scripts",
+            Self::EntireTransactions => "entire transactions",
         }
     }
 }
@@ -89,8 +89,8 @@ impl std::str::FromStr for OutputInclude {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "locking scripts" => Ok(OutputInclude::LockingScripts),
-            "entire transactions" => Ok(OutputInclude::EntireTransactions),
+            "locking scripts" => Ok(Self::LockingScripts),
+            "entire transactions" => Ok(Self::EntireTransactions),
             _ => Err(crate::Error::WalletError(format!(
                 "Invalid output include mode: expected 'locking scripts' or 'entire transactions', got a text of {} characters",
                 s.chars().count()

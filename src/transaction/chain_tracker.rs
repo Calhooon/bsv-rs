@@ -110,12 +110,12 @@ impl From<ChainTrackerError> for crate::Error {
                 fault,
                 status,
                 detail,
-            } => crate::Error::TransportFault {
+            } => Self::TransportFault {
                 fault,
                 status,
                 detail,
             },
-            other => crate::Error::TransactionError(format!("Chain tracker error: {other}")),
+            other => Self::TransactionError(format!("Chain tracker error: {other}")),
         }
     }
 }

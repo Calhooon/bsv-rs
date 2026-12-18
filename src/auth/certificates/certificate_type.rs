@@ -151,8 +151,8 @@ impl CertificateType {
 }
 
 /// A BRC-52 type: 32 bytes are always a type.
-impl From<[u8; CertificateType::LEN]> for CertificateType {
-    fn from(bytes: [u8; CertificateType::LEN]) -> Self {
+impl From<[u8; Self::LEN]> for CertificateType {
+    fn from(bytes: [u8; Self::LEN]) -> Self {
         Self(bytes.to_vec())
     }
 }
@@ -164,8 +164,8 @@ impl AsRef<[u8]> for CertificateType {
 }
 
 /// A type against 32 bytes: equal when it is a BRC-52 type of those bytes.
-impl PartialEq<[u8; CertificateType::LEN]> for CertificateType {
-    fn eq(&self, bytes: &[u8; CertificateType::LEN]) -> bool {
+impl PartialEq<[u8; Self::LEN]> for CertificateType {
+    fn eq(&self, bytes: &[u8; Self::LEN]) -> bool {
         self.0 == bytes
     }
 }

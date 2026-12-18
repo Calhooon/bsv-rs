@@ -84,7 +84,7 @@ impl Beef {
     /// by its differential and fuzz target. Until #817 such a source was
     /// merged (a V1 source holding a txid-only entry, a BUMP the snapshot's
     /// reader refuses, the #764 row's residues).
-    pub fn merge_beef(&mut self, other: &Beef) -> Result<()> {
+    pub fn merge_beef(&mut self, other: &Self) -> Result<()> {
         let order = other.written_order();
         other.snapshot_verdict(&order)?;
         self.merge_judged(other, &order);
@@ -93,7 +93,7 @@ impl Beef {
 
     /// [`merge_beef`](Self::merge_beef) after its verdict: `other` judged
     /// mergeable, its entries met in `order` (its `written_order`).
-    pub(super) fn merge_judged(&mut self, other: &Beef, order: &[usize]) {
+    pub(super) fn merge_judged(&mut self, other: &Self, order: &[usize]) {
         // The target is keyed by its rows in every state (#843b): the
         // whole-target scan for entries edited through `tx_mut`
         // (`Beef.ts:976`, #621's fourth fold) is gone with `tx_mut`.
@@ -296,11 +296,11 @@ impl Beef {
     /// order (each entry as `merge_beef` merges it), and this crate's strict
     /// reader of them; the snapshot read back on `Ok`.
     #[cfg(any(test, feature = "internal-test-doors"))]
-    pub(super) fn snapshot_round_trip(&self, order: &[usize]) -> Result<Beef> {
+    pub(super) fn snapshot_round_trip(&self, order: &[usize]) -> Result<Self> {
         self.check_writable_in(order)?;
         let mut writer = Writer::new();
         self.write_entries(&mut writer, order);
-        Beef::from_binary(&writer.into_bytes())
+        Self::from_binary(&writer.into_bytes())
     }
 
     /// The oracle of `merge_beef`'s verdict for the fuzz target (#621):
@@ -312,7 +312,7 @@ impl Beef {
     /// a build, a dependent's included).
     #[cfg(any(test, feature = "internal-test-doors"))]
     #[doc(hidden)]
-    pub fn merge_snapshot_oracle(&self) -> Result<Beef> {
+    pub fn merge_snapshot_oracle(&self) -> Result<Self> {
         self.snapshot_round_trip(&self.written_order())
     }
 }

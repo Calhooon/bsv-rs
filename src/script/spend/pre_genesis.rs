@@ -275,14 +275,14 @@ mod driver {
                     work_limit: None,
                 };
                 let step = Redeem::of(locking, unlocking, &params, true);
-                Ok((step, Spend::with_transaction(params)?))
+                Ok((step, Self::with_transaction(params)?))
             });
             let (step, mut spend) = match built {
                 Ok(built) => built,
                 Err(error) => return Some(refusal(&error.to_string())),
             };
             spend.set_pre_genesis();
-            match Redeem::judge(step, spend, Spend::set_pre_genesis).0 {
+            match Redeem::judge(step, spend, Self::set_pre_genesis).0 {
                 Ok(true) => None,
                 Ok(false) => Some(refusal(
                     "A coin created before Genesis: the script did not succeed.",

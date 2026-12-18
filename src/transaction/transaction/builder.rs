@@ -228,7 +228,7 @@ impl Transaction {
     /// ```
     pub fn add_input_from_tx(
         &mut self,
-        source_tx: Transaction,
+        source_tx: Self,
         vout: u32,
         template: crate::script::ScriptTemplateUnlock,
     ) -> Result<()> {

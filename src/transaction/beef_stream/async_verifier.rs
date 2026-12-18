@@ -47,8 +47,8 @@ pub enum AsyncVerifyError {
 impl fmt::Display for AsyncVerifyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AsyncVerifyError::Source(e) => write!(f, "the BEEF source failed: {e}"),
-            AsyncVerifyError::Headers(e) => write!(f, "the header lookup failed: {e}"),
+            Self::Source(e) => write!(f, "the BEEF source failed: {e}"),
+            Self::Headers(e) => write!(f, "the header lookup failed: {e}"),
         }
     }
 }

@@ -30,7 +30,7 @@ mod cases {
 
     impl Plain {
         fn zero() -> Self {
-            Plain {
+            Self {
                 negative: false,
                 magnitude: Vec::new(),
             }
@@ -41,7 +41,7 @@ mod cases {
                 magnitude.pop();
             }
             let negative = negative && !magnitude.is_empty();
-            Plain {
+            Self {
                 negative,
                 magnitude,
             }

@@ -1038,7 +1038,7 @@ impl Scratch {
         let dir = std::env::temp_dir().join(format!("bsv-rs-rows-{name}-{}", std::process::id()));
         drop(fs::remove_dir_all(&dir));
         fs::create_dir_all(dir.join(ROWS)).expect("the scratch folder");
-        Scratch(dir)
+        Self(dir)
     }
 
     fn put(&self, path: &str, text: &str) {

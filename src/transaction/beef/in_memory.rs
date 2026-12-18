@@ -57,7 +57,7 @@ impl Bump {
     /// BUMP: the same flags, offsets, tree height and walk, each refusal the
     /// stream's, every offset counted from the BUMP's leading byte. The
     /// bytes after the BUMP are not read; `wire_len` is the bytes it took.
-    pub(crate) fn read_alone(mut bin: &[u8]) -> Result<Bump, Refusal> {
+    pub(crate) fn read_alone(mut bin: &[u8]) -> Result<Self, Refusal> {
         const HEADER: [u8; 5] = [0x01, 0x00, 0xbe, 0xef, 0x01];
         let back = |r: Refusal| Refusal {
             offset: r.offset.saturating_sub(HEADER.len() as u64),
@@ -111,7 +111,7 @@ impl MerklePath {
     /// is read and the rest left (a reader). A refusal is `invalid BUMP at
     /// byte N: Reason`, `N` counted from the bytes given, the refusal type
     /// and the words after "at byte" the stream's.
-    pub(crate) fn read_bump(bin: &[u8], whole: bool) -> crate::Result<(MerklePath, usize)> {
+    pub(crate) fn read_bump(bin: &[u8], whole: bool) -> crate::Result<(Self, usize)> {
         let refused = |r: Refusal| {
             let (at, reason) = (r.offset, r.reason);
             crate::Error::MerklePathError(format!("invalid BUMP at byte {at}: {reason:?}"))

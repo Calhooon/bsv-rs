@@ -285,9 +285,17 @@ fn a_planted_draw_outside_the_module_is_refused() {
     }
 }
 
+/// The tokens of one door: a name, `::`, a function and its `(`.
+const DOOR_TOKENS: usize = 4;
+
 /// The draws that panic where the source refuses: a function that returns a `Result` never calls
 /// one, since it can answer the failure (`try_fill`, `try_key_by_rejection`, `try_bytes32`).
-const PANICKING_DRAWS: [[&str; 4]; 5] = [
+///
+/// A key type's own `impl` writes its draw `Self::random(` (`use_self` is denied), so the first
+/// name of a door is read through `arch_support::type_named`: a `Self` inside an `impl` of
+/// `PrivateKey`, `P256PrivateKey` or `SymmetricKey` is that type's name, and a `Self` anywhere
+/// else (another type's `impl`, a trait's declaration) is not.
+const PANICKING_DRAWS: [[&str; DOOR_TOKENS]; 5] = [
     ["random", "::", "fill_or_panic", "("],
     ["random", "::", "key_by_rejection", "("],
     ["PrivateKey", "::", "random", "("],
@@ -300,6 +308,7 @@ const PANICKING_DRAWS: [[&str; 4]; 5] = [
 /// skipped); a function's body holds its closures and the items nested in it.
 fn result_functions_calling_a_panicking_draw(text: &str) -> Vec<String> {
     let tokens = arch_support::code_tokens(text, false);
+    let blocks = arch_support::impl_blocks(&tokens);
     let mut out = Vec::new();
     let mut i = 0;
     while i < tokens.len() {
@@ -333,12 +342,19 @@ fn result_functions_calling_a_panicking_draw(text: &str) -> Vec<String> {
         };
         let end = arch_support::group_end(&tokens, open);
         if returns_result {
-            let body = &tokens[open..end];
+            // Each place a door's four tokens could start, inside the body.
+            let starts = open..(end + 1).saturating_sub(DOOR_TOKENS);
             for door in PANICKING_DRAWS {
-                if body
-                    .windows(door.len())
-                    .any(|w| w.iter().zip(door).all(|(t, d)| !t.literal && t.text == d))
-                {
+                let called = starts.clone().any(|at| {
+                    let rest = &tokens[at + 1..at + DOOR_TOKENS];
+                    !tokens[at].literal
+                        && arch_support::type_named(&tokens, &blocks, at) == door[0]
+                        && rest
+                            .iter()
+                            .zip(&door[1..])
+                            .all(|(t, d)| !t.literal && t.text == *d)
+                });
+                if called {
                     out.push(format!("{name}: {}", door[..3].concat()));
                 }
             }
@@ -373,6 +389,11 @@ fn a_planted_panicking_draw_in_a_result_function_is_refused() {
         "async fn h() -> Result<Vec<u8>> { let v = (0..2).map(|_| P256PrivateKey::random()).count(); Ok(vec![]) }",
         "fn j() -> Result<[u8; 32]> { let mut b = [0u8; 32]; crate::primitives::random::fill_or_panic(&mut b, \"w\"); Ok(b) }",
         "fn k() -> std::io::Result<u8> { Ok(random::key_by_rejection(|b| Some(b[0]))) }",
+        // The draw as a key type's own `impl` writes it, where `use_self` is denied.
+        "impl PrivateKey { pub fn fresh() -> Result<Self> { let k = Self::random(); Ok(k) } }",
+        "impl<T> Fresh<T> for crate::primitives::SymmetricKey where T: Copy { fn fresh() -> Result<Self> { Ok(Self::random()) } }",
+        "impl Outer { fn f() -> u8 { impl PrivateKey { fn g() -> Result<Self> { Ok(Self::random()) } } 0 } }",
+        "impl P256PrivateKey { fn pair() -> Result<(Self, u8)> { fn inner() -> u8 { 0 } Ok((Self::random(), inner())) } }",
     ] {
         assert!(
             !result_functions_calling_a_panicking_draw(planted).is_empty(),
@@ -386,6 +407,12 @@ fn a_planted_panicking_draw_in_a_result_function_is_refused() {
         "fn f() -> Result<&'static str> { Ok(\"SymmetricKey::random()\") }",
         "#[cfg(test)] mod tests { fn t() -> Result<()> { let k = PrivateKey::random(); Ok(()) } }",
         "fn f(g: impl Fn() -> Result<()>) -> u8 { let k = PrivateKey::random(); 0 }",
+        // A `Self` that is no key type: another type's own `random`, and a trait's declaration.
+        "impl Nonce { pub fn fresh() -> Result<Self> { let n = Self::random(); Ok(n) } }",
+        "impl From<PrivateKey> for Nonce { fn fresh() -> Result<Self> { Ok(Self::random()) } }",
+        "impl PrivateKey { fn f() -> Result<u8> { impl Nonce { fn g() -> Self { Self::random() } } Ok(0) } }",
+        "trait Draw: Sized { fn fresh() -> Result<Self> { Ok(Self::random()) } }",
+        "fn f(k: impl Into<PrivateKey>) -> Result<u8> { let n = Self::random(); Ok(0) }",
     ] {
         assert!(
             result_functions_calling_a_panicking_draw(allowed).is_empty(),

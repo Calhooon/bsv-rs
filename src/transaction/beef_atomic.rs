@@ -132,7 +132,7 @@ impl Beef {
     /// entry order, no other entry visited (#817; every entry of the BEEF
     /// was visited twice a closure until then). An entry is found by the
     /// rows' index, the last position of a txid held twice (#843b).
-    fn atomic_closure(&self, subject: Txid, subject_last: bool) -> Beef {
+    fn atomic_closure(&self, subject: Txid, subject_last: bool) -> Self {
         let kept = self.closure_positions(subject);
         // The BUMPs of the included entries a BUMP of this BEEF proves, in
         // entry order, renumbered (`#copySelectedTransactions`, `Beef.ts:453-456`).
@@ -217,8 +217,8 @@ impl Beef {
         bumps: Vec<crate::transaction::MerklePath>,
         subject: Txid,
         subject_last: bool,
-    ) -> Beef {
-        let mut beef = Beef::of_rows(self.version, txs, bumps, false);
+    ) -> Self {
+        let mut beef = Self::of_rows(self.version, txs, bumps, false);
         // The reference's sort as it leaves the entries (`#getBeefForAtomic`,
         // `Beef.ts:385-389`): the subject last when every entry links, else
         // with the entries whose inputs lie outside, ahead of the proven ones
