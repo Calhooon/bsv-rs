@@ -69,13 +69,14 @@ pub(super) use bytes::{
 #[cfg(feature = "script")]
 pub(crate) use div::{can_take_top_rung, DIV_NEWTON_THRESHOLD_BYTES};
 #[cfg(not(test))]
-pub(super) use div::{div, rem};
+pub(super) use div::{div, divide_ref, rem};
 // In the unit tests the two doors to the divide are held ones: each runs
 // the door above and holds its answer to `num-bigint`'s before a caller
 // sees it, so a wrong quotient fails the test that asked for it and never
 // reaches a loop that stands on it (`large/div_held_tests.rs`).
+pub(super) use div::Part;
 #[cfg(test)]
-pub(super) use div_held_tests::{div, rem};
+pub(super) use div_held_tests::{div, divide_ref, rem};
 #[cfg(any(test, feature = "internal-test-doors"))]
 pub(super) use mul::mul;
 pub(super) use mul::mul_on;
@@ -285,6 +286,72 @@ fn trim(mag: &mut Vec<Limb>) {
     while mag.last() == Some(&0) {
         mag.pop();
     }
+}
+
+// ----------------------------------------------------------------------------
+// Operands read where they lie
+// ----------------------------------------------------------------------------
+
+/// The limbs of a small value's magnitude (below `2^127`).
+const SMALL_LIMBS: usize = (128 / LIMB_BITS) as usize;
+
+/// An operand a borrowed operation reads where it lies: a large value, or
+/// a small one beside it, whose limbs are written on the stack for the call
+/// and never into a buffer of their own.
+#[derive(Clone, Copy)]
+pub(super) enum Operand<'a> {
+    /// A value in the engine's form.
+    Large(&'a Large),
+    /// A value of the small range.
+    Small(i128),
+}
+
+/// A sign and a magnitude's limbs, lent for one operation.
+#[derive(Clone, Copy)]
+struct Lent<'a> {
+    mag: &'a [Limb],
+    negative: bool,
+}
+
+impl<'a> Operand<'a> {
+    /// The operand's sign and limbs: a large value's own, a small one's
+    /// written into `stack`.
+    fn lent(self, stack: &'a mut [Limb; SMALL_LIMBS]) -> Lent<'a> {
+        let value = match self {
+            Operand::Large(value) => {
+                return Lent {
+                    mag: &value.mag,
+                    negative: value.negative,
+                }
+            }
+            Operand::Small(value) => value,
+        };
+        let (mut rest, mut len) = (value.unsigned_abs(), 0);
+        for limb in stack.iter_mut() {
+            if rest == 0 {
+                break;
+            }
+            *limb = low_limb(rest);
+            rest >>= LIMB_BITS;
+            len += 1;
+        }
+        Lent {
+            mag: stack.get(..len).unwrap_or_default(),
+            negative: value < 0,
+        }
+    }
+}
+
+/// The stack room of two small operands' limbs.
+type Stack = [[Limb; SMALL_LIMBS]; 2];
+/// That room, empty.
+const STACK: Stack = [[0; SMALL_LIMBS]; 2];
+
+/// Both operands' signs and limbs, each small one's written into its half of
+/// `stack`.
+fn lent_pair<'a>(a: Operand<'a>, b: Operand<'a>, stack: &'a mut Stack) -> (Lent<'a>, Lent<'a>) {
+    let [x, y] = stack;
+    (a.lent(x), b.lent(y))
 }
 
 // ----------------------------------------------------------------------------
@@ -559,14 +626,21 @@ pub(super) fn add(mut a: Large, b: &Large, subtract: bool) -> Result<Large, TryR
 /// `a + b`, or `a - b` where `subtract`, both borrowed: the result written
 /// into one buffer of the longer magnitude's length (the larger's, where the
 /// signs differ), filled with that magnitude and the other added into it or
-/// taken from it, grown by one limb only where a carry leaves the top.
-pub(super) fn sum_ref(a: &Large, b: &Large, subtract: bool) -> Result<Large, TryReserveError> {
+/// taken from it, grown by one limb only where a carry leaves the top. A
+/// small operand is read from the stack.
+pub(super) fn sum_ref(
+    a: Operand<'_>,
+    b: Operand<'_>,
+    subtract: bool,
+) -> Result<Large, TryReserveError> {
+    let mut stack = STACK;
+    let (a, b) = lent_pair(a, b, &mut stack);
     let b_negative = b.negative != subtract;
     if a.negative == b_negative {
         let (long, short) = if a.mag.len() >= b.mag.len() {
-            (&a.mag, &b.mag)
+            (a.mag, b.mag)
         } else {
-            (&b.mag, &a.mag)
+            (b.mag, a.mag)
         };
         let mut mag = with_room(long.len())?;
         mag.extend_from_slice(long);
@@ -582,10 +656,10 @@ pub(super) fn sum_ref(a: &Large, b: &Large, subtract: bool) -> Result<Large, Try
             negative: a.negative && !long.is_empty(),
         });
     }
-    let (larger, smaller, negative) = match mag_cmp(&a.mag, &b.mag) {
+    let (larger, smaller, negative) = match mag_cmp(a.mag, b.mag) {
         Ordering::Equal => return Ok(Large::default()),
-        Ordering::Greater => (&a.mag, &b.mag, a.negative),
-        Ordering::Less => (&b.mag, &a.mag, b_negative),
+        Ordering::Greater => (a.mag, b.mag, a.negative),
+        Ordering::Less => (b.mag, a.mag, b_negative),
     };
     let mut mag = with_room(larger.len())?;
     mag.extend_from_slice(larger);

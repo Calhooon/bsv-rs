@@ -2,23 +2,23 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/primitives/number/large/div.rs:265:44, `|` to `^` in `divide_wide` (#514, step L5). The
+  # src/primitives/number/large/div.rs:336:44, `|` to `^` in `divide_wide` (#514, step L5). The
   # rule: `hi << Limb::BITS` has its low `Limb::BITS` bits zero and `lo` none above them: no
   # shared set bit, the same value.
-  '^src/primitives/number/large/div\.rs:265:44: replace \| with \^ in divide_wide$',
-  # src/primitives/number/large/div.rs:278:38, `|` to `^` in `shift_up` (#514, step L5). The
+  '^src/primitives/number/large/div\.rs:336:44: replace \| with \^ in divide_wide$',
+  # src/primitives/number/large/div.rs:349:38, `|` to `^` in `shift_up` (#514, step L5). The
   # rule: `*limb << shift` has its low `shift` bits zero and `carry`, the limb below shifted
   # down by `Limb::BITS - shift`, none above them: no shared set bit, the same value.
-  '^src/primitives/number/large/div\.rs:278:38: replace \| with \^ in shift_up$',
-  # src/primitives/number/large/div.rs:291:38, `|` to `^` in `shift_down` (#514, step L5). The
+  '^src/primitives/number/large/div\.rs:349:38: replace \| with \^ in shift_up$',
+  # src/primitives/number/large/div.rs:362:38, `|` to `^` in `shift_down` (#514, step L5). The
   # rule: `*limb >> shift` has its top `shift` bits zero and `carry`, the limb above shifted up
   # by `Limb::BITS - shift`, none below them: no shared set bit, the same value.
-  '^src/primitives/number/large/div\.rs:291:38: replace \| with \^ in shift_down$',
-  # src/primitives/number/large/div.rs:308:10, `<` to `<=` in `div_scratch` (#514, step L5). The
+  '^src/primitives/number/large/div\.rs:362:38: replace \| with \^ in shift_down$',
+  # src/primitives/number/large/div.rs:379:10, `<` to `<=` in `div_scratch` (#514, step L5). The
   # rule: where `m == n`, `m % n` is 0 and `divide_scratch(0, n, 0)` is `Some(0)`, so the larger
   # of the two arms is `divide_scratch(n, n, 0)`, the `m < n` arm's own value.
-  '^src/primitives/number/large/div\.rs:308:10: replace < with <= in div_scratch$',
-  # src/primitives/number/large/div.rs:330:27, `-` to `/` in `divide_scratch` (#514, step L5).
+  '^src/primitives/number/large/div\.rs:379:10: replace < with <= in div_scratch$',
+  # src/primitives/number/large/div.rs:401:27, `-` to `/` in `divide_scratch` (#514, step L5).
   # The rule: the line is reached only where `m == n` (every caller passes `m <= n`), so the
   # halves are `n - k` and `k` with `k = n / 2`, and the mutant asks for a 2-limb half in place
   # of `n - k`. A 2-limb half's figure is `n` (its product is the basecase's, its division
@@ -28,19 +28,19 @@ exclude_re = [
   # the recursion splits (the recursive threshold to one limb under Newton's) at every depth to
   # `DIV_DEPTH_LIMIT`, the two forms give the same figure: the unit test
   # `a_blocks_two_halves_ask_one_scratch_between_them_514` runs it on each limb width.
-  '^src/primitives/number/large/div\.rs:330:27: replace - with / in divide_scratch$',
-  # src/primitives/number/large/div.rs:341:37, `+` to `*` in `by_top_scratch` (#514, step L5).
+  '^src/primitives/number/large/div\.rs:401:27: replace - with / in divide_scratch$',
+  # src/primitives/number/large/div.rs:412:37, `+` to `*` in `by_top_scratch` (#514, step L5).
   # The rule: the scratch is computed only for a divide below Newton's threshold, where the
   # quotient halves at most its log2 times, so the depth never reaches `DIV_DEPTH_LIMIT` (the
   # `const` assertion beside it) and a depth held at 0 takes the same arms.
-  '^src/primitives/number/large/div\.rs:341:37: replace \+ with \* in by_top_scratch$',
-  # src/primitives/number/large/div.rs:442:46, `+` to `*` in `divide_by_top` (#514, step L5). The
+  '^src/primitives/number/large/div\.rs:412:37: replace \+ with \* in by_top_scratch$',
+  # src/primitives/number/large/div.rs:513:46, `+` to `*` in `divide_by_top` (#514, step L5). The
   # rule: below Newton's threshold the quotient halves at most its log2 times, so the depth
   # never reaches `DIV_DEPTH_LIMIT` (the `const` assertion beside it) and a depth held at 0
   # takes the same rungs.
-  '^src/primitives/number/large/div\.rs:442:46: replace \+ with \* in divide_by_top$',
-  # src/primitives/number/large/div.rs:545:50, `|` to `^` in `estimate` (#514, step L5). The
+  '^src/primitives/number/large/div\.rs:513:46: replace \+ with \* in divide_by_top$',
+  # src/primitives/number/large/div.rs:616:50, `|` to `^` in `estimate` (#514, step L5). The
   # rule: `r << Limb::BITS` has its low `Limb::BITS` bits zero and `u0` none above them: no
   # shared set bit, the same value.
-  '^src/primitives/number/large/div\.rs:545:50: replace \| with \^ in estimate$',
+  '^src/primitives/number/large/div\.rs:616:50: replace \| with \^ in estimate$',
 ]

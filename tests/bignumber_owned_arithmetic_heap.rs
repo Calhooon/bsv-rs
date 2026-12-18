@@ -21,9 +21,9 @@
 //!   (`neg_owned`), so a negative text costs what its magnitude's text costs.
 //!
 //! On aarch64 the inverse of the first fixed value modulo the field prime
-//! counted 101 blocks of 2,872 bytes (the same steps from borrowed operands
-//! 127 blocks; on `num-bigint` 70 blocks of 2,224 bytes). With
-//! `sub_owned_rhs` written as `a.clone().sub_ref(&b)` it counts 146 blocks
+//! counted 46 blocks of 1,552 bytes (the same steps from borrowed operands
+//! 69 blocks; on `num-bigint` 70 blocks of 2,224 bytes). With
+//! `sub_owned_rhs` written as `a.clone().sub_ref(&b)` it counts 91 blocks
 //! and the test fails; with `add_owned_pair` taking a copy of its second
 //! operand `modulo` counts as its borrowed form and the test fails.
 #![cfg(feature = "primitives")]
@@ -103,7 +103,8 @@ fn mod_inverse_before(a: &BigInt, m: &BigInt, borrowed: bool) -> (Option<BigInt>
 }
 
 /// `mod_inverse`'s steps written on `BigNumber` from two borrowed operands:
-/// each difference and the sign correction a value of its own.
+/// each difference and the sign correction a value of its own, each pair
+/// stepped with no copy, as `mod_inverse` steps it.
 fn mod_inverse_borrowed(a: &BigNumber, m: &BigNumber) -> BigNumber {
     let mut old_r = a.clone();
     let mut r = m.clone();
@@ -111,12 +112,10 @@ fn mod_inverse_borrowed(a: &BigNumber, m: &BigNumber) -> BigNumber {
     let mut s = BigNumber::zero();
     while !r.is_zero() {
         let quotient = old_r.div(&r);
-        let temp_r = r.clone();
-        r = old_r.sub(&quotient.mul(&r));
-        old_r = temp_r;
-        let temp_s = s.clone();
-        s = old_s.sub(&quotient.mul(&s));
-        old_s = temp_s;
+        let next_r = old_r.sub(&quotient.mul(&r));
+        old_r = std::mem::replace(&mut r, next_r);
+        let next_s = old_s.sub(&quotient.mul(&s));
+        old_s = std::mem::replace(&mut s, next_s);
     }
     if old_s.is_negative() {
         old_s.add(m)

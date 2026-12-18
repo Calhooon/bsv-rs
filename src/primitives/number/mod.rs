@@ -303,33 +303,12 @@ impl Int {
         self.try_add_signed(other, true)
     }
 
-    /// `self + other`, or `self - other` where `subtract`, both borrowed:
-    /// the small form's where both operands are small and the result stays
-    /// in the small range, else one buffer written with the result
-    /// (`large::sum_ref`), neither operand copied first.
-    pub(crate) fn try_sum_ref(
-        &self,
-        other: &Self,
-        subtract: bool,
-    ) -> Result<Self, TryReserveError> {
-        let (a_held, b_held);
-        // two large values are read where they lie, with no borrow built
-        let (a, b) = if let (Repr::Large(a), Repr::Large(b)) = (&self.0, &other.0) {
-            (a, b)
-        } else {
-            if let Some((a, b)) = self.both_small(other) {
-                return Self::small_sum(a, b, subtract);
-            }
-            (a_held, b_held) = (self.large_ref()?, other.large_ref()?);
-            (&*a_held, &*b_held)
-        };
-        let sum = large::sum_ref(a, b, subtract)?;
-        // one operand at least is past the small range: of one sign, their
-        // sum is past the larger, so past the small range too
-        if large::is_negative(a) == (large::is_negative(b) != subtract) {
-            return Ok(Self(Repr::Large(sum)));
+    /// The operand the engine reads where it lies, in either form.
+    fn operand(&self) -> large::Operand<'_> {
+        match &self.0 {
+            Repr::Large(value) => large::Operand::Large(value),
+            Repr::Small { .. } => large::Operand::Small(self.as_small().unwrap_or_default()),
         }
-        Ok(Self::from_large(sum))
     }
 
     /// Both values, where both are small.
@@ -353,9 +332,15 @@ impl Int {
     }
 
     /// `self + other`, or `self - other` where `subtract`, both borrowed,
-    /// infallible (`BigNumber`'s sum and difference).
+    /// infallible (`BigNumber`'s sum and difference): the small form's where
+    /// both operands are small and the result stays in the small range, else
+    /// one buffer written with the result (`large::sum_ref`), neither operand
+    /// copied or widened first.
     pub(crate) fn sum_ref(&self, other: &Self, subtract: bool) -> Self {
-        refused(self.try_sum_ref(other, subtract))
+        refused(match self.both_small(other) {
+            Some((a, b)) => Self::small_sum(a, b, subtract),
+            None => large::sum_ref(self.operand(), other.operand(), subtract).map(Self::from_large),
+        })
     }
 
     /// `self + other`, `other` borrowed, infallible.
@@ -368,19 +353,31 @@ impl Int {
         refused(self.try_sub_ref(other))
     }
 
-    /// A copy, infallible ([`try_clone`](Self::try_clone)).
-    pub(crate) fn copy(&self) -> Self {
-        refused(self.try_clone())
+    /// `self / other`, truncated toward zero, both borrowed, infallible
+    /// (`BigNumber`'s; the caller has refused a zero divisor): the dividend
+    /// copied once and the divisor read where it lies (`large::divide_ref`).
+    pub(crate) fn div_ref(&self, other: &Self) -> Self {
+        let small = self.both_small(other).and_then(|(a, b)| a.checked_div(b));
+        self.divide_ref(other, small, large::Part::Quotient)
     }
 
-    /// A copy as a dividend, infallible: a large value's buffer holds one
-    /// limb more than its value, the limb the divide's normalisation may
-    /// carry into, so the divide grows no buffer.
-    pub(crate) fn copy_as_dividend(&self) -> Self {
-        match &self.0 {
-            Repr::Large(value) => Self(Repr::Large(refused(value.try_clone_with_room(1)))),
-            Repr::Small { .. } => self.clone(),
-        }
+    /// `self % other`, of the dividend's sign, as [`div_ref`](Self::div_ref).
+    pub(crate) fn rem_ref(&self, other: &Self) -> Self {
+        let small = match (self.as_small(), other.as_small()) {
+            (Some(a), Some(b)) => a.checked_rem(b),
+            // under a large divisor a small dividend is its own remainder
+            (a, None) => a,
+            (None, Some(_)) => None,
+        };
+        self.divide_ref(other, small, large::Part::Remainder)
+    }
+
+    /// The small form's answer where there is one, else the engine's `part`.
+    fn divide_ref(&self, other: &Self, small: Option<i128>, part: large::Part) -> Self {
+        Self::checked(small).unwrap_or_else(|| {
+            let operands = (self.operand(), other.operand());
+            Self::from_large(refused(large::divide_ref(operands, part, Rungs::Every)))
+        })
     }
 
     /// `self * other`: the engine's multiply below the transform's
@@ -397,8 +394,8 @@ impl Int {
                 None => Ok(Self::from_large(large::small_product(a, b)?)),
             };
         }
-        let (a, b) = (self.large_ref()?, other.large_ref()?);
-        Ok(Self::from_large(large::mul_on(&a, &b, rungs)?))
+        let (a, b) = (self.operand(), other.operand());
+        Ok(Self::from_large(large::mul_on(a, b, rungs)?))
     }
 
     /// `self / other`, truncated toward zero: the engine's divide at every
@@ -451,12 +448,15 @@ impl Int {
         refused(self.try_mul(other, Rungs::Every))
     }
 
+    // the tests' and the differential door's owned forms, as `sub` above
+    #[cfg(any(all(test, feature = "script"), feature = "internal-test-doors"))]
     /// `self / other`, truncated toward zero, infallible (the caller has
     /// refused a zero divisor).
     pub(crate) fn div(self, other: Self) -> Self {
         refused(self.try_div(other, Rungs::Every))
     }
 
+    #[cfg(any(all(test, feature = "script"), feature = "internal-test-doors"))]
     /// `self % other`, of the dividend's sign, infallible (the caller has
     /// refused a zero divisor).
     pub(crate) fn rem(self, other: Self) -> Self {

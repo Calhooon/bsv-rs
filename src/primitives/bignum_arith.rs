@@ -253,14 +253,14 @@ impl BigNumber {
         let mut s = engine::zero();
 
         while !engine::is_zero(&r) {
+            // each pair steps with no copy: the old value is read for the
+            // difference, then the current one takes its place
             let quotient = engine::div(&old_r, &r);
-            let temp_r = r.clone();
-            r = engine::sub_owned_rhs(&old_r, engine::mul(&quotient, &r));
-            old_r = temp_r;
+            let next_r = engine::sub_owned_rhs(&old_r, engine::mul(&quotient, &r));
+            old_r = std::mem::replace(&mut r, next_r);
 
-            let temp_s = s.clone();
-            s = engine::sub_owned_rhs(&old_s, engine::mul(&quotient, &s));
-            old_s = temp_s;
+            let next_s = engine::sub_owned_rhs(&old_s, engine::mul(&quotient, &s));
+            old_s = std::mem::replace(&mut s, next_s);
         }
 
         // gcd must be 1 for inverse to exist
