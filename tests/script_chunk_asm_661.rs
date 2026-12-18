@@ -13,8 +13,10 @@
 //! not a stricter one: `from_chunks` refuses nothing, the bytes and the ASM
 //! are the reference's, save the rows stated in `docs/DIVERGENCES.md` (#634's writer
 //! of an `OP_RETURN` with data, the name of a direct push without data;
-//! `OP_0` and `OP_1NEGATE` written by the reference's names since #723) and
-//! the readings of `from_asm` #603 shard A states (the empty token, the short
+//! `OP_0` and `OP_1NEGATE` written by the reference's names since #723; the
+//! three shapes `op0-empty-data`, `push1-empty-data` and
+//! `pushdata1-empty-data`, a push opcode with empty data written `OP_0` since
+//! #1751, as the reference writes it since `c1bb543ea`) and the readings of `from_asm` #603 shard A states (the empty token, the short
 //! inline PUSHDATA).
 //!
 //! go-sdk@2ca481c holds no such chunk in a script: `NewScriptFromScriptOps`
@@ -38,8 +40,14 @@ use serde_json::Value;
 /// stated row: #634's `OP_RETURN` writer (the rest's ASM after `OP_RETURN`,
 /// the chunks after it as they are), a direct push without data as
 /// `OP_UNKNOWN<n>` (the reference's `OP[op]` is `undefined`); neither text
-/// reads back in either SDK.
+/// reads back in either SDK. And a push opcode with empty data, written `OP_0`
+/// (#1751), where the vector's reference, `edf6e03`, wrote the empty text:
+/// the reference since `c1bb543ea` writes `OP_0` too
+/// (`tests/script_asm_zero_length_push_1751.rs`).
 const ASM_STATED: &[(&str, &str, &str)] = &[
+    ("op0-empty-data", "OP_0", "#1751"),
+    ("push1-empty-data", "OP_0", "#1751"),
+    ("pushdata1-empty-data", "OP_0", "#1751"),
     ("op-return-data-then-op1", "OP_RETURN OP_1 OP_1", "#634"),
     (
         "op-return-push-then-dup",
@@ -70,10 +78,12 @@ const READ_BACK_STATED: &[(&str, &str)] = &[
 
 /// The shapes whose own ASM reads back to their own bytes here: the chunks
 /// the parser produces (`OP_0`, `OP_1NEGATE`, two undefined opcodes, a bare
-/// `OP_RETURN`) and the two PUSHDATA opcodes without data (#603 shard A's
-/// reading). Every other shape's opcode and data disagree, and its round trip
-/// fails here as it fails in the reference.
+/// `OP_RETURN`), the two PUSHDATA opcodes without data (#603 shard A's
+/// reading) and `OP_0` with empty data, written `OP_0` (#1751). Every other
+/// shape's opcode and data disagree, and its round trip fails here as it
+/// fails in the reference.
 const ROUND_TRIPS_HERE: &[&str] = &[
+    "op0-empty-data",
     "op-return-empty-data",
     "pushdata1-no-data",
     "pushdata4-no-data",
@@ -151,12 +161,17 @@ fn every_shape_writes_the_references_asm_save_the_stated_rows_661() {
 
 #[test]
 fn the_issues_shapes_write_the_hex_of_their_data_as_the_reference_does_661() {
-    // `Some(vec![])` on OP_1, OP_0, 0x01 and OP_PUSHDATA1: the empty hex,
-    // as the reference's `toHex([])`; the bytes the opcode and, for the
-    // PUSHDATA opcode, a zero length
-    for (op, hex) in [(0x51, "51"), (0x00, "00"), (0x01, "01"), (0x4c, "4c00")] {
+    // `Some(vec![])` on OP_1: the empty hex, as the reference's `toHex([])`;
+    // on OP_0, 0x01 and OP_PUSHDATA1, push opcodes, `OP_0` (#1751); the
+    // bytes the opcode and, for the PUSHDATA opcode, a zero length
+    for (op, asm, hex) in [
+        (0x51, "", "51"),
+        (0x00, "OP_0", "00"),
+        (0x01, "OP_0", "01"),
+        (0x4c, "OP_0", "4c00"),
+    ] {
         let script = Script::from_chunks(vec![ScriptChunk::new(op, Some(vec![]))]);
-        assert_eq!(script.to_asm(), "", "op {op:#04x}");
+        assert_eq!(script.to_asm(), asm, "op {op:#04x}");
         assert_eq!(script.to_hex(), hex, "op {op:#04x}");
     }
     // OP_DUP with [1, 2]: the data's hex, the opcode alone written

@@ -1,0 +1,9 @@
+### Fixed: a zero-length push is written `OP_0` in the text form, as the reference writes it
+
+- **What changed.** `Script::to_asm` (and `ScriptChunk::to_asm`, `LockingScript::to_asm`, `UnlockingScript::to_asm`) writes a push opcode, `OP_PUSHDATA4` or below, whose data is empty as `OP_0`: the non-minimal empty pushes `4c00`, `4d0000` and `4e00000000` read from bytes, and a chunk built with `ScriptChunk::new(op, Some(vec![]))`. No other text moves.
+- **Why it was wrong.** The writer gave such a push the empty data's hex, the empty token, which `Script::from_asm` skips: `514c0051` was written `OP_1  OP_1` and read back as `5151`, the push lost without a word. Written `OP_0`, it reads back as the minimal empty push, `510051`, as in the reference.
+- **Which tests pin it.** `tests/script_asm_zero_length_push_1751.rs`: the text written and read back for `00`, `4c00`, `4d0000`, `4e00000000`, a one-byte zero push `0100` and `OP_1 <empty push> OP_1`, the bytes and text of `OP_0`, `OP_FALSE`, `0` and `00`, every push opcode holding empty data, and `0x4f`, `0x50` and `OP_1` holding it, which stay the empty text as in the reference; both its tests fail before the change. `tests/script_chunk_asm_661.rs` now states the three shapes of its vector this changes (recorded from `ts-stack@edf6e03`, before the reference's own change) and counts `OP_0` with empty data among the shapes that round-trip.
+
+### Notes: cross-SDK parity
+
+Conformed: `ts-stack@9bb8cd069` `packages/sdk/src/script/Script.ts:720-724` writes a zero-length push at or below `OP_PUSHDATA4` as `OP_0` (since `c1bb543ea`). go-sdk@95e3222c writes the text from the bytes and leaves out a push whose text is empty (`script/script_chunk.go:15-20`, `script/script.go:208-211`): `514c0051` is `OP_1 OP_1` there, the push lost (read, not run). The row of `docs/DIVERGENCES.md` for hand-built chunks (#661) says the same, with go-sdk's lines.

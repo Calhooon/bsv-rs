@@ -88,7 +88,9 @@ impl Script {
     /// them (`OP.ts:6-7,11` at `ts-stack@edf6e03`; go-sdk's `NewFromASM`
     /// reads these names and not `0` or `-1`); until #723 they were written
     /// `0` and `-1`, which `from_asm` still reads. A chunk with data is its
-    /// data's hex.
+    /// data's hex, save a push opcode (`OP_PUSHDATA4` or below) with empty
+    /// data, written `OP_0` as the reference writes it (`Script.ts:720-724`
+    /// at `ts-stack@9bb8cd069`): the empty token would read back as nothing.
     ///
     /// An `OP_RETURN` chunk carrying the rest of the script is written as
     /// `OP_RETURN` and the rest's own ASM when that reads back to the same
