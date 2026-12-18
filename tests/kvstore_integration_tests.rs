@@ -629,7 +629,7 @@ fn test_kvstore_entry_creation() {
     assert_eq!(entry.value, "my_value");
     assert_eq!(entry.controller, "02abc123");
     assert_eq!(entry.protocol_id, "kvstore");
-    assert_eq!(entry.tags, <[std::string::String; 0]>::default());
+    assert_eq!(entry.tags, <[String; 0]>::default());
     assert!(entry.token.is_none());
     assert!(entry.history.is_none());
 }
@@ -950,7 +950,7 @@ fn test_interpreter_extract_basic_token() {
     assert_eq!(entry.key, "my_key");
     assert_eq!(entry.value, "my_value");
     assert_eq!(entry.protocol_id, "[1,\"kvstore\"]");
-    assert_eq!(entry.tags, <[std::string::String; 0]>::default());
+    assert_eq!(entry.tags, <[String; 0]>::default());
 }
 
 #[test]
@@ -1429,7 +1429,7 @@ async fn test_local_kvstore_keys_empty() {
 
     let result = store.keys().await;
     assert!(result.is_ok());
-    assert_eq!(result.unwrap(), <[std::string::String; 0]>::default());
+    assert_eq!(result.unwrap(), <[String; 0]>::default());
 }
 
 #[tokio::test]
@@ -1610,13 +1610,13 @@ fn test_kvstore_token_with_large_values() {
 #[test]
 fn test_kvstore_config_empty_topics() {
     let config = KVStoreConfig::new().with_topics(vec![]);
-    assert_eq!(config.topics, <[std::string::String; 0]>::default());
+    assert_eq!(config.topics, <[String; 0]>::default());
 }
 
 #[test]
 fn test_kvstore_entry_empty_tags() {
     let entry = KVStoreEntry::new("key", "value", "ctrl", "proto").with_tags(vec![]);
-    assert_eq!(entry.tags, <[std::string::String; 0]>::default());
+    assert_eq!(entry.tags, <[String; 0]>::default());
 }
 
 // =============================================================================
@@ -1690,10 +1690,7 @@ async fn test_local_batch_empty() {
     let empty_get: Vec<&str> = vec![];
     let result = store.batch_get(&empty_get).await;
     assert!(result.is_ok());
-    assert_eq!(
-        result.unwrap(),
-        <[std::option::Option<std::string::String>; 0]>::default()
-    );
+    assert_eq!(result.unwrap(), <[Option<String>; 0]>::default());
 
     let empty_set: Vec<(&str, &str)> = vec![];
     let result = store.batch_set(&empty_set).await;

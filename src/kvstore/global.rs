@@ -535,7 +535,7 @@ mod tests {
     fn the_internal_broadcaster_takes_the_stores_parse_budget_1390() {
         use crate::transaction::BeefParseBudget;
         let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
-        let store = super::GlobalKVStore::with_network(
+        let store = GlobalKVStore::with_network(
             crate::wallet::ProtoWallet::new(None),
             KVStoreConfig::default().with_beef_parse_budget(low),
             NetworkPreset::Mainnet,
@@ -558,7 +558,7 @@ mod tests {
     fn the_stores_own_resolver_takes_its_configured_parse_budget_1390() {
         use crate::transaction::BeefParseBudget;
         let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
-        let store = super::GlobalKVStore::with_network(
+        let store = GlobalKVStore::with_network(
             crate::wallet::ProtoWallet::new(None),
             KVStoreConfig::default().with_beef_parse_budget(low.clone()),
             NetworkPreset::Mainnet,

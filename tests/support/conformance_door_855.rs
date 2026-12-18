@@ -91,7 +91,7 @@ fn node_transaction_expected(tx: &Transaction, vin: usize, prevout: &Value) -> R
     let unlock = txin
         .unlocking_script
         .as_ref()
-        .map(bsv_rs::UnlockingScript::to_binary)
+        .map(UnlockingScript::to_binary)
         .unwrap_or_default();
     let (Ok(()), Some((before, redeem))) = (&first, redeem_split(&lock, &unlock)) else {
         return first;
@@ -107,7 +107,7 @@ fn node_transaction_expected(tx: &Transaction, vin: usize, prevout: &Value) -> R
             script: inp
                 .unlocking_script
                 .as_ref()
-                .map(bsv_rs::UnlockingScript::to_binary)
+                .map(UnlockingScript::to_binary)
                 .unwrap_or_default(),
             sequence: inp.sequence,
         })

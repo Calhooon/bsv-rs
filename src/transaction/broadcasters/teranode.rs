@@ -455,6 +455,8 @@ fn teranode_verdict(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(feature = "http"))]
+    use crate::transaction::broadcasters::status_word;
 
     #[test]
     fn test_teranode_broadcaster_new() {
@@ -518,7 +520,7 @@ mod tests {
         competing_txs: Option<&[String]>,
         expected_txid: &str,
     ) -> Option<BroadcastFailure> {
-        let members = crate::transaction::broadcasters::status_word::teranode_status_members(body)?;
+        let members = status_word::teranode_status_members(body)?;
         teranode_rejection(
             &members,
             word,

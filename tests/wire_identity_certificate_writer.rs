@@ -209,7 +209,7 @@ async fn an_identity_certificate_with_empty_members_writes_empty_strings_and_cou
     reference.extend_from_slice(&[0, 0, 0, 1, 0, 0]);
     assert_eq!(bytes, reference);
 
-    let entry = bsv_rs::wallet::wire::WireReader::new(&bytes)
+    let entry = wire::WireReader::new(&bytes)
         .read_identity_certificate()
         .unwrap();
     assert_eq!(json(&entry.certifier_info), json(&certifier));

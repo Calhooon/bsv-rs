@@ -661,7 +661,7 @@ const ROWS: &[(&str, &str, Class)] = &[
     ),
     (
         "wallet/types.rs",
-        "impl<'de> serde::Deserialize<'de> for Outpoint",
+        "impl<'de> Deserialize<'de> for Outpoint",
         AllValue(SERDE),
     ),
     (

@@ -511,7 +511,7 @@ mod cases {
         #[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
         compile_error!("the transform's lengths are written for 32- and 64-bit limbs alone");
         let (under, at, past, odd, square) = AT;
-        let limb = std::mem::size_of::<usize>();
+        let limb = size_of::<usize>();
         let products = [
             (at, at),
             (past, at),

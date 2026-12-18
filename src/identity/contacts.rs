@@ -38,7 +38,7 @@ use tokio::sync::RwLock;
 /// `validateIdentityKey` (`ContactsManager.ts:83-94`) on a text, the rule the
 /// reference's `getContacts(identityKey)` judges the asked key by before it
 /// reads a contact (`:316-317`; the identity client's by-key door, #818b).
-pub(super) fn contact_identity_key(identity_key: &str) -> crate::Result<String> {
+pub(super) fn contact_identity_key(identity_key: &str) -> Result<String> {
     record::identity_key(&serde_json::Value::String(identity_key.to_string()))
 }
 
@@ -352,7 +352,7 @@ impl<W: WalletInterface> ContactsManager<W> {
                     data: identity_key.as_bytes().to_vec(),
                     protocol_id: protocol,
                     key_id: identity_key.to_string(),
-                    counterparty: Some(crate::wallet::Counterparty::Self_),
+                    counterparty: Some(Counterparty::Self_),
                     ..Default::default()
                 },
                 self.originator(),

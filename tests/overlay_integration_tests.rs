@@ -430,7 +430,7 @@ fn test_lookup_resolver_config_custom_values() {
 
 #[test]
 fn test_lookup_resolver_config_with_host_overrides() {
-    let mut overrides = std::collections::HashMap::<String, Vec<String>>::new();
+    let mut overrides = HashMap::<String, Vec<String>>::new();
     overrides.insert(
         "ls_myservice".to_string(),
         vec!["https://custom.host.com".to_string()],
@@ -444,7 +444,7 @@ fn test_lookup_resolver_config_with_host_overrides() {
 
 #[test]
 fn test_lookup_resolver_config_with_additional_hosts() {
-    let mut additional = std::collections::HashMap::<String, Vec<String>>::new();
+    let mut additional = HashMap::<String, Vec<String>>::new();
     additional.insert(
         "ls_myservice".to_string(),
         vec!["https://extra.host.com".to_string()],
@@ -760,7 +760,7 @@ fn test_sync_historian_with_context() {
 
     // Without context
     let history_without_ctx = historian.build_history(&tx, None);
-    assert_eq!(history_without_ctx, <[std::string::String; 0]>::default());
+    assert_eq!(history_without_ctx, <[String; 0]>::default());
 }
 
 #[test]
@@ -1212,7 +1212,7 @@ async fn test_find_competent_hosts_with_custom_config() {
     // With a non-existent tracker, the query will fail or return empty
     if let Ok(hosts) = result {
         // Tracker unreachable means no hosts discovered
-        assert_eq!(hosts, <[std::string::String; 0]>::default());
+        assert_eq!(hosts, <[String; 0]>::default());
     } else {
         // Also acceptable - tracker query failed
     }

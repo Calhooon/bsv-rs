@@ -122,7 +122,7 @@ fn run(c: &Case, mode: Mode) -> Result<bool, String> {
 }
 
 fn expected(c: &Case) -> Result<bool, String> {
-    c.reference.map_err(std::string::ToString::to_string)
+    c.reference.map_err(ToString::to_string)
 }
 
 /// The witness (the first row of the table) alone, under the block word.

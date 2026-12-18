@@ -640,7 +640,7 @@ fn the_coordinate_draws_again_on_a_used_x_and_refuses_the_sixth_attempt_854() {
     };
     let run = |n: u8| {
         let mut it = d.clone().into_iter();
-        super::coordinate(0, &seed, &mut || it.next(), &used(n), &p)
+        coordinate(0, &seed, &mut || it.next(), &used(n), &p)
     };
     assert_eq!(run(0).unwrap(), x_at(0), "attempt 0");
     assert_eq!(run(1).unwrap(), x_at(1), "x(0) used: the second attempt");

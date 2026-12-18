@@ -106,7 +106,7 @@ async fn an_uncompressed_payment_identity_key_is_refused_before_the_wallet_582()
         )
         .await;
     match result {
-        Err(crate::Error::WalletRefusal { message, .. }) => assert_eq!(message, words),
+        Err(Error::WalletRefusal { message, .. }) => assert_eq!(message, words),
         other => panic!("an uncompressed counterparty: {other:?}"),
     }
 }

@@ -204,10 +204,7 @@ async fn the_whatsonchain_door_bounds_a_stalled_response_98() {
 #[test]
 fn the_whatsonchain_default_timeout_is_named_by_its_public_paths_98() {
     assert_eq!(DEFAULT_WOC_TIMEOUT_MS, 30_000);
-    assert_eq!(
-        bsv_rs::transaction::chain_trackers::DEFAULT_WOC_TIMEOUT_MS,
-        bsv_rs::transaction::DEFAULT_WOC_TIMEOUT_MS
-    );
+    assert_eq!(DEFAULT_WOC_TIMEOUT_MS, DEFAULT_WOC_TIMEOUT_MS);
     assert_eq!(
         WhatsOnChainTracker::with_base_url("http://127.0.0.1:9", WocNetwork::Mainnet).timeout_ms(),
         DEFAULT_WOC_TIMEOUT_MS

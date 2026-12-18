@@ -476,7 +476,7 @@ mod http_json {
                 assert_eq!(super::words(read), words, "{at}");
                 agreeing += 1;
             } else if REFUSED_PAST_U64.contains(&name) {
-                let refusal = super::words(read);
+                let refusal = words(read);
                 assert!(refusal.contains("invalid type"), "{at}: {refusal}");
                 stated += 1;
             } else {

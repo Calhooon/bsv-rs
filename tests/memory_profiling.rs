@@ -1212,12 +1212,12 @@ fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
 /// 2 for the rest.
 fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
     use bsv_rs::script::op::{OP_DIV, OP_MOD, OP_MUL};
-    let limb_bytes = || std::mem::size_of::<usize>();
+    let limb_bytes = || size_of::<usize>();
     let operands = lens.iter().sum::<usize>() as u64;
     let flag = cfg!(feature = "a8-numbers");
     match opcode {
         OP_MUL if flag => {
-            let limb = std::mem::size_of::<usize>();
+            let limb = size_of::<usize>();
             let shorter = lens.iter().copied().min().unwrap_or(0);
             let tables = if shorter + limb > ntt_threshold_limbs() * limb {
                 if limb == 8 {
@@ -1241,7 +1241,7 @@ fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
 /// `a8-numbers` on 64-bit pointers, 512 otherwise (the length these shapes
 /// have always read without the flag).
 fn ntt_threshold_limbs() -> usize {
-    if cfg!(feature = "a8-numbers") && std::mem::size_of::<usize>() == 8 {
+    if cfg!(feature = "a8-numbers") && size_of::<usize>() == 8 {
         1024
     } else {
         512
@@ -1308,7 +1308,7 @@ fn test_each_multiply_steps_peak_is_within_the_room_its_guard_asks_514() {
     use bsv_rs::script::op::OP_MUL;
 
     let _serial = serial();
-    let limb = std::mem::size_of::<usize>();
+    let limb = size_of::<usize>();
     let at = ntt_threshold_limbs() * limb;
     let cap = 8_192 * limb;
     let shapes: Vec<Vec<usize>> = vec![

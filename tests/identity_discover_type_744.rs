@@ -210,7 +210,7 @@ async fn a_by_type_discovery_keeps_only_the_asked_types_certificates_744() {
             ASKED
         )
         .await,
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
 }
 
@@ -269,7 +269,7 @@ async fn the_asked_type_under_another_subject_is_dropped_beside_the_type_filter_
     // The foreign subject's alone answers nothing
     assert_eq!(
         read(vec![foreign_subject()]).await,
-        <[(std::string::String, std::string::String); 0]>::default()
+        <[(String, String); 0]>::default()
     );
 
     // With the asked key's certificate of another type beside them: the

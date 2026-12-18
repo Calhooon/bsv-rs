@@ -24,7 +24,7 @@ mod build;
 
 /// The shape `name` rebuilt to the recorded bytes and its parsed BEEF, after
 /// the transactions under the subject are checked against the vector's.
-fn rebuilt(name: &str) -> (build::Built, sdk::transaction::Beef, serde_json::Value) {
+fn rebuilt(name: &str) -> (build::Built, Beef, serde_json::Value) {
     let case = build::case(name);
     let built = build::build(name);
     assert_eq!(
@@ -47,7 +47,7 @@ fn rebuilt(name: &str) -> (build::Built, sdk::transaction::Beef, serde_json::Val
         "{name}: the transactions under the subject"
     );
     assert_eq!(built.gg.as_deref(), txids["gg"].as_str(), "{name}: GG");
-    let beef = sdk::transaction::Beef::from_binary(&built.beef).unwrap();
+    let beef = Beef::from_binary(&built.beef).unwrap();
     // G reached twice: one input of each parent names it.
     let pushes: usize = [&built.p1, &built.p2]
         .iter()

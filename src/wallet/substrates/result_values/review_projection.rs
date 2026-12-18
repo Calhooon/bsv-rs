@@ -151,10 +151,10 @@ mod tests {
     /// for every form. The oracle is `byte_array` on the parsed value, sharing
     /// no code with the projection's array decode (#1457).
     fn agree(text: &str) {
-        let raw: &RawValue = crate::util::json::from_str(text).unwrap();
+        let raw: &RawValue = json::from_str(text).unwrap();
         let projected = project(raw, Shape::Bytes).unwrap();
         let via_projection = projected_bytes(&projected);
-        let oracle = crate::util::json::from_str::<Value>(text)
+        let oracle = json::from_str::<Value>(text)
             .ok()
             .and_then(|value| byte_fields::byte_array(&value));
         assert_eq!(via_projection, oracle, "form {text}");

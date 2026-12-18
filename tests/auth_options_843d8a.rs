@@ -77,7 +77,7 @@ fn auth_fetch_options_default_is_unchanged_843d8a() {
     assert!(options.body.is_none());
     assert!(options.retry_counter.is_none());
     assert!(options.payment_retry_attempts.is_none());
-    assert_eq!(options.labels, <[std::string::String; 0]>::default());
+    assert_eq!(options.labels, <[String; 0]>::default());
     assert!(options.payment_wait_ceiling_ms.is_none());
 }
 
@@ -114,7 +114,7 @@ fn every_auth_fetch_options_setter_sets_its_field_843d8a() {
     assert!(options.body.is_none());
     assert!(options.retry_counter.is_none());
     assert!(options.payment_retry_attempts.is_none());
-    assert_eq!(options.labels, <[std::string::String; 0]>::default());
+    assert_eq!(options.labels, <[String; 0]>::default());
     assert!(options.payment_wait_ceiling_ms.is_none());
 }
 

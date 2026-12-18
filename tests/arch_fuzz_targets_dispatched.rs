@@ -162,7 +162,7 @@ fn the_default_mode_spend_target_is_fuzzed_without_a_sanitizer() {
 fn every_fuzz_target_has_a_seed_corpus() {
     for name in built() {
         let dir = root().join("fuzz/corpus").join(&name);
-        let seeds = fs::read_dir(&dir).map_or(0, std::iter::Iterator::count);
+        let seeds = fs::read_dir(&dir).map_or(0, Iterator::count);
         assert!(seeds > 0, "{name} has no seeds under fuzz/corpus/{name}/");
     }
 }

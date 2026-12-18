@@ -577,10 +577,10 @@ impl Beef {
         &self,
         tx: &mut Transaction,
         txid: Txid,
-        meter: &mut LinkMeter,
+        meter: &mut LinkMeter<'_>,
     ) -> Result<()> {
         let bump_by_txid = self.level0_bumps();
-        let enter = |tx: Transaction, txid: Txid, meter: &mut LinkMeter| -> Result<Frame> {
+        let enter = |tx: Transaction, txid: Txid, meter: &mut LinkMeter<'_>| -> Result<Frame> {
             let proven = proven_bump(&bump_by_txid, txid, &tx);
             enter_proven(tx, meter, proven)
         };

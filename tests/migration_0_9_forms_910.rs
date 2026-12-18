@@ -673,7 +673,7 @@ fn a_beef_is_changed_through_its_doors_910() -> bsv_rs::Result<()> {
     let raw = entry
         .raw_tx()
         .map(<[u8]>::to_vec)
-        .or_else(|| entry.tx().map(bsv_rs::Transaction::to_binary))
+        .or_else(|| entry.tx().map(Transaction::to_binary))
         .unwrap();
     let index = entry.bump_index();
     beef.retain_txs(|e| e.txid() != p);

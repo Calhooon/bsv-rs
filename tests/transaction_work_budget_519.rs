@@ -443,8 +443,8 @@ async fn proven_and_structure_only_transactions_still_spend_no_work_519() {
 fn the_cause_keeps_the_error_size_and_the_existing_display_words_519() {
     #[cfg(target_pointer_width = "64")]
     {
-        assert_eq!(std::mem::size_of::<NotJudgedCause>(), 24);
-        assert_eq!(std::mem::size_of::<Error>(), 56);
+        assert_eq!(size_of::<NotJudgedCause>(), 24);
+        assert_eq!(size_of::<Error>(), 56);
     }
     assert_eq!(
         budget(Some(68), Some(70)),
@@ -462,8 +462,8 @@ fn the_cause_keeps_the_error_size_and_the_existing_display_words_519() {
     );
     println!(
         "size_of: NotJudgedCause = {}, Error = {}",
-        std::mem::size_of::<NotJudgedCause>(),
-        std::mem::size_of::<Error>()
+        size_of::<NotJudgedCause>(),
+        size_of::<Error>()
     );
 }
 

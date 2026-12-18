@@ -47,12 +47,12 @@ impl Sizes {
     /// This build's sizes, the ones `tx_entry_heap` and `peak_heap_per_leaf`
     /// read.
     pub(super) const NATIVE: Sizes = Sizes {
-        transaction: core::mem::size_of::<Transaction>() as u64,
-        input: core::mem::size_of::<TransactionInput>() as u64,
-        output: core::mem::size_of::<TransactionOutput>() as u64,
-        stream_leaf: core::mem::size_of::<crate::transaction::beef_stream::Leaf>() as u64,
-        path_leaf: core::mem::size_of::<MerklePathLeaf>() as u64,
-        hash: core::mem::size_of::<MerkleHash>() as u64,
+        transaction: size_of::<Transaction>() as u64,
+        input: size_of::<TransactionInput>() as u64,
+        output: size_of::<TransactionOutput>() as u64,
+        stream_leaf: size_of::<crate::transaction::beef_stream::Leaf>() as u64,
+        path_leaf: size_of::<MerklePathLeaf>() as u64,
+        hash: size_of::<MerkleHash>() as u64,
     };
 
     /// The sizes on a 64-bit target (`x86_64` and `aarch64`, Linux, macOS and
@@ -116,17 +116,17 @@ impl Sizes {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub(super) const THIS_TARGET: Sizes = {
-    assert!(core::mem::align_of::<u64>() == 8);
+    assert!(align_of::<u64>() == 8);
     Sizes::SIXTY_FOUR
 };
 #[cfg(all(target_arch = "x86", target_pointer_width = "32"))]
 pub(super) const THIS_TARGET: Sizes = {
-    assert!(core::mem::align_of::<u64>() == 4);
+    assert!(align_of::<u64>() == 4);
     Sizes::X86_32
 };
 #[cfg(target_arch = "wasm32")]
 pub(super) const THIS_TARGET: Sizes = {
-    assert!(core::mem::align_of::<u64>() == 8);
+    assert!(align_of::<u64>() == 8);
     Sizes::WASM32
 };
 #[cfg(not(any(

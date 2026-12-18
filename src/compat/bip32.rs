@@ -32,7 +32,6 @@
 //! ```
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-#[cfg(test)]
 use super::bip39;
 use crate::error::{Error, Result};
 use crate::primitives::ec::{PrivateKey, PublicKey};
@@ -782,7 +781,7 @@ pub use helpers::{
 /// let master = generate_hd_key_from_mnemonic(&mnemonic, "", Network::Mainnet).unwrap();
 /// ```
 pub fn generate_hd_key_from_mnemonic(
-    mnemonic: &super::bip39::Mnemonic,
+    mnemonic: &bip39::Mnemonic,
     passphrase: &str,
     network: Network,
 ) -> Result<ExtendedKey> {

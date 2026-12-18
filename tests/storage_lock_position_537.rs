@@ -42,10 +42,7 @@ async fn a_lock_after_advertisement_names_no_host_as_in_the_reference_537() {
     // the reference's reader skips them too: the first field is no host key
     // (`UHRPAdvertisementValidation.ts:46-48`).
     let control = lock_position::relocked_before(&cases[0]);
-    assert_eq!(
-        hosts(&cases[0], control).await,
-        <[std::string::String; 0]>::default()
-    );
+    assert_eq!(hosts(&cases[0], control).await, <[String; 0]>::default());
 }
 
 /// The #537 case a #618 case was built from.

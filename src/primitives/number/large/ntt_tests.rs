@@ -587,10 +587,7 @@ fn the_tables_hold_what_they_reserve_and_grow_from_none_514() {
     std::thread::spawn(|| {
         ensure_tables(256).unwrap();
         assert_eq!(table_entries(), 6 * 2 * 256);
-        assert_eq!(
-            table_bytes(),
-            table_entries() * std::mem::size_of::<Twiddle>()
-        );
+        assert_eq!(table_bytes(), table_entries() * size_of::<Twiddle>());
         assert!(with_engine_grants(0, || ensure_tables(512)).is_err());
         assert_eq!((table_entries(), table_bytes()), (0, 0));
         ensure_tables(NTT_TABLE_HALF_CAP * 4).unwrap();
@@ -699,7 +696,7 @@ fn sweep_514_l3() {
                     || {
                         for _ in 0..reps {
                             std::hint::black_box(if x == y {
-                                super::super::mul::mag_sqr(x).unwrap()
+                                mag_sqr(x).unwrap()
                             } else {
                                 mag_mul(x, y).unwrap()
                             });

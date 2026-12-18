@@ -2403,7 +2403,7 @@ mod complex_type_roundtrips {
         writer.write_optional_string_array(None);
         let mut reader = WireReader::new(writer.as_bytes());
         let read = reader.read_string_array().unwrap();
-        assert_eq!(read, <[std::string::String; 0]>::default());
+        assert_eq!(read, <[String; 0]>::default());
     }
 
     /// Tests optional protocol ID roundtrip.

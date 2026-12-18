@@ -1087,7 +1087,7 @@ fn the_scan_reads_every_form_by_name_843d8a() {
     };
     let set = |list: &[&str]| {
         list.iter()
-            .map(std::string::ToString::to_string)
+            .map(ToString::to_string)
             .collect::<BTreeSet<_>>()
     };
     assert_eq!(

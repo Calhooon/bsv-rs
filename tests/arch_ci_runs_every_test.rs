@@ -1623,11 +1623,8 @@ fn the_lib_runs_once_and_the_named_steps_share_one_build() {
     assert_eq!(whole, [false, true, false, false, false]);
     let lib: Vec<bool> = found.iter().map(|s| s.lib).collect();
     assert_eq!(lib, [true, false, false, false, false]);
-    assert_eq!(found[1].named, <[std::string::String; 0]>::default());
-    assert_eq!(
-        shared_build_refusals(ci, &table),
-        <[std::string::String; 0]>::default()
-    );
+    assert_eq!(found[1].named, <[String; 0]>::default());
+    assert_eq!(shared_build_refusals(ci, &table), <[String; 0]>::default());
     let files = [
         file("a", ""),
         file("memory_profiling", "#![cfg(feature = \"dhat-profiling\")]"),
@@ -1641,10 +1638,7 @@ fn the_lib_runs_once_and_the_named_steps_share_one_build() {
             "#![cfg(feature = \"tracing\")]",
         ),
     ];
-    assert_eq!(
-        refusals(ci, MANIFEST, &files),
-        <[std::string::String; 0]>::default()
-    );
+    assert_eq!(refusals(ci, MANIFEST, &files), <[String; 0]>::default());
 
     // `--tests` runs the lib's unit target a second time
     let twice = ci.replace("--test '*'", "--tests");
@@ -1677,7 +1671,7 @@ fn the_lib_runs_once_and_the_named_steps_share_one_build() {
     );
     assert_eq!(
         shared_build_refusals(&shipped, &unstable_table),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let third = shipped.replace(
         "run: cargo nextest run --lib --features \"full,http\"\n",
@@ -1713,10 +1707,7 @@ fn the_dependencies_level_is_written_before_the_cache_and_every_build() {
       - uses: Swatinem/rust-cache@PINNED_COMMIT
       - run: cargo nextest run --lib --all-features
 "#;
-    assert_eq!(
-        dependency_profile_refusals(ci),
-        <[std::string::String; 0]>::default()
-    );
+    assert_eq!(dependency_profile_refusals(ci), <[String; 0]>::default());
 
     let unnamed = ci.replace("CARGO_DEPENDENCIES_TEST_OPT_LEVEL: \"1\"", "OTHER: \"1\"");
     let errors = dependency_profile_refusals(&unnamed);

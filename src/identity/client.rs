@@ -63,7 +63,7 @@ pub struct IdentityClient<W: WalletInterface> {
     resolver: Arc<LookupResolver>,
     contacts_manager: ContactsManager<W>,
     broadcast_facilitator: Option<Arc<dyn OverlayBroadcastFacilitator>>,
-    pub(super) hint_contradictions: super::evidence::HintContradictions,
+    pub(super) hint_contradictions: evidence::HintContradictions,
 }
 
 // The configuration; the wallet, the resolver and the contacts are not printed.
@@ -109,7 +109,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             resolver,
             contacts_manager,
             broadcast_facilitator: None,
-            hint_contradictions: super::evidence::HintContradictions::default(),
+            hint_contradictions: evidence::HintContradictions::default(),
         }
     }
 

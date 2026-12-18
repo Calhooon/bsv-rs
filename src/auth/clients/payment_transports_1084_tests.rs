@@ -51,8 +51,8 @@ async fn pay(transports: Option<&str>, method: Option<&str>) -> Result<Response>
         .map(|answer| answer.response)
 }
 
-fn refusal(text: &str) -> crate::Error {
-    crate::Error::AuthError(text.into())
+fn refusal(text: &str) -> Error {
+    Error::AuthError(text.into())
 }
 
 #[test]

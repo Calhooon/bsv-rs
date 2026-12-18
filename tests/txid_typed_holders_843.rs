@@ -148,5 +148,5 @@ fn a_not_judged_error_names_its_transaction_by_a_txid_843() {
     } else {
         36
     };
-    assert_eq!(std::mem::size_of::<Error>(), pinned);
+    assert_eq!(size_of::<Error>(), pinned);
 }

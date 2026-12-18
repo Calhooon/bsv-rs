@@ -18,7 +18,7 @@ fn table_bytes() -> usize {
             .flatten()
             .map(Vec::capacity)
             .sum::<usize>();
-        held * std::mem::size_of::<Twiddle>()
+        held * size_of::<Twiddle>()
     })
 }
 

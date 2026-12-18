@@ -389,11 +389,11 @@ pub(crate) type SignFuture = Pin<Box<dyn Future<Output = Result<UnlockingScript>
 )]
 enum SignArm {
     /// The closure answers the unlocking script.
-    Now(Box<dyn Fn(&SigningContext) -> Result<UnlockingScript> + Send + Sync>),
+    Now(Box<dyn Fn(&SigningContext<'_>) -> Result<UnlockingScript> + Send + Sync>),
     /// The closure reads the context and answers a future that holds none of
     /// it; `Transaction::sign` awaits the future.
     #[cfg(feature = "wallet")]
-    Awaited(Box<dyn Fn(&SigningContext) -> SignFuture + Send + Sync>),
+    Awaited(Box<dyn Fn(&SigningContext<'_>) -> SignFuture + Send + Sync>),
 }
 
 /// A signing begun by [`ScriptTemplateUnlock::begin`]: the script already, or
@@ -449,7 +449,7 @@ impl ScriptTemplateUnlock {
     /// * `estimate_length_fn` - A function that estimates the unlocking script length
     pub fn new<S, E>(sign_fn: S, estimate_length_fn: E) -> Self
     where
-        S: Fn(&SigningContext) -> Result<UnlockingScript> + Send + Sync + 'static,
+        S: Fn(&SigningContext<'_>) -> Result<UnlockingScript> + Send + Sync + 'static,
         E: Fn() -> usize + Send + Sync + 'static,
     {
         Self {
@@ -464,7 +464,7 @@ impl ScriptTemplateUnlock {
     #[cfg(feature = "wallet")]
     pub(crate) fn awaited<S, E>(sign_fn: S, estimate_length_fn: E) -> Self
     where
-        S: Fn(&SigningContext) -> SignFuture + Send + Sync + 'static,
+        S: Fn(&SigningContext<'_>) -> SignFuture + Send + Sync + 'static,
         E: Fn() -> usize + Send + Sync + 'static,
     {
         Self {
@@ -476,7 +476,7 @@ impl ScriptTemplateUnlock {
     /// Begins signing the context's input: the synchronous arm runs here,
     /// the asynchronous one reads the context and hands back its future.
     #[cfg(feature = "transaction")]
-    pub(crate) fn begin(&self, context: &SigningContext) -> Signing {
+    pub(crate) fn begin(&self, context: &SigningContext<'_>) -> Signing {
         match &self.sign {
             SignArm::Now(sign) => Signing::Done(sign(context)),
             #[cfg(feature = "wallet")]
@@ -505,7 +505,7 @@ impl ScriptTemplateUnlock {
     /// and with nothing asked of the wallet: sign its input through
     /// `Transaction::sign`. The refusal is no verdict on a script: the
     /// script was not run, and the words name the door that signs it.
-    pub fn sign(&self, context: &SigningContext) -> Result<UnlockingScript> {
+    pub fn sign(&self, context: &SigningContext<'_>) -> Result<UnlockingScript> {
         match &self.sign {
             SignArm::Now(sign) => sign(context),
             #[cfg(feature = "wallet")]
@@ -640,7 +640,7 @@ mod tests {
         let read = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&read);
         let template = ScriptTemplateUnlock::awaited(
-            move |_context: &SigningContext| -> SignFuture {
+            move |_context: &SigningContext<'_>| -> SignFuture {
                 counted.fetch_add(1, Ordering::SeqCst);
                 Box::pin(async { Ok(UnlockingScript::new()) })
             },

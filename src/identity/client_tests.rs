@@ -20,11 +20,8 @@ fn test_parse_identity_x_cert() {
 
     // Test the generic parsing function
     let (name, avatar, badge, _, _) =
-        IdentityClient::<crate::wallet::ProtoWallet>::try_parse_generic_identity(
-            &decrypted,
-            &certifier_info,
-        )
-        .unwrap();
+        IdentityClient::<ProtoWallet>::try_parse_generic_identity(&decrypted, &certifier_info)
+            .unwrap();
 
     // With userName as highest priority in generic parsing
     assert!(name == "alice_x" || name.contains("alice"));
@@ -46,11 +43,8 @@ fn test_parse_identity_generic_fallback() {
     };
 
     let (name, avatar, badge, icon, _) =
-        IdentityClient::<crate::wallet::ProtoWallet>::try_parse_generic_identity(
-            &decrypted,
-            &certifier_info,
-        )
-        .unwrap();
+        IdentityClient::<ProtoWallet>::try_parse_generic_identity(&decrypted, &certifier_info)
+            .unwrap();
 
     assert_eq!(name, "Alice Smith");
     assert_eq!(avatar, DefaultIdentityValues::AVATAR_URL);
@@ -64,11 +58,8 @@ fn test_parse_identity_no_fields() {
     let certifier_info = crate::identity::types::unknown_certifier();
 
     let (name, avatar, badge, icon, click_url) =
-        IdentityClient::<crate::wallet::ProtoWallet>::try_parse_generic_identity(
-            &decrypted,
-            &certifier_info,
-        )
-        .unwrap();
+        IdentityClient::<ProtoWallet>::try_parse_generic_identity(&decrypted, &certifier_info)
+            .unwrap();
 
     assert_eq!(name, DefaultIdentityValues::NAME);
     assert_eq!(avatar, DefaultIdentityValues::AVATAR_URL);
@@ -154,11 +145,8 @@ fn test_parse_identity_email_cert() {
     };
 
     let (name, avatar, badge, icon, _) =
-        IdentityClient::<crate::wallet::ProtoWallet>::try_parse_generic_identity(
-            &decrypted,
-            &certifier_info,
-        )
-        .unwrap();
+        IdentityClient::<ProtoWallet>::try_parse_generic_identity(&decrypted, &certifier_info)
+            .unwrap();
 
     // Email should be used as name
     assert_eq!(name, "alice@example.com");
@@ -182,11 +170,8 @@ fn test_parse_identity_phone_cert() {
     };
 
     let (name, _, badge, _, _) =
-        IdentityClient::<crate::wallet::ProtoWallet>::try_parse_generic_identity(
-            &decrypted,
-            &certifier_info,
-        )
-        .unwrap();
+        IdentityClient::<ProtoWallet>::try_parse_generic_identity(&decrypted, &certifier_info)
+            .unwrap();
 
     // Phone number should be parsed from phoneNumber field
     assert!(name.contains("555") || name == DefaultIdentityValues::NAME);
@@ -211,11 +196,8 @@ fn test_parse_identity_identicert() {
     };
 
     let (name, avatar, badge, _, _) =
-        IdentityClient::<crate::wallet::ProtoWallet>::try_parse_generic_identity(
-            &decrypted,
-            &certifier_info,
-        )
-        .unwrap();
+        IdentityClient::<ProtoWallet>::try_parse_generic_identity(&decrypted, &certifier_info)
+            .unwrap();
 
     // Should combine first and last name
     assert_eq!(name, "John Doe");
@@ -242,11 +224,8 @@ fn test_parse_identity_registrant_cert() {
     };
 
     let (name, avatar, _, _, _) =
-        IdentityClient::<crate::wallet::ProtoWallet>::try_parse_generic_identity(
-            &decrypted,
-            &certifier_info,
-        )
-        .unwrap();
+        IdentityClient::<ProtoWallet>::try_parse_generic_identity(&decrypted, &certifier_info)
+            .unwrap();
 
     // Should use the name field
     assert_eq!(name, "Example Organization");
@@ -543,7 +522,7 @@ fn the_clients_own_resolver_takes_its_configured_parse_budget_1390() {
     use crate::transaction::BeefParseBudget;
     let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
     let client = IdentityClient::new(
-        crate::wallet::ProtoWallet::new(None),
+        ProtoWallet::new(None),
         IdentityClientConfig::default().with_beef_parse_budget(low.clone()),
     );
     assert_eq!(
@@ -563,7 +542,7 @@ fn the_revelations_broadcaster_takes_the_configured_parse_budget_1390() {
     use crate::transaction::BeefParseBudget;
     let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
     let client = IdentityClient::new(
-        crate::wallet::ProtoWallet::new(None),
+        ProtoWallet::new(None),
         IdentityClientConfig::default().with_beef_parse_budget(low.clone()),
     );
     assert_eq!(

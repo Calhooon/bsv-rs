@@ -503,9 +503,7 @@ fn scanned() -> BTreeSet<String> {
                 continue;
             }
             let name = path.file_name().unwrap().to_str().unwrap();
-            if std::path::Path::new(name)
-                .extension()
-                .is_none_or(|ext| ext != "rs")
+            if Path::new(name).extension().is_none_or(|ext| ext != "rs")
                 || name.ends_with("_tests.rs")
                 || name == "tests.rs"
             {

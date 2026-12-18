@@ -11,7 +11,6 @@ use std::{fmt, sync::Arc};
 use super::types::DownloadResult;
 use super::utils::is_valid_url;
 
-#[cfg(feature = "http")]
 use super::utils::get_hash_from_url;
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
@@ -333,7 +332,7 @@ impl StorageDownloader {
 
         // The file the URL names: an advertisement for another is dropped
         // (`StorageDownloader.ts:66`, `:117`; #544).
-        let requested_hash = super::utils::get_hash_from_url(uhrp_url)?;
+        let requested_hash = get_hash_from_url(uhrp_url)?;
         let current_time = crate::util::time::current_time_secs();
 
         let mut hosts: Vec<String> = Vec::new();

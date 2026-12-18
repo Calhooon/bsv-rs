@@ -1772,7 +1772,7 @@ fn the_whole_path_refuses_a_byte_after_the_frame() {
     );
     // The hex reader and the transaction readers take the same parse.
     assert!(Beef::from_hex(&bsv_rs::primitives::to_hex(&bytes)).is_err());
-    assert!(bsv_rs::transaction::Transaction::from_beef(&bytes, None).is_err());
+    assert!(Transaction::from_beef(&bytes, None).is_err());
 }
 
 #[test]

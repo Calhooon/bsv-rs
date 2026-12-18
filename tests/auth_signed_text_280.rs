@@ -108,7 +108,7 @@ fn member_text(text: &str, member: &str) -> String {
         #[serde(borrow, rename = "requestedCertificates")]
         requested_certificates: Option<&'a RawValue>,
     }
-    let members: Members = serde_json::from_str(text).unwrap();
+    let members: Members<'_> = serde_json::from_str(text).unwrap();
     match member {
         "certificates" => members.certificates,
         "requestedCertificates" => members.requested_certificates,
@@ -140,12 +140,7 @@ fn certificate(subject: &PublicKey, certifier: &PrivateKey) -> VerifiableCertifi
     let fields: IndexMap<String, String> = names
         .iter()
         .enumerate()
-        .map(|(i, n)| {
-            (
-                n.to_string(),
-                bsv_rs::primitives::to_base64(&[i as u8 + 1; 40]),
-            )
-        })
+        .map(|(i, n)| (n.to_string(), to_base64(&[i as u8 + 1; 40])))
         .collect();
     let mut certificate =
         Certificate::new([3; 32], [9; 32], subject.clone(), certifier.public_key())

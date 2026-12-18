@@ -194,6 +194,13 @@ redundant_imports = "deny"
 # it happens (a typed `let`, a closure's return type, a call's argument), never by `as`; an
 # empty array of a type is `<[T; 0]>::default()` (#1336)
 trivial_casts = "deny"
+# a path is written as short as its scope allows: a name already in scope by an import, the
+# prelude or a glob is not qualified again; a public-path pin of `src/util/non_exhaustive.rs`'s
+# macros stays whole, allowed at the one item that resolves it (#1336)
+unused_qualifications = "deny"
+# a type that borrows shows it where it is named: `Formatter<'_>`, never a bare `Formatter`,
+# so a reader sees the borrow without opening the type (#1336)
+elided_lifetimes_in_paths = "deny"
 
 [lints.clippy]
 unwrap_used = "deny"

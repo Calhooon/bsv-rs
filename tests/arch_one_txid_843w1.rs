@@ -323,10 +323,7 @@ fn rust_files(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
             ) {
                 rust_files(root, &path, out);
             }
-        } else if std::path::Path::new(&name)
-            .extension()
-            .is_some_and(|ext| ext == "rs")
-        {
+        } else if Path::new(&name).extension().is_some_and(|ext| ext == "rs") {
             let relative = path
                 .strip_prefix(root)
                 .unwrap()
@@ -443,7 +440,7 @@ fn each_refusal_refuses_a_planted_line_843w1() {
     let quiet = format!("// the old {alias}\nconst A: &str = \"{alias}\";\nstruct Txid;\n");
     assert_eq!(
         alias_refusals("src/wallet/types.rs", &quiet),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
 
     // (b)
@@ -463,20 +460,20 @@ fn each_refusal_refuses_a_planted_line_843w1() {
     );
     assert_eq!(
         display_door_refusals(PAIR, planted),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     assert_eq!(
         display_door_refusals("src/transaction/txid.rs", planted),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     assert_eq!(
         display_door_refusals("src/wallet/wire/some_tests.rs", planted),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let in_tests = format!("#[cfg(test)]\nmod tests {{\n{planted}}}\n");
     assert_eq!(
         display_door_refusals("src/wallet/wire/encoding.rs", &in_tests),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
 
     // (c)
@@ -490,14 +487,14 @@ fn each_refusal_refuses_a_planted_line_843w1() {
     );
     assert_eq!(
         wire_door_refusals("src/kvstore/local.rs", planted, WIRE_DOORS),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     // The listed file at its count passes, one more is refused, one fewer stale.
     let listed = WIRE_DOORS[0].0;
     let twice = format!("{planted}{planted}");
     assert_eq!(
         wire_door_refusals(listed, &twice, WIRE_DOORS),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let thrice = format!("{twice}{planted}");
     assert_eq!(wire_door_refusals(listed, &thrice, WIRE_DOORS).len(), 1);
@@ -522,7 +519,7 @@ fn each_refusal_refuses_a_planted_line_843w1() {
     let quiet = "fn reverse() {}\nfn g() { reverse(); let s = \".reverse()\"; }\n";
     assert_eq!(
         wire_door_refusals("src/wallet/types.rs", quiet, &[]),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
 
     // (d), fields and parameters
@@ -536,7 +533,7 @@ fn each_refusal_refuses_a_planted_line_843w1() {
         assert_eq!(refused.len(), 1, "{planted}: {refused:?}");
         assert_eq!(
             byte_holder_refusals("src/transaction/input.rs", planted, BYTE_HOLDERS),
-            <[std::string::String; 0]>::default()
+            <[String; 0]>::default()
         );
     }
     for quiet in [
@@ -552,7 +549,7 @@ fn each_refusal_refuses_a_planted_line_843w1() {
     let one = format!("pub struct TxInput {{ pub {name}: [u8; 32] }}\n");
     assert_eq!(
         byte_holder_refusals(file, &one, BYTE_HOLDERS),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let two = format!("{one}pub struct Other {{ pub {name}: [u8; 32] }}\n");
     assert_eq!(byte_holder_refusals(file, &two, BYTE_HOLDERS).len(), 1);
@@ -584,7 +581,7 @@ fn each_refusal_refuses_a_planted_line_843w1() {
         );
         assert_eq!(
             local_refusals("src/registry/client.rs", planted),
-            <[std::string::String; 0]>::default()
+            <[String; 0]>::default()
         );
     }
     for quiet in [

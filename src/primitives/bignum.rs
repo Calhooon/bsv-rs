@@ -496,7 +496,7 @@ impl fmt::Display for BigNumber {
 
 impl PartialOrd for BigNumber {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(std::cmp::Ord::cmp(self, other))
+        Some(Ord::cmp(self, other))
     }
 }
 

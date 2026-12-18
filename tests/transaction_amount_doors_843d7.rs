@@ -412,7 +412,7 @@ fn to_ef_on_an_input_that_names_no_txid_refuses_as_the_reference_843d7() {
     assert_eq!(refused, 9, "three edges by three positions");
 
     let two_fault = n["two_fault_cells"].as_array().unwrap();
-    let builds: [(&str, Build, &str); 6] = [
+    let builds: [(&str, Build<'_>, &str); 6] = [
         (
             "source_other_output_with_input_0_lacking_its_unlocking_script",
             Box::new(|| {
@@ -494,7 +494,7 @@ fn the_three_orders_the_strength_read_named_are_the_references_843d7() {
     // named input's unspent source output not judged.
     let v = vector();
     let cells = v["strength_cells"].as_array().unwrap();
-    let builds: [(&str, Build); 3] = [
+    let builds: [(&str, Build<'_>); 3] = [
         (
             "s1_source_amount_with_input_0_lacking_its_unlocking_script",
             Box::new(|| {
@@ -582,7 +582,7 @@ fn the_walk_stops_at_a_named_input_and_judges_every_input_843d7() {
     // written ahead of that check (`:1067`) and both refuse the amount.
     let v = vector();
     let cells = v["walk"]["cells"].as_array().unwrap();
-    let builds: [(&str, Build, Option<&str>, &str); 4] = [
+    let builds: [(&str, Build<'_>, Option<&str>, &str); 4] = [
         (
             "m1_unnamed_source_whose_input_names_a_txid_over_a_grandparent_at_two_to_the_53",
             Box::new(|| {
@@ -1351,14 +1351,11 @@ fn record_the_differential_843d7() {
         }
         let tx = plan.build();
         let calls: [(&str, String); 8] = [
-            (
-                "to_binary",
-                class(Ok(tx.to_binary()), std::clone::Clone::clone),
-            ),
+            ("to_binary", class(Ok(tx.to_binary()), Clone::clone)),
             ("to_hex", class(Ok(tx.to_hex()), |s| s.clone().into_bytes())),
             ("id", class(Ok(tx.id()), |s| s.clone().into_bytes())),
             ("to_json", class(tx.to_json(), |s| s.clone().into_bytes())),
-            ("to_ef", class(tx.to_ef(), std::clone::Clone::clone)),
+            ("to_ef", class(tx.to_ef(), Clone::clone)),
             (
                 "to_hex_ef",
                 class(tx.to_hex_ef(), |s| s.clone().into_bytes()),

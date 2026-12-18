@@ -156,7 +156,7 @@ impl Multisig {
         let m = keys.len();
 
         ScriptTemplateUnlock::new(
-            move |context: &SigningContext| {
+            move |context: &SigningContext<'_>| {
                 let sighash = context.compute_sighash(scope)?;
                 sign_sighash_each(&keys, &sighash, scope)
             },

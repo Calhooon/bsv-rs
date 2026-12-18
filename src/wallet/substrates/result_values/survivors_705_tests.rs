@@ -15,7 +15,7 @@
 //! or `anyone`, whose acceptance is the specific linkage's alone.
 #![cfg(test)]
 
-use super::beef::{self, parse, Input, Transaction};
+use super::beef::{parse, Input, Transaction};
 use super::{action_binding, bytes, record, scalars};
 use crate::Error;
 use serde_json::{json, value::RawValue};
@@ -143,7 +143,7 @@ fn every_count_bound_passes_what_it_bounds_705() {
     .concat();
     let envelope = parse(&one_transaction(&rest)).unwrap();
     assert_eq!(envelope.transactions.len(), 1);
-    let tx: &beef::Transaction = envelope.transactions[0].as_ref().unwrap();
+    let tx: &Transaction = envelope.transactions[0].as_ref().unwrap();
     assert_eq!((tx.inputs.len(), tx.outputs.len()), (1, 1));
 }
 

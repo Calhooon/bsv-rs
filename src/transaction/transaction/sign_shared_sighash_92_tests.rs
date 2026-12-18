@@ -62,7 +62,7 @@ fn transaction(draw: &mut Draw) -> Transaction {
             (draw.next() & 0xffff_ffff) as u32,
         );
         input.sequence = (draw.next() & 0xffff_ffff) as u32;
-        input.unlocking_script = Some(crate::script::UnlockingScript::from_script(draw.script(40)));
+        input.unlocking_script = Some(UnlockingScript::from_script(draw.script(40)));
         tx.inputs_mut().push(input);
     }
     for _ in 0..draw.below(5) {
@@ -285,7 +285,7 @@ fn a_template_that_panics_leaves_nothing_lent_92() {
     tx.inputs_mut()
         .push(TransactionInput::with_source_transaction(source, 0));
     if let Some(input) = tx.inputs_mut().last_mut() {
-        input.unlocking_script_template = Some(Box::new(crate::script::ScriptTemplateUnlock::new(
+        input.unlocking_script_template = Some(Box::new(ScriptTemplateUnlock::new(
             |context| {
                 assert!(any_lent(), "lent while the template signs");
                 drop(context.compute_sighash(0x41));
@@ -352,7 +352,7 @@ fn a_template_that_signs_another_transaction_leaves_the_outer_midstates_lent_92(
             let inner_unsigned = inner_unsigned.clone();
             let inner_raw = inner_raw.clone();
             ScriptTemplateUnlock::new(
-                move |context: &SigningContext| {
+                move |context: &SigningContext<'_>| {
                     let parses = || PARSES.with(std::cell::Cell::get);
                     let start = parses();
                     let own = context.compute_sighash(all)?;

@@ -653,7 +653,7 @@ impl Beef {
     /// `Error::BeefError`, as [`from_binary`](Self::from_binary) refuses the
     /// frame, but for bytes after it, which are left unread; the reader does
     /// not move.
-    pub fn from_reader(reader: &mut Reader) -> Result<Self> {
+    pub fn from_reader(reader: &mut Reader<'_>) -> Result<Self> {
         let (beef, used) = Self::collect(reader.clone().read_remaining(), AfterFrame::Leave)?;
         reader.read_bytes(used)?;
         Ok(beef)

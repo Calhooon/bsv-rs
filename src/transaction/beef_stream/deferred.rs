@@ -553,7 +553,7 @@ pub(super) fn write_held(w: &mut Writer, deferred: &Deferred) {
 
 /// A count of at least one item of at least `min` bytes each, bounded by
 /// the bytes left.
-fn count(r: &mut Reader, min: usize) -> Result<usize, &'static str> {
+fn count(r: &mut Reader<'_>, min: usize) -> Result<usize, &'static str> {
     let n = r.read_var_int().map_err(|_| "bytes cut short")?;
     let n = crate::primitives::to_index(n).map_err(|_| "a count past the bytes")?;
     if n == 0 {
@@ -569,7 +569,7 @@ fn count(r: &mut Reader, min: usize) -> Result<usize, &'static str> {
 /// the txids of `known` it does not hold (`pos` the frame's: every entry was
 /// read before it). `Err` names what is not a cursor.
 pub(super) fn read_held(
-    r: &mut Reader,
+    r: &mut Reader<'_>,
     deferred: &mut Deferred,
     spends: bool,
     pos: u64,
@@ -620,14 +620,14 @@ fn underflow(_: crate::Error) -> &'static str {
 }
 
 /// A 32-byte hash of the held set.
-fn hash(r: &mut Reader) -> Result<Hash32, &'static str> {
+fn hash(r: &mut Reader<'_>) -> Result<Hash32, &'static str> {
     let mut h = [0u8; 32];
     h.copy_from_slice(r.read_bytes(32).map_err(underflow)?);
     Ok(h)
 }
 
 /// A held transaction's inputs, with their count.
-fn read_held_inputs(r: &mut Reader) -> Result<(usize, Vec<HeldInput>), &'static str> {
+fn read_held_inputs(r: &mut Reader<'_>) -> Result<(usize, Vec<HeldInput>), &'static str> {
     let n_inputs = count(r, 48)?;
     let mut inputs = Vec::with_capacity(bounded_capacity(n_inputs, r.remaining(), 48));
     for _ in 0..n_inputs {
@@ -644,7 +644,7 @@ fn read_held_inputs(r: &mut Reader) -> Result<(usize, Vec<HeldInput>), &'static 
 /// What a held transaction keeps for its spend checks, behind its presence byte: present
 /// exactly when the index checks spends.
 fn read_held_spends(
-    r: &mut Reader,
+    r: &mut Reader<'_>,
     spends: bool,
     n_inputs: usize,
 ) -> Result<Option<Box<HeldSpends>>, &'static str> {

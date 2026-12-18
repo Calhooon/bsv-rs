@@ -35,8 +35,8 @@ fn outpoint_wire(outpoint: &Outpoint) -> Vec<u8> {
 #[test]
 fn wallet_txid_is_the_crates_txid_843w1() {
     let wallet: Txid = Txid::from_hex(TEXT).unwrap();
-    let transaction: bsv_rs::transaction::Txid = wallet;
-    let root: bsv_rs::Txid = transaction;
+    let transaction: Txid = wallet;
+    let root: Txid = transaction;
     assert_eq!(root.to_string(), TEXT);
 }
 

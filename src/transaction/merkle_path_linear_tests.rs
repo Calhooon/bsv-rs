@@ -21,7 +21,7 @@ pub(in crate::transaction) mod linear_root_equivalence_tests {
     /// flag byte writes (the 0.3.34 leaf could also hold no hash without
     /// being a duplicate, which these generators no longer make).
     fn hash_pair(left: MerkleHash, right: MerkleHash) -> MerkleHash {
-        super::super::merkle_path_walk::hash_pair(left, right)
+        merkle_path_walk::hash_pair(left, right)
     }
 
     // ---- the 0.3.34 forms, verbatim but for being free functions ----
@@ -423,9 +423,9 @@ pub(in crate::transaction) mod linear_root_equivalence_tests {
         legacy: Result<T>,
     ) -> Result<T> {
         let legacy = legacy.map_err(|err| match err {
-            crate::Error::MerklePathError(w) => crate::Error::MerklePathError(
-                super::super::merkle_path_legal::with_legal_offsets(path, w),
-            ),
+            crate::Error::MerklePathError(w) => {
+                crate::Error::MerklePathError(merkle_path_legal::with_legal_offsets(path, w))
+            }
             other => other,
         });
         legacy.and_then(|value| {
@@ -439,7 +439,7 @@ pub(in crate::transaction) mod linear_root_equivalence_tests {
                     }
                 }
             }
-            super::super::merkle_path_legal::with_a_hashed_leaf(path, value)
+            merkle_path_legal::with_a_hashed_leaf(path, value)
         })
     }
 

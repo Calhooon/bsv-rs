@@ -198,8 +198,7 @@ async fn each_resolve_answers_each_recorded_definition_as_the_reference_client_d
         assert_eq!(got.is_some(), want, "{} {}", case["type"], case["label"]);
         if let Some(fields) = got {
             // Returned as signed: no field is rewritten.
-            let mut expected: Vec<String> =
-                data.iter().map(std::string::ToString::to_string).collect();
+            let mut expected: Vec<String> = data.iter().map(ToString::to_string).collect();
             expected.push(operator_hex());
             if definition_type == DefinitionType::Certificate {
                 expected[5] = "-".into();

@@ -159,10 +159,7 @@ impl<'de> Visitor<'de> for ByteMember {
 
     /// The array form: a byte an element, at most `max`, none held past a
     /// non-byte or the bound (`byte_array`'s `Value::Array` arm).
-    fn visit_seq<A: SeqAccess<'de>>(
-        self,
-        mut elements: A,
-    ) -> std::result::Result<Self::Value, A::Error> {
+    fn visit_seq<A: SeqAccess<'de>>(self, mut elements: A) -> Result<Self::Value, A::Error> {
         let mut bytes = Vec::new();
         while let Some(element) = elements.next_element::<&RawValue>()? {
             if bytes.len() >= self.max {
@@ -184,10 +181,7 @@ impl<'de> Visitor<'de> for ByteMember {
     /// index (never grown to the index, so a lone large index holds no table of
     /// its own). An empty object is the empty byte array for the lookup
     /// facilitator, else `None` (`byte_array`).
-    fn visit_map<A: MapAccess<'de>>(
-        self,
-        mut fields: A,
-    ) -> std::result::Result<Self::Value, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self::Value, A::Error> {
         let mut inorder: Vec<u8> = Vec::new();
         let mut spill: Option<SeededIndexMap<u64, Option<u8>>> = None;
         let mut canonical = true;
@@ -263,7 +257,7 @@ mod tests {
 
     #[test]
     fn the_historical_object_form_is_read_by_its_indexes_in_any_text_order() {
-        let read = |text: &str| byte_array(&crate::util::json::from_str(text).unwrap());
+        let read = |text: &str| byte_array(&json::from_str(text).unwrap());
         assert_eq!(read(r#"{"0":1,"1":2,"2":255}"#), Some(vec![1, 2, 255]));
         assert_eq!(read(r#"{"2":255,"0":1,"1":2}"#), Some(vec![1, 2, 255]));
         // a repeated key is its last value, as JSON.parse keeps it
@@ -293,11 +287,7 @@ mod tests {
             r#"{"0":null}"#,
             r#"{"0":1.5}"#,
         ] {
-            assert_eq!(
-                byte_array(&crate::util::json::from_str(text).unwrap()),
-                None,
-                "{text}"
-            );
+            assert_eq!(byte_array(&json::from_str(text).unwrap()), None, "{text}");
         }
         assert_eq!(byte_array(&json!("0102")), None);
         assert_eq!(byte_array(&json!([1, 256])), None);
@@ -310,13 +300,13 @@ mod tests {
     /// The oracle: [`byte_array`] off a materialized `Value`, the plainest
     /// reading, sharing no code with the streaming seed.
     fn oracle(text: &str) -> Option<Vec<u8>> {
-        byte_array(&crate::util::json::from_str(text).unwrap())
+        byte_array(&json::from_str(text).unwrap())
     }
 
     /// The oracle for the lookup field: an empty object is the empty byte array,
     /// else [`byte_array`].
     fn lookup_oracle(text: &str) -> Option<Vec<u8>> {
-        let value: Value = crate::util::json::from_str(text).unwrap();
+        let value: Value = json::from_str(text).unwrap();
         match value.as_object() {
             Some(object) if object.is_empty() => Some(Vec::new()),
             _ => byte_array(&value),
@@ -443,7 +433,7 @@ mod tests {
     /// `Value`, sharing no byte decoder with the streaming reader ([`byte`]
     /// reads a `Value`, the reader a `RawValue`).
     fn oracle_bounded(text: &str, max: usize, empty_object_bytes: bool) -> Option<Vec<u8>> {
-        let value: Value = crate::util::json::from_str(text).unwrap();
+        let value: Value = json::from_str(text).unwrap();
         match &value {
             Value::Array(items) => {
                 if items.len() > max {

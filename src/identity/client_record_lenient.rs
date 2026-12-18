@@ -46,7 +46,7 @@ impl<'de> Deserialize<'de> for Wtf8 {
         struct Bytes;
         impl Visitor<'_> for Bytes {
             type Value = Wtf8;
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("a JSON string")
             }
             fn visit_bytes<E: Error>(self, bytes: &[u8]) -> Result<Wtf8, E> {

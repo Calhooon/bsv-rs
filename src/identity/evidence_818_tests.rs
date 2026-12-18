@@ -42,7 +42,7 @@ fn rebuilt(name: &str) -> (Vec<u8>, serde_json::Value) {
         "{name}: this crate's writer and the reference's recorded bytes"
     );
     // the shape is what its name says: every entry held, one txid twice
-    let parsed = sdk::transaction::Beef::from_binary(&beef).unwrap();
+    let parsed = Beef::from_binary(&beef).unwrap();
     let distinct: HashSet<String> = parsed.txs().iter().map(BeefTx::id).collect();
     assert_eq!(
         (parsed.txs().len() as u64, distinct.len() as u64),
@@ -106,7 +106,7 @@ fn a_repeated_entry_counts_toward_the_transactions_bound_818() {
 
 /// The entries of `beef` holding `txid`.
 fn written(beef: &[u8], txid: &str) -> usize {
-    let parsed = sdk::transaction::Beef::from_binary(beef).unwrap();
+    let parsed = Beef::from_binary(beef).unwrap();
     parsed.txs().iter().filter(|tx| tx.txid() == txid).count()
 }
 
@@ -122,7 +122,7 @@ fn the_parsers_door_reads_the_bound_and_fails_the_discovery_over_it_907() {
         // the one txid written twice is the recorded one
         let repeated = case["repeated_txid"].as_str().unwrap();
         assert_eq!(written(&beef, repeated), 2, "{name}: the repeated txid");
-        let parsed = sdk::transaction::Beef::from_binary(&beef).unwrap();
+        let parsed = Beef::from_binary(&beef).unwrap();
         let twice: Vec<String> = parsed
             .txs()
             .iter()
@@ -269,7 +269,7 @@ fn the_evidence_read_declines_a_disproportionate_beef_under_a_low_budget_1390() 
 
     // admit: the decline surfaces as its own answer, failing the discovery,
     // not skipped as invalid-evidence.
-    let output = sdk::overlay::OutputListItem::new(bytes, 0);
+    let output = OutputListItem::new(bytes, 0);
     let under_low = admit(&output, &HintContradictions::default(), &low);
     assert!(
         matches!(under_low, Err(ref e) if e.is_decline()),

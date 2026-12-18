@@ -787,7 +787,7 @@ fn a_guide_below_the_root_past_the_one_bound_fails_and_no_row_lifts_it_1330() {
     for guide in ["src/a/CLAUDE.md", "src/a/b/CLAUDE.md", "tests/CLAUDE.md"] {
         assert_eq!(
             ceiling_faults(&sizes(&[(guide, RULES_CEILING)]), &[]),
-            <[std::string::String; 0]>::default()
+            <[String; 0]>::default()
         );
         let over = ceiling_faults(&sizes(&[(guide, RULES_CEILING + 1)]), &[]);
         assert_eq!(
@@ -816,7 +816,7 @@ fn the_root_guide_past_its_ceiling_fails_1330() {
     let root = |n| sizes(&[(ROOT_GUIDE, n)]);
     assert_eq!(
         ceiling_faults(&root(ROOT_CEILING), &[]),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let over = ceiling_faults(&root(ROOT_CEILING + 1), &[]);
     assert_eq!(over.len(), 1, "{over:?}");
@@ -866,12 +866,12 @@ fn a_page_past_its_ceiling_fails_naming_it_1331() {
     assert!(faults[0].starts_with("docs/A.md: "), "{faults:?}");
     assert_eq!(
         ceiling_faults(&sizes(&[("docs/A.md", PAGE_CEILING)]), &[]),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let row = [("docs/BIG.md", 100_000, "a reason")];
     assert_eq!(
         ceiling_faults(&sizes(&[("docs/BIG.md", 100_000)]), &row),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let over = ceiling_faults(&sizes(&[("docs/BIG.md", 100_001)]), &row);
     assert!(over[0].contains("over its ceiling of 100000"), "{over:?}");

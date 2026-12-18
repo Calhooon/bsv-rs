@@ -283,9 +283,7 @@ fn the_raw_door_refuses_bytes_that_are_not_one_transaction_817() {
         let bytes = raw(name);
         let mut beef = Beef::new();
         let before = beef.to_hex().unwrap();
-        let ours = beef
-            .merge_raw_tx(bytes.clone(), index)
-            .map(bsv_rs::transaction::BeefTx::txid);
+        let ours = beef.merge_raw_tx(bytes.clone(), index).map(BeefTx::txid);
         let entry = BeefTx::from_raw_tx(bytes, index).map(|t| t.txid());
         assert_eq!(ours, entry, "{name} {index:?}: the two doors agree");
         if name == "one_transaction" {

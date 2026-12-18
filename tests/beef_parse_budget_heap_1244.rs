@@ -47,7 +47,7 @@ fn a_refused_parse_peaks_below_its_cap_before_the_allocation_1244() {
                                      // target, so a cap fixed to the 64-bit size would not be crossed there.
                                      // Derive the cap from the same per-output size the code charges: half the
                                      // outputs' overhead, which the n-output parse exceeds on any pointer width.
-    let per_output = core::mem::size_of::<TransactionOutput>() as u64;
+    let per_output = size_of::<TransactionOutput>() as u64;
     let cap = per_output * u64::from(n) / 2;
     let budget = BeefParseBudget::per_parse_bytes(Some(cap));
 

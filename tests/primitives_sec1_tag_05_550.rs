@@ -257,8 +257,5 @@ async fn a_wire_counterparty_with_tag_05_is_the_reference_error_frame_550() {
         .process_message(&input("wire_counterparty"))
         .await
         .unwrap();
-    assert_eq!(
-        bsv_rs::primitives::to_hex(&answer),
-        recorded["answer"].as_str().unwrap()
-    );
+    assert_eq!(to_hex(&answer), recorded["answer"].as_str().unwrap());
 }

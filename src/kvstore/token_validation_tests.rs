@@ -71,7 +71,7 @@ fn a_many_opcode_script_is_declined_in_the_resource_class() {
     ));
     // Not read whole: the script holds no chunks, so a bounded read walks the
     // bytes again and declines at the crossing chunk.
-    let unit = core::mem::size_of::<crate::script::ScriptChunk>() as u64;
+    let unit = size_of::<crate::script::ScriptChunk>() as u64;
     match script.as_script().chunks_bounded(Some(32_000_000)) {
         Err(Error::ScriptResourceLimit(limit)) => assert!(limit.attempted <= 32_000_000 + unit),
         other => panic!("expected a decline, got {other:?}"),
@@ -95,7 +95,7 @@ fn token_with_protocol_text(protocol_text: &str, tags: bool) -> LockingScript {
     let controller =
         crate::primitives::PrivateKey::from_bytes(&crate::primitives::sha256(b"controller"))
             .unwrap();
-    let protocol = Protocol::new(crate::wallet::SecurityLevel::App, "kvstore");
+    let protocol = Protocol::new(SecurityLevel::App, "kvstore");
     let mut fields = vec![
         protocol_text.as_bytes().to_vec(),
         b"k".to_vec(),

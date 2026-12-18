@@ -66,7 +66,7 @@ fn soundness() -> Option<String> {
 /// a test that fills a large table would then run for minutes: this way it
 /// fails in its first hash, its message the check's.
 pub(super) fn sound_or_every_table_fails() {
-    static VERDICT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    static VERDICT: OnceLock<Option<String>> = OnceLock::new();
     CHECKS.with(|count| count.set(count.get().wrapping_add(1)));
     if let Some(message) = VERDICT.get_or_init(soundness) {
         panic!("{message}");

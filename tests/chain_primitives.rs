@@ -423,7 +423,7 @@ mod merkle_paths {
         let (mut cases, mut paths) = (0, 0);
         for count in 0..=16usize {
             let txs: Vec<_> = (0..count as u32).map(transaction).collect();
-            let leaves: Vec<_> = txs.iter().map(bsv_rs::Transaction::hash).collect();
+            let leaves: Vec<_> = txs.iter().map(Transaction::hash).collect();
             let root = merkle_root(&leaves);
             assert!(!root.mutated);
             assert_eq!(block_merkle_root(&txs), root);

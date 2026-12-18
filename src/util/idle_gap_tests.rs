@@ -34,7 +34,7 @@ fn read_request(s: &mut std::net::TcpStream, pace: Option<(usize, u64)>) -> (Str
     let mut slow = vec![0u8; step];
     while got < length {
         if pause > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(pause));
+            std::thread::sleep(Duration::from_millis(pause));
         }
         let n = s.read(&mut slow).unwrap_or(0);
         if n == 0 {
@@ -89,7 +89,7 @@ async fn read_request_on_runtime(
 async fn serve_on_runtime<F, Fut>(f: F) -> String
 where
     F: FnOnce(tokio::net::TcpStream) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = ()> + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
 {
     format!("http://{}/x", serve_runtime(f).await)
 }
@@ -133,7 +133,7 @@ async fn a_steady_slow_answer_is_read_past_the_idle_gap_1162() {
         }
     })
     .await;
-    let started = tokio::time::Instant::now();
+    let started = Instant::now();
     let answer = tokio::time::timeout(Duration::from_secs(10), exchange(&url, None, 300))
         .await
         .expect("the ceiling");
@@ -149,7 +149,7 @@ async fn a_steady_slow_answer_is_read_past_the_idle_gap_1162() {
 async fn a_stalled_answer_ends_at_the_idle_gap_1162() {
     let url = serve(|mut s| {
         drop(read_request(&mut s, None));
-        std::thread::sleep(std::time::Duration::from_secs(30));
+        std::thread::sleep(Duration::from_secs(30));
     });
     let started = std::time::Instant::now();
     let answer = tokio::time::timeout(Duration::from_secs(10), exchange(&url, None, 300))
@@ -169,7 +169,7 @@ async fn an_answer_that_stops_mid_body_ends_at_the_idle_gap_1162() {
         drop(read_request(&mut s, None));
         drop(s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc"));
         drop(s.flush());
-        std::thread::sleep(std::time::Duration::from_secs(30));
+        std::thread::sleep(Duration::from_secs(30));
     });
     let answer = tokio::time::timeout(Duration::from_secs(10), exchange(&url, None, 300))
         .await
@@ -200,7 +200,7 @@ async fn a_steady_slow_upload_is_sent_past_the_idle_gap_1162() {
         drop(s.flush().await);
     })
     .await;
-    let started = tokio::time::Instant::now();
+    let started = Instant::now();
     let answer = tokio::time::timeout(
         Duration::from_secs(30),
         exchange(&url, Some(vec![7u8; SIZE]), 1_500),
@@ -354,12 +354,12 @@ async fn cut_after_body(size: usize, gap: Duration) -> Duration {
     let mut taken_at = None;
     let ended = within_idle_gap(&activity, Some(gap), async {
         take_body(size, &activity).await;
-        taken_at = Some(tokio::time::Instant::now());
+        taken_at = Some(Instant::now());
         std::future::pending::<()>().await;
     })
     .await;
     assert!(ended.is_none(), "an exchange that never answers is cut");
-    tokio::time::Instant::now() - taken_at.expect("the body was taken")
+    Instant::now() - taken_at.expect("the body was taken")
 }
 
 // A 1 MiB body whose answer's first byte comes 100 s after its last chunk
@@ -409,14 +409,14 @@ async fn a_body_past_the_window_takes_the_windows_allowance_idle_drain() {
 #[tokio::test(start_paused = true)]
 async fn a_request_with_no_body_is_cut_at_the_plain_gap_idle_drain() {
     let activity = Activity::new();
-    let started = tokio::time::Instant::now();
+    let started = Instant::now();
     let ended = within_idle_gap(&activity, Some(GAP), async {
         take_body(0, &activity).await;
         std::future::pending::<()>().await;
     })
     .await;
     assert!(ended.is_none());
-    assert_eq!(tokio::time::Instant::now() - started, GAP);
+    assert_eq!(Instant::now() - started, GAP);
 }
 
 // An answer whose first byte came and then stalls is cut at the plain gap
@@ -429,15 +429,12 @@ async fn an_answer_that_stalls_after_its_first_byte_is_cut_at_the_plain_gap_idle
         take_body(MIB, &activity).await;
         tokio::time::sleep(Duration::from_secs(100)).await;
         activity.touch();
-        last_byte = Some(tokio::time::Instant::now());
+        last_byte = Some(Instant::now());
         std::future::pending::<()>().await;
     })
     .await;
     assert!(ended.is_none());
-    assert_eq!(
-        tokio::time::Instant::now() - last_byte.expect("a byte came"),
-        GAP
-    );
+    assert_eq!(Instant::now() - last_byte.expect("a byte came"), GAP);
 }
 
 // A caller's gap is the sum's base: 5 s gives 5 s plus the allowance.
@@ -459,7 +456,7 @@ async fn the_allowance_saturates_and_never_panics_idle_drain() {
         Duration::from_millis(2_097_152)
     );
     assert_eq!(drain_allowance(0), Duration::ZERO);
-    let now = tokio::time::Instant::now();
+    let now = Instant::now();
     assert_eq!(
         deadline(now, Duration::MAX, drain_allowance(usize::MAX)),
         None
@@ -496,13 +493,13 @@ async fn a_last_chunk_taken_after_the_answers_first_byte_arms_no_allowance_idle_
         tokio::time::sleep(Duration::from_secs(1)).await;
         body.frame().await.expect("the last frame").expect("frame");
         assert!(body.frame().await.is_none(), "the body is taken whole");
-        last_chunk = Some(tokio::time::Instant::now());
+        last_chunk = Some(Instant::now());
         std::future::pending::<()>().await;
     })
     .await;
     assert_eq!(ended, Err(GAP), "the cut names the plain gap");
     assert_eq!(
-        tokio::time::Instant::now() - last_chunk.expect("the last chunk was taken"),
+        Instant::now() - last_chunk.expect("the last chunk was taken"),
         GAP
     );
 }
@@ -516,15 +513,12 @@ async fn an_answer_before_the_bodys_last_chunk_keeps_the_plain_gap_idle_drain() 
     let ended = within_idle_gap(&activity, Some(GAP), async {
         activity.touch();
         take_body(MIB, &activity).await;
-        at = Some(tokio::time::Instant::now());
+        at = Some(Instant::now());
         std::future::pending::<()>().await;
     })
     .await;
     assert!(ended.is_none());
-    assert_eq!(
-        tokio::time::Instant::now() - at.expect("the body was taken"),
-        GAP
-    );
+    assert_eq!(Instant::now() - at.expect("the body was taken"), GAP);
 }
 
 // A cut answers the time that passed with no byte: the gap plus the

@@ -513,8 +513,8 @@ pub struct IdentityQuery {
     pub offset: Option<u32>,
 }
 
-impl std::fmt::Debug for IdentityQuery {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for IdentityQuery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("IdentityQuery")
             .field("identity_key", &self.identity_key)
             .field(
@@ -658,8 +658,8 @@ pub(crate) struct RevealedCertificate {
 
 // Hand-written so the decrypted field values print their names and never
 // their plaintext.
-impl std::fmt::Debug for RevealedCertificate {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for RevealedCertificate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RevealedCertificate")
             .field("certificate", &self.certificate)
             .field("certifier_info", &self.certifier_info)

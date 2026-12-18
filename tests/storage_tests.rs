@@ -539,7 +539,7 @@ fn test_storage_downloader_config_local() {
 fn test_storage_downloader_creation() {
     let downloader = StorageDownloader::default();
     // Just verify it was created successfully
-    assert!(std::mem::size_of_val(&downloader) > 0);
+    assert!(size_of_val(&downloader) > 0);
 }
 
 #[test]
@@ -550,7 +550,7 @@ fn test_storage_downloader_creation_with_config() {
         .with_timeout_ms(Some(15000));
     let downloader = StorageDownloader::new(config);
     // Just verify it was created successfully
-    assert!(std::mem::size_of_val(&downloader) > 0);
+    assert!(size_of_val(&downloader) > 0);
 }
 
 // =============================================================================

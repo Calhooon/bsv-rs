@@ -576,7 +576,7 @@ impl CertificateDefinitionData {
             .map(|(name, descriptor)| {
                 json::from_value(serde_json::Value::Object(descriptor)).map(|d| (name, d))
             })
-            .collect::<std::result::Result<_, _>>()
+            .collect::<Result<_, _>>()
             .map_err(refusal)?;
 
         let registry_operator = field_text(registry_operator, "registryOperator")?;

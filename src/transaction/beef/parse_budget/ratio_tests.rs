@@ -130,7 +130,7 @@ fn shape_bump(shape: BumpShape, h: u32) -> Vec<u8> {
 /// A transaction's figure, held at the transaction door: its ceiling admits it,
 /// one under refuses it.
 fn tx_figure(bytes: &[u8]) -> u64 {
-    let mut r = crate::primitives::Reader::new(bytes);
+    let mut r = Reader::new(bytes);
     // The proportional form judges the per-element overhead the scan's input and
     // output counts imply ([`tx_entry_heap`]), not the committed heap the fixed
     // and shared forms accumulate.
@@ -156,7 +156,7 @@ fn tx_figure(bytes: &[u8]) -> u64 {
 
 /// A BUMP's figure, held at the merkle-path door the same way.
 fn bump_figure(bytes: &[u8]) -> u64 {
-    let mut r = crate::primitives::Reader::new(bytes);
+    let mut r = Reader::new(bytes);
     let leaves = scan_one_bump(&mut r).unwrap().0;
     let overhead = leaves * peak_heap_per_leaf();
     let k = ceil_div(overhead, bytes.len() as u64);
@@ -231,7 +231,7 @@ fn every_element_kind_has_its_measured_figure_1293() {
     for shape in BUMP_SHAPES {
         for h in 1..=DEEPEST {
             let bytes = shape_bump(shape, h);
-            let mut r = crate::primitives::Reader::new(&bytes);
+            let mut r = Reader::new(&bytes);
             let scanned = scan_one_bump(&mut r);
             assert_eq!(
                 scanned.map(|s| (s.0, bytes.len() as u64)),
@@ -267,7 +267,7 @@ fn the_worst_shapes_are_admitted_at_the_stated_ceilings_and_refused_under_them_1
     let path =
         MerklePath::new_unchecked(0, shape_levels(BumpShape::Dense, DEEPEST, tx.txid())).unwrap();
     let bump = path.to_binary().unwrap();
-    let mut r = crate::primitives::Reader::new(&bump);
+    let mut r = Reader::new(&bump);
     let overhead = scan_one_bump(&mut r).unwrap().0 * peak_heap_per_leaf();
     let wire = bump.len() as u64;
     assert_eq!(
@@ -485,7 +485,7 @@ fn no_generated_proof_needs_more_than_the_stated_ceiling_1293() {
                         MerklePath::from_binary(&bytes).is_ok(),
                         "the reader admits h {h} n {n} position {position} fill {fill:?}"
                     );
-                    let mut r = crate::primitives::Reader::new(&bytes);
+                    let mut r = Reader::new(&bytes);
                     let leaves = scan_one_bump(&mut r).unwrap().0;
                     let need = ceil_div(leaves * peak_heap_per_leaf(), bytes.len() as u64);
                     most = most.max(need);
@@ -541,7 +541,7 @@ fn the_rustdoc_states_the_computed_figures_1293() {
 /// The levels at which `shape` reaches its worst figure on a table, as the
 /// least and the greatest; the levels between them reach it too.
 fn levels_at_worst(s: Sizes, shape: BumpShape) -> (u32, u32) {
-    let worst = super::sizes::worst_of_shape(s, shape);
+    let worst = sizes::worst_of_shape(s, shape);
     let at: Vec<u32> = (1..=DEEPEST)
         .filter(|&h| bump_k(s, shape, h) == worst)
         .collect();
@@ -570,14 +570,14 @@ fn the_rustdoc_states_the_computed_figures_in_its_prose_1293() {
     let figures = |f: &dyn Fn(Sizes) -> u64| tables.map(f);
 
     // The parenthetical.
-    let [a, b, c] = figures(&super::sizes::tx_k_node_rule);
+    let [a, b, c] = figures(&sizes::tx_k_node_rule);
     says(format!(
         "many empty-script outputs its worst: {a}, {b} and {c}."
     ));
     let spine = |s| bump_k(s, BumpShape::CoinbaseSpine, DEEPEST);
     let [a, b, c] = figures(&spine);
     says(format!("at {DEEPEST} levels: {a}, {b} and {c};"));
-    let edge = |s| super::sizes::worst_of_shape(s, BumpShape::RightEdge);
+    let edge = |s| sizes::worst_of_shape(s, BumpShape::RightEdge);
     let [a, b, c] = figures(&edge);
     let [r64, rw, rx] = tables.map(|s| levels_at_worst(s, BumpShape::RightEdge));
     let run = |(lo, hi): (u32, u32)| {
@@ -623,7 +623,7 @@ fn the_rustdoc_states_the_computed_figures_in_its_prose_1293() {
     says(format!(
         "under {t64} ({tw} on `wasm32` and 32-bit x86) a transaction with no input and no output"
     ));
-    let [n64, nw, nx] = figures(&super::sizes::tx_k_node_rule);
+    let [n64, nw, nx] = figures(&sizes::tx_k_node_rule);
     assert_eq!(nw, nx);
     says(format!(
         "under {n64} ({nw} on `wasm32` and 32-bit x86) one of many empty-script outputs"

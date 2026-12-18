@@ -183,7 +183,7 @@ pub(super) fn write_entry(w: &mut Writer, entry: Option<&RawEntry>) {
 /// caller supplies `with_length` false and the length reads as 0 (the entry it
 /// names is the tip alone, and the length rode no earlier magic).
 pub(super) fn read_entry(
-    r: &mut Reader,
+    r: &mut Reader<'_>,
     bsc6: bool,
     with_length: bool,
 ) -> crate::Result<Option<RawEntry>> {
@@ -233,7 +233,7 @@ fn write_proof(w: &mut Writer, proof: &RawProof) {
 /// Reads the proof word [`write_proof`] wrote. A cursor an earlier version
 /// wrote (not BSC6) carried none, so its raw entry is
 /// [`RawProof::NotRecorded`].
-fn read_proof(r: &mut Reader, bsc6: bool) -> crate::Result<RawProof> {
+fn read_proof(r: &mut Reader<'_>, bsc6: bool) -> crate::Result<RawProof> {
     if !bsc6 {
         return Ok(RawProof::NotRecorded);
     }

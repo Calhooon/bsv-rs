@@ -290,7 +290,7 @@ impl Spend {
         // written until both are charged: a decline of the locking script holds
         // no chunk list of the unlocking script (the allocation path before
         // #601, pinned by `tests/script_chunk_materialisation_budget.rs`).
-        let unit = core::mem::size_of::<crate::script::chunk::ScriptChunk>();
+        let unit = size_of::<crate::script::chunk::ScriptChunk>();
         let (unlocking_mem, unlocking_parsed) =
             match charge_program(&self.unlocking_program, budget, unit) {
                 Ok(charged) => charged,

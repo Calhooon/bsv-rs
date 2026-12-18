@@ -175,7 +175,7 @@ async fn a_malformed_signature_skips_its_output_and_the_resolution_goes_on() {
     let signature = from_hex(malformed["signature"].as_str().unwrap()).unwrap();
     malformed["signature"] = crate::primitives::to_base64(&signature).into();
 
-    let mut host_overrides = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
+    let mut host_overrides = SeededHashMap::<String, Vec<String>>::default();
     host_overrides.insert(
         "ls_identity".to_string(),
         vec!["https://identity-lookup.invalid".to_string()],

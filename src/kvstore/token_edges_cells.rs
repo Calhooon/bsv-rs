@@ -331,7 +331,7 @@ fn form(check: &str, field: &str, form: &str) -> Spec {
 
 /// The cell named by its (check, field, edge).
 fn build(check: &str, field: &str, edge: &str) -> Spec {
-    for c in super::rule::CHECKS.iter().filter(|c| c.id == check) {
+    for c in rule::CHECKS.iter().filter(|c| c.id == check) {
         for e in c.edges {
             match e {
                 rule::Edge::Bound { min, max, widths } => {

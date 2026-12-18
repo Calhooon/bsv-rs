@@ -312,7 +312,7 @@ mod transaction_tests {
             assert!(bump.block_height > 0);
             assert_ne!(
                 bump.path,
-                <[std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]>::default()
+                <[Vec<bsv_rs::transaction::MerklePathLeaf>; 0]>::default()
             );
         }
     }
@@ -339,7 +339,7 @@ mod transaction_tests {
         assert_eq!(bump.block_height, 100);
         assert_ne!(
             bump.path,
-            <[std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]>::default()
+            <[Vec<bsv_rs::transaction::MerklePathLeaf>; 0]>::default()
         );
         assert!(bump.contains(txid.parse().unwrap()));
     }
@@ -1388,7 +1388,7 @@ mod transaction_tests {
             assert_eq!(mp.block_height, BRC74_BLOCK_HEIGHT);
             assert_ne!(
                 mp.path,
-                <[std::vec::Vec<bsv_rs::transaction::MerklePathLeaf>; 0]>::default()
+                <[Vec<bsv_rs::transaction::MerklePathLeaf>; 0]>::default()
             );
         }
 

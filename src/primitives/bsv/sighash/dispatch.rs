@@ -264,7 +264,7 @@ pub(super) const SIGHASH_ONE: [u8; 32] = {
 /// CHRONICLE bit, the original digest otherwise (`interpreter.cpp:2118-2123`).
 /// Internal byte order, as [`compute_sighash_for_signing`].
 #[must_use]
-pub fn compute_sighash_dispatched_for_signing(params: &SighashParams) -> [u8; 32] {
+pub fn compute_sighash_dispatched_for_signing(params: &SighashParams<'_>) -> [u8; 32] {
     if (params.scope & SIGHASH_FORKID) != 0 && (params.scope & SIGHASH_CHRONICLE) == 0 {
         compute_sighash_for_signing(params)
     } else {
@@ -280,7 +280,7 @@ pub fn compute_sighash_dispatched_for_signing(params: &SighashParams) -> [u8; 32
 /// index, else the double SHA-256 of [`build_sighash_preimage_original()`].
 /// Internal byte order.
 #[must_use]
-pub fn compute_sighash_original_for_signing(params: &SighashParams) -> [u8; 32] {
+pub fn compute_sighash_original_for_signing(params: &SighashParams<'_>) -> [u8; 32] {
     let base = params.scope & SIGHASH_BASE_MASK;
     if params.input_index >= params.inputs.len() {
         return SIGHASH_ONE;
@@ -309,7 +309,7 @@ pub fn compute_sighash_original_for_signing(params: &SighashParams) -> [u8; 32] 
 /// When `params.input_index` is at or past the number of inputs, and, under
 /// `SIGHASH_SINGLE`, when it is at or past the number of outputs.
 #[must_use]
-pub fn build_sighash_preimage_original(params: &SighashParams) -> Vec<u8> {
+pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8> {
     let scope = params.scope;
     let base = scope & SIGHASH_BASE_MASK;
     let anyone_can_pay = (scope & SIGHASH_ANYONECANPAY) != 0;

@@ -138,7 +138,7 @@ pub use types::{
 /// #1166's fuzz target, `fuzz_host_answer_maps`).
 #[cfg(all(feature = "http", any(test, feature = "internal-test-doors")))]
 #[doc(hidden)]
-pub fn steak_answer_for_test(body: &[u8], sent: &[String]) -> crate::Result<crate::overlay::Steak> {
+pub fn steak_answer_for_test(body: &[u8], sent: &[String]) -> crate::Result<Steak> {
     facilitators::steak_body::read_steak(body, sent)
 }
 

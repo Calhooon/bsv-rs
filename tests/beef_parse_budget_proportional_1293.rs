@@ -262,7 +262,7 @@ fn beef_with_txid_only() -> Vec<u8> {
 /// cells hold whatever the struct's size.
 #[test]
 fn a_transaction_of_low_wire_outputs_is_refused_on_the_transaction_path_1293() {
-    let out = core::mem::size_of::<TransactionOutput>() as u64;
+    let out = size_of::<TransactionOutput>() as u64;
     // A multiple of struct/15 sits between the empty output's ratio (struct/9)
     // and the ordinary output's (struct/34) once the output count dominates the
     // fixed transaction overhead: it refuses the one and admits the other.
@@ -289,7 +289,7 @@ fn a_transaction_of_low_wire_outputs_is_refused_on_the_transaction_path_1293() {
         "a valid transaction of empty-script outputs is admitted at a multiple above its figure"
     );
     assert!(
-        core::mem::size_of::<TransactionOutput>() as u64 <= 9 * K,
+        size_of::<TransactionOutput>() as u64 <= 9 * K,
         "an empty-script output's struct over its 9 wire bytes is under K"
     );
 
@@ -358,9 +358,7 @@ fn a_deep_honest_bump_of_duplicate_siblings_is_refused_under_its_figure_1293() {
     )]);
     let bytes = MerklePath::new(0, path).unwrap().to_binary().unwrap();
     assert!(MerklePath::from_binary(&bytes).is_ok(), "a valid BUMP");
-    let per_leaf = core::mem::size_of::<Leaf>()
-        + core::mem::size_of::<MerklePathLeaf>()
-        + core::mem::size_of::<MerkleHash>();
+    let per_leaf = size_of::<Leaf>() + size_of::<MerklePathLeaf>() + size_of::<MerkleHash>();
     let figure = (u64::from(h + 1) * per_leaf as u64).div_ceil(bytes.len() as u64);
     assert!(figure > 16, "the figure of this BUMP is above 16");
     for (k, admitted) in [(K, true), (figure, true), (figure - 1, false), (16, false)] {
@@ -398,7 +396,7 @@ fn beef_with_txid_only_after_a_light_raw_tx() -> Vec<u8> {
 #[test]
 fn an_element_in_a_frame_is_judged_by_its_own_span_1293() {
     let bytes = beef_with_txid_only_after_a_light_raw_tx();
-    let edge = (core::mem::size_of::<Transaction>() as u64).div_ceil(33);
+    let edge = (size_of::<Transaction>() as u64).div_ceil(33);
     assert!(Beef::from_binary_with_parse_budget(
         &bytes,
         &BeefParseBudget::per_element_overhead_multiple(edge)

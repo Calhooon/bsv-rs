@@ -47,7 +47,7 @@ fn fields_bytes(tx: &Transaction) -> Vec<u8> {
         let script = input
             .unlocking_script
             .as_ref()
-            .map(bsv_rs::UnlockingScript::to_binary)
+            .map(UnlockingScript::to_binary)
             .unwrap_or_default();
         var_int(&mut out, script.len() as u64);
         out.extend_from_slice(&script);

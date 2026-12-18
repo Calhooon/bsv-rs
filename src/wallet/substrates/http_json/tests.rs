@@ -94,8 +94,8 @@ fn test_custom_url() {
 
 /// The decision for an answer whose URLs hold no secret part: its words are
 /// written as received.
-fn written() -> crate::util::debug_redact::AnswerText {
-    crate::util::debug_redact::AnswerText::for_answer(
+fn written() -> AnswerText {
+    AnswerText::for_answer(
         "http://localhost:3321/createAction",
         "http://localhost:3321/createAction",
     )

@@ -219,7 +219,7 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
     let n: usize = 100_000;
     let unlocking = many_opcode_script(n);
     let locking = many_opcode_script(2_000_000);
-    let unit = core::mem::size_of::<bsv_rs::script::ScriptChunk>();
+    let unit = size_of::<bsv_rs::script::ScriptChunk>();
     let (spend, spend_live) = live_after(&serial, || {
         let unlocking_script = UnlockingScript::from_binary(&unlocking).unwrap();
         let parsed = unlocking_script.as_script().chunks().len();

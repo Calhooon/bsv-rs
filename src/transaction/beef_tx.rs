@@ -37,9 +37,9 @@ pub const ATOMIC_BEEF: u32 = 0x0101_0101;
 /// subject's 32 bytes in wire order), read from the prefix alone: the frame
 /// behind it is not parsed. `None` for bytes that carry no such prefix.
 #[cfg(feature = "auth")]
-pub(crate) fn atomic_prefix_subject(bytes: &[u8]) -> Option<super::Txid> {
+pub(crate) fn atomic_prefix_subject(bytes: &[u8]) -> Option<Txid> {
     let subject = bytes.strip_prefix(&ATOMIC_BEEF.to_le_bytes())?.get(..32)?;
-    Some(super::Txid::from_wire_bytes(subject.try_into().ok()?))
+    Some(Txid::from_wire_bytes(subject.try_into().ok()?))
 }
 
 /// Transaction data format in BEEF.
@@ -352,12 +352,12 @@ impl BeefTx {
     /// writes them: the held bytes, else the transaction's
     /// serialization; `None` for a txid-only entry. The snapshot form of an
     /// entry in `merge_beef` (#621's second fold).
-    pub(crate) fn written_tx_bytes(&self) -> Option<std::borrow::Cow<'_, [u8]>> {
+    pub(crate) fn written_tx_bytes(&self) -> Option<Cow<'_, [u8]>> {
         if let Some(ref raw_tx) = self.raw_tx {
-            return Some(std::borrow::Cow::Borrowed(raw_tx));
+            return Some(Cow::Borrowed(raw_tx));
         }
         let tx = self.tx.as_ref()?;
-        Some(std::borrow::Cow::Owned(tx.to_binary()))
+        Some(Cow::Owned(tx.to_binary()))
     }
 
     /// A copy for the Atomic BEEF's closure naming `bump`: an entry held as
@@ -405,7 +405,7 @@ impl BeefTx {
     /// took `&mut self` and kept the bytes it computed, which no door of a
     /// [`Beef`](super::beef::Beef) can lend an entry for any more.
     pub fn raw_tx_or_compute(&self) -> Option<Vec<u8>> {
-        self.written_tx_bytes().map(std::borrow::Cow::into_owned)
+        self.written_tx_bytes().map(Cow::into_owned)
     }
 
     /// True for a raw transaction whose input count is 0. A txid-only entry
@@ -483,7 +483,7 @@ impl BeefTx {
     /// `Error::ReaderUnderflow` when the bytes end inside the entry; what
     /// [`Transaction::from_reader`] refuses of its transaction; `Error::BeefError`
     /// for a BUMP index above `u32::MAX`, on every target (it names no BUMP).
-    pub fn from_reader(reader: &mut Reader, version: u32) -> Result<Self> {
+    pub fn from_reader(reader: &mut Reader<'_>, version: u32) -> Result<Self> {
         if version == BEEF_V2 {
             let format = reader.read_u8()?;
 
@@ -534,7 +534,7 @@ fn input_txids_of(tx: &Transaction) -> Vec<Txid> {
 }
 
 /// A raw transaction at the reader: its parse and the bytes it took.
-fn read_tx(reader: &mut Reader) -> Result<(Transaction, Vec<u8>)> {
+fn read_tx(reader: &mut Reader<'_>) -> Result<(Transaction, Vec<u8>)> {
     let tx_start = reader.position();
     let tx = Transaction::from_reader(reader)?;
     Ok((tx, reader.consumed_since(tx_start).to_vec()))
@@ -619,7 +619,7 @@ mod tests {
         let raw = from_hex(TEST_TX_HEX).unwrap();
         let mut bytes = raw.clone();
         bytes.push(0); // V1: no BUMP index
-        let mut entry = BeefTx::from_reader(&mut Reader::new(&bytes), super::BEEF_V1).unwrap();
+        let mut entry = BeefTx::from_reader(&mut Reader::new(&bytes), BEEF_V1).unwrap();
         assert_eq!(entry.input_txids.len(), 1);
         entry.set_bump_index(None);
         entry.set_bump_index(None);

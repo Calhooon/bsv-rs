@@ -385,11 +385,7 @@ mod client {
                 .unwrap()
                 .unwrap();
             let json: serde_json::Value = serde_json::from_str(payment.payment_json()).unwrap();
-            assert_eq!(
-                json["transaction"],
-                bsv_rs::primitives::to_base64(&transaction),
-                "{offered}"
-            );
+            assert_eq!(json["transaction"], to_base64(&transaction), "{offered}");
             assert_eq!(payment.body(), Some(own.as_slice()));
             assert_eq!(payment.content_type(), Some("application/json"));
             // Every presentation of the payment sends the same bytes.

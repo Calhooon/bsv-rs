@@ -228,7 +228,7 @@ fn the_shared_parse_pool_answers_as_before_its_reservation_was_shared_1328() {
     let beef_bytes = beef.to_binary().unwrap();
     let tx_bytes = parent.to_binary();
     let bump_bytes = parent.merkle_path.as_ref().unwrap().to_binary().unwrap();
-    let readers: Vec<Reader> = vec![
+    let readers: Vec<Reader<'_>> = vec![
         (
             "beef",
             Box::new(|budget| {

@@ -551,7 +551,7 @@ mod tests {
         // the connect timeout lives in its connector. The control shows the
         // name is the one reqwest writes, so the check cannot pass vacuously.
         let control = reqwest::ClientBuilder::new()
-            .timeout(std::time::Duration::from_secs(1))
+            .timeout(Duration::from_secs(1))
             .build()
             .expect("control");
         assert!(format!("{control:?}").contains("TotalTimeout"));
@@ -599,7 +599,7 @@ mod tests {
                 let mut buf = [0u8; 1024];
                 drop(s.read(&mut buf));
                 // The user takes a while to approve: three times the bound.
-                std::thread::sleep(std::time::Duration::from_millis(900));
+                std::thread::sleep(Duration::from_millis(900));
                 drop(s.write_all(
                     b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
                 ));
@@ -608,7 +608,7 @@ mod tests {
         });
         let client = default_client_with_connect_timeout(300).expect("build client");
         let resp = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+            Duration::from_secs(10),
             client.get(format!("http://{addr}/x")).send(),
         )
         .await

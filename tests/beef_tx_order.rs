@@ -199,11 +199,7 @@ fn merge_in_collected_order(beef: &mut Beef, entries: &[Transaction]) {
     for tx in entries {
         beef.merge_transaction(tx.clone());
     }
-    let held: Vec<String> = beef
-        .txs()
-        .iter()
-        .map(bsv_rs::transaction::BeefTx::id)
-        .collect();
+    let held: Vec<String> = beef.txs().iter().map(BeefTx::id).collect();
     let given: Vec<String> = entries.iter().map(Transaction::id).collect();
     assert_eq!(held, given, "the entries are held in the order given");
 }
@@ -873,11 +869,7 @@ fn beef_level_atomic_order(subject: &Transaction) -> Vec<String> {
     merge_in_collected_order(&mut beef, &entries);
     let atomic = beef.to_binary_atomic(subject.txid()).unwrap();
     let closure = Beef::from_binary(&atomic).unwrap();
-    closure
-        .txs()
-        .iter()
-        .map(bsv_rs::transaction::BeefTx::id)
-        .collect()
+    closure.txs().iter().map(BeefTx::id).collect()
 }
 
 /// The transaction door's atomic order on one graph, checked: its closure is
@@ -891,7 +883,7 @@ fn atomic_door_order_holds(name: &str, tx: &Transaction) -> bool {
         .unwrap()
         .txs()
         .iter()
-        .map(bsv_rs::transaction::BeefTx::id)
+        .map(BeefTx::id)
         .collect();
     let mut expected: Vec<String> = beef_level_atomic_order(tx)
         .into_iter()
@@ -904,7 +896,7 @@ fn atomic_door_order_holds(name: &str, tx: &Transaction) -> bool {
     );
     let collected: Vec<String> = ancestry(tx)
         .iter()
-        .map(bsv_rs::Transaction::id)
+        .map(Transaction::id)
         .filter(|t| written.contains(t))
         .collect();
     collected != written

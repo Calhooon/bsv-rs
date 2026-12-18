@@ -168,13 +168,13 @@ impl Transaction {
     /// `Error::ReaderUnderflow` when the bytes end inside a field, and the
     /// other refusals of the [`Reader`]; `Error::TransactionError` for an
     /// output amount of 2^53 or more.
-    pub fn from_reader(reader: &mut Reader) -> Result<Self> {
+    pub fn from_reader(reader: &mut Reader<'_>) -> Result<Self> {
         Self::read_one(reader, &mut AmountRule::Reference)
     }
 
     /// The one reader of a transaction (#874): `from_reader` under the
     /// reference's amount rule, the door's reader under the node's.
-    pub(crate) fn read_one(reader: &mut Reader, amounts: &mut AmountRule) -> Result<Self> {
+    pub(crate) fn read_one(reader: &mut Reader<'_>, amounts: &mut AmountRule) -> Result<Self> {
         let version = reader.read_u32_le()?;
 
         let input_count = reader.read_count()?;
@@ -278,7 +278,7 @@ impl Transaction {
 /// outpoint (the txid stored reversed, then the index), the unlocking script
 /// and the sequence. No spent output is held; the EF reader reads its own
 /// after these fields.
-pub(super) fn read_input(reader: &mut Reader) -> Result<TransactionInput> {
+pub(super) fn read_input(reader: &mut Reader<'_>) -> Result<TransactionInput> {
     let mut txid_wire = [0u8; 32];
     txid_wire.copy_from_slice(reader.read_bytes(32)?);
     let source_txid = Txid::from_wire_bytes(txid_wire);
@@ -305,7 +305,7 @@ pub(super) fn read_input(reader: &mut Reader) -> Result<TransactionInput> {
 /// The output count and the outputs, each amount read under `amounts`: the
 /// part of a transaction both the binary and the EF readers read alike.
 pub(super) fn read_outputs(
-    reader: &mut Reader,
+    reader: &mut Reader<'_>,
     amounts: &mut AmountRule,
 ) -> Result<Vec<TransactionOutput>> {
     let count = reader.read_count()?;

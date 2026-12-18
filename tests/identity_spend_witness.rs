@@ -488,7 +488,7 @@ async fn contact_token(wallet: &TokenWallet, identity_key: &str) -> LockingScrip
     });
     let ciphertext = WalletInterface::encrypt(
         wallet.keys.as_ref(),
-        bsv_rs::wallet::EncryptArgs {
+        EncryptArgs {
             plaintext: record.to_string().into_bytes(),
             protocol_id: protocol.clone(),
             key_id: CONTACT_KEY_ID.into(),
@@ -502,7 +502,7 @@ async fn contact_token(wallet: &TokenWallet, identity_key: &str) -> LockingScrip
     .ciphertext;
     let signature = WalletInterface::create_signature(
         wallet.keys.as_ref(),
-        bsv_rs::wallet::CreateSignatureArgs {
+        CreateSignatureArgs {
             data: Some(ciphertext.clone()),
             protocol_id: protocol.clone(),
             key_id: CONTACT_KEY_ID.into(),

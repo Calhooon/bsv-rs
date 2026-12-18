@@ -318,7 +318,7 @@ mod tests {
         for k in 1u8..=16 {
             let key = P256PrivateKey::from_bytes(&[k; 32]).unwrap();
             for m in 0u16..64 {
-                let hash = crate::primitives::hash::sha256(&m.to_be_bytes());
+                let hash = sha256(&m.to_be_bytes());
                 let low = key.sign_hash(&hash);
                 let high =
                     P256Signature::new(low.r(), subtract_mod_n(&curve_order(), &low.s())).unwrap();

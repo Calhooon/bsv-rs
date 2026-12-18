@@ -18,7 +18,7 @@ fn the_digit_count_is_named_before_the_period_1168() {
     };
     assert_eq!(
         Totp::generate(SHA1_SECRET, Some(options)),
-        Err(crate::Error::TotpError(
+        Err(Error::TotpError(
             "TOTP digits must be an integer between 1 and 10.".to_string()
         ))
     );
@@ -36,7 +36,7 @@ fn the_skew_is_named_before_the_digit_count_1168() {
     };
     assert_eq!(
         Totp::validate(SHA1_SECRET, "000000", Some(validate_options)),
-        Err(crate::Error::TotpError(
+        Err(Error::TotpError(
             "TOTP skew must be an integer between 0 and 100.".to_string()
         ))
     );

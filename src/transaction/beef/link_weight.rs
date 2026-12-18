@@ -54,7 +54,7 @@ pub(super) fn form_limit_error(budget: u64) -> crate::Error {
 /// clone brings the proof under the
 /// [`max_link_heap_bytes`](crate::transaction::BeefLinkLimits::max_link_heap_bytes) bound.
 pub(super) fn bump_heap(mp: &MerklePath) -> u64 {
-    let per_leaf = core::mem::size_of::<crate::transaction::merkle_path::MerklePathLeaf>() as u64;
+    let per_leaf = size_of::<crate::transaction::merkle_path::MerklePathLeaf>() as u64;
     let leaves: u64 = mp.path.iter().map(|level| level.len() as u64).sum();
     leaves.saturating_mul(per_leaf)
 }
@@ -154,11 +154,10 @@ pub(super) fn clone_weight(tx: &Transaction) -> (u64, u64) {
 // slice among them), so a struct that grew past these native-side bounds, which
 // would make the heap accounting above stale, fails the build rather than
 // silently loosening the bound.
-const _: () = assert!(core::mem::size_of::<Transaction>() <= 1024);
-const _: () = assert!(core::mem::size_of::<crate::transaction::TransactionInput>() <= 512);
-const _: () = assert!(core::mem::size_of::<crate::transaction::TransactionOutput>() <= 512);
-const _: () =
-    assert!(core::mem::size_of::<crate::transaction::merkle_path::MerklePathLeaf>() <= 256);
+const _: () = assert!(size_of::<Transaction>() <= 1024);
+const _: () = assert!(size_of::<crate::transaction::TransactionInput>() <= 512);
+const _: () = assert!(size_of::<crate::transaction::TransactionOutput>() <= 512);
+const _: () = assert!(size_of::<crate::transaction::merkle_path::MerklePathLeaf>() <= 256);
 
 #[cfg(test)]
 mod bump_heap_843_tests {
@@ -169,9 +168,6 @@ mod bump_heap_843_tests {
     #[test]
     fn a_bump_leaf_is_charged_its_struct_alone_843() {
         let path = MerklePath::from_coinbase_txid(Txid::from_wire_bytes([7; 32]), 1);
-        assert_eq!(
-            super::bump_heap(&path),
-            core::mem::size_of::<MerklePathLeaf>() as u64
-        );
+        assert_eq!(super::bump_heap(&path), size_of::<MerklePathLeaf>() as u64);
     }
 }

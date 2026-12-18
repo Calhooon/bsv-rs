@@ -587,7 +587,7 @@ fn a_many_entry_cursors_bytes_are_pinned_so_each_sort_of_its_writer_holds() {
     let headers = headers(&[(&parent, HEIGHT)]);
     let mut cursor = cursors(&bytes, &headers, false).pop().unwrap();
     let raw = cursor.index.txs.get(&child.hash()).unwrap().clone();
-    let mut wanted = crate::primitives::SeededHashSet::default();
+    let mut wanted = SeededHashSet::default();
     for i in 0..8u8 {
         let txid = [i.wrapping_mul(37).wrapping_add(1); 32];
         cursor.index.proven.insert(txid, u64::from(i));
@@ -601,7 +601,7 @@ fn a_many_entry_cursors_bytes_are_pinned_so_each_sort_of_its_writer_holds() {
     cursor.index.wanted = Some(wanted);
     let written = cursor.to_binary();
     assert_eq!(
-        crate::primitives::to_hex(&crate::primitives::sha256(&written)),
+        to_hex(&crate::primitives::sha256(&written)),
         "4181866d64568a862503a083030832d2f1170497822ad40f62a651211fbf791b",
         "the cursor's bytes ({} of them) are not the sorted writer's",
         written.len()

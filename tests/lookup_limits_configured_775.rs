@@ -56,19 +56,14 @@ fn overriding(service: &str, hosts: &[&str], limits: LookupLimits) -> LookupReso
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(Some(HashMap::from([(
             service.to_string(),
-            hosts.iter().map(std::string::ToString::to_string).collect(),
+            hosts.iter().map(ToString::to_string).collect(),
         )])))
         .with_limits(limits)
 }
 
 fn tracking(trackers: &[&str], limits: LookupLimits) -> LookupResolverConfig {
     LookupResolverConfig::default()
-        .with_slap_trackers(Some(
-            trackers
-                .iter()
-                .map(std::string::ToString::to_string)
-                .collect(),
-        ))
+        .with_slap_trackers(Some(trackers.iter().map(ToString::to_string).collect()))
         .with_limits(limits)
 }
 

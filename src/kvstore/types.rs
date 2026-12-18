@@ -5,7 +5,6 @@
 //! These types are designed to be API-compatible with the TypeScript and Go BSV SDKs.
 
 use crate::transaction::{BeefParseBudget, Txid};
-use crate::util::debug_redact::Bytes;
 use crate::util::json;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -224,7 +223,10 @@ impl fmt::Debug for KVStoreEntry {
         });
         f.debug_struct("KVStoreEntry")
             .field("key", &self.key)
-            .field("value", &Bytes(self.value.as_bytes()))
+            .field(
+                "value",
+                &crate::util::debug_redact::Bytes(self.value.as_bytes()),
+            )
             .field("controller", &self.controller)
             .field("protocol_id", &self.protocol_id)
             .field("tags", &self.tags)
@@ -457,8 +459,8 @@ struct TtlEnvelope {
     e: u64,
 }
 
-impl std::fmt::Debug for TtlEnvelope {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for TtlEnvelope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TtlEnvelope")
             .field("v", &crate::util::debug_redact::Bytes(self.v.as_bytes()))
             .field("e", &self.e)
@@ -597,7 +599,7 @@ mod tests {
         assert!(json.contains(&format!("\"txid\":\"{id}\"")));
         assert!(json.contains("outputIndex"));
 
-        let decoded: KVStoreToken = crate::util::json::from_str(&json).unwrap();
+        let decoded: KVStoreToken = json::from_str(&json).unwrap();
         assert_eq!(decoded.txid, id);
         assert_eq!(decoded.output_index, 0);
         assert_eq!(decoded.satoshis, 1);
@@ -622,7 +624,7 @@ mod tests {
             .with_tags(vec!["tag1".to_string()]);
 
         let json = serde_json::to_string(&entry).unwrap();
-        let decoded: KVStoreEntry = crate::util::json::from_str(&json).unwrap();
+        let decoded: KVStoreEntry = json::from_str(&json).unwrap();
 
         assert_eq!(decoded.key, "test_key");
         assert_eq!(decoded.value, "test_value");
@@ -648,7 +650,7 @@ mod tests {
         assert!(json.contains("history"));
         assert!(json.contains("old_value"));
 
-        let decoded: KVStoreEntry = crate::util::json::from_str(&json).unwrap();
+        let decoded: KVStoreEntry = json::from_str(&json).unwrap();
         assert_eq!(decoded.history, Some(history));
     }
 

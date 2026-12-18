@@ -454,7 +454,7 @@ fn sample_basket() -> BasketDefinitionData {
 
 fn sample_protocol() -> ProtocolDefinitionData {
     ProtocolDefinitionData::new(
-        crate::wallet::Protocol::new(crate::wallet::SecurityLevel::Counterparty, "proto"),
+        crate::wallet::Protocol::new(SecurityLevel::Counterparty, "proto"),
         "Protocol",
     )
     .with_icon_url("https://i/p")

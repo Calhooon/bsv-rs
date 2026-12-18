@@ -67,7 +67,7 @@ fn a_zero_padded_divisor_that_takes_the_top_rung_is_charged_its_tables_514() {
 /// padding changing neither.
 #[test]
 fn a_divisor_is_charged_by_its_magnitude_at_both_edges_514() {
-    let limb = std::mem::size_of::<usize>();
+    let limb = size_of::<usize>();
     let t = crate::primitives::number::DIV_NEWTON_THRESHOLD_BYTES;
     let tables = crate::primitives::number::NTT_TABLE_BYTES as u64;
     for (magnitude, reaches) in [(widest(t), true), (widest(t - limb), false)] {

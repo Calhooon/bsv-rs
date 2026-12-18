@@ -348,7 +348,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         compat::bip32::ExtendedKey::new_master(&[7u8; 32], compat::bip32::Network::Mainnet)
             .unwrap();
     let master = &master;
-    let key = primitives::PrivateKey::from_bytes(&[3u8; 32]).unwrap();
+    let key = PrivateKey::from_bytes(&[3u8; 32]).unwrap();
     let key = &key;
     let public = key.public_key();
     let public = &public;
@@ -362,31 +362,27 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             ($name, door)
         }};
     }
-    let doors: Vec<Door> = vec![
-        door!("script/bip276.rs decode_bip276", |s| script::decode_bip276(
-            s
-        )),
-        door!("script/script.rs from_hex", |s| script::Script::from_hex(s)),
-        door!("script/script_asm.rs from_asm", |s| {
-            script::Script::from_asm(s)
-        }),
+    let doors: Vec<Door<'_>> = vec![
+        door!("script/bip276.rs decode_bip276", |s| decode_bip276(s)),
+        door!("script/script.rs from_hex", |s| Script::from_hex(s)),
+        door!("script/script_asm.rs from_asm", |s| { Script::from_asm(s) }),
         door!("script/locking_script.rs from_asm", |s| {
-            script::LockingScript::from_asm(s)
+            LockingScript::from_asm(s)
         }),
         door!("script/locking_script.rs from_hex", |s| {
-            script::LockingScript::from_hex(s)
+            LockingScript::from_hex(s)
         }),
         door!("script/unlocking_script.rs from_asm", |s| {
-            script::UnlockingScript::from_asm(s)
+            UnlockingScript::from_asm(s)
         }),
         door!("script/unlocking_script.rs from_hex", |s| {
-            script::UnlockingScript::from_hex(s)
+            UnlockingScript::from_hex(s)
         }),
         door!("script/address.rs new_from_string", |s| {
-            script::Address::new_from_string(s)
+            Address::new_from_string(s)
         }),
         door!("script/address.rs is_valid_address", |s| {
-            script::Address::is_valid_address(s)
+            Address::is_valid_address(s)
         }),
         door!("script/op/names.rs name_to_opcode", |s| {
             script::op::name_to_opcode(s)
@@ -398,20 +394,18 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             script::templates::P2PKH::lock_from_address(s)
         }),
         door!("transaction/transaction/reader.rs from_hex", |s| {
-            transaction::Transaction::from_hex(s)
+            Transaction::from_hex(s)
         }),
         door!("transaction/transaction/reader.rs from_hex_ef", |s| {
-            transaction::Transaction::from_hex_ef(s)
+            Transaction::from_hex_ef(s)
         }),
         door!("transaction/transaction/builder.rs add_p2pkh_output", |s| {
-            transaction::Transaction::new().add_p2pkh_output(s, Some(1))
+            Transaction::new().add_p2pkh_output(s, Some(1))
         }),
         door!("transaction/tx_json.rs from_json", |s| {
-            transaction::Transaction::from_json(s)
+            Transaction::from_json(s)
         }),
-        door!("transaction/txid.rs from_hex", |s| {
-            transaction::Txid::from_hex(s)
-        }),
+        door!("transaction/txid.rs from_hex", |s| { Txid::from_hex(s) }),
         door!("transaction/merkle_path.rs from_hex", |s| {
             transaction::MerklePath::from_hex(s)
         }),
@@ -421,9 +415,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("transaction/beef/inherent.rs from_hex", |s| {
             transaction::Beef::from_hex(s)
         }),
-        door!("primitives/encoding.rs from_hex", |s| primitives::from_hex(
-            s
-        )),
+        door!("primitives/encoding.rs from_hex", |s| from_hex(s)),
         door!("primitives/encoding.rs from_base58", |s| {
             primitives::from_base58(s)
         }),
@@ -438,19 +430,19 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             primitives::from_base64(s)
         }),
         door!("primitives/ec/private_key.rs from_hex", |s| {
-            primitives::PrivateKey::from_hex(s)
+            PrivateKey::from_hex(s)
         }),
         door!("primitives/ec/private_key.rs from_wif", |s| {
-            primitives::PrivateKey::from_wif(s)
+            PrivateKey::from_wif(s)
         }),
         door!("primitives/ec/public_key.rs from_hex", |s| {
-            primitives::PublicKey::from_hex(s)
+            PublicKey::from_hex(s)
         }),
         door!("primitives/bignum.rs from_hex", |s| {
-            primitives::BigNumber::from_hex(s)
+            BigNumber::from_hex(s)
         }),
         door!("primitives/bignum.rs from_dec_str", |s| {
-            primitives::BigNumber::from_dec_str(s)
+            BigNumber::from_dec_str(s)
         }),
         door!("primitives/bsv/shamir.rs from_backup_format", |s: &str| {
             primitives::bsv::KeyShares::from_backup_format(&[s.to_string(), s.to_string()])
@@ -476,10 +468,10 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             compat::bip32::derive_public_keys_for_path(master, s, 0, 1)
         }),
         door!("compat/bip39/mnemonic.rs from_phrase", |s| {
-            compat::Mnemonic::from_phrase(s)
+            Mnemonic::from_phrase(s)
         }),
         door!("compat/bip39/mnemonic.rs from_phrase_with_language", |s| {
-            compat::Mnemonic::from_phrase_with_language(s, compat::Language::English)
+            Mnemonic::from_phrase_with_language(s, Language::English)
         }),
         door!("compat/bsm.rs verify_message", |s| {
             compat::bsm::verify_message(s, &[0u8; 65], b"m")
@@ -492,14 +484,12 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             |s| storage::normalize_url(s)
         ),
         door!("storage/utils.rs get_hash_from_url", |s| {
-            storage::get_hash_from_url(s)
+            get_hash_from_url(s)
         }),
         door!("storage/utils.rs get_hash_hex_from_url", |s| {
             storage::get_hash_hex_from_url(s)
         }),
-        door!("storage/utils.rs is_valid_url", |s| storage::is_valid_url(
-            s
-        )),
+        door!("storage/utils.rs is_valid_url", |s| is_valid_url(s)),
         door!("wallet/validation.rs parse_wallet_outpoint", |s| {
             wallet::validation::parse_wallet_outpoint(s)
         }),
@@ -591,10 +581,10 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             |s| { wallet::validation::validate_protocol_tuple((1, s)) }
         ),
         door!("wallet/types/basic.rs from_tuple", |s| {
-            wallet::Protocol::from_tuple((1, s))
+            Protocol::from_tuple((1, s))
         }),
         door!("wallet/types/basic.rs from_hex", |s| {
-            wallet::Counterparty::from_hex(s)
+            Counterparty::from_hex(s)
         }),
         door!("primitives/encoding.rs to_utf8_bytes", |s| {
             primitives::to_utf8_bytes(s)
@@ -612,7 +602,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             primitives::bsv::PointInFiniteField::from_string(s)
         }),
         door!("block/work.rs from_hex", |s| block::ChainWork::from_hex(s)),
-        door!("auth/types.rs from_str", |s| auth::MessageType::from_str(s)),
+        door!("auth/types.rs from_str", |s| MessageType::from_str(s)),
         door!("overlay/types.rs parse", |s| overlay::Protocol::parse(s)),
         door!("overlay/host_reputation_tracker.rs from_json", |s| {
             overlay::HostReputationTracker::new().from_json(s)
@@ -621,7 +611,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             WalletRefusalClass::from_name(s)
         }),
         door!("registry/types.rs try_from_str", |s| {
-            registry::DefinitionType::try_from_str(s)
+            DefinitionType::try_from_str(s)
         }),
         door!("wallet/validation/crypto.rs validate_public_key", |s| {
             wallet::validation::validate_public_key(s, "k")
@@ -647,7 +637,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         }),
         door!(
             "transaction/transaction/builder.rs add_hash_puzzle_output",
-            |s| { transaction::Transaction::new().add_hash_puzzle_output(s, s, 1) }
+            |s| { Transaction::new().add_hash_puzzle_output(s, s, 1) }
         ),
         door!("wallet/wire/writer.rs write_string", |s| {
             wallet::wire::WireWriter::new()
@@ -698,7 +688,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         }),
         door!(
             "auth/certificates/certificate.rs get_field_encryption_key_id_master",
-            |s| auth::certificates::Certificate::get_field_encryption_key_id_master(s)
+            |s| Certificate::get_field_encryption_key_id_master(s)
         ),
         door!("auth/clients/payment.rs parse_known_txids_header", |s| {
             auth::clients::parse_known_txids_header(Some(s))
@@ -724,17 +714,17 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             "block/header.rs from_hex",
             |s| block::BlockHeader::from_hex(s)
         ),
-        door!("totp/core.rs validate", |s| totp::Totp::validate(
+        door!("totp/core.rs validate", |s| Totp::validate(
             &[1u8; 20], s, None
         )),
         door!("identity/types.rs from_key", |s| {
-            identity::DisplayableIdentity::from_key(s)
+            DisplayableIdentity::from_key(s)
         }),
         door!("identity/types.rs from_type_id", |s| {
-            identity::KnownCertificateType::from_type_id(s)
+            KnownCertificateType::from_type_id(s)
         }),
         door!("identity/types.rs to_displayable_identity", |s: &str| {
-            identity::Contact::new("n", s).to_displayable_identity()
+            Contact::new("n", s).to_displayable_identity()
         }),
     ];
     assert_eq!(doors.len(), DOORS);

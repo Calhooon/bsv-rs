@@ -53,7 +53,7 @@ fn tables(opcode: u8, a: &[u8], b: &[u8]) -> u64 {
 /// step is admitted at is one it keeps.
 #[test]
 fn a_divide_step_at_its_charge_runs_and_one_byte_under_declines_514() {
-    let limb = std::mem::size_of::<usize>();
+    let limb = size_of::<usize>();
     let top = 32 * 1024;
     let shapes = [
         (60_000, 8),

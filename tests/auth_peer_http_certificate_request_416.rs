@@ -257,7 +257,7 @@ async fn accepted(name: &str) {
         serde_json::to_value(observed.requests).unwrap(),
         serde_json::to_value(vec![expected]).unwrap()
     );
-    assert_eq!(observed.general, <[std::vec::Vec<u8>; 0]>::default());
+    assert_eq!(observed.general, <[Vec<u8>; 0]>::default());
 }
 
 #[tokio::test]
@@ -286,7 +286,7 @@ async fn issue_416_http_certificate_request_refuses_a_general_payload_signature(
         MessageType::CertificateRequest
     );
     assert!(observed.requests.is_empty());
-    assert_eq!(observed.general, <[std::vec::Vec<u8>; 0]>::default());
+    assert_eq!(observed.general, <[Vec<u8>; 0]>::default());
 }
 
 // #426 flips #422's four behavior pins to the recorded reference verdicts.
@@ -322,7 +322,7 @@ async fn same_as_reference(name: &str) {
     } else {
         assert!(observed.requests.is_empty(), "{name}");
     }
-    assert_eq!(observed.general, <[std::vec::Vec<u8>; 0]>::default());
+    assert_eq!(observed.general, <[Vec<u8>; 0]>::default());
     assert_eq!(
         case["requests"].as_array().unwrap().len(),
         usize::from(expected.is_ok())
@@ -406,5 +406,5 @@ async fn issue_445_http_certificate_request_missing_initial_nonce_is_refused_at_
         ))
     );
     assert!(observed.requests.is_empty());
-    assert_eq!(observed.general, <[std::vec::Vec<u8>; 0]>::default());
+    assert_eq!(observed.general, <[Vec<u8>; 0]>::default());
 }

@@ -791,7 +791,7 @@ mod tests {
     #[test]
     fn a_header_height_above_the_index_names_the_figure_1197() {
         let mut reader = WireReader::new(&NINE_BYTE_TWO_POW_32);
-        let refusal = super::validation::read_header_height(&mut reader).unwrap_err();
+        let refusal = validation::read_header_height(&mut reader).unwrap_err();
         assert_eq!(
             refusal.words,
             "Invalid getHeaderForHeight height: expected an integer from 1 to 4294967295, received 4294967296"

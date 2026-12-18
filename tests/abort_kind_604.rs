@@ -115,5 +115,5 @@ fn the_kind_is_part_of_equality_604() {
         }
     }
     #[cfg(target_pointer_width = "64")]
-    assert_eq!(std::mem::size_of::<Error>(), 56);
+    assert_eq!(size_of::<Error>(), 56);
 }

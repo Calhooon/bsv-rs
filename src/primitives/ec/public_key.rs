@@ -539,7 +539,7 @@ impl<'de> serde::Deserialize<'de> for PublicKey {
         impl serde::de::Visitor<'_> for PublicKeyVisitor {
             type Value = PublicKey;
 
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 formatter.write_str("a hex-encoded public key string")
             }
 

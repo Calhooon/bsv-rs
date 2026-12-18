@@ -170,7 +170,7 @@ pub struct Outpoint {
     pub vout: u32,
 }
 
-impl serde::Serialize for Outpoint {
+impl Serialize for Outpoint {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -180,7 +180,7 @@ impl serde::Serialize for Outpoint {
     }
 }
 
-impl<'de> serde::Deserialize<'de> for Outpoint {
+impl<'de> Deserialize<'de> for Outpoint {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -192,7 +192,7 @@ impl<'de> serde::Deserialize<'de> for Outpoint {
         impl<'de> Visitor<'de> for OutpointVisitor {
             type Value = Outpoint;
 
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 formatter
                     .write_str("a string like 'txid.vout' or an object with txid and vout fields")
             }
@@ -226,7 +226,7 @@ impl<'de> serde::Deserialize<'de> for Outpoint {
                             vout = Some(map.next_value()?);
                         }
                         _ => {
-                            let _: serde::de::IgnoredAny = map.next_value()?;
+                            let _: de::IgnoredAny = map.next_value()?;
                         }
                     }
                 }

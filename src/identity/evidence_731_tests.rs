@@ -72,7 +72,7 @@ fn entry_words(entry: &BeefTx) -> String {
 /// the index's, `parse_evidence` and `admit` the reference's verdict.
 fn judged_as_recorded(name: &str) {
     let (beef, x, case) = rebuilt(name);
-    let parsed = sdk::transaction::Beef::from_binary(&beef).unwrap();
+    let parsed = Beef::from_binary(&beef).unwrap();
     let named = parsed.atomic_txid.map(|t| t.to_string());
     assert_eq!(named.as_deref(), Some(x.as_str()), "{name}");
     let wire: Vec<String> = parsed.txs().iter().map(entry_words).collect();
@@ -220,10 +220,7 @@ fn the_stream_and_the_evidence_door_on_a_subject_written_twice_stated_817() {
         };
         let stream = words(verify_stream(&beef[..], EveryRoot, None).unwrap());
         let structure = words(verify_stream_structure(&beef[..], EveryRoot, None).unwrap());
-        let whole = sdk::transaction::Beef::from_binary(&beef)
-            .unwrap()
-            .verify_valid(false)
-            .valid;
+        let whole = Beef::from_binary(&beef).unwrap().verify_valid(false).valid;
         let door = if parse_evidence(&beef, 0, &crate::transaction::BeefParseBudget::unbounded())
             .is_ok()
         {

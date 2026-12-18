@@ -54,7 +54,7 @@ fn agree(v: &BigInt, y: &Int) {
 #[test]
 fn the_type_is_the_size_of_todays_number_on_64_bit_targets_514() {
     #[cfg(target_pointer_width = "64")]
-    assert_eq!(std::mem::size_of::<Int>(), std::mem::size_of::<BigInt>());
+    assert_eq!(size_of::<Int>(), size_of::<BigInt>());
 }
 
 /// On 32-bit targets the small form's two words and a tag, padded to a `u64`'s
@@ -62,7 +62,7 @@ fn the_type_is_the_size_of_todays_number_on_64_bit_targets_514() {
 #[test]
 #[cfg(target_pointer_width = "32")]
 fn the_type_is_two_words_and_a_tag_on_32_bit_targets_514() {
-    assert_eq!(std::mem::size_of::<Int>(), 16 + std::mem::align_of::<u64>());
+    assert_eq!(size_of::<Int>(), 16 + align_of::<u64>());
 }
 
 #[test]

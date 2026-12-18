@@ -601,7 +601,7 @@ const TABLES: u64 = if cfg!(target_pointer_width = "64") {
 fn mul_charge(n: u64) -> u64 {
     if cfg!(feature = "a8-numbers") {
         // `MUL_NTT_THRESHOLD`: 1024 limbs on 64-bit pointers, 512 on 32-bit
-        let limb = std::mem::size_of::<usize>() as u64;
+        let limb = size_of::<usize>() as u64;
         let at = if cfg!(target_pointer_width = "64") {
             1024
         } else {

@@ -539,7 +539,7 @@ fn body_of(text: &str, function: &str) -> Result<String, String> {
                             }
                             false
                         })
-                        .map(std::string::ToString::to_string)
+                        .map(ToString::to_string)
                 };
                 let end = arch_support::group_end(&tokens, j);
                 blocks.push((j, end, named));

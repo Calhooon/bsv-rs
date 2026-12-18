@@ -193,7 +193,7 @@ pub(super) fn transform_tables(opcode: u8, operands: &[&[u8]]) -> u64 {
     // rounded up limbs, a limb a pointer's width: a product whose shorter
     // encoding is at most the threshold's bytes less a limb's never reaches
     // the transform, and its padding only adds to the charge
-    let limb = std::mem::size_of::<usize>();
+    let limb = size_of::<usize>();
     let reaches = match (opcode, operands) {
         (OP_MUL, &[a, b]) => a.len().min(b.len()).saturating_add(limb) > MUL_NTT_THRESHOLD_BYTES,
         (OP_DIV | OP_MOD, &[dividend, divisor]) => {

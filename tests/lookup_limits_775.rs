@@ -67,7 +67,7 @@ fn overriding(service: &str, hosts: &[&str]) -> LookupResolverConfig {
         .with_slap_trackers(Some(vec![]))
         .with_host_overrides(Some(HashMap::from([(
             service.to_string(),
-            hosts.iter().map(std::string::ToString::to_string).collect(),
+            hosts.iter().map(ToString::to_string).collect(),
         )])))
 }
 

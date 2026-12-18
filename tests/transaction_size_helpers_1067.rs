@@ -43,10 +43,10 @@ fn built(inputs: &[usize], outputs: &[usize]) -> Transaction {
 
 #[test]
 fn the_helpers_are_exported_from_the_crate_root_1067() {
-    assert_eq!(bsv_rs::transaction_size(&[107], &[25, 25]), 226);
-    assert_eq!(bsv_rs::transaction_input_size(107), 148);
-    assert_eq!(bsv_rs::transaction_output_size(25), 34);
-    assert_eq!(bsv_rs::var_uint_size(0xfd), 3);
+    assert_eq!(transaction_size(&[107], &[25, 25]), 226);
+    assert_eq!(transaction_input_size(107), 148);
+    assert_eq!(transaction_output_size(25), 34);
+    assert_eq!(var_uint_size(0xfd), 3);
 }
 
 #[test]

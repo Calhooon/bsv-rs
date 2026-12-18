@@ -69,7 +69,7 @@ const TABLE_BYTES: u64 = if !cfg!(feature = "a8-numbers") {
 };
 
 /// A limb's bytes on this target.
-const LIMB: usize = std::mem::size_of::<usize>();
+const LIMB: usize = size_of::<usize>();
 
 /// A positive script number of exactly `len` bytes: its top byte `0x40`
 /// (no sign bit, minimal), the rest from `seed`.

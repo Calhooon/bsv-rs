@@ -316,7 +316,7 @@ impl Hasher for SeededHasher {
 
     #[inline]
     fn write_usize(&mut self, i: usize) {
-        const SIZE: usize = core::mem::size_of::<usize>();
+        const SIZE: usize = size_of::<usize>();
         // A `usize` of more than a word would not fit the short path.
         const _: () = assert!(SIZE >= 1 && SIZE <= 8);
         let mut word = [0u8; 8];

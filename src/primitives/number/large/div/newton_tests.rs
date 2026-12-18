@@ -165,7 +165,7 @@ fn the_reciprocal_at_its_base_and_one_limb_either_side_holds_its_bound_514() {
             assert_eq!(steps == 0, k < base.max(RECIPROCAL_LEAST), "{k} at {base}");
         }
     }
-    assert_eq!(RECIPROCAL_BASE * std::mem::size_of::<Limb>(), 4096);
+    assert_eq!(RECIPROCAL_BASE * size_of::<Limb>(), 4096);
     assert_eq!((RECIPROCAL_LEAST, STEP_GUARD), (3, 2));
 }
 
@@ -388,7 +388,7 @@ fn a_product_builds_the_transforms_tables_from_its_threshold_and_not_below_514()
         let tables = std::thread::spawn(move || {
             let (a, b) = (vec![Limb::MAX; shorter], vec![Limb::MAX; t + 9]);
             product(&a, &b).unwrap();
-            super::super::super::transform::table_bytes()
+            transform::table_bytes()
         })
         .join()
         .unwrap();
@@ -471,7 +471,7 @@ fn every_reservation_of_the_top_rung_refused_is_an_err_514() {
     let mut refused = 0;
     for limbs in 0..40 * (m + n) {
         let (mut q, mut rest) = (vec![0; m], a.clone());
-        let done = with_engine_ceiling(limbs * std::mem::size_of::<Limb>(), || {
+        let done = with_engine_ceiling(limbs * size_of::<Limb>(), || {
             divide_from(&mut q, &mut rest, &b, RECIPROCAL_LEAST)
         });
         match done {

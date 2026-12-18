@@ -88,7 +88,7 @@ impl<W: WalletInterface> ContactsManager<W> {
         let held: Vec<String> = contacts.iter().map(|c| c.identity_key.clone()).collect();
         let (rewritten, beside) = self.rewrite_old_tokens(old, &held).await;
         for token in rewritten {
-            contacts.push(super::legacy::shown(token));
+            contacts.push(legacy::shown(token));
         }
         self.cache.write().await.old_beside = beside;
         Ok(contacts)
@@ -107,10 +107,10 @@ impl<W: WalletInterface> ContactsManager<W> {
         let (Some(bytes), Some(_)) = (&output.locking_script, &output.custom_instructions) else {
             return Ok(None);
         };
-        if !super::record::script_within_bound(bytes) {
+        if !record::script_within_bound(bytes) {
             return Ok(None);
         }
-        let Ok(key_id) = super::record::read_key_id(output.custom_instructions.as_deref()) else {
+        let Ok(key_id) = record::read_key_id(output.custom_instructions.as_deref()) else {
             return Ok(None);
         };
         let Ok(script) = crate::script::LockingScript::from_binary(bytes) else {
@@ -125,7 +125,7 @@ impl<W: WalletInterface> ContactsManager<W> {
             .await
             .get(&record.identity_key)
             .map_or(0, |cached| cached.added_at);
-        Ok(Some(super::record::contact_of(record, added_at)))
+        Ok(Some(record::contact_of(record, added_at)))
     }
 
     // =========================================================================

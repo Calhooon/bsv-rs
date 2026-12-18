@@ -70,7 +70,7 @@ fn word_ends(text: &str, word: &str) -> Vec<usize> {
 fn modules(root: &Path) -> BTreeSet<String> {
     fs::read_dir(root.join("src"))
         .expect("src/")
-        .filter_map(std::result::Result::ok)
+        .filter_map(Result::ok)
         .filter(|e| e.path().is_dir())
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|m| !UNNAMED.contains(&m.as_str()))
@@ -373,11 +373,7 @@ fn row_names(line: &str) -> Vec<String> {
     let file_cell = cells(line).into_iter().next().unwrap_or_default();
     ticked(&file_cell)
         .into_iter()
-        .filter(|n| {
-            std::path::Path::new(n)
-                .extension()
-                .is_some_and(|ext| ext == "rs")
-        })
+        .filter(|n| Path::new(n).extension().is_some_and(|ext| ext == "rs"))
         .map(str::to_string)
         .collect()
 }
@@ -399,12 +395,7 @@ fn table_rows(text: &str) -> Vec<Row> {
 /// The files of `tests/rows/`, by name.
 fn row_files_of(root: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(root.join(ROWS))
-        .map(|entries| {
-            entries
-                .filter_map(std::result::Result::ok)
-                .map(|e| e.path())
-                .collect()
-        })
+        .map(|entries| entries.filter_map(Result::ok).map(|e| e.path()).collect())
         .unwrap_or_default();
     files.sort();
     files
@@ -579,31 +570,24 @@ fn form_refusals(root: &Path) -> Vec<String> {
 /// A shared row's Modules cell, file by file (`` `a.rs`: `m`, `n`; `b.rs`: none ``): each
 /// file's stem to its modules' names; `None` when the cell names no file.
 fn shared_cell(cell: &str) -> Option<BTreeMap<String, Vec<String>>> {
-    if !ticked(cell).iter().any(|n| {
-        std::path::Path::new(n)
-            .extension()
-            .is_some_and(|ext| ext == "rs")
-    }) {
+    if !ticked(cell)
+        .iter()
+        .any(|n| Path::new(n).extension().is_some_and(|ext| ext == "rs"))
+    {
         return None;
     }
     let mut parts = BTreeMap::new();
     for part in cell.split(';') {
         let names = ticked(part);
-        if let Some(file) = names.first().filter(|n| {
-            std::path::Path::new(n)
-                .extension()
-                .is_some_and(|ext| ext == "rs")
-        }) {
+        if let Some(file) = names
+            .first()
+            .filter(|n| Path::new(n).extension().is_some_and(|ext| ext == "rs"))
+        {
             let stem = stem(file);
-            let own = names[1..].iter().filter(|n| {
-                std::path::Path::new(n)
-                    .extension()
-                    .is_none_or(|ext| ext != "rs")
-            });
-            parts.insert(
-                stem.to_string(),
-                own.map(std::string::ToString::to_string).collect(),
-            );
+            let own = names[1..]
+                .iter()
+                .filter(|n| Path::new(n).extension().is_none_or(|ext| ext != "rs"));
+            parts.insert(stem.to_string(), own.map(ToString::to_string).collect());
         }
     }
     Some(parts)
@@ -631,11 +615,7 @@ fn row_files(row: &str) -> Vec<String> {
     let file = cells.first().map_or("", String::as_str);
     ticked(file)
         .into_iter()
-        .filter(|n| {
-            std::path::Path::new(n)
-                .extension()
-                .is_some_and(|ext| ext == "rs")
-        })
+        .filter(|n| Path::new(n).extension().is_some_and(|ext| ext == "rs"))
         .map(str::to_string)
         .collect()
 }
@@ -724,7 +704,7 @@ fn tree_sources(root: &Path) -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<St
     let mut sources = BTreeMap::new();
     for entry in fs::read_dir(root.join("tests"))
         .expect("tests/")
-        .filter_map(std::result::Result::ok)
+        .filter_map(Result::ok)
     {
         let path = entry.path();
         if path.extension().is_none_or(|e| e != "rs") {
@@ -888,7 +868,7 @@ fn a_shared_row_names_each_file_apart_and_its_union_is_no_file_s_708() {
     let none = BTreeMap::new();
     assert_eq!(
         refusals(&sources, &rows, &fixture_modules(), &none),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     // a union cell over a shared row is refused for each file
     let union = test_rows(
@@ -921,7 +901,7 @@ fn a_lowercase_root_re_export_is_a_use_708() {
     // a glob reads a function only as a bare call, never a word, a method or a definition
     assert_eq!(
         used("use KRATE::*;\n// sign here\nx.sign();\nfn sign() {}"),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     assert_eq!(used("use KRATE::*;\nlet s = sign(&k);"), ["wallet"]);
 }
@@ -939,7 +919,7 @@ fn a_row_dropping_a_frozen_caller_module_is_refused_708() {
     let kept = test_rows("## Files\n| `b_623.rs` | 1 | d | `script`, `transaction` | d |\n");
     assert_eq!(
         refusals(&sources, &kept, &fixture_modules(), &pinned),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let dropped = test_rows("## Files\n| `b_623.rs` | 1 | d | `transaction` | d |\n");
     assert_eq!(
@@ -1030,7 +1010,7 @@ fn a_file_named_in_two_rows_is_refused_with_both_places_712() {
     );
     assert_eq!(
         doubled_rows(&table_rows("## Files\n| `a.rs` | 1 |\n| `b.rs` | 1 |\n")),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
 }
 
@@ -1119,7 +1099,7 @@ fn a_row_is_read_from_its_file_and_the_folder_s_form_is_held() {
         keyed(&rows).keys().collect::<Vec<_>>(),
         ["a", "b", "h", "unit_tests"]
     );
-    assert_eq!(doubled_rows(&rows), <[std::string::String; 0]>::default());
+    assert_eq!(doubled_rows(&rows), <[String; 0]>::default());
     assert_eq!(folder_refusals(&tree.0).1, Vec::<String>::new());
 
     // each plant is refused, in the script's words
@@ -1186,7 +1166,7 @@ fn a_row_is_read_from_its_file_and_the_folder_s_form_is_held() {
     // the rows are read from the `.md` files alone
     let rows = folder_rows(&tree.0);
     assert_eq!(rows.len(), 14);
-    assert!(rows.iter().all(|(place, _, _)| std::path::Path::new(place)
+    assert!(rows.iter().all(|(place, _, _)| Path::new(place)
         .extension()
         .is_some_and(|ext| ext == "md")
         && place != "tests/rows/dir.md"));

@@ -450,7 +450,7 @@ fn a_walk_past_one_read_a_byte_is_stopped_and_a_decline_reads_as_before_601() {
 fn no_walk_of_a_generated_script_is_stopped_601() {
     let mut rng = Rng(0x0601_0000_cafe_f00d);
     let every: Vec<usize> = (0..12).collect();
-    let unit = core::mem::size_of::<ScriptChunk>();
+    let unit = size_of::<ScriptChunk>();
     for _ in 0..4000 {
         let bytes = script_of(&mut rng, &every, 60);
         for fold in [true, false] {
@@ -484,7 +484,7 @@ fn no_walk_of_a_generated_script_is_stopped_601() {
 #[test]
 fn a_walk_that_does_not_advance_is_stopped_at_its_length_by_every_door_601() {
     #[cfg(feature = "a8-read-in-place")]
-    let unit = core::mem::size_of::<ScriptChunk>();
+    let unit = size_of::<ScriptChunk>();
     let bytes = [OP_1, OP_NOP, OP_NOP];
     for fold in [true, false] {
         let (chunks, stop) = parse_chunks_within(&bytes, fold, usize::MAX);

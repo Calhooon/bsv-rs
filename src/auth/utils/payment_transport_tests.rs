@@ -61,7 +61,7 @@ fn a_paid_request_is_prepared_as_the_reference_prepares_it_1488() {
     let vector = vector();
     let boundary = vector["prepare_boundary"].as_str().unwrap();
     let cases = vector["prepare"].as_array().unwrap();
-    assert_ne!(cases.as_slice(), <[serde_json::Value; 0]>::default());
+    assert_ne!(cases.as_slice(), <[Value; 0]>::default());
     for case in cases {
         let name = &case["name"];
         let headers: SeededIndexMap<String, String> = case["headers"]

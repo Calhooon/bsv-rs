@@ -25,7 +25,7 @@ const DEFAULT_CEILING: usize = 32_000_000;
 /// `size_of::<ScriptChunk>()` a chunk (32 bytes where pointers are 64 bits wide,
 /// so 1,000,000; 16 where they are 32, so 2,000,000).
 fn chunks_at_the_default() -> usize {
-    DEFAULT_CEILING / core::mem::size_of::<ScriptChunk>()
+    DEFAULT_CEILING / size_of::<ScriptChunk>()
 }
 
 /// A token's field count past the default ceiling: 1.1 times the chunks it holds
@@ -169,7 +169,7 @@ fn a_read_by_the_accessor_does_not_lift_the_decoders_ceiling() {
 /// would decline the exact-boundary script.
 #[test]
 fn the_chunk_budget_admits_at_the_ceiling_and_declines_one_over() {
-    let unit = core::mem::size_of::<ScriptChunk>();
+    let unit = size_of::<ScriptChunk>();
     let at = 1_000usize; // a small exact count: at * unit bytes of headers
     let budget = at * unit;
     // Exactly `at` OP_NOP chunks: header_mem == budget, admitted (not > budget).

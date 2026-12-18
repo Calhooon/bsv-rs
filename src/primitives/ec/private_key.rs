@@ -190,7 +190,7 @@ impl PrivateKey {
         // The signer returns the low-S form already (`Secp256k1::NORMALIZE_S`).
         let (sig, _recovery_id) = ecdsa::hazmat::sign_prehashed_rfc6979::<
             k256::Secp256k1,
-            k256::sha2::Sha256,
+            sha2::Sha256,
         >(&self.secret_scalar(), msg_hash, &[]);
 
         let mut r = [0u8; 32];
@@ -724,12 +724,11 @@ mod tests {
     /// `sign` answers.
     #[test]
     fn sign_digest_signs_every_digest_without_a_result_1332() {
-        let order: [u8; 32] = crate::primitives::from_hex(
-            "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141",
-        )
-        .unwrap()
-        .try_into()
-        .unwrap();
+        let order: [u8; 32] =
+            from_hex("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141")
+                .unwrap()
+                .try_into()
+                .unwrap();
         let mut digests = vec![[0u8; 32], [0xff; 32], order, sha256(b"#1332")];
         let mut past_order = order;
         past_order[31] += 1;

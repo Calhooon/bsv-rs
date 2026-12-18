@@ -18,10 +18,7 @@ const LOW: u64 = 65; // The hash would take the counter from 2 to 66.
 #[test]
 #[cfg(target_pointer_width = "64")]
 fn a_work_budget_cause_keeps_the_unified_error_at_56_bytes_378() {
-    let sizes = (
-        std::mem::size_of::<NotJudgedCause>(),
-        std::mem::size_of::<Error>(),
-    );
+    let sizes = (size_of::<NotJudgedCause>(), size_of::<Error>());
     println!("size_of: NotJudgedCause = {}, Error = {}", sizes.0, sizes.1);
     assert_eq!(sizes, (24, 56));
 }

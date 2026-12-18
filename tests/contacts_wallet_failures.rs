@@ -930,7 +930,7 @@ async fn a_failed_forced_refresh_over_a_loaded_empty_cache_leaves_it_to_list_aga
     assert!(read.is_empty());
     let after: Vec<String> = wallet.calls()[before..]
         .iter()
-        .map(std::string::ToString::to_string)
+        .map(ToString::to_string)
         .collect();
     assert_eq!(
         after,
@@ -945,7 +945,7 @@ async fn a_failed_forced_refresh_over_a_loaded_empty_cache_leaves_it_to_list_aga
 /// with JSON whitespace to `len` bytes when it is shorter (both `JSON.parse`
 /// and serde read the padding); and each token's script length.
 async fn contact_listing(
-    wallet: &identity_reveal_wallet::Counting,
+    wallet: &Counting,
     records: &[(&str, String, usize)],
 ) -> (ListOutputsResult, Vec<usize>) {
     use bsv_rs::script::templates::{LockPosition, PushDrop};
@@ -1017,8 +1017,8 @@ async fn contact_listing(
 
 /// The counting wallet of the scalar 9 listing Bob's token alone, its record
 /// padded to `len` bytes, and the token's script length.
-async fn listing_a_contact(len: usize) -> (identity_reveal_wallet::Counting, usize) {
-    let wallet = identity_reveal_wallet::Counting::of_scalar(9);
+async fn listing_a_contact(len: usize) -> (Counting, usize) {
+    let wallet = Counting::of_scalar(9);
     let (listing, lengths) =
         contact_listing(&wallet, &[("Bob Example", identity_key(), len)]).await;
     *wallet.listed.lock().unwrap() = Some(listing);
@@ -1058,7 +1058,7 @@ async fn a_listed_contact_token_past_64512_bytes_inside_the_script_bound_is_read
 #[tokio::test]
 async fn a_plain_read_over_a_loaded_cache_answers_it_without_the_wallet_904() {
     let (one, _) = listing_a_contact(0).await;
-    let none = identity_reveal_wallet::Counting::of_scalar(9);
+    let none = Counting::of_scalar(9);
     *none.listed.lock().unwrap() = Some(empty());
     for (name, wallet, count) in [("one contact", one, 1), ("empty", none, 0)] {
         let manager = ContactsManager::new(wallet.clone(), ContactsManagerConfig::default());
@@ -1105,7 +1105,7 @@ fn names(contacts: &[Contact]) -> Vec<(String, String)> {
 /// output kept (`:507-513`). Read at the pin, not recorded.
 #[tokio::test]
 async fn a_forced_refresh_reads_every_listed_contact_and_keeps_none_the_listing_lacks_904() {
-    let wallet = identity_reveal_wallet::Counting::of_scalar(9);
+    let wallet = Counting::of_scalar(9);
     let carol = carol();
     let (two, _) = contact_listing(
         &wallet,
@@ -1178,7 +1178,7 @@ async fn clear_cache_leaves_the_next_plain_read_to_list_again_904() {
     assert_eq!(read.len(), 1, "the read after clear_cache");
     let after: Vec<String> = wallet.calls()[before..]
         .iter()
-        .map(std::string::ToString::to_string)
+        .map(ToString::to_string)
         .collect();
     assert_eq!(
         after[0], "list_outputs",
@@ -1320,7 +1320,7 @@ async fn two_faults_at_once_are_refused_in_the_references_order_contacts() {
 /// `ContactsManager.ts:171-198`).
 #[tokio::test]
 async fn a_forced_refresh_keeps_each_of_two_cached_contacts_saved_at_time_904() {
-    let wallet = identity_reveal_wallet::Counting::of_scalar(9);
+    let wallet = Counting::of_scalar(9);
     let carol = carol();
     let (two, _) = contact_listing(
         &wallet,
@@ -1362,7 +1362,7 @@ async fn a_forced_refresh_keeps_each_of_two_cached_contacts_saved_at_time_904() 
 /// (`ContactsManager.ts:326-328`).
 #[tokio::test]
 async fn a_plain_read_over_two_cached_contacts_answers_both_904() {
-    let wallet = identity_reveal_wallet::Counting::of_scalar(9);
+    let wallet = Counting::of_scalar(9);
     let (two, _) = contact_listing(
         &wallet,
         &[
