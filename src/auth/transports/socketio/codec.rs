@@ -97,7 +97,9 @@ pub const RECORD_SEP: char = '\x1e';
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::auth::transports::socketio::codec::EngineIoPacket;
-/// One Engine.IO packet in decoded form. The payload (when present) is
+/// One Engine.IO packet in decoded form.
+///
+/// The payload (when present) is
 /// kept as `String` because the polling/WS transports always speak text
 /// for the `AuthSocket` use-case. Its `Debug` prints a payload as its
 /// length (`packet_debug.rs`, #1671).
@@ -194,7 +196,9 @@ pub fn encode_polling_batch(packets: &[EngineIoPacket]) -> String {
 }
 
 /// Decode an HTTP polling body that may contain one or more concatenated
-/// Engine.IO packets. Empty input yields an empty `Vec`, which represents
+/// Engine.IO packets.
+///
+/// Empty input yields an empty `Vec`, which represents
 /// an empty body (treated as "client poll with no inbound data" by
 /// callers).
 ///
@@ -215,7 +219,9 @@ pub fn decode_polling_batch(raw: &str) -> Result<Vec<EngineIoPacket>, CodecError
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::auth::transports::socketio::codec::SocketIoPacket;
-/// Decoded Socket.IO packet. `BINARY_EVENT` / `BINARY_ACK` are
+/// Decoded Socket.IO packet.
+///
+/// `BINARY_EVENT` / `BINARY_ACK` are
 /// intentionally omitted because the `AuthSocket` transport never sends
 /// binary attachments: the JSON payload carries everything. Its `Debug`
 /// prints the data as its JSON text's length (`packet_debug.rs`, #1671).

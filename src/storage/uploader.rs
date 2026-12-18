@@ -109,7 +109,9 @@ impl StorageUploaderConfig {
 }
 
 /// Default idle bound for every storage-upload HTTP request, in milliseconds
-/// (30 s): the uploader's client bounds its connect phase by it, and each
+/// (30 s).
+///
+/// The uploader's client bounds its connect phase by it, and each
 /// exchange ends once no byte has been sent or received for it (after a
 /// request body's last chunk, for it plus the body's drain allowance:
 /// [`StorageUploader::with_idle_timeout_ms`]). Nothing bounds

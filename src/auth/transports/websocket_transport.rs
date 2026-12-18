@@ -26,7 +26,9 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::http::{Transport, TransportCallback};
 
-/// Default WebSocket connect-handshake timeout, in milliseconds (30 s), this
+/// Default WebSocket connect-handshake timeout, in milliseconds (30 s).
+///
+/// It is this
 /// crate's own bound: go-sdk's `websocket.Dial` carries none and the reference
 /// has no WebSocket auth transport. The handshake is bounded by this timeout,
 /// so a server that is slow to complete the WebSocket handshake, or does not

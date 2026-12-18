@@ -27,7 +27,9 @@
 use std::fmt;
 
 /// The largest payment JSON, in UTF-8 bytes, sent in the `x-bsv-payment`
-/// header: a larger one is sent as a multipart part (`maxPaymentHeaderBytes`,
+/// header.
+///
+/// A larger one is sent as a multipart part (`maxPaymentHeaderBytes`,
 /// `paymentTransport.ts:52`). It is also the most a caller may set: the
 /// authenticated transport has a fixed per-header ceiling.
 pub const DEFAULT_MAX_PAYMENT_HEADER_BYTES: usize = 8192;
@@ -59,8 +61,10 @@ const SIZE: &str = "ERR_PAYMENT_SIZE";
 const TRANSPORT: &str = "ERR_PAYMENT_TRANSPORT";
 
 /// A refusal of the multipart payment transport, in the reference's words and
-/// with its code (`PaymentTransportError`, `paymentTransport.ts:22-46`):
-/// `ERR_PAYMENT_SIZE` for a bound a payment or a request passes, which a door
+/// with its code.
+///
+/// The reference's is `PaymentTransportError` (`paymentTransport.ts:22-46`),
+/// its codes `ERR_PAYMENT_SIZE` for a bound a payment or a request passes, which a door
 /// answers with 413, and `ERR_PAYMENT_TRANSPORT` for every other refusal,
 /// which a door answers with 400 (`index.ts:267-274`). A payment JSON that is
 /// not UTF-8 is refused with `ERR_PAYMENT_TRANSPORT` in the words the
@@ -121,8 +125,9 @@ impl From<PaymentTransportError> for crate::Error {
 }
 
 /// The client's limits on a paid request's transport, the reference's
-/// `PaymentTransportLimits` (`paymentTransport.ts:4-13`), each settable, the
-/// reference's defaults by [`Default`]. A value outside `1` through
+/// `PaymentTransportLimits` (`paymentTransport.ts:4-13`).
+///
+/// Each is settable, the reference's defaults by [`Default`]. A value outside `1` through
 /// `16777216`, or a payment header bound above `8192`, is refused when the
 /// request is paid, before any wallet call, in the reference's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,9 +230,10 @@ pub fn is_multipart_payment_type(content_type: &str) -> bool {
 }
 
 /// The content type a request is signed and sent with, the reference's
-/// `authenticatedContentType` (`paymentTransport.ts:84-86`): a
-/// `multipart/form-data` value whole, its boundary and parameters bound; any
-/// other its media type alone.
+/// `authenticatedContentType` (`paymentTransport.ts:84-86`).
+///
+/// It is a `multipart/form-data` value whole, its boundary and parameters
+/// bound; any other its media type alone.
 #[must_use]
 pub fn authenticated_content_type(content_type: &str) -> String {
     let media_type = crate::util::js_trim(content_type.split(';').next().unwrap_or(""));
@@ -244,8 +250,9 @@ fn boundary_char(c: char) -> bool {
 }
 
 /// The boundary a multipart payment's content type names, read as the
-/// reference's `paymentBoundary` reads it (`paymentTransport.ts:92-101`):
-/// `multipart/form-data`, a `;`, one `boundary=` parameter and nothing after
+/// reference's `paymentBoundary` reads it (`paymentTransport.ts:92-101`).
+///
+/// What it reads is `multipart/form-data`, a `;`, one `boundary=` parameter and nothing after
 /// it but white space, the boundary 1 to 70 characters of the MIME token set,
 /// bare or in double quotes, ASCII case ignored in the names.
 ///
@@ -340,8 +347,9 @@ pub(crate) fn fresh_boundary() -> crate::Result<String> {
 }
 
 /// Writes a payment and the request's own body as the reference's
-/// `buildMultipartPayment` writes them (`paymentTransport.ts:209-259`): the
-/// payment part, then, when `payload` (its bytes and content type) is given,
+/// `buildMultipartPayment` writes them (`paymentTransport.ts:209-259`).
+///
+/// It writes the payment part, then, when `payload` (its bytes and content type) is given,
 /// the `body` part, then the closing delimiter. Returns the content type
 /// (`multipart/form-data; boundary=<boundary>`) and the body.
 ///

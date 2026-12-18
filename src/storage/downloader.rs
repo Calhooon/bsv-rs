@@ -103,7 +103,9 @@ impl fmt::Debug for StorageDownloaderConfig {
 }
 
 /// Default idle bound for every storage-download HTTP request, in milliseconds
-/// (30 s): the downloader's client bounds its connect phase by it, and each
+/// (30 s).
+///
+/// The downloader's client bounds its connect phase by it, and each
 /// file `GET` ends once no byte has been sent or received for it. Nothing
 /// bounds the total by default, so a large file read steadily over a slow link
 /// is read whole, as the reference's downloader reads it on Node (its `GET`

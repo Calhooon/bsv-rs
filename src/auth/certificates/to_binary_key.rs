@@ -10,9 +10,10 @@ use crate::primitives::PublicKey;
 use crate::{Error, Result};
 
 /// The 33 key bytes `Certificate.toBinary` writes for a certificate's
-/// `subject` or `certifier` text (`ts-stack@edf6e03`
-/// `packages/sdk/src/auth/certificates/Certificate.ts:240-254`), or the error
-/// it throws, in its words.
+/// `subject` or `certifier` text, or the error it throws, in its words.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/auth/certificates/Certificate.ts:240-254`.
 ///
 /// The text is taken as given, never trimmed, and must match
 /// `/^(02|03)[0-9a-fA-F]{64}$/` (either case), else

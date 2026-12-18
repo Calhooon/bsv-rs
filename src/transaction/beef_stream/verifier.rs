@@ -379,7 +379,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     }
 }
 
-/// Verifies a BEEF from a byte source in one pass: each BUMP's root checked
+/// Verifies a BEEF from a byte source in one pass.
+///
+/// In that pass: each BUMP's root checked
 /// against `headers` as it streams, each unproven transaction's inputs
 /// resolved against the index and their scripts executed against the parent
 /// output the index kept, the subject held to the atomic rule.
@@ -415,7 +417,9 @@ pub fn verify_stream_structure<R: Read, H: Headers>(
 }
 
 /// The first of two passes: the outpoints the unproven transactions of the
-/// stream spend. Nothing is verified; the stream is cut into its elements and
+/// stream spend.
+///
+/// Nothing is verified; the stream is cut into its elements and
 /// each input of a transaction without a BUMP index is noted (36 bytes an
 /// input). A refusal here is the refusal the verifying pass would give for
 /// the frame.
@@ -443,7 +447,9 @@ pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamErro
 }
 
 /// [`verify_stream`] in two passes over a source that can be read again (an
-/// object at rest): the first learns which outputs are spent, the second
+/// object at rest).
+///
+/// The first learns which outputs are spent, the second
 /// verifies and keeps those outputs alone until they are spent. One pass
 /// keeps every unspent output's script, which for transactions that carry
 /// large outputs nothing spends is their bytes; two passes keep one entry per

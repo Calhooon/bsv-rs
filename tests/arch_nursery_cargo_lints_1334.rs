@@ -67,6 +67,7 @@ const ADOPTED: &[&str] = &[
     "significant_drop_in_scrutinee",
     "single_option_map",
     "string_lit_as_bytes",
+    "too_long_first_doc_paragraph",
     "trait_duplication_in_bounds",
     "tuple_array_conversions",
     "unused_peekable",
@@ -578,4 +579,179 @@ fn an_allowance_is_accepted_only_with_one_lint_a_reason_and_its_row_1334() {
         !accepted("src/x.rs", grouped, &one, &allowed),
         "a group named"
     );
+}
+
+/// The macros of this crate that write an item with the docs their invocation carries: each
+/// takes its item's outer attributes as `$(#[$name:meta])*` and writes them back.
+const DOC_MACROS: &[&str] = &["non_exhaustive_enum", "key_args"];
+
+/// The longest first doc paragraph Clippy's `too_long_first_doc_paragraph` lets an item keep.
+const FIRST_PARAGRAPH_MAX: usize = 200;
+
+/// The macros of a text that take an item's outer attributes as a `:meta` repetition: each
+/// `macro_rules!`, read to the next line that opens at its column with `}`.
+fn doc_macros(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let Some(rest) = line.trim_start().strip_prefix("macro_rules! ") else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        let column = line.len() - line.trim_start().len();
+        let close = format!("{}}}", " ".repeat(column));
+        let body = lines
+            .iter()
+            .skip(at + 1)
+            .take_while(|l| !l.starts_with(&close))
+            .copied()
+            .collect::<Vec<_>>()
+            .join("\n");
+        if body.contains(":meta])*") {
+            found.push(name);
+        }
+    }
+    found
+}
+
+/// Whether a doc line's text opens a fenced code block: three backticks or more and an info
+/// string with no backtick, as Markdown reads one.
+fn opens_fence(text: &str) -> bool {
+    let rest = text.trim_start().trim_start_matches('`');
+    text.trim_start().len() - rest.len() >= 3 && !rest.contains('`')
+}
+
+/// The refusals of the first doc paragraphs of the items `DOC_MACROS`' invocations write in a
+/// text: one where an invocation is not a block opened by `{` at the end of its line, where its
+/// item's docs open by a form other than `///`, or where the first paragraph is over
+/// `FIRST_PARAGRAPH_MAX` characters.
+///
+/// Clippy checks no item a `macro_rules!` expansion writes, so the lint never reads these
+/// docs (a 300-character first paragraph inside such a block passes Clippy 1.100.1, the same
+/// one outside fails it). Clippy's measure is the characters of the doc's first Markdown
+/// paragraph, read with each line's `///` and the doc's common indent removed and the lines
+/// joined by a newline, refused over 200 on an exported item. This reads the same text with
+/// `///` and one space removed, over every item of a block, exported or not, and ends the
+/// paragraph only at a blank doc line, a line that opens a fence or the end of the `///` run,
+/// where Markdown also ends it at a heading, a list or a break: what it counts is never
+/// shorter than Clippy's paragraph, so it refuses all the lint would.
+fn first_paragraph_refusals(shown: &str, text: &str, macros: &[&str]) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut errors = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let code = line.trim_start();
+        let Some(name) = macros.iter().find(|name| {
+            let call = format!("{name}!");
+            code.starts_with(&call) || code.contains(&format!("::{call}"))
+        }) else {
+            continue;
+        };
+        let after = code.split_once(&format!("{name}!")).map_or("", |(_, a)| a);
+        if code.starts_with("//") || code.starts_with("macro_rules!") || after.starts_with("(@") {
+            continue;
+        }
+        if after.trim() != "{" {
+            errors.push(format!(
+                "{shown}:{}: `{name}!` not opened as a block",
+                at + 1
+            ));
+            continue;
+        }
+        let mut next = at + 1;
+        if lines
+            .get(next)
+            .is_some_and(|l| l.trim_start().starts_with("path ="))
+        {
+            next += 1;
+        }
+        let mut paragraph = Vec::new();
+        for doc in lines.iter().skip(next) {
+            let Some(words) = doc.trim_start().strip_prefix("///") else {
+                let opens = doc.trim_start();
+                if opens.starts_with("#[doc") || opens.starts_with("/**") {
+                    errors.push(format!("{shown}:{}: a doc not written by `///`", at + 1));
+                }
+                break;
+            };
+            let words = words.strip_prefix(' ').unwrap_or(words);
+            if words.trim().is_empty() || opens_fence(words) {
+                break;
+            }
+            paragraph.push(words);
+        }
+        let length = paragraph.join("\n").chars().count();
+        if length > FIRST_PARAGRAPH_MAX {
+            errors.push(format!(
+                "{shown}:{}: a first doc paragraph of {length} characters",
+                at + 1
+            ));
+        }
+    }
+    errors
+}
+
+#[test]
+fn every_doc_macro_is_listed_1334() {
+    let mut files = Vec::new();
+    rust_files(Path::new("src"), &mut files);
+    let mut found: Vec<String> = files
+        .iter()
+        .flat_map(|path| doc_macros(&fs::read_to_string(path).expect("a source")))
+        .collect();
+    found.sort();
+    let mut listed: Vec<String> = DOC_MACROS.iter().map(ToString::to_string).collect();
+    listed.sort();
+    assert_eq!(found, listed, "the macros that write an item's docs");
+}
+
+#[test]
+fn every_macro_written_item_opens_with_a_short_first_paragraph_1334() {
+    let mut files = Vec::new();
+    rust_files(Path::new("src"), &mut files);
+    let mut errors = Vec::new();
+    let mut blocks = 0;
+    for path in &files {
+        let text = fs::read_to_string(path).expect("a source");
+        let shown = path.display().to_string();
+        errors.extend(first_paragraph_refusals(&shown, &text, DOC_MACROS));
+        blocks += DOC_MACROS
+            .iter()
+            .map(|m| text.matches(&format!("{m}! {{")).count())
+            .sum::<usize>();
+    }
+    assert!(blocks > 0, "no invocation read");
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+#[test]
+fn the_first_paragraph_reader_refuses_each_planted_fault_1334() {
+    let line = |n: usize| "x".repeat(n);
+    let block =
+        |doc: &str| format!("crate::m! {{\n    path = a::B;\n{doc}pub enum B {{ C }}\n}}\n");
+    let held = |doc: &str| first_paragraph_refusals("s.rs", &block(doc), &["m"]);
+    // 60 characters, the newline and 139: 200 passes; one more is refused.
+    let at_bound = format!("/// {}\n/// {}\n", line(60), line(139));
+    assert!(held(&at_bound).is_empty(), "{:?}", held(&at_bound));
+    let past = format!("/// {}\n/// {}\n", line(60), line(140));
+    assert_eq!(held(&past).len(), 1, "a 201-character first paragraph");
+    let split = format!("/// {}\n///\n/// {}\n", line(150), line(150));
+    assert!(
+        held(&split).is_empty(),
+        "a blank doc line ends the paragraph"
+    );
+    let fenced = format!("/// {}\n/// ```\n/// {}\n/// ```\n", line(10), line(250));
+    assert!(held(&fenced).is_empty(), "a fence ends the paragraph");
+    let inline = format!("/// {}\n/// ``a`` {}\n", line(100), line(150));
+    assert_eq!(held(&inline).len(), 1, "inline code opens no fence");
+    let attribute = "#[doc = \"a\"]\n";
+    assert_eq!(held(attribute).len(), 1, "a doc attribute");
+    let called = "m!(@debug_value x)\nm![a]\n";
+    let refused = first_paragraph_refusals("s.rs", called, &["m"]);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    let listed = "macro_rules! m {\n    ($(#[$d:meta])* $v:vis struct $n:ident;) => {};\n}\n\
+                  macro_rules! n {\n    ($e:expr) => {};\n}\n";
+    assert_eq!(doc_macros(listed), ["m"]);
 }

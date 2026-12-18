@@ -239,6 +239,8 @@ redundant_clone = "deny"
 significant_drop_in_scrutinee = "deny"
 single_option_map = "deny"
 string_lit_as_bytes = "deny"
+# An item's first doc paragraph is its one-line summary in every list rustdoc makes.
+too_long_first_doc_paragraph = "deny"
 trait_duplication_in_bounds = "deny"
 tuple_array_conversions = "deny"
 unused_peekable = "deny"

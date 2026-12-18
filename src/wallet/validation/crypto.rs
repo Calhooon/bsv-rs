@@ -106,11 +106,13 @@ pub(crate) fn get_public_key_args(args: &GetPublicKeyArgs) -> Result<Option<(&Pr
     Ok(protocol_id.zip(key_id).filter(|_| !args.identity_key))
 }
 
-/// The reference's `validateGetPublicKeyArgs` (`ts-stack@edf6e03`
-/// `packages/sdk/src/wallet/validationHelpers.ts:1717-1732`), public since
-/// #609: the argument rule of getPublicKey, so a host that routes a
-/// privileged request elsewhere (the reference's `Wallet.ts:455-466`) judges
-/// it first by the one definition [`ProtoWallet::get_public_key`](crate::wallet::ProtoWallet::get_public_key) runs.
+/// The reference's `validateGetPublicKeyArgs`, public since #609: the argument rule of getPublicKey.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:1717-1732`. It is public so a host
+/// that routes a privileged request elsewhere (the reference's `Wallet.ts:455-466`)
+/// judges it first by the one definition
+/// [`ProtoWallet::get_public_key`](crate::wallet::ProtoWallet::get_public_key) runs.
 ///
 /// Without `identity_key` the protocol and key ID are required
 /// (`The protocolID parameter must be a [securityLevel, protocolName] tuple`,
@@ -155,11 +157,13 @@ pub fn validate_get_public_key_args(args: &GetPublicKeyArgs) -> Result<()> {
     get_public_key_args(args).map(|_| ())
 }
 
-/// The reference's `validateWalletEncryptArgs` (`ts-stack@edf6e03`
-/// `packages/sdk/src/wallet/validationHelpers.ts:1752-1756`), public since #609:
-/// the argument rule of encrypt, so a host that routes a privileged request
-/// elsewhere (the reference's `Wallet.ts:455-570`) judges it first by the one
-/// definition [`ProtoWallet::encrypt`](crate::wallet::ProtoWallet::encrypt) runs.
+/// The reference's `validateWalletEncryptArgs`, public since #609: the argument rule of encrypt.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:1752-1756`. It is public so a host
+/// that routes a privileged request elsewhere (the reference's `Wallet.ts:455-570`)
+/// judges it first by the one definition
+/// [`ProtoWallet::encrypt`](crate::wallet::ProtoWallet::encrypt) runs.
 ///
 /// The shared rules, in the reference's order (`validateEncryptionArgs`,
 /// `:224-230`): `protocolID[1]` 5 to 400 UTF-8 bytes (`validateProtocol`,
@@ -201,11 +205,13 @@ pub fn validate_wallet_encrypt_args(args: &EncryptArgs) -> Result<()> {
     byte_array(args.plaintext.len(), "plaintext")
 }
 
-/// The reference's `validateWalletDecryptArgs` (`ts-stack@edf6e03`
-/// `packages/sdk/src/wallet/validationHelpers.ts:1758-1762`), public since #609:
-/// the argument rule of decrypt, so a host that routes a privileged request
-/// elsewhere (the reference's `Wallet.ts:455-570`) judges it first by the one
-/// definition [`ProtoWallet::decrypt`](crate::wallet::ProtoWallet::decrypt) runs.
+/// The reference's `validateWalletDecryptArgs`, public since #609: the argument rule of decrypt.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:1758-1762`. It is public so a host
+/// that routes a privileged request elsewhere (the reference's `Wallet.ts:455-570`)
+/// judges it first by the one definition
+/// [`ProtoWallet::decrypt`](crate::wallet::ProtoWallet::decrypt) runs.
 ///
 /// The shared rules, in the reference's order (`validateEncryptionArgs`,
 /// `:224-230`): `protocolID[1]` 5 to 400 UTF-8 bytes (`validateProtocol`,
@@ -248,12 +254,14 @@ pub fn validate_wallet_decrypt_args(args: &DecryptArgs) -> Result<()> {
     byte_array(args.ciphertext.len(), "ciphertext")
 }
 
-/// The reference's `validatePublicKey` (`ts-stack@edf6e03`
-/// `packages/sdk/src/wallet/validationHelpers.ts:185-191`), public since #579:
-/// the canonical compressed form of `isValidCompressedPublicKey`
-/// (`Secp256k1Validation.ts:15-22`), read as the reference's wallet argument
-/// validators read a key, so a host judging a caller's key at its own door
-/// holds the one definition (#579).
+/// The reference's `validatePublicKey`: the canonical compressed form of
+/// `isValidCompressedPublicKey`, read as the reference's wallet argument
+/// validators read a key.
+///
+/// The reference's are `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:185-191` and
+/// `Secp256k1Validation.ts:15-22`. It is public since #579, so a host judging
+/// a caller's key at its own door holds the one definition (#579).
 ///
 /// In the reference's order: the text trimmed as JavaScript's `trim` trims it,
 /// an even UTF-16 length, hexadecimal digits (either case, `validateHexString`,
@@ -298,12 +306,15 @@ pub fn validate_public_key(value: &str, name: &str) -> Result<PublicKey> {
     public_key(&bytes, name)
 }
 
-/// The reference's result validator's `publicKey` (`ts-stack@edf6e03`
+/// The reference's result validator's `publicKey`: the wallet's key read as
+/// the reference's client reads a result, where [`validate_public_key`] reads
+/// it as an argument (#582).
+///
+/// The reference's is `ts-stack@edf6e03`
 /// `packages/sdk/src/wallet/WalletResultValidation.ts:928-933`, over `hex` at
-/// `:917-926`), as `validateCertificate` applies it to a wallet certificate's
+/// `:917-926`, as `validateCertificate` applies it to a wallet certificate's
 /// `subject` and `certifier` (`:1489-1493`) on a listCertificates or discovery
-/// answer: the wallet's key read as the reference's client reads a result,
-/// where [`validate_public_key`] reads it as an argument (#582).
+/// answer.
 ///
 /// In the reference's order: hexadecimal digits of either case in pairs
 /// (`/^(?:[0-9a-fA-F]{2})*$/`, nothing trimmed, so a space-padded text is
@@ -388,11 +399,13 @@ pub(crate) fn reveal_specific_args<'a>(
     Ok((counterparty, verifier))
 }
 
-/// The reference's `validateCreateHmacArgs` (`ts-stack@edf6e03`
-/// `packages/sdk/src/wallet/validationHelpers.ts:1764-1768`), public since #609:
-/// the argument rule of createHmac, so a host that routes a privileged request
-/// elsewhere (the reference's `Wallet.ts:455-570`) judges it first by the one
-/// definition [`ProtoWallet::create_hmac`](crate::wallet::ProtoWallet::create_hmac) runs.
+/// The reference's `validateCreateHmacArgs`, public since #609: the argument rule of createHmac.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:1764-1768`. It is public so a host
+/// that routes a privileged request elsewhere (the reference's `Wallet.ts:455-570`)
+/// judges it first by the one definition
+/// [`ProtoWallet::create_hmac`](crate::wallet::ProtoWallet::create_hmac) runs.
 ///
 /// The shared rules, in the reference's order (`validateEncryptionArgs`,
 /// `:224-230`): `protocolID[1]` 5 to 400 UTF-8 bytes (`validateProtocol`,
@@ -434,11 +447,13 @@ pub fn validate_create_hmac_args(args: &CreateHmacArgs) -> Result<()> {
     byte_array(args.data.len(), "data")
 }
 
-/// The reference's `validateVerifyHmacArgs` (`ts-stack@edf6e03`
-/// `packages/sdk/src/wallet/validationHelpers.ts:1770-1775`), public since #609:
-/// the argument rule of verifyHmac, so a host that routes a privileged request
-/// elsewhere (the reference's `Wallet.ts:455-570`) judges it first by the one
-/// definition [`ProtoWallet::verify_hmac`](crate::wallet::ProtoWallet::verify_hmac) runs.
+/// The reference's `validateVerifyHmacArgs`, public since #609: the argument rule of verifyHmac.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:1770-1775`. It is public so a host
+/// that routes a privileged request elsewhere (the reference's `Wallet.ts:455-570`)
+/// judges it first by the one definition
+/// [`ProtoWallet::verify_hmac`](crate::wallet::ProtoWallet::verify_hmac) runs.
 ///
 /// The shared rules, in the reference's order (`validateEncryptionArgs`,
 /// `:224-230`): `protocolID[1]` 5 to 400 UTF-8 bytes (`validateProtocol`,
@@ -494,11 +509,13 @@ fn exclusive_data_and_hash(data: Option<&[u8]>, has_hash: bool, hash_field: &str
     Ok(())
 }
 
-/// The reference's `validateCreateSignatureArgs` (`ts-stack@edf6e03`
-/// `packages/sdk/src/wallet/validationHelpers.ts:1789-1793`), public since #609:
-/// the argument rule of createSignature, so a host that routes a privileged request
-/// elsewhere (the reference's `Wallet.ts:455-570`) judges it first by the one
-/// definition [`ProtoWallet::create_signature`](crate::wallet::ProtoWallet::create_signature) runs.
+/// The reference's `validateCreateSignatureArgs`, public since #609: the argument rule of createSignature.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:1789-1793`. It is public so a host
+/// that routes a privileged request elsewhere (the reference's `Wallet.ts:455-570`)
+/// judges it first by the one definition
+/// [`ProtoWallet::create_signature`](crate::wallet::ProtoWallet::create_signature) runs.
 ///
 /// The shared rules, in the reference's order (`validateEncryptionArgs`,
 /// `:224-230`): `protocolID[1]` 5 to 400 UTF-8 bytes (`validateProtocol`,
@@ -546,11 +563,13 @@ pub fn validate_create_signature_args(args: &CreateSignatureArgs) -> Result<()> 
     )
 }
 
-/// The reference's `validateVerifySignatureArgs` (`ts-stack@edf6e03`
-/// `packages/sdk/src/wallet/validationHelpers.ts:1795-1804`), public since #609:
-/// the argument rule of verifySignature, so a host that routes a privileged request
-/// elsewhere (the reference's `Wallet.ts:455-570`) judges it first by the one
-/// definition [`ProtoWallet::verify_signature`](crate::wallet::ProtoWallet::verify_signature) runs.
+/// The reference's `validateVerifySignatureArgs`, public since #609: the argument rule of verifySignature.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:1795-1804`. It is public so a host
+/// that routes a privileged request elsewhere (the reference's `Wallet.ts:455-570`)
+/// judges it first by the one definition
+/// [`ProtoWallet::verify_signature`](crate::wallet::ProtoWallet::verify_signature) runs.
 ///
 /// The shared rules, in the reference's order (`validateEncryptionArgs`,
 /// `:224-230`): `protocolID[1]` 5 to 400 UTF-8 bytes (`validateProtocol`,

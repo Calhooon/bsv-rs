@@ -41,8 +41,9 @@ fn refused(words: impl Into<String>) -> Error {
 }
 
 /// `decodeAndVerifyRegistryToken` (`registryTokenValidation.ts:57-64`): the
-/// token's data fields as text, the operator's identity key last, once the
-/// token is the canonical lock-before envelope of the type's field count
+/// token's data fields as text, the operator's identity key last.
+///
+/// They are answered once the token is the canonical lock-before envelope of the type's field count
 /// plus a signature, its key the operator's linked to `anyone`, and its
 /// signature the operator's over the data fields; refused otherwise as
 /// `Error::RegistryError` in the reference's words. The operator's text is

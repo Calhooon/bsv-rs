@@ -1,4 +1,6 @@
-//! Chain parameters: bitcoin-sv@6504a3af `src/chainparams.cpp`
+//! Chain parameters of main, testnet and regtest, as the node sets them.
+//!
+//! The node's are bitcoin-sv@6504a3af `src/chainparams.cpp`
 //! (`CMainParams` 1033-1160, `CTestNetParams` 1329-1428, `CRegTestParams`
 //! 1456-1533) and `src/consensus/params.h:41-49`. Checkpoints, the genesis
 //! hash and other unused chain parameters belong to the host. Script activation

@@ -633,10 +633,10 @@ impl SpendingTransaction {
     }
 }
 
-/// Verifies input `input_index` of the transaction `spending_tx` against the
-/// output it spends, in the node's argument order
-/// (`bitcoinconsensus_verify_script_with_amount`: the locking script, the
-/// amount, the transaction, the index; the word in `rules`).
+/// Verifies input `input_index` of the transaction `spending_tx` against the output it spends.
+///
+/// The arguments are in the node's order (`bitcoinconsensus_verify_script_with_amount`: the
+/// locking script, the amount, the transaction, the index; the word in `rules`).
 ///
 /// [`SpendingTransaction::from_bytes`] then
 /// [`SpendingTransaction::verify_input`], nothing else: a caller with more

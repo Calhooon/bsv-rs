@@ -72,7 +72,9 @@ impl RankChangeEvent {
     }
 }
 
-/// The queue [`HostReputationTracker::subscribe`] hands back: this crate's
+/// The queue [`HostReputationTracker::subscribe`] hands back.
+///
+/// It is this crate's
 /// type (#843dforeign), so no public signature names another crate's channel
 /// and a `tokio` major is never this crate's break. The rank events are this
 /// crate's addition: the reference's tracker has no subscription

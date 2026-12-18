@@ -58,21 +58,26 @@ pub const MAX_SCRIPT_NUM_LENGTH_AFTER_CHRONICLE: usize = 32_000_000;
 /// limit on the mempool path (`src/policy/policy.h:156`, `10 * ONE_KILOBYTE`).
 pub const DEFAULT_SCRIPT_NUM_LENGTH_POLICY: usize = 10_000;
 /// The node's default `-maxstackmemoryusagepolicy`, the stack memory budget
-/// of the mempool path for a coin created after Genesis
-/// (`src/policy/policy.h:153`, `100 * ONE_MEGABYTE`; `src/init.cpp:2485`).
+/// of the mempool path for a coin created after Genesis.
+///
+/// The node's is `src/policy/policy.h:153`, `100 * ONE_MEGABYTE`; `src/init.cpp:2485`.
 /// The block path's budget on a node is not a constant: it is the operator's
 /// mandatory `-maxstackmemoryusageconsensus` (bitcoin-sv v1.2.2 does not start
 /// without it, `src/bitcoind.cpp:140-157`), where 0 means `INT64_MAX`
 /// (`src/configscriptpolicy.cpp:280-283`, `src/consensus/consensus.h:82`).
 pub const DEFAULT_STACK_MEMORY_USAGE_POLICY: usize = 100_000_000;
 /// What one stack element costs beyond its bytes in the node's stack memory
-/// count (`LimitedVector::ELEMENT_OVERHEAD`, `src/script/limitedstack.h:43`:
+/// count.
+///
+/// It is the node's (`LimitedVector::ELEMENT_OVERHEAD`, `src/script/limitedstack.h:43`:
 /// "a consensus rule", so that millions of empty elements are not free).
 pub const STACK_ELEMENT_OVERHEAD: usize = 32;
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::script::ProtocolEra;
-/// The protocol era of the block that carries the spending transaction, as
+/// The protocol era of the block that carries the spending transaction.
+///
+/// It is the era as
 /// the reference derives it from a height (`src/protocol_era.cpp:21-39`:
 /// below the Genesis activation height pre-Genesis, below the Chronicle
 /// activation height post-Genesis, else post-Chronicle).
@@ -134,7 +139,9 @@ impl ProtocolEra {
 }
 
 /// A script verification flag word with the reference's bit values
-/// (`src/script/script_flags.h:13-111`), so `bits()` compares with a node's
+/// (`src/script/script_flags.h:13-111`).
+///
+/// So `bits()` compares with a node's
 /// own numbers (its `-promiscuousmempoolflags` word, its RPC flag names).
 ///
 /// **What the interpreter reads.** Each rule below is enforced at the site the

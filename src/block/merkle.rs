@@ -33,6 +33,7 @@ pub fn merkle_parent(left: &Hash32, right: &Hash32) -> Hash32 {
 }
 
 /// Compute a block-order list root using one O(n) working buffer.
+///
 /// Empty gives zero; one leaf gives itself. Odd padding does not set `mutated`.
 /// A caller accepting a transaction list must refuse a mutated result:
 /// bitcoin-sv@6504a3af `src/consensus/merkle.cpp:18-50` (CVE-2012-2459).

@@ -244,7 +244,9 @@ pub struct SpendParams {
 
 /// Parameters for a spend of one input of a transaction whose input and
 /// output lists, and sighash midstates, are shared by the spends of all its
-/// inputs ([`Spend::with_transaction`]). The outpoint and the sequence are
+/// inputs ([`Spend::with_transaction`]).
+///
+/// The outpoint and the sequence are
 /// the transaction's input at `input_index`.
 pub struct TxSpendParams {
     /// The spending transaction: its version, inputs, outputs and lock time,

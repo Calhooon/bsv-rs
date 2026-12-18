@@ -298,7 +298,9 @@ impl<S: SocketIoSink + Clone + 'static> Transport for SocketIoTransport<S> {
 // Inbound dispatch loop
 // ============================================================================
 
-/// Default idle read bound for [`run_dispatch`], in seconds (45 s): an
+/// Default idle read bound for [`run_dispatch`], in seconds (45 s).
+///
+/// It is an
 /// Engine.IO relay's default `pingInterval` (25 s) plus its `pingTimeout`
 /// (20 s), the sum at which the reference's `socket.io-client` gives up. The
 /// timer is reset on each inbound frame
@@ -349,7 +351,9 @@ pub async fn run_dispatch<F, S>(
         .await;
 }
 
-/// [`run_dispatch`] with a caller-chosen idle read bound, in seconds: the
+/// [`run_dispatch`] with a caller-chosen idle read bound, in seconds.
+///
+/// It is the
 /// inbound counterpart of the `WebSocketTransport` receive
 /// loop's read deadline, for the Socket.IO dispatch whose read half the
 /// caller owns. `0` is the timer's next tick (never "no bound"); `u64::MAX`

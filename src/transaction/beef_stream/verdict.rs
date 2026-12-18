@@ -371,7 +371,9 @@ pub(super) fn last_entry_spend_of(
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::beef_stream::LastEntrySpend;
 /// Whether any UNPROVEN entry of a BEEF spends the bundle's last-written full
-/// transaction: the last entry written as a transaction, not as a txid alone.
+/// transaction.
+///
+/// That is the last entry written as a transaction, not as a txid alone.
 /// The variant names carry this scope: only an unproven entry's inputs count
 /// as a spend, so [`NoUnprovenSpender`](Self::NoUnprovenSpender) is not a
 /// guarantee that nothing spends the last entry. A caller that must also rule
@@ -472,7 +474,9 @@ pub enum LastEntrySpend {
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::beef_stream::LastEntryUndetermined;
-/// Why [`LastEntrySpend::NotDetermined`] was answered: a shape the streaming
+/// Why [`LastEntrySpend::NotDetermined`] was answered.
+///
+/// It names a shape the streaming
 /// reader cannot resolve in flat memory without keeping one record per entry,
 /// which it does not (bsv-rs#1296). The reader never guesses a
 /// [`NoUnprovenSpender`](LastEntrySpend::NoUnprovenSpender) for these.

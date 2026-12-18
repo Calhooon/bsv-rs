@@ -48,6 +48,7 @@ const EXISTING_PAYMENT_REJECTED: &str =
     "An existing payment was rejected. Reconcile it before authorizing another payment.";
 
 /// Parses the optional `x-bsv-payment-known-txids` SDK extension.
+///
 /// Malformed IDs are dropped; valid IDs (either case names the same id) are
 /// deduplicated in first appearance order and capped at 256. An empty result
 /// is absent, as in TS. Each id is a [`Txid`] since #843 (its lower-case text
@@ -69,7 +70,9 @@ pub fn parse_known_txids_header(value: Option<&str>) -> Option<Vec<Txid>> {
 }
 
 /// The transports a 402's `x-bsv-payment-transports` header names, as
-/// `(header, multipart)`, read as the reference's head reads it
+/// `(header, multipart)`.
+///
+/// The header is read as the reference's head reads it
 /// (`paymentTransports`, `ts-stack@57c5f13`
 /// `packages/sdk/src/auth/utils/paymentTransport.ts:68-81`, exported from its
 /// `auth/utils`): `None` (the header absent) is the header transport alone;

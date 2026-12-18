@@ -26,8 +26,10 @@ pub(super) fn output_size(output: &TxOutput) -> u64 {
     8 + varint_size(output.script.len() as u64) + output.script.len() as u64
 }
 
-/// [`SighashCache`](super::SighashCache)'s midstates over a transaction it owns, for sharing by
-/// reference or `Arc` among the spends of every input of that transaction
+/// [`SighashCache`](super::SighashCache)'s midstates over a transaction it owns, for sharing
+/// among the spends of every input of that transaction.
+///
+/// It is shared by reference or `Arc`
 /// (`Spend::with_transaction` in the script module): `hashPrevouts`,
 /// `hashSequence` and the ALL class's `hashOutputs` are each computed at
 /// most once per transaction, on first use, in the scope classes
@@ -256,9 +258,11 @@ pub(super) const SIGHASH_ONE: [u8; 32] = {
 
 /// The digest a signature over `params` must verify against, dispatched as
 /// the reference's `SignatureHash` does with `SCRIPT_ENABLE_SIGHASH_FORKID`
-/// set (`interpreter.cpp:2118-2123`): the BIP143 digest when the scope
-/// carries the FORKID bit and not the CHRONICLE bit, the original digest
-/// otherwise. Internal byte order, as [`compute_sighash_for_signing`].
+/// set.
+///
+/// It is the BIP143 digest when the scope carries the FORKID bit and not the
+/// CHRONICLE bit, the original digest otherwise (`interpreter.cpp:2118-2123`).
+/// Internal byte order, as [`compute_sighash_for_signing`].
 #[must_use]
 pub fn compute_sighash_dispatched_for_signing(params: &SighashParams) -> [u8; 32] {
     if (params.scope & SIGHASH_FORKID) != 0 && (params.scope & SIGHASH_CHRONICLE) == 0 {
@@ -269,7 +273,9 @@ pub fn compute_sighash_dispatched_for_signing(params: &SighashParams) -> [u8; 32
 }
 
 /// The original (pre-fork) digest, `SignatureHashOriginal`
-/// (`interpreter.cpp:2086-2110`): the constant `one` when the input index is out
+/// (`interpreter.cpp:2086-2110`).
+///
+/// It is the constant `one` when the input index is out
 /// of range or the base type is `SIGHASH_SINGLE` and no output has that
 /// index, else the double SHA-256 of [`build_sighash_preimage_original()`].
 /// Internal byte order.
@@ -286,7 +292,9 @@ pub fn compute_sighash_original_for_signing(params: &SighashParams) -> [u8; 32] 
 }
 
 /// The original serializer, `CTransactionSignatureSerializer::Serialize`
-/// (`interpreter.cpp:1841-1958`): the version; the inputs (only the signed one
+/// (`interpreter.cpp:1841-1958`).
+///
+/// It writes the version; the inputs (only the signed one
 /// under ANYONECANPAY, `1897-1900`; the others with an empty script and, under
 /// SINGLE or NONE, a zero sequence, `1905-1915`; the signed one with the
 /// scriptCode as `SerializeScriptCode` writes it); the outputs (none

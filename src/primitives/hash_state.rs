@@ -184,7 +184,9 @@ fn key_of(bytes: &[u8; 16]) -> (u64, u64) {
     (u64::from_le_bytes(lo), u64::from_le_bytes(hi))
 }
 
-/// The [`Hasher`] [`SeededState`] builds: SipHash-1-3, the algorithm the
+/// The [`Hasher`] [`SeededState`] builds.
+///
+/// It is SipHash-1-3, the algorithm the
 /// standard library's default hasher runs, keyed from this crate's per-process
 /// draw. It is opaque, built only by [`SeededState`], and shows no key.
 ///

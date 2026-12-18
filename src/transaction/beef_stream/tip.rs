@@ -11,6 +11,7 @@ pub(crate) const MAINNET_CSV_HEIGHT: u32 = 419_328;
 pub(crate) const MAINNET_GENESIS_HEIGHT: u32 = crate::script::ProtocolEra::MAINNET_GENESIS_HEIGHT;
 
 /// Header context for checking mining in the next block (since 0.5.0).
+///
 /// After CSV activation, finality uses median time past; before it the
 /// candidate block's time is needed.
 /// \[SRC\] bsv-script-lean@87f0461 docs/BLOCK-CONSENSUS.md:83-88.
