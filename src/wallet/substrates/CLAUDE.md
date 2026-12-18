@@ -16,7 +16,8 @@ Reference: the TypeScript SDK's `HTTPWalletJSON.ts`, `HTTPWalletWire.ts` and `Wa
    (`tests/wallet_http_json_boundary_603.rs`, `src/wallet/substrates/result_values/boundary_603_tests.rs`).
 5. An error body's class is read by its name, else its code (`tests/wallet_http_json_refusal_class.rs`).
 6. `WalletBusy` is read from the body's code, never from the HTTP status; a gateway status with no wallet code
-   is `WalletTransport`, a 429 with none `Error::TransportFault`
+   is `WalletTransport`, a 429 with none `Error::TransportFault`. The wait a `Retry-After` names is read by
+   one reader for all three (`fault_class::named_wait_ms`: delta seconds, or an HTTP date from now)
    (`tests/wallet_http_json_busy_tests.rs`, `tests/transport_fault_wallet.rs`); the crate never retries a
    call: each mock of those two files expects one request a call, on a busy, gateway, 429 and timed-out
    answer alike, and fails on a second.

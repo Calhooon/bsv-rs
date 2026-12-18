@@ -38,10 +38,19 @@ pub(crate) fn status_class(status: u16, retry_after: Option<&str>) -> Option<Tra
 }
 
 fn rate_limited(retry_after: Option<&str>) -> TransportFault {
-    let now = crate::util::time::current_time_secs();
     TransportFault::RateLimited {
-        retry_after_ms: retry_after.and_then(|value| retry_after_ms(value, now)),
+        retry_after_ms: named_wait_ms(retry_after),
     }
+}
+
+/// The wait a `Retry-After` text names, in milliseconds from now by the
+/// crate's clock (`crate::util::time`): the one reading of a 429's wait and
+/// of the wait a wallet substrate's gateway answer or busy answer carries
+/// (#94), as [`retry_after_ms`] reads it; `None` with no header or one
+/// unreadable.
+pub(crate) fn named_wait_ms(retry_after: Option<&str>) -> Option<u64> {
+    let now = crate::util::time::current_time_secs();
+    retry_after.and_then(|value| retry_after_ms(value, now))
 }
 
 /// Reads `Retry-After` (RFC 9110 section 10.2.3) as milliseconds from `now`
@@ -56,7 +65,7 @@ pub(crate) fn retry_after_ms(value: &str, now: u64) -> Option<u64> {
 
 /// Reads delta seconds (`1*DIGIT`) as milliseconds, saturating; anything
 /// else is `None`.
-pub(crate) fn delta_seconds_ms(value: &str) -> Option<u64> {
+fn delta_seconds_ms(value: &str) -> Option<u64> {
     let value = value.trim();
     if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
         return None;

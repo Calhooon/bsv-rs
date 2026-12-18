@@ -2,8 +2,9 @@
 //! substrates answer `Error::WalletTransport` for a connection error, a
 //! timeout and a 502, 503 or 504 without the wallet's word (0.8.2's #73 for
 //! `HttpWalletJson`, carried to `HttpWalletWire`, which answered
-//! `WalletError`); a 429 without a busy code is `Error::TransportFault`,
-//! rate limited, with its wait; busy stays the body's word.
+//! `WalletError`), a gateway answer with the wait its `Retry-After` names
+//! (#94); a 429 without a busy code is `Error::TransportFault`, rate limited,
+//! with its wait; busy stays the body's word.
 //!
 //! Run with: `cargo test --features "wallet,http" --test transport_fault_wallet`
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
@@ -79,9 +80,18 @@ async fn both_answered(answer: ResponseTemplate) -> [(&'static str, Error); 2] {
     both_at(&server.uri(), Duration::from_secs(30)).await
 }
 
-fn assert_transport(name: &str, err: &Error, status: Option<u16>) {
+/// `err` is `WalletTransport` with `status` and the wait `wait`, of the class
+/// that promises nothing.
+fn assert_transport(name: &str, err: &Error, status: Option<u16>, wait: Option<u64>) {
     match err {
-        Error::WalletTransport { status: got, .. } => assert_eq!(*got, status, "{name}"),
+        Error::WalletTransport {
+            status: got,
+            retry_after_ms,
+            ..
+        } => {
+            assert_eq!(*got, status, "{name}");
+            assert_eq!(*retry_after_ms, wait, "{name}: the wait");
+        }
         other => panic!("{name}: expected WalletTransport, got {other:?}"),
     }
     assert_eq!(
@@ -99,7 +109,7 @@ async fn a_refused_connection_is_a_wallet_transport_fault_on_both_substrates() {
     };
     let url = format!("http://127.0.0.1:{port}");
     for (name, err) in both_at(&url, Duration::from_secs(30)).await {
-        assert_transport(name, &err, None);
+        assert_transport(name, &err, None, None);
     }
 }
 
@@ -113,7 +123,7 @@ async fn a_timeout_after_the_request_was_written_is_a_wallet_transport_fault() {
         .mount(&server)
         .await;
     for (name, err) in both_at(&server.uri(), Duration::from_millis(300)).await {
-        assert_transport(name, &err, None);
+        assert_transport(name, &err, None, None);
     }
     assert_eq!(server.received_requests().await.unwrap().len(), 2);
 }
@@ -146,21 +156,84 @@ async fn a_429_without_a_busy_code_is_rate_limited_with_its_wait() {
 #[tokio::test]
 async fn a_503_without_a_busy_code_is_a_wallet_transport_fault() {
     for (name, err) in both_answered(ResponseTemplate::new(503)).await {
-        assert_transport(name, &err, Some(503));
+        assert_transport(name, &err, Some(503), None);
     }
 }
 
-/// #94: a 503 whose `Retry-After` names a wait, in delta seconds or as an
-/// HTTP date, and whose body carries no busy code, is the way's failure on
-/// both substrates: `WalletTransport` with its status, the class a 503
-/// without the header has, and no `TransportFault` carrying the wait (the
-/// classifier reads that wait; the variant holds none). One request each.
+/// #94: a 502, 503 or 504 whose `Retry-After` names a wait in delta seconds,
+/// and whose body carries no busy code, is the way's failure on both
+/// substrates: `WalletTransport` with its status, the class a gateway answer
+/// without the header has, and the wait in milliseconds. One request each:
+/// the crate does not wait or repeat the call.
 #[tokio::test]
-async fn a_503_with_retry_after_and_no_busy_code_is_a_wallet_transport_fault_without_its_wait() {
-    for wait in ["5", "Fri, 31 Dec 2100 23:59:59 GMT"] {
-        let answer = ResponseTemplate::new(503).insert_header("Retry-After", wait);
+async fn a_gateway_answer_carries_the_wait_its_retry_after_names_94() {
+    for status in [502, 503, 504] {
+        let answer = ResponseTemplate::new(status).insert_header("Retry-After", "1");
         for (name, err) in both_answered(answer).await {
-            assert_transport(&format!("{name}, Retry-After {wait}"), &err, Some(503));
+            let name = format!("{name}, {status}, Retry-After 1");
+            assert_transport(&name, &err, Some(status), Some(1000));
+        }
+    }
+}
+
+/// #94, the 0.9 line's pin turned over: a 503 whose `Retry-After` is an HTTP
+/// date carries the wait from now to that date by the crate's clock, a date
+/// passed a wait of 0, as a 429's wait is read.
+#[tokio::test]
+async fn a_503_with_retry_after_and_no_busy_code_is_a_wallet_transport_fault_with_its_wait() {
+    // 2100-12-31T23:59:59Z, seconds since the epoch
+    const AT: u64 = 4_133_980_799;
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let before = now();
+    let answer =
+        ResponseTemplate::new(503).insert_header("Retry-After", "Fri, 31 Dec 2100 23:59:59 GMT");
+    for (name, err) in both_answered(answer).await {
+        let after = now();
+        assert_eq!(
+            err.transport_fault(),
+            Some(TransportFault::MayHaveBeenReceived)
+        );
+        let Error::WalletTransport {
+            status: Some(503),
+            retry_after_ms: Some(ms),
+            ..
+        } = err
+        else {
+            panic!("{name}: a dated wait is carried, got {err:?}");
+        };
+        assert!(
+            ((AT - after) * 1000..=(AT - before) * 1000).contains(&ms),
+            "{name}: {ms} ms is not the wait to the date"
+        );
+    }
+    let passed =
+        ResponseTemplate::new(503).insert_header("Retry-After", "Sun, 06 Nov 1994 08:49:37 GMT");
+    for (name, err) in both_answered(passed).await {
+        assert_transport(&format!("{name}, a date passed"), &err, Some(503), Some(0));
+    }
+}
+
+/// #94: a `Retry-After` that names no wait the reading accepts carries
+/// none, and a delta too large for milliseconds saturates.
+#[tokio::test]
+async fn a_503_whose_retry_after_names_no_wait_carries_none_and_a_huge_one_saturates_94() {
+    for (value, wait) in [
+        ("soon", None),
+        ("-1", None),
+        ("1.5", None),
+        ("", None),
+        ("99999999999999999999999", Some(u64::MAX)),
+        ("18446744073709552", Some(u64::MAX)),
+    ] {
+        let answer = ResponseTemplate::new(503).insert_header("Retry-After", value);
+        for (name, err) in both_answered(answer).await {
+            let name = format!("{name}, Retry-After {value:?}");
+            assert_transport(&name, &err, Some(503), wait);
         }
     }
 }
@@ -207,11 +280,11 @@ async fn a_body_that_never_ends_is_bounded_by_the_timeout_and_a_wallet_transport
     let json = stub
         .stalled_once("json", || json_at(url, body_stub::DOOR_TIMEOUT))
         .await;
-    assert_transport("json", &json, None);
+    assert_transport("json", &json, None, None);
     let wire = stub
         .stalled_once("wire", || wire_at(url, body_stub::DOOR_TIMEOUT))
         .await;
-    assert_transport("wire", &wire, None);
+    assert_transport("wire", &wire, None, None);
     assert_eq!(stub.settled().await, 2, "one request a call");
 }
 
@@ -261,7 +334,7 @@ mod body_cut {
     async fn a_body_cut_after_the_request_was_written_is_a_wallet_transport_fault() {
         let stub = body_stub::BodyStub::cut().await;
         for (name, err) in both_at(&stub.url, Duration::from_secs(30)).await {
-            assert_transport(name, &err, None);
+            assert_transport(name, &err, None, None);
         }
         assert_eq!(stub.requests(), 2, "one request a call");
     }

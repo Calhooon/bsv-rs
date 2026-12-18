@@ -32,7 +32,7 @@ pub(super) async fn refusal(
     let status = response.status();
     let shown = AnswerText::for_answer(url, response.url().as_str());
     let transport = fault::status_fault(status, response.headers());
-    let retry_after = fault::retry_after(response.headers()).map(str::to_owned);
+    let wait = fault::named_wait_ms(response.headers());
     let text = match result_values::response_bytes(
         response,
         "HTTPWalletJSON",
@@ -49,7 +49,7 @@ pub(super) async fn refusal(
 
     // The body's busy word, at any status, is the wallet's promise
     // that it took no action; the status alone promises nothing
-    if let Some(busy) = wallet_busy_from_response(&text, retry_after.as_deref(), shown) {
+    if let Some(busy) = wallet_busy_from_response(&text, wait, shown) {
         return busy;
     }
     // A 400's code-5 body with its results is the reference's
@@ -59,15 +59,17 @@ pub(super) async fn refusal(
             return review_actions::read(&body, method, review, binding, budget);
         }
     }
-    classified(status, transport, &text, method, shown)
+    classified(status, transport, wait, &text, method, shown)
 }
 
 /// The error an answer with an error status is once neither its busy word nor
 /// its code-5 results name it: a 429's wait, the wallet's class by name or
-/// code (#137), a gateway status, or the wallet's error with the answer's text.
+/// code (#137), a gateway status with the wait its `Retry-After` names
+/// (`wait`, #94), or the wallet's error with the answer's text.
 fn classified(
     status: StatusCode,
     transport: Option<TransportFault>,
+    wait: Option<u64>,
     text: &str,
     method: &str,
     shown: AnswerText,
@@ -98,6 +100,7 @@ fn classified(
         return Error::WalletTransport {
             status: Some(status.as_u16()),
             detail,
+            retry_after_ms: wait,
         };
     }
 
