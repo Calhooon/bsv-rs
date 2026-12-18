@@ -294,7 +294,8 @@ async fn the_public_door_draws_a_key_id_and_verifies_1069() {
     let a = sign_with_wallet(b"hello", &wallet, None, Some("app.example"))
         .await
         .unwrap();
-    let b = sign_with_wallet(b"hello", &wallet as &dyn WalletInterface, None, None)
+    let dyn_wallet: &dyn WalletInterface = &wallet;
+    let b = sign_with_wallet(b"hello", dyn_wallet, None, None)
         .await
         .unwrap();
     assert!(verify(b"hello", &a, None).unwrap());

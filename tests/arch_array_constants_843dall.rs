@@ -417,7 +417,7 @@ fn a_site_without_a_row_and_a_row_naming_nothing_are_each_refused_843dall() {
     // A row for each site: nothing refused.
     assert_eq!(
         refusals(&[("src/a.rs".to_string(), site("WORDS"))], rows),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     // A site with no row, named by file, line and name.
     let errors = refusals(

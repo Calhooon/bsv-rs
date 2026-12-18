@@ -7,7 +7,6 @@ use super::*;
 mod tests {
     use super::*;
     use crate::primitives::bsv::TransactionSignature;
-    use crate::primitives::ec::PrivateKey;
 
     #[test]
     fn test_pushdrop_lock_before() {
@@ -86,7 +85,7 @@ mod tests {
         assert_eq!(chunks.len(), 2);
 
         let decoded = PushDrop::decode(&script).unwrap();
-        assert_eq!(decoded.fields, [] as [Vec<u8>; 0]);
+        assert_eq!(decoded.fields, <[Vec<u8>; 0]>::default());
     }
 
     #[test]

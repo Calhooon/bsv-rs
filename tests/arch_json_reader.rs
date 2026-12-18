@@ -751,8 +751,12 @@ fn every_reader_is_a_disallowed_method_1670() {
 fn a_module_imported_by_self_is_held_by_the_lint_alone_1673() {
     let item = "use serde_json::value::{self, RawValue};\nfn f(v: Value) -> T {\n    value::from_value(v).unwrap()\n}";
     let in_test = format!("#[cfg(test)]\nmod tests {{\n{item}\n}}");
-    assert_eq!(fixture_sites(&in_test), [] as [String; 0], "{in_test}");
-    assert_eq!(fixture_sites(item), [] as [String; 0], "{item}");
+    assert_eq!(
+        fixture_sites(&in_test),
+        <[String; 0]>::default(),
+        "{in_test}"
+    );
+    assert_eq!(fixture_sites(item), <[String; 0]>::default(), "{item}");
     let clippy = arch_support::read("clippy.toml");
     assert!(clippy.contains("path = \"serde_json::from_value\""));
     let lib = arch_support::read("src/lib.rs");

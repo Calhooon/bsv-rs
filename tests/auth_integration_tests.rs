@@ -443,7 +443,7 @@ fn test_requested_certificate_set_matching() {
 
     // An empty set holds no certifier and no type (the reference's inline
     // allowlist test reads membership from the fields).
-    assert_eq!(req.certifiers, [] as [std::string::String; 0]);
+    assert_eq!(req.certifiers, <[std::string::String; 0]>::default());
     assert!(req.get_fields_for_type("any-type").is_none());
 
     // Add specific certifier
@@ -577,9 +577,9 @@ fn test_http_request_empty_values() {
     assert_eq!(decoded.url_postfix(), "");
     assert_eq!(
         decoded.headers,
-        [] as [(std::string::String, std::string::String); 0]
+        <[(std::string::String, std::string::String); 0]>::default()
     );
-    assert_eq!(decoded.body, [] as [u8; 0]);
+    assert_eq!(decoded.body, <[u8; 0]>::default());
 }
 
 #[test]

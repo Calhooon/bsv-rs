@@ -23,7 +23,7 @@ impl crate::overlay::OverlayLookupFacilitator for OneHost1390 {
 /// per-element overhead disproportionate (bsv-rs#1390).
 async fn disproportionate_basket_answer_1390(extra: u32) -> crate::overlay::LookupAnswer {
     use crate::script::LockingScript;
-    use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+    use crate::transaction::{Beef, TransactionInput, TransactionOutput};
     let operator = ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).unwrap()));
     let fields = BasketDefinitionData::new("basket1390", "Basket 1390")
         .with_icon_url("https://icon-1390.example")
@@ -62,15 +62,13 @@ async fn basket_resolve_found_1390(
     answer: crate::overlay::LookupAnswer,
     budget: crate::transaction::BeefParseBudget,
 ) -> bool {
-    use crate::overlay::{LookupResolver, LookupResolverConfig, OverlayLookupFacilitator};
+    use crate::overlay::LookupResolverConfig;
     let service = DefinitionType::Basket.lookup_service().to_string();
     let overrides =
         std::iter::once((service, vec!["https://reg-1390-host:8080".to_string()])).collect();
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
-            .with_facilitator(Some(
-                Arc::new(OneHost1390(answer)) as Arc<dyn OverlayLookupFacilitator>
-            ))
+            .with_facilitator(Some(Arc::new(OneHost1390(answer))))
             .with_slap_trackers(Some(vec![]))
             .with_host_overrides(Some(overrides)),
     )
@@ -382,13 +380,9 @@ fn test_definition_data_conversion() {
 /// facilitator is this test's.
 mod broadcast_843 {
     use super::*;
-    use crate::overlay::{
-        AdmittanceInstructions, NetworkPreset, OverlayBroadcastFacilitator, Steak, TaggedBEEF,
-    };
-    use crate::primitives::PrivateKey;
+    use crate::overlay::{AdmittanceInstructions, OverlayBroadcastFacilitator, Steak, TaggedBEEF};
     use crate::script::{LockingScript, UnlockingScript};
-    use crate::transaction::{Transaction, TransactionInput, TransactionOutput, Txid};
-    use crate::wallet::ProtoWallet;
+    use crate::transaction::{TransactionInput, TransactionOutput, Txid};
     use std::sync::Mutex;
 
     /// Admits output 0 on the topics sent, or refuses; keeps the topics and
@@ -498,7 +492,7 @@ mod broadcast_843 {
     async fn the_definitions_broadcaster_discovers_under_the_configured_budget_1390() {
         use crate::overlay::{
             create_signed_overlay_admin_token, LookupAnswer, LookupResolver, LookupResolverConfig,
-            OutputListItem, OverlayLookupFacilitator, Protocol,
+            OutputListItem, Protocol,
         };
         use crate::transaction::{Beef, BeefParseBudget};
         let host = "https://reg-ship-1390.example";
@@ -539,8 +533,7 @@ mod broadcast_843 {
                 .collect();
                 let resolver = LookupResolver::new(
                     LookupResolverConfig::default()
-                        .with_facilitator(Some(Arc::new(super::OneHost1390(answer))
-                            as Arc<dyn OverlayLookupFacilitator>))
+                        .with_facilitator(Some(Arc::new(super::OneHost1390(answer))))
                         .with_slap_trackers(Some(vec![]))
                         .with_host_overrides(Some(overrides)),
                 )
@@ -600,7 +593,7 @@ async fn disproportionate_answer_1390(
     extra: u32,
 ) -> crate::overlay::LookupAnswer {
     use crate::script::LockingScript;
-    use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+    use crate::transaction::{Beef, TransactionInput, TransactionOutput};
     let operator = ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).unwrap()));
     let fields = fields(&operator.identity_key().to_hex());
     let script = crate::registry::token::lock_definition(&operator, definition_type, fields, None)
@@ -635,15 +628,13 @@ fn client_answering_1390(
     answer: crate::overlay::LookupAnswer,
     budget: crate::transaction::BeefParseBudget,
 ) -> RegistryClient<ProtoWallet> {
-    use crate::overlay::{LookupResolver, LookupResolverConfig, OverlayLookupFacilitator};
+    use crate::overlay::LookupResolverConfig;
     let service = definition_type.lookup_service().to_string();
     let overrides =
         std::iter::once((service, vec!["https://reg-1390-host:8080".to_string()])).collect();
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
-            .with_facilitator(Some(
-                Arc::new(OneHost1390(answer)) as Arc<dyn OverlayLookupFacilitator>
-            ))
+            .with_facilitator(Some(Arc::new(OneHost1390(answer))))
             .with_slap_trackers(Some(vec![]))
             .with_host_overrides(Some(overrides)),
     )

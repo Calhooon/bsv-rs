@@ -399,7 +399,7 @@ fn the_rules_refuse_their_plants_843d6() {
             "impl PartialEq for SharedSecret { fn eq(&self, o: &Self) -> bool { \
          self.to_compressed().ct_eq(&o.to_compressed()).into() } }"
         ),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     // The door count: a seventh door, a door under `Self` (the stated bound).
     let seventh = plant("pub fn ecdh(&self, k: &PublicKey) -> Result<SharedSecret> { x }");
@@ -427,6 +427,6 @@ fn the_rules_refuse_their_plants_843d6() {
          pub fn to_compressed(&self) {} pub fn x(&self) {} pub fn to_point(&self) {} }\n\
          impl std::fmt::Debug for SharedSecret {}\nimpl PartialEq for SharedSecret {}"
         ),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 }

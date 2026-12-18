@@ -12,7 +12,7 @@ use bsv_rs::kvstore::{KVStoreConfig, LocalKVStore};
 use bsv_rs::primitives::{PrivateKey, PublicKey};
 use bsv_rs::script::templates::{LockPosition, PushDrop};
 use bsv_rs::script::LockingScript;
-use bsv_rs::transaction::{BeefParseBudget, Transaction, TransactionOutput, Txid};
+use bsv_rs::transaction::{BeefParseBudget, Transaction, TransactionOutput};
 use bsv_rs::wallet::*;
 use bsv_rs::{Error, Result};
 

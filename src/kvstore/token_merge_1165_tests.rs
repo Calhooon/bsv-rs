@@ -24,7 +24,7 @@ fn the_token_merge_is_linear_in_the_token_count() {
         let before = pairs_hashed();
         assert_ne!(
             merge_beef(tokens.iter().map(Vec::as_slice)).unwrap(),
-            [] as [u8; 0]
+            <[u8; 0]>::default()
         );
         pairs_hashed() - before
     };

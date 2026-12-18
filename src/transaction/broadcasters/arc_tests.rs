@@ -219,7 +219,7 @@ mod tests {
         .expect("the vector parses");
         let txid = vectors["txid"].as_str().expect("txid");
         let cases = vectors["cases"].as_array().expect("cases");
-        assert_ne!(cases.as_slice(), [] as [serde_json::Value; 0]);
+        assert_ne!(cases.as_slice(), <[serde_json::Value; 0]>::default());
 
         let mut mismatches = Vec::new();
         for case in cases {

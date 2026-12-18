@@ -19,7 +19,6 @@
 #![cfg(all(feature = "wallet", feature = "http"))]
 
 use bsv_rs::primitives::{to_hex, PublicKey};
-use bsv_rs::wallet::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};
 use bsv_rs::wallet::substrates::HttpWalletJson;
 use bsv_rs::wallet::*;
 use bsv_rs::Error;

@@ -11,7 +11,6 @@
 #![cfg(feature = "wallet")]
 
 use bsv_rs::primitives::PrivateKey;
-use bsv_rs::wallet::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};
 use bsv_rs::wallet::wire::{WalletCall, WalletWire, WalletWireProcessor, WalletWireTransceiver};
 use bsv_rs::wallet::*;
 use bsv_rs::Error;

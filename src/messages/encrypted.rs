@@ -254,7 +254,6 @@ fn check_encrypted_version(version: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::primitives::PrivateKey;
 
     #[test]
     fn test_encrypt_decrypt_roundtrip() {

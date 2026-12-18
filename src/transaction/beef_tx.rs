@@ -606,7 +606,7 @@ mod tests {
         let tx = Transaction::from_hex(TEST_TX_HEX).unwrap();
         let beef_tx = BeefTx::from_tx(tx, Some(0));
         // With a proof, input_txids should be empty
-        assert_eq!(beef_tx.input_txids, [] as [Txid; 0]);
+        assert_eq!(beef_tx.input_txids, <[Txid; 0]>::default());
     }
 
     /// Through 0.8.3 the reader computed an unproven entry's input txids

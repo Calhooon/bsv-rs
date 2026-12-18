@@ -53,7 +53,7 @@ fn extract_params(wire: &[u8]) -> &[u8] {
 
 /// Extract result data from response frame (after error byte).
 fn extract_result(wire: &[u8]) -> &[u8] {
-    assert_ne!(wire, [] as [u8; 0]);
+    assert_ne!(wire, <[u8; 0]>::default());
     assert_eq!(wire[0], 0x00, "expected success error byte");
     &wire[1..]
 }
@@ -273,7 +273,7 @@ fn test_verify_hmac_result_cross_sdk() {
     let (_json, wire) = load_vector("verifyHmac-simple-result.json");
     let result_data = extract_result(&wire);
     // valid=true → empty result
-    assert_eq!(result_data, [] as [u8; 0]);
+    assert_eq!(result_data, <[u8; 0]>::default());
 }
 
 // ============================================================================
@@ -284,7 +284,7 @@ fn test_verify_hmac_result_cross_sdk() {
 fn test_verify_signature_result_cross_sdk() {
     let (_json, wire) = load_vector("verifySignature-simple-result.json");
     let result_data = extract_result(&wire);
-    assert_eq!(result_data, [] as [u8; 0]);
+    assert_eq!(result_data, <[u8; 0]>::default());
 }
 
 // ============================================================================
@@ -296,7 +296,7 @@ fn test_get_height_args_cross_sdk() {
     let (_json, wire) = load_vector("getHeight-simple-args.json");
     assert_eq!(wire[0], 25);
     let params = extract_params(&wire);
-    assert_eq!(params, [] as [u8; 0]);
+    assert_eq!(params, <[u8; 0]>::default());
 }
 
 #[test]
@@ -384,7 +384,7 @@ fn test_get_version_result_cross_sdk() {
 fn test_is_authenticated_args_cross_sdk() {
     let (_json, wire) = load_vector("isAuthenticated-simple-args.json");
     assert_eq!(wire[0], 23);
-    assert_eq!(extract_params(&wire), [] as [u8; 0]);
+    assert_eq!(extract_params(&wire), <[u8; 0]>::default());
 }
 
 #[test]
@@ -404,14 +404,14 @@ fn test_is_authenticated_result_cross_sdk() {
 fn test_wait_for_authentication_args_cross_sdk() {
     let (_json, wire) = load_vector("waitForAuthentication-simple-args.json");
     assert_eq!(wire[0], 24);
-    assert_eq!(extract_params(&wire), [] as [u8; 0]);
+    assert_eq!(extract_params(&wire), <[u8; 0]>::default());
 }
 
 #[test]
 fn test_wait_for_authentication_result_cross_sdk() {
     let (_json, wire) = load_vector("waitForAuthentication-simple-result.json");
     let result_data = extract_result(&wire);
-    assert_eq!(result_data, [] as [u8; 0]);
+    assert_eq!(result_data, <[u8; 0]>::default());
 }
 
 // ============================================================================
@@ -431,7 +431,7 @@ fn test_abort_action_args_cross_sdk() {
 #[test]
 fn test_abort_action_result_cross_sdk() {
     let (_json, wire) = load_vector("abortAction-simple-result.json");
-    assert_eq!(extract_result(&wire), [] as [u8; 0]);
+    assert_eq!(extract_result(&wire), <[u8; 0]>::default());
 }
 
 // ============================================================================
@@ -455,7 +455,7 @@ fn test_relinquish_output_args_cross_sdk() {
 #[test]
 fn test_relinquish_output_result_cross_sdk() {
     let (_json, wire) = load_vector("relinquishOutput-simple-result.json");
-    assert_eq!(extract_result(&wire), [] as [u8; 0]);
+    assert_eq!(extract_result(&wire), <[u8; 0]>::default());
 }
 
 // ============================================================================
@@ -482,7 +482,7 @@ fn test_relinquish_certificate_args_cross_sdk() {
 #[test]
 fn test_relinquish_certificate_result_cross_sdk() {
     let (_json, wire) = load_vector("relinquishCertificate-simple-result.json");
-    assert_eq!(extract_result(&wire), [] as [u8; 0]);
+    assert_eq!(extract_result(&wire), <[u8; 0]>::default());
 }
 
 // ============================================================================
@@ -492,7 +492,7 @@ fn test_relinquish_certificate_result_cross_sdk() {
 #[test]
 fn test_internalize_action_result_cross_sdk() {
     let (_json, wire) = load_vector("internalizeAction-simple-result.json");
-    assert_eq!(extract_result(&wire), [] as [u8; 0]);
+    assert_eq!(extract_result(&wire), <[u8; 0]>::default());
 }
 
 // ============================================================================

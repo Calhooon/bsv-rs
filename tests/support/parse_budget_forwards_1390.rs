@@ -102,9 +102,7 @@ pub(crate) fn resolver_answering(service: &str, answer: LookupAnswer) -> LookupR
     LookupResolver::new(
         LookupResolverConfig::default()
             .with_network_preset(NetworkPreset::Mainnet)
-            .with_facilitator(Some(
-                Arc::new(OneAnswer(answer)) as Arc<dyn OverlayLookupFacilitator>
-            ))
+            .with_facilitator(Some(Arc::new(OneAnswer(answer))))
             .with_slap_trackers(Some(vec![]))
             .with_host_overrides(Some(overrides)),
     )

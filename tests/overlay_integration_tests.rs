@@ -46,7 +46,7 @@ fn test_network_preset_slap_trackers() {
 
     // Testnet has at least one tracker
     let testnet_trackers = NetworkPreset::Testnet.slap_trackers();
-    assert_ne!(testnet_trackers, [] as [&str; 0]);
+    assert_ne!(testnet_trackers, <[&str; 0]>::default());
     for tracker in &testnet_trackers {
         assert!(tracker.starts_with("https://"));
     }
@@ -217,8 +217,8 @@ fn test_tagged_beef_with_off_chain_values() {
 fn test_admittance_instructions_empty() {
     let instructions = AdmittanceInstructions::default();
 
-    assert_eq!(instructions.outputs_to_admit, [] as [u32; 0]);
-    assert_eq!(instructions.coins_to_retain, [] as [u32; 0]);
+    assert_eq!(instructions.outputs_to_admit, <[u32; 0]>::default());
+    assert_eq!(instructions.coins_to_retain, <[u32; 0]>::default());
     assert!(instructions.coins_removed.is_none());
     assert!(!instructions.has_activity());
 }
@@ -742,7 +742,7 @@ fn test_sync_historian_filtering() {
     let history = historian.build_history(&tx, None);
 
     // tx has output with 1001 satoshis, should be filtered
-    assert_eq!(history, [] as [u64; 0]);
+    assert_eq!(history, <[u64; 0]>::default());
 }
 
 #[test]
@@ -760,7 +760,7 @@ fn test_sync_historian_with_context() {
 
     // Without context
     let history_without_ctx = historian.build_history(&tx, None);
-    assert_eq!(history_without_ctx, [] as [std::string::String; 0]);
+    assert_eq!(history_without_ctx, <[std::string::String; 0]>::default());
 }
 
 #[test]
@@ -1212,7 +1212,7 @@ async fn test_find_competent_hosts_with_custom_config() {
     // With a non-existent tracker, the query will fail or return empty
     if let Ok(hosts) = result {
         // Tracker unreachable means no hosts discovered
-        assert_eq!(hosts, [] as [std::string::String; 0]);
+        assert_eq!(hosts, <[std::string::String; 0]>::default());
     } else {
         // Also acceptable - tracker query failed
     }

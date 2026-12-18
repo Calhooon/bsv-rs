@@ -1002,7 +1002,7 @@ fn the_example_reads_the_same_in_chunks_of_every_size_and_resumes_at_every_k() {
             while let Step::Element(e) = decoder.next(&mut input).unwrap() {
                 got.push(e);
             }
-            assert_eq!(input, [] as [u8; 0]);
+            assert_eq!(input, <[u8; 0]>::default());
         }
         decoder.finish().unwrap();
         assert_eq!(got, whole, "chunks of {size}");

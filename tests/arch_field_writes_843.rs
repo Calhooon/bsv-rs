@@ -969,7 +969,10 @@ fn the_module_rule_refuses_another_file_for_the_rows_843b() {
         "{errors:#?}"
     );
     sources[rows].text = saved;
-    assert_eq!(module_errors(&sources), [] as [std::string::String; 0]);
+    assert_eq!(
+        module_errors(&sources),
+        <[std::string::String; 0]>::default()
+    );
 }
 
 /// Rule (b) on probes: plant Q and its siblings.
@@ -1035,7 +1038,10 @@ fn the_module_rule_refuses_another_file_869() {
         "{errors:#?}"
     );
     sources[module].text = saved;
-    assert_eq!(module_errors(&sources), [] as [std::string::String; 0]);
+    assert_eq!(
+        module_errors(&sources),
+        <[std::string::String; 0]>::default()
+    );
 }
 
 /// Rule (c) on probes: a cache named or filled outside the listed

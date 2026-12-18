@@ -630,7 +630,7 @@ mod tests {
         assert_eq!(history_with_ctx, vec![10]);
 
         let history_without_ctx = historian.build_history(&tx, None);
-        assert_eq!(history_without_ctx, [] as [u32; 0]);
+        assert_eq!(history_without_ctx, <[u32; 0]>::default());
     }
 
     #[test]

@@ -199,10 +199,11 @@ async fn assert_length_case(name: &str, length: u64, words: &str) {
         assert_eq!(reader.position(), 9, "payload must not be consumed");
     }
     if length != u64::MAX {
-        for read in [
-            (|reader: &mut WireReader<'_>| reader.read_optional_string().map(drop)) as LengthRead,
-            |reader: &mut WireReader<'_>| reader.read_optional_bytes().map(drop),
-        ] {
+        let optional: [LengthRead; 2] = [
+            |reader| reader.read_optional_string().map(drop),
+            |reader| reader.read_optional_bytes().map(drop),
+        ];
+        for read in optional {
             let mut reader = WireReader::new(bytes.as_bytes());
             assert_eq!(read(&mut reader), Err(Error::WalletError(words.into())));
             assert_eq!(reader.position(), 9);

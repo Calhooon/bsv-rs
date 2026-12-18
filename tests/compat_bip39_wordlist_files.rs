@@ -9,7 +9,6 @@
 
 #![cfg(feature = "compat")]
 
-use bsv_rs::compat::bip39::verify_english_wordlist;
 use bsv_rs::compat::bip39::wordlists::*;
 use bsv_rs::primitives::{sha256, to_hex};
 

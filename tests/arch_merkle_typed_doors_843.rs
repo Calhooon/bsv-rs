@@ -271,7 +271,7 @@ fn the_rule_refuses_each_case_on_a_planted_text_843() {
             "// impl From<Txid> for MerkleHash\nconst T: &str = \"From<Txid> for MerkleHash\";"
                 .to_string()
         }),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 
     // Claim 5: the tracker's root typed.

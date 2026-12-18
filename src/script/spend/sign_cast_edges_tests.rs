@@ -5,9 +5,8 @@
 //! `i64` holds, in the default mode and under the block word. Every expectation here is
 //! the answer of the tree before the change as well.
 
-use super::hash_type::relaxed_by_default;
 use super::*;
-use crate::script::{ProtocolEra, Script};
+use crate::script::ProtocolEra;
 
 /// `asm` run as a locking script over an empty unlocking script at version 2,
 /// in the default mode or under the block word, its refusal as its words.
@@ -111,10 +110,10 @@ fn a_bit_shift_at_the_element_width_discards_every_bit_1366() {
         for (asm, out) in [
             ("ff OP_7 OP_LSHIFT", "80"),
             ("ff OP_8 OP_LSHIFT", "00"),
-            (&format!("ff {PAST_I64} OP_LSHIFT") as &str, "00"),
+            (format!("ff {PAST_I64} OP_LSHIFT").as_str(), "00"),
             ("ff OP_7 OP_RSHIFT", "01"),
             ("ff OP_8 OP_RSHIFT", "00"),
-            (&format!("ff {PAST_I64} OP_RSHIFT") as &str, "00"),
+            (format!("ff {PAST_I64} OP_RSHIFT").as_str(), "00"),
             ("0102 OP_9 OP_LSHIFT", "0400"),
             ("0102 OP_15 OP_RSHIFT", "0000"),
         ] {

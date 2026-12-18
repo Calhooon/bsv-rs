@@ -888,7 +888,7 @@ fn a_shared_row_names_each_file_apart_and_its_union_is_no_file_s_708() {
     let none = BTreeMap::new();
     assert_eq!(
         refusals(&sources, &rows, &fixture_modules(), &none),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     // a union cell over a shared row is refused for each file
     let union = test_rows(
@@ -921,7 +921,7 @@ fn a_lowercase_root_re_export_is_a_use_708() {
     // a glob reads a function only as a bare call, never a word, a method or a definition
     assert_eq!(
         used("use KRATE::*;\n// sign here\nx.sign();\nfn sign() {}"),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     assert_eq!(used("use KRATE::*;\nlet s = sign(&k);"), ["wallet"]);
 }
@@ -939,7 +939,7 @@ fn a_row_dropping_a_frozen_caller_module_is_refused_708() {
     let kept = test_rows("## Files\n| `b_623.rs` | 1 | d | `script`, `transaction` | d |\n");
     assert_eq!(
         refusals(&sources, &kept, &fixture_modules(), &pinned),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     let dropped = test_rows("## Files\n| `b_623.rs` | 1 | d | `transaction` | d |\n");
     assert_eq!(
@@ -1030,7 +1030,7 @@ fn a_file_named_in_two_rows_is_refused_with_both_places_712() {
     );
     assert_eq!(
         doubled_rows(&table_rows("## Files\n| `a.rs` | 1 |\n| `b.rs` | 1 |\n")),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 }
 
@@ -1119,7 +1119,7 @@ fn a_row_is_read_from_its_file_and_the_folder_s_form_is_held() {
         keyed(&rows).keys().collect::<Vec<_>>(),
         ["a", "b", "h", "unit_tests"]
     );
-    assert_eq!(doubled_rows(&rows), [] as [std::string::String; 0]);
+    assert_eq!(doubled_rows(&rows), <[std::string::String; 0]>::default());
     assert_eq!(folder_refusals(&tree.0).1, Vec::<String>::new());
 
     // each plant is refused, in the script's words

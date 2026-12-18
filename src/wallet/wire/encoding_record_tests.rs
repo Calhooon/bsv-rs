@@ -304,7 +304,7 @@ mod tests {
         assert_eq!(read.locking_script, None);
         assert!(!read.spendable);
         assert_eq!(read.custom_instructions, None);
-        assert_eq!(read.tags, [] as [String; 0]);
+        assert_eq!(read.tags, <[String; 0]>::default());
     }
 
     #[test]
@@ -504,7 +504,7 @@ mod tests {
         writer.write_string_array(&[]);
         let mut reader = WireReader::new(writer.as_bytes());
         let arr = reader.read_string_array().unwrap();
-        assert_eq!(arr, [] as [String; 0]);
+        assert_eq!(arr, <[String; 0]>::default());
 
         // Empty string map
         let empty_map: SeededIndexMap<String, String> = SeededIndexMap::default();

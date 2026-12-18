@@ -98,7 +98,7 @@ fn assert_refusal(name: &Value, error: &PaymentTransportError, expected: &Value)
 fn the_builder_writes_the_references_bytes_1488() {
     let vector = vector();
     let cases = vector["builder"].as_array().unwrap();
-    assert_ne!(cases.as_slice(), [] as [Value; 0]);
+    assert_ne!(cases.as_slice(), <[Value; 0]>::default());
     for case in cases {
         let name = &case["name"];
         let payload = case["payload"].as_object().map(|payload| {
@@ -128,7 +128,7 @@ fn the_builder_writes_the_references_bytes_1488() {
 fn the_reader_answers_as_the_references_door_reads_1488() {
     let vector = vector();
     let cases = vector["reader"].as_array().unwrap();
-    assert_ne!(cases.as_slice(), [] as [Value; 0]);
+    assert_ne!(cases.as_slice(), <[Value; 0]>::default());
     for case in cases {
         let name = &case["name"];
         let got = parse_multipart_payment(

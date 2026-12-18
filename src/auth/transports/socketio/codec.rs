@@ -610,7 +610,10 @@ mod tests {
 
     #[test]
     fn polling_batch_empty_string_yields_empty_vec() {
-        assert_eq!(decode_polling_batch("").unwrap(), [] as [EngineIoPacket; 0]);
+        assert_eq!(
+            decode_polling_batch("").unwrap(),
+            <[EngineIoPacket; 0]>::default()
+        );
     }
 
     // ---------- Socket.IO ----------

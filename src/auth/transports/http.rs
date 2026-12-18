@@ -442,7 +442,6 @@ impl Transport for MockTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::types::MessageType;
 
     #[test]
     fn test_simplified_fetch_transport_new() {
@@ -478,14 +477,14 @@ mod tests {
 
         // Queue a response
         let response = AuthMessage::new(
-            MessageType::InitialResponse,
+            crate::auth::types::MessageType::InitialResponse,
             crate::primitives::PrivateKey::random().public_key(),
         );
         transport.queue_response(response.clone()).await;
 
         // Send a message
         let request = AuthMessage::new(
-            MessageType::InitialRequest,
+            crate::auth::types::MessageType::InitialRequest,
             crate::primitives::PrivateKey::random().public_key(),
         );
         transport.send(&request).await.unwrap();

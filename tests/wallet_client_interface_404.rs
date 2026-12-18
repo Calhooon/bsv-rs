@@ -83,7 +83,7 @@ async fn the_trait_validates_internalize_before_forwarding_and_preserves_refusal
         .await
         .unwrap_err();
     assert!(matches!(error, bsv_rs::Error::WalletRefusal { .. }));
-    assert_eq!(wallet.calls(), [] as [&str; 0]);
+    assert_eq!(wallet.calls(), <[&str; 0]>::default());
 
     let args =
         from(serde_json::json!({ "basket": "b", "output": format!("{}.0", "00".repeat(32)) }));

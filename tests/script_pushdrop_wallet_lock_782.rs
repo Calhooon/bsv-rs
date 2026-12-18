@@ -320,7 +320,7 @@ fn tag_05(answer: &str) -> String {
 /// reference refuses too (`Invalid hex string`), the `05` key it pushes.
 #[tokio::test]
 async fn a_wallet_answer_that_is_no_key_is_refused_782() {
-    for form in [no_key as fn(&str) -> String, tag_05] {
+    for form in [no_key, tag_05] {
         let wallet = Counting::of_scalar(9);
         *wallet.key_form.lock().unwrap() = Some(form);
         let answer = form("027f04d8ef56518c7940ebd25a81856164557964651175ff969406182c8f338329");

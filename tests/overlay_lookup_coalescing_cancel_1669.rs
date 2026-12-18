@@ -59,7 +59,7 @@ fn resolver_with(trackers: Vec<String>) -> LookupResolver {
     let mock = Arc::new(SilentFirstDiscovery::new());
     let config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Mainnet)
-        .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(mock))
         .with_slap_trackers(Some(trackers))
         .with_host_overrides(None)
         .with_additional_hosts(None);
@@ -153,7 +153,7 @@ async fn a_caller_waiting_on_another_discovery_gets_the_additional_hosts_too_132
         std::collections::HashMap::from([(service.to_string(), vec![EXTRA_HOST.to_string()])]);
     let config = LookupResolverConfig::default()
         .with_network_preset(NetworkPreset::Mainnet)
-        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_facilitator(Some(mock.clone()))
         .with_slap_trackers(Some(vec!["https://tracker-w1328.example".to_string()]))
         .with_host_overrides(None)
         .with_additional_hosts(Some(additional));

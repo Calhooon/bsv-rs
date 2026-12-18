@@ -745,7 +745,6 @@ async fn a_received_message_is_handed_to_every_callback_in_the_lists_order() {
 /// A loopback server (an ephemeral port) that completes the handshake, writes
 /// `text` as one text frame and closes.
 fn spawn_ws_one_message_then_close_server(text: String) -> String {
-    use futures_util::SinkExt;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
     listener.set_nonblocking(true).expect("nonblocking");
     let addr = listener.local_addr().expect("local addr");

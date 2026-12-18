@@ -119,7 +119,7 @@ fn the_beef_writers_and_merges_answer_a_result_910() -> bsv_rs::Result<()> {
     target.merge_beef(&source)?;
     let entry_txid = target.merge_raw_tx(tx.to_binary(), None)?.txid();
     assert_eq!(entry_txid, tx.txid());
-    assert_ne!(bytes, [] as [u8; 0]);
+    assert_ne!(bytes, <[u8; 0]>::default());
     Ok(())
 }
 
@@ -356,7 +356,7 @@ fn the_certificate_writers_answer_a_result_910() -> bsv_rs::Result<()> {
         bsv_rs::auth::Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
     cert.sign(&certifier)?;
     let bytes: Vec<u8> = cert.to_binary(true)?;
-    assert_ne!(bytes, [] as [u8; 0]);
+    assert_ne!(bytes, <[u8; 0]>::default());
     let master = bsv_rs::auth::MasterCertificate::new(cert, Vec::<(String, String)>::new())?;
     assert!(master.master_keyring.is_empty());
     Ok(())

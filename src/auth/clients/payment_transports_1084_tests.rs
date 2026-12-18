@@ -9,7 +9,6 @@
 use super::*;
 use crate::auth::transports::MockTransport;
 use crate::primitives::PrivateKey;
-use crate::primitives::SeededIndexMap;
 use crate::wallet::ProtoWallet;
 
 const SERVER: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";

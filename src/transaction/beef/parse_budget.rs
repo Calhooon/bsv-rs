@@ -122,7 +122,6 @@ fn retained_heap_per_leaf() -> u64 {
 /// the decoder's leaf and the path leaf it is read into at once, with a hash node
 /// for the tree walk. Its measured upper bound is pinned by the heap test.
 fn peak_heap_per_leaf() -> u64 {
-    use core::mem::size_of;
     (size_of::<Leaf>() as u64)
         .saturating_add(size_of::<MerklePathLeaf>() as u64)
         .saturating_add(size_of::<MerkleHash>() as u64)
@@ -139,7 +138,6 @@ fn tx_entry_heap(n_in: u64, n_out: u64) -> u64 {
 
 // The inputs' and outputs' struct backings, shared by both transaction charges.
 fn io_heap(n_in: u64, n_out: u64) -> u64 {
-    use core::mem::size_of;
     n_in.saturating_mul(size_of::<TransactionInput>() as u64)
         .saturating_add(n_out.saturating_mul(size_of::<TransactionOutput>() as u64))
 }
@@ -160,7 +158,6 @@ const RETAINED_RAW_COPIES: u64 = 2;
 // `per_leaf` per leaf, one index slot per level-0 hash it proves, and its own
 // retained rows (its (height, root) and leading-root slots and its `MerklePath`).
 fn bump_heap(leaves: u64, level0_hashes: u64, per_leaf: u64) -> u64 {
-    use core::mem::size_of;
     let per_hash = INDEX_TABLE_SLOTS.saturating_mul(size_of::<(Hash32, u64)>() as u64);
     let roots_slot = size_of::<(u64, Hash32)>() as u64;
     let fixed = RETAINED_VEC_SLOTS
@@ -189,7 +186,6 @@ fn bump_committed_heap(leaves: u64, level0_hashes: u64) -> u64 {
 // over (`RETAINED_RAW_COPIES` times the wire span -- the entry's raw bytes and the
 // scripts' cached bytes inside its inputs and outputs).
 fn tx_committed_heap(n_in: u64, n_out: u64, wire_span: u64) -> u64 {
-    use core::mem::size_of;
     RETAINED_VEC_SLOTS
         .saturating_mul(size_of::<BeefTx>() as u64)
         .saturating_add(io_heap(n_in, n_out))

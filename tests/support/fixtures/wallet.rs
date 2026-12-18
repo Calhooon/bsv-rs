@@ -1,5 +1,4 @@
 use super::wallet_json::FixtureJson;
-use bsv_rs::wallet::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};
 use bsv_rs::wallet::wire::{WalletCall, WalletWire, WalletWireTransceiver};
 use bsv_rs::wallet::*;
 use bsv_rs::Error;

@@ -470,7 +470,7 @@ fn test_empty_message_encryption() {
     let ciphertext = key.encrypt(plaintext).unwrap();
     let decrypted = key.decrypt(&ciphertext).unwrap();
 
-    assert_eq!(decrypted, [] as [u8; 0]);
+    assert_eq!(decrypted, <[u8; 0]>::default());
 }
 
 #[test]

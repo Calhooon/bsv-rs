@@ -127,7 +127,10 @@ mod tests {
         let chunks = script.chunks();
         assert_eq!(chunks.len(), 1);
         assert_eq!(chunks[0].op, OP_PUSHDATA4);
-        assert_eq!(chunks[0].data.as_deref().unwrap_or_default(), [] as [u8; 0]);
+        assert_eq!(
+            chunks[0].data.as_deref().unwrap_or_default(),
+            <[u8; 0]>::default()
+        );
         assert_eq!(script.truncated_push(), Some(0));
     }
 }

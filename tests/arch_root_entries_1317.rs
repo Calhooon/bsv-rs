@@ -120,7 +120,7 @@ fn a_name_added_at_the_top_level_is_refused_1317() {
     let planted = format!("{}tools/new/file.py\0", pinned_listing());
     assert_eq!(
         refusals(&top_level(&planted)),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 }
 

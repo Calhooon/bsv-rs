@@ -126,9 +126,9 @@ mod public {
                         .map(std::iter::Iterator::collect::<Vec<SocketAddr>>)
                 })
                 .await
-                .map_err(|e| Box::new(e) as BoxError)?
-                .map_err(|e| Box::new(e) as BoxError)?;
-                Ok(Box::new(addrs.into_iter()) as Addrs)
+                .map_err(|e| -> BoxError { Box::new(e) })?
+                .map_err(|e| -> BoxError { Box::new(e) })?;
+                Ok::<Addrs, BoxError>(Box::new(addrs.into_iter()))
             })
         }
     }
@@ -159,7 +159,7 @@ mod public {
                 {
                     return Err(Box::<dyn std::error::Error + Send + Sync>::from(NON_PUBLIC));
                 }
-                Ok(Box::new(addrs.into_iter()) as Addrs)
+                Ok::<Addrs, BoxError>(Box::new(addrs.into_iter()))
             })
         }
     }
@@ -212,7 +212,10 @@ mod public {
         impl Resolve for Fixed {
             fn resolve(&self, _name: Name) -> Resolving {
                 let addrs = self.0.clone();
-                Box::pin(async move { Ok(Box::new(addrs.into_iter()) as Addrs) })
+                Box::pin(async move {
+                    let addrs: Addrs = Box::new(addrs.into_iter());
+                    Ok(addrs)
+                })
             }
         }
 

@@ -267,7 +267,7 @@ mod tests {
         for bytes in [&[0x80][..], &[0x00, 0x80], &[0x00, 0x00, 0x00, 0x80]] {
             let value = ScriptNum::from_bytes(bytes, false).unwrap();
             assert!(value.is_zero() && !value.is_negative(), "{bytes:02x?}");
-            assert_eq!(ScriptNum::to_bytes(&value), [] as [u8; 0]);
+            assert_eq!(ScriptNum::to_bytes(&value), <[u8; 0]>::default());
         }
         let lens = (1..=17).chain([31, 32, 33, 63, 64, 65, 1 << 20, 32_000_000]);
         let mut seen = 0u32;

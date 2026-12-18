@@ -86,11 +86,14 @@ async fn dispatch_reads_the_signed_text_as_transmitted() {
     let signed = Arc::new(Mutex::new(None));
     let signed_cb = signed.clone();
     let callback: Arc<Mutex<Option<Box<TransportCallback>>>> =
-        Arc::new(Mutex::new(Some(Box::new(move |m: AuthMessage| {
-            *signed_cb.lock().unwrap() = Some(m.signing_data());
-            Box::pin(async { Ok(()) })
-                as std::pin::Pin<Box<dyn std::future::Future<Output = bsv_rs::Result<()>> + Send>>
-        }))));
+        Arc::new(Mutex::new(Some(Box::new(
+            move |m: AuthMessage| -> std::pin::Pin<
+                Box<dyn std::future::Future<Output = bsv_rs::Result<()>> + Send>,
+            > {
+                *signed_cb.lock().unwrap() = Some(m.signing_data());
+                Box::pin(async { Ok(()) })
+            },
+        ))));
     run_dispatch(
         OneShotFrames { frame: Some(frame) },
         TextSink::default(),

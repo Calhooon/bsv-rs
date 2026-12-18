@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::script::{LockingScript, UnlockingScript};
-use crate::transaction::{TransactionInput, TransactionOutput, Txid};
+use crate::transaction::{TransactionInput, Txid};
 
 fn txid(byte: &str) -> Txid {
     byte.repeat(32).parse().unwrap()

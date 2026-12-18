@@ -696,11 +696,10 @@ fn rows() -> Vec<Row> {
         },
     ];
     for (field, change) in evaluation_fields().into_iter().chain(resource_fields()) {
+        let invalid_base: fn() -> InputRefusal = invalid;
+        let invalid_arm: fn(_) -> _ = InputRefusal::Invalid;
         for (base, arm) in [
-            (
-                invalid as fn() -> InputRefusal,
-                InputRefusal::Invalid as fn(_) -> _,
-            ),
+            (invalid_base, invalid_arm),
             (declined, InputRefusal::Declined),
         ] {
             rows.push(Row {

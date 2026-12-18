@@ -1224,7 +1224,7 @@ fn the_scan_refuses_a_planted_bigint_return_843d23() {
     // A test module is not read
     assert_eq!(
         planted("#[cfg(test)]\nmod tests { pub fn t() -> num_bigint::BigInt { todo!() } }"),
-        [] as [(std::string::String, &str); 0]
+        <[(std::string::String, &str); 0]>::default()
     );
 }
 
@@ -1256,7 +1256,7 @@ fn the_scan_refuses_an_imported_identifier_843d23() {
         planted(
             "use serde_json::Value;\npub fn f(v: crate::json::Value2) -> crate::Value3 { todo!() }"
         ),
-        [] as [(std::string::String, &str); 0]
+        <[(std::string::String, &str); 0]>::default()
     );
 }
 
@@ -1423,7 +1423,7 @@ fn the_scan_refuses_a_planted_tokio_receiver_843dforeign() {
          pub struct Handle { inner: Arc<RwLock<SessionManager>> }\n\
          impl Peer { pub fn session_manager(&self) -> &Handle { todo!() } }"
         ),
-        [] as [(std::string::String, &str); 0]
+        <[(std::string::String, &str); 0]>::default()
     );
 }
 

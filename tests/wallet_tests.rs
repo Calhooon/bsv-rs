@@ -749,7 +749,7 @@ mod proto_wallet_tests {
             })
             .unwrap();
 
-        assert_ne!(signed.signature, [] as [u8; 0]);
+        assert_ne!(signed.signature, <[u8; 0]>::default());
 
         // Default counterparty for signing is 'anyone'
         let verified = wallet

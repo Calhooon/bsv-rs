@@ -12,7 +12,6 @@
 use super::*;
 use crate::auth::transports::MockTransport;
 use crate::primitives::PrivateKey;
-use crate::primitives::SeededIndexMap;
 use crate::wallet::ProtoWallet;
 
 /// The 402 a server answers, its identity key the case's.

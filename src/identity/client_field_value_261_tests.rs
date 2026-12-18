@@ -14,11 +14,9 @@
 
 use super::*;
 use crate::overlay::{LookupResolverConfig, OutputListItem};
-use crate::primitives::SeededIndexMap;
 use crate::primitives::{from_hex, to_hex, PublicKey};
-use crate::script::templates::PushDrop;
 use crate::script::LockingScript;
-use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+use crate::transaction::{Beef, TransactionInput, TransactionOutput};
 use crate::wallet::types::Outpoint;
 use crate::wallet::{
     Counterparty, CreateSignatureArgs, GetPublicKeyArgs, ProtoWallet, Protocol, SecurityLevel,

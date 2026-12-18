@@ -215,9 +215,7 @@ async fn lookup_bound(config: StorageDownloaderConfig) -> Vec<Option<u64>> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
-            .with_facilitator(Some(
-                Arc::new(RecordingTimeout(seen.clone())) as Arc<dyn OverlayLookupFacilitator>
-            ))
+            .with_facilitator(Some(Arc::new(RecordingTimeout(seen.clone()))))
             .with_slap_trackers(Some(vec![]))
             .with_host_overrides(Some(HashMap::from([(
                 "ls_uhrp".to_string(),
@@ -231,7 +229,7 @@ async fn lookup_bound(config: StorageDownloaderConfig) -> Vec<Option<u64>> {
         .await
         .expect("the ceiling")
         .expect("the empty answer resolves");
-    assert_eq!(hosts, [] as [std::string::String; 0]);
+    assert_eq!(hosts, <[std::string::String; 0]>::default());
     let recorded = seen.lock().unwrap().clone();
     recorded
 }

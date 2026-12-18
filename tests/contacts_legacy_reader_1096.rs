@@ -300,7 +300,7 @@ async fn a_rewritten_contact_removed_stays_removed_1096() {
         .await
         .unwrap();
     assert!(found.is_empty());
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
 }
 
 fn listing(include: OutputInclude) -> ListOutputsArgs {
@@ -462,7 +462,7 @@ async fn a_cold_removal_of_a_08_contact_removes_it_1096() {
     let (calls, _) = wallet.end();
     assert_eq!(count(&calls, "createAction"), 1, "{calls:?}");
     assert_eq!(count(&calls, "encrypt"), 0, "nothing re-written: {calls:?}");
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
     let found = manager(&wallet)
         .list_contacts_with_refresh(false)
         .await
@@ -493,7 +493,7 @@ async fn a_warm_removal_of_a_contact_shown_from_its_08_token_removes_it_1096() {
     wallet.end();
     assert_eq!(field_counts(&wallet).await, vec![1]);
     manager_.remove_contact(&key(17)).await.unwrap();
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
     assert!(manager(&wallet)
         .list_contacts_with_refresh(false)
         .await
@@ -521,7 +521,7 @@ async fn a_removal_spends_a_08_token_left_beside_the_09_form_1096() {
         1
     );
     manager_.remove_contact(&key(18)).await.unwrap();
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
     assert!(manager(&wallet)
         .list_contacts_with_refresh(false)
         .await
@@ -546,7 +546,7 @@ async fn a_removal_after_two_08_tokens_of_one_identity_leaves_nothing_1096() {
         1
     );
     manager_.remove_contact(&key(19)).await.unwrap();
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
     assert!(manager(&wallet)
         .list_contacts_with_refresh(false)
         .await
@@ -580,7 +580,7 @@ async fn a_removal_after_a_save_over_a_refused_rewrite_leaves_nothing_1096() {
         .await
         .unwrap();
     manager_.remove_contact(&key(20)).await.unwrap();
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
     assert!(manager(&wallet)
         .list_contacts_with_refresh(false)
         .await
@@ -600,7 +600,7 @@ async fn a_cold_removal_spends_a_08_token_left_beside_the_09_form_1096() {
         .unwrap();
     write_old_contact(&wallet, &old(21, "rosa (old)")).await;
     manager(&wallet).remove_contact(&key(21)).await.unwrap();
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
     assert!(manager(&wallet)
         .list_contacts_with_refresh(false)
         .await
@@ -670,7 +670,7 @@ async fn a_failed_08_listing_after_the_09_spend_still_drops_the_cached_contact_1
     // The removal tried again spends the 0.8 token that failure left, and a
     // later load does not bring the contact back.
     manager_.remove_contact(&key(23)).await.unwrap();
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
     assert!(manager(&wallet)
         .list_contacts_with_refresh(false)
         .await
@@ -707,7 +707,7 @@ async fn a_removal_after_an_unattempted_rewrite_leaves_nothing_1096() {
         .await
         .unwrap();
     manager_.remove_contact(&key(24)).await.unwrap();
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
 }
 
 /// A removal over a loaded cache of a contact held in the 0.9 form alone
@@ -726,7 +726,7 @@ async fn a_warm_removal_of_a_09_contact_makes_no_08_listing_1096() {
     let (calls, _) = wallet.end();
     assert_eq!(count(&calls, "listOutputs"), 1, "{calls:?}");
     assert_eq!(count(&calls, "signAction"), 1, "{calls:?}");
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
 }
 
 /// Two identities each held in the 0.9 form beside a 0.8 token of it, after
@@ -755,7 +755,7 @@ async fn removing_one_of_two_identities_beside_08_tokens_keeps_the_other_noted_7
     );
     manager_.remove_contact(&key(26)).await.unwrap();
     manager_.remove_contact(&key(27)).await.unwrap();
-    assert_eq!(field_counts(&wallet).await, [] as [usize; 0]);
+    assert_eq!(field_counts(&wallet).await, <[usize; 0]>::default());
     assert!(manager(&wallet)
         .list_contacts_with_refresh(false)
         .await

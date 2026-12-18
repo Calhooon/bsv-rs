@@ -358,7 +358,7 @@ fn an_unclassed_entry_or_a_missing_row_is_named() {
                  0.9.0-beta.1\tsilent\tFixed: a word moves (#7)\tA word moves to another sentence\n";
     assert_eq!(
         judge(changelog, whole, page),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 
     // an entry of a held section with no class is named; one of `[0.9.1]`
@@ -396,7 +396,7 @@ fn an_unclassed_entry_or_a_missing_row_is_named() {
     );
     assert_eq!(
         judge(changelog, &compile_reason, page),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 
     // a row of table 5 that no `silent` line names

@@ -71,8 +71,8 @@ fn both_entry_points_take_one_argument_record_and_answer_one_result_843() {
         assert_eq!(flat(result).prover, wallet.identity_key());
         assert_eq!(flat(result).verifier, verifier);
         assert_eq!(flat(result).counterparty, counterparty);
-        assert_ne!(flat(result).encrypted_linkage, [] as [u8; 0]);
-        assert_ne!(flat(result).encrypted_linkage_proof, [] as [u8; 0]);
+        assert_ne!(flat(result).encrypted_linkage, <[u8; 0]>::default());
+        assert_ne!(flat(result).encrypted_linkage_proof, <[u8; 0]>::default());
     }
 
     let protocol = Protocol::new(SecurityLevel::App, "linkage test");
@@ -252,7 +252,7 @@ fn the_migration_lines_compile_and_answer_843() {
     let prover: String = result.linkage.prover.to_hex();
     let linkage: Vec<u8> = result.linkage.encrypted_linkage;
     assert_eq!(prover, wallet.identity_key_hex());
-    assert_ne!(linkage, [] as [u8; 0]);
+    assert_ne!(linkage, <[u8; 0]>::default());
 
     // Before: `result.protocol_id`, `result.counterparty` (hex text).
     let result = wallet.reveal_specific_key_linkage(specific).unwrap();

@@ -20,7 +20,10 @@ struct Fixed(Vec<SocketAddr>);
 impl Resolve for Fixed {
     fn resolve(&self, _name: Name) -> Resolving {
         let addrs = self.0.clone();
-        Box::pin(async move { Ok(Box::new(addrs.into_iter()) as Addrs) })
+        Box::pin(async move {
+            let addrs: Addrs = Box::new(addrs.into_iter());
+            Ok(addrs)
+        })
     }
 }
 

@@ -462,8 +462,8 @@ async fn test_broadcast_steak_with_coins_removed() {
     let steak = result.unwrap();
     let instructions = steak.get("tm_test").unwrap();
     assert_eq!(instructions.coins_removed, Some(vec![0, 1, 2]));
-    assert_eq!(instructions.outputs_to_admit, [] as [u32; 0]);
-    assert_eq!(instructions.coins_to_retain, [] as [u32; 0]);
+    assert_eq!(instructions.outputs_to_admit, <[u32; 0]>::default());
+    assert_eq!(instructions.coins_to_retain, <[u32; 0]>::default());
 }
 
 /// Test that broadcast creates the facilitator with default settings.
@@ -1503,7 +1503,7 @@ async fn test_broadcast_steak_serialization_roundtrip() {
 
     // Verify topic2 has empty fields
     let t2 = steak.get("tm_topic2").unwrap();
-    assert_eq!(t2.outputs_to_admit, [] as [u32; 0]);
+    assert_eq!(t2.outputs_to_admit, <[u32; 0]>::default());
 
     // Verify topic3 has no coinsRemoved field
     let t3 = steak.get("tm_topic3").unwrap();

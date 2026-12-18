@@ -468,7 +468,7 @@ async fn test_remove_not_found_returns_empty() {
 
     let result = store.remove("nonexistent_key", None).await;
     assert!(result.is_ok());
-    assert_eq!(result.unwrap(), [] as [Txid; 0]);
+    assert_eq!(result.unwrap(), <[Txid; 0]>::default());
 }
 
 // =========================================================================
@@ -566,7 +566,7 @@ async fn test_local_batch_empty() {
     let empty_get: Vec<&str> = vec![];
     let result = store.batch_get(&empty_get).await;
     assert!(result.is_ok());
-    assert_eq!(result.unwrap(), [] as [Option<String>; 0]);
+    assert_eq!(result.unwrap(), <[Option<String>; 0]>::default());
 
     let empty_set: Vec<(&str, &str)> = vec![];
     let result = store.batch_set(&empty_set).await;

@@ -167,7 +167,10 @@ fn an_input_repointed_outside_the_beef_through_edit_tx_is_missing() {
         beef.find_txid(mutated.txid()).unwrap().input_txids(),
         [q.txid()]
     );
-    assert_eq!(beef.sort_txs().missing_inputs, [] as [bsv_rs::Txid; 0]);
+    assert_eq!(
+        beef.sort_txs().missing_inputs,
+        <[bsv_rs::Txid; 0]>::default()
+    );
     // A second edit of the same entry, found by its new name.
     let outside = "f0".repeat(32);
     beef.edit_tx(mutated.txid(), |t| {

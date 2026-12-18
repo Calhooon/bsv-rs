@@ -51,7 +51,7 @@ async fn local_single_attempt(name: &str) {
     assert!(h.sent.lock().unwrap().is_empty());
     assert_eq!(
         h.case["broadcasts"].as_array().unwrap().as_slice(),
-        [] as [serde_json::Value; 0]
+        <[serde_json::Value; 0]>::default()
     );
 }
 

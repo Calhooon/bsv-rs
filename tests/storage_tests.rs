@@ -630,7 +630,7 @@ fn test_uploadable_file_creation() {
 #[test]
 fn test_uploadable_file_empty() {
     let file = UploadableFile::new(Vec::new(), "application/octet-stream");
-    assert_eq!(file.data, [] as [u8; 0]);
+    assert_eq!(file.data, <[u8; 0]>::default());
     assert_eq!(file.size(), 0);
 }
 
@@ -684,7 +684,7 @@ fn test_download_result_creation() {
 #[test]
 fn test_download_result_empty() {
     let result = DownloadResult::new(Vec::new(), "text/plain");
-    assert_eq!(result.data, [] as [u8; 0]);
+    assert_eq!(result.data, <[u8; 0]>::default());
     assert_eq!(result.mime_type, "text/plain");
 }
 

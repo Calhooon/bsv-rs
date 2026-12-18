@@ -301,7 +301,6 @@ fn read_signature_part(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::primitives::PrivateKey;
 
     #[test]
     fn test_sign_for_specific_recipient() {

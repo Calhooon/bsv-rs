@@ -74,7 +74,7 @@ mod sites {
 #[tokio::test]
 async fn the_local_store_pushes_the_wallet_key_as_returned_545() {
     use bsv_rs::kvstore::{KVStoreConfig, LocalKVStore};
-    for form in [sites::uncompressed as fn(&str) -> String, sites::hybrid] {
+    for form in [sites::uncompressed, sites::hybrid] {
         let wallet = sites::wallet(form);
         let config = KVStoreConfig::default().with_encrypt(false);
         let store = LocalKVStore::new(wallet.clone(), config).unwrap();
@@ -108,7 +108,7 @@ async fn the_global_store_pushes_the_wallet_key_as_returned_545() {
     use bsv_rs::kvstore::{GlobalKVStore, KVStoreConfig};
     use bsv_rs::overlay::{LookupResolver, LookupResolverConfig, NetworkPreset};
     use std::sync::Arc;
-    for form in [sites::uncompressed as fn(&str) -> String, sites::hybrid] {
+    for form in [sites::uncompressed, sites::hybrid] {
         let wallet = sites::wallet(form);
         let config = KVStoreConfig::default();
         let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
@@ -135,7 +135,7 @@ async fn the_global_store_pushes_the_wallet_key_as_returned_545() {
 #[tokio::test]
 async fn the_registry_pushes_the_wallet_key_as_returned_545() {
     use bsv_rs::registry::{BasketDefinitionData, RegistryClient, RegistryClientConfig};
-    for form in [sites::uncompressed as fn(&str) -> String, sites::hybrid] {
+    for form in [sites::uncompressed, sites::hybrid] {
         let wallet = sites::wallet(form);
         let client = RegistryClient::new(wallet.clone(), RegistryClientConfig::new());
         let basket = BasketDefinitionData::new("basket_545", "Basket 545");
@@ -149,7 +149,7 @@ async fn the_registry_pushes_the_wallet_key_as_returned_545() {
 async fn the_contacts_manager_pushes_the_wallet_key_as_returned_545() {
     use bsv_rs::identity::{Contact, ContactsManager, ContactsManagerConfig};
     use bsv_rs::primitives::PrivateKey;
-    for form in [sites::uncompressed as fn(&str) -> String, sites::hybrid] {
+    for form in [sites::uncompressed, sites::hybrid] {
         let wallet = sites::wallet(form);
         let manager = ContactsManager::new(wallet.clone(), ContactsManagerConfig::default());
         let contact = Contact::new(
@@ -181,7 +181,7 @@ async fn the_identity_reveal_pushes_the_wallet_key_as_returned_545() {
     let certificate: WalletCertificate = serde_json::from_value(v["certificate"].clone()).unwrap();
     let witness = &v["witnesses"][0];
     let names: Vec<String> = serde_json::from_value(witness["fields_to_reveal"].clone()).unwrap();
-    for form in [sites::uncompressed as fn(&str) -> String, sites::hybrid] {
+    for form in [sites::uncompressed, sites::hybrid] {
         let mut wallet = sites::wallet(form);
         wallet.keyring = Some(serde_json::from_value(witness["keyring"].clone()).unwrap());
         let client = IdentityClient::new(wallet.clone(), IdentityClientConfig::default());

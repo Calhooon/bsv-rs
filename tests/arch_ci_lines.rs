@@ -342,7 +342,7 @@ fn ci_yml_runs_on_main_alone_and_reads_no_ref_of_a_second_line_1357() {
     }
     // the toolchain named `beta` in a JSON list, and a comment that names the branch, are no line
     assert!(ci.contains("'[\"stable\", \"beta\"]'"));
-    assert_eq!(second_line_refusals("ci.yml", "on:\n  push:\n    branches: [main] # not beta\njobs:\n  a:\n    # refs/heads/beta\n    runs-on: x\n"), [] as [std::string::String; 0]);
+    assert_eq!(second_line_refusals("ci.yml", "on:\n  push:\n    branches: [main] # not beta\njobs:\n  a:\n    # refs/heads/beta\n    runs-on: x\n"), <[std::string::String; 0]>::default());
 }
 
 /// One line (#1357), over every workflow: no workflow under `.github/workflows` but the judge's
@@ -671,7 +671,10 @@ fn releasing_names_the_settings_that_silence_the_judge_958() {
             "{needle}: {errors:?}"
         );
     }
-    assert_eq!(releasing_refusals("", ""), [] as [std::string::String; 0]);
+    assert_eq!(
+        releasing_refusals("", ""),
+        <[std::string::String; 0]>::default()
+    );
 }
 
 /// What the ritual reads back of the key's environment (#958, the bucket's line on
@@ -731,7 +734,10 @@ fn releasing_reads_back_the_keys_environment_beside_the_protection_958() {
             "{needle}: not refused"
         );
     }
-    assert_eq!(environment_refusals("", ""), [] as [std::string::String; 0]);
+    assert_eq!(
+        environment_refusals("", ""),
+        <[std::string::String; 0]>::default()
+    );
 }
 
 /// What `RELEASING.md` prescribed until #849 and may not prescribe again: a `RustSec` file, a pull
@@ -976,7 +982,7 @@ fn releasing_publishes_an_advisory_on_the_security_tab_and_files_none_with_rusts
     // still refused a stale duty and a rule about CVE requests that nobody made.
     assert_eq!(
         advisory_record_refusals(&format!("{older}\n")),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     assert_eq!(
         advisory_record_refusals("a CVE requested and a RustSec entry filed from it\n").len(),
@@ -1595,7 +1601,10 @@ fn the_python_gates_read_every_script_at_the_pinned_versions_1339() {
 #[test]
 fn a_second_configuration_or_a_file_level_suppression_is_refused_1339() {
     let mut files = python_lint_tree();
-    assert_eq!(python_lint_files(&files), [] as [std::string::String; 0]);
+    assert_eq!(
+        python_lint_files(&files),
+        <[std::string::String; 0]>::default()
+    );
     for config in [
         "pyproject.toml",
         "tools/mypy.ini",
@@ -1633,7 +1642,10 @@ fn a_second_configuration_or_a_file_level_suppression_is_refused_1339() {
     files[script]
         .1
         .push_str("x = 1  # type: ignore[assignment]\n");
-    assert_eq!(python_lint_files(&files), [] as [std::string::String; 0]);
+    assert_eq!(
+        python_lint_files(&files),
+        <[std::string::String; 0]>::default()
+    );
 }
 
 #[test]
@@ -3590,7 +3602,7 @@ fn every_tracked_shell_file_is_read_by_the_workflows_shellcheck_1340() {
     python.push(("tools/x", "#!/usr/bin/env python3"));
     assert_eq!(
         shell_files_unread_1340(line, &python),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     // the line without the ratchet's launcher names it
     let narrowed = line.replace(" tools/ratchet/run", "");
@@ -3806,14 +3818,14 @@ fn no_workflow_grants_a_write_to_every_job_or_persists_a_checkouts_credentials_1
     for kept in ["permissions: {}\n", "permissions: read-all\n"] {
         assert_eq!(
             workflow_grant_refusals_1340(path, &judge.replacen(top, kept, 1)),
-            [] as [std::string::String; 0]
+            <[std::string::String; 0]>::default()
         );
     }
     let job =
         "permissions:\n  contents: read\n\njobs:\n  a:\n    permissions:\n      contents: write\n";
     assert_eq!(
         workflow_grant_refusals_1340(path, job),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
     // a job's own `permissions` at `write-all` is refused at its line
     let all = job.replacen(

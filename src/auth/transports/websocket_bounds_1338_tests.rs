@@ -55,7 +55,6 @@ fn auth_message_text_of(len: usize) -> String {
 /// A loopback server that completes the handshake, writes `frames` (each a
 /// raw data frame) and then holds the connection open, silent.
 fn spawn_ws_frames_server(frames: Vec<Frame>) -> String {
-    use futures_util::SinkExt;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
     listener
         .set_nonblocking(true)

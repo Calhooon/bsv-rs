@@ -8,7 +8,6 @@
 
 use super::*;
 use crate::script::LockingScript;
-use crate::transaction::{Beef, MerklePath, Transaction, TransactionInput, TransactionOutput};
 
 fn is_limit(r: &Result<()>) -> bool {
     matches!(r, Err(crate::Error::BeefResourceLimit(_)))

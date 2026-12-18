@@ -3,7 +3,6 @@
 use super::*;
 use crate::primitives::BigNumber;
 use crate::script::ProtocolEra;
-use crate::script::Script;
 
 fn spend(standard: bool) -> Spend {
     spend_with_lock(standard, LockingScript::new())

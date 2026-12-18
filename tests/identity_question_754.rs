@@ -152,7 +152,7 @@ async fn every_by_key_question_is_admitted_by_the_reference_allowlist_754() {
     let (door, record) = client("census-resolve");
     assert_eq!(
         door.resolve_by_identity_key(KEY, false).await.unwrap(),
-        [] as [bsv_rs::DisplayableIdentity; 0]
+        <[bsv_rs::DisplayableIdentity; 0]>::default()
     );
     asked.extend(record.lock().unwrap().clone());
     let (door, record) = client("census-query");

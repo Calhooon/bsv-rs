@@ -307,7 +307,7 @@ fn mock_resolver(
     LookupResolver::new(
         LookupResolverConfig::default()
             .with_network_preset(preset)
-            .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
+            .with_facilitator(Some(mock))
             .with_slap_trackers(Some(vec![]))
             .with_host_overrides(Some(host_overrides)),
     )
@@ -339,7 +339,7 @@ async fn the_resolver_slap_door_links_nothing_behaviourally() {
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
             .with_network_preset(NetworkPreset::Mainnet)
-            .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
+            .with_facilitator(Some(mock))
             .with_slap_trackers(Some(vec!["https://slap-749-tracker:8080".to_string()])),
     )
     .expect("a resolver");

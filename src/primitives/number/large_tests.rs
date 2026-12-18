@@ -17,7 +17,6 @@
 use super::*;
 use crate::primitives::BigNumber;
 use num_bigint::{BigInt, Sign};
-use std::cmp::Ordering;
 
 // ---------------------------------------------------------------------------
 // The plain oracle: a sign and a little-endian magnitude, no zero byte on top

@@ -691,7 +691,7 @@ fn a_planted_question_mark_send_is_refused_843() {
     let plain = "#[async_trait]\npub trait Broadcaster: Send + Sync {}\nfn f<T: ?Sized>() {}\n";
     assert_eq!(
         question_mark_send(&source("src/planted.rs", plain)),
-        [] as [std::string::String; 0]
+        <[std::string::String; 0]>::default()
     );
 }
 

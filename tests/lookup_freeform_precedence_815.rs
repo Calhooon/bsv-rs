@@ -207,9 +207,7 @@ fn resolver_of(shape: &Value, test: &str) -> (Vec<(String, String)>, LookupResol
         .collect();
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
-            .with_facilitator(Some(
-                Arc::new(ByHost(answers)) as Arc<dyn OverlayLookupFacilitator>
-            ))
+            .with_facilitator(Some(Arc::new(ByHost(answers))))
             .with_slap_trackers(Some(vec![]))
             .with_host_overrides(Some(HashMap::from([(
                 SERVICE.to_string(),

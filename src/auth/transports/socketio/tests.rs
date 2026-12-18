@@ -256,14 +256,19 @@ async fn dispatch_routes_authmessage_event_to_callback() {
     let count = Arc::new(AtomicUsize::new(0));
     let count_cb = count.clone();
     let callback: Arc<StdMutex<Option<Box<TransportCallback>>>> =
-        Arc::new(StdMutex::new(Some(Box::new(move |_m: AuthMessage| {
-            let count_cb = count_cb.clone();
-            Box::pin(async move {
-                count_cb.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            })
-                as std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>
-        }))));
+        Arc::new(StdMutex::new(Some(
+            Box::new(
+                move |_m: AuthMessage| -> std::pin::Pin<
+                    Box<dyn std::future::Future<Output = Result<()>> + Send>,
+                > {
+                    let count_cb = count_cb.clone();
+                    Box::pin(async move {
+                        count_cb.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    })
+                },
+            ),
+        )));
 
     let sink = CapturingSink::default();
     run_dispatch(OneShotFrames { frame: Some(frame) }, sink, callback).await;
