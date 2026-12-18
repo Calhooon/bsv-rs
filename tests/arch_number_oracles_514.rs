@@ -1,5 +1,5 @@
-//! #514: the files that compare the two number engines read today's side from
-//! `num-bigint` alone. Under the UNSTABLE `a8-numbers` `BigNumber` is on the
+//! #514: the files that compare the number engine with its oracle read the
+//! oracle's side ("today's") from `num-bigint` alone. `BigNumber` is on the
 //! crate-private `Int`, the engine the comparison judges, so a test that read
 //! today's side through `BigNumber` would pass any fault of `Int`: each of
 //! four rounds of reading found one more such test. This pin refuses the
@@ -11,10 +11,11 @@
 //! The set: the number module's tests and their oracle's reader, the
 //! interpreter's number tests and the engines' differential door, the
 //! differential tests of `BigNumber` on the two engines, and the fuzz targets
-//! and corpus generators of the fuzz crate's `numbers` feature. Two parts of
-//! the set are held complete by discovery: every `*_tests.rs` of
-//! `src/primitives/number/` and every fuzz target that requires `numbers` is a
-//! member; the other files are named by hand.
+//! and corpus generators that compare a number engine with its oracle. Two
+//! parts of the set are held complete by discovery: every `*_tests.rs` of
+//! `src/primitives/number/` and every fuzz target whose code names
+//! `num_bigint` or a door of the number engine is a member; the other files
+//! are named by hand.
 //!
 //! The reader of code is its own, not `arch_support`'s: that scanner skips the
 //! items under `cfg(test)`, and every file of the set is test code.
@@ -25,7 +26,7 @@ fn read(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-/// Every file that compares the two engines.
+/// Every file that compares the engine with its oracle.
 const SET: &[&str] = &[
     // the number module's tests, and the reader their oracle reads through
     "src/primitives/number/number_tests.rs",
@@ -40,7 +41,7 @@ const SET: &[&str] = &[
     "src/primitives/number/large/door.rs",
     // `BigNumber` on `Int` against `BigNumber` built over `BigInt`
     "src/primitives/bignum_differential_tests.rs",
-    // the fuzz targets of the `numbers` feature, and their seeds' writers
+    // the fuzz targets that compare a number engine, and their seeds' writers
     "fuzz/fuzz_targets/fuzz_script_numbers.rs",
     "fuzz/fuzz_targets/fuzz_script_numbers_long.rs",
     "fuzz/fuzz_targets/fuzz_bignumber_readers.rs",
@@ -54,10 +55,13 @@ const SET: &[&str] = &[
 const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "src/primitives/number/powers_tests.rs",
-        4,
-        "the door under test, `BigNumber::mod_pow`'s refusal of a zero modulus \
-         and a negative exponent ahead of the engine; today's side is \
-         `num-bigint`'s own `modpow`, which panics on each",
+        12,
+        "the doors under test, `BigNumber::mod_pow`'s refusal of a zero modulus \
+         and a negative exponent ahead of the engine, whose today's side is \
+         `num-bigint`'s own `modpow`, which panics on each; and the doors whose \
+         result's size an argument sets, held to unwind on a size past a \
+         vector's reach as `num-bigint`'s vectors did, `pow` with nothing \
+         reserved first (#1520)",
     ),
     (
         "src/primitives/number/large_tests.rs",
@@ -81,9 +85,9 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "fuzz/corpus-gen/src/bignumber_readers.rs",
         16,
-        "the seeds' writer, in a crate built without `a8-numbers` (its \
-         manifest is held below), so `BigNumber` there is the shipped engine \
-         and no side of a comparison of the two",
+        "the seeds' writer: `BigNumber` there writes a target's inputs and \
+         answers no comparison, so it is no side of one; the seeds' bytes are \
+         held by `tests/fuzz_corpus_regenerates_802.rs`",
     ),
 ];
 
@@ -201,7 +205,7 @@ fn no_file_that_compares_the_two_engines_reads_today_s_side_through_bignumber_51
         assert_eq!(
             found, allowed,
             "{path} names `BigNumber` {found} times in its code where {allowed} are \
-             allowed: under `a8-numbers` `BigNumber` is on `Int`, so today's side is \
+             allowed: `BigNumber` is on `Int`, so today's side is \
              read from `num-bigint`'s `BigInt` alone (a use where `BigNumber` is the \
              subject under test is a row of `ALLOWED`, with its reason)"
         );
@@ -229,34 +233,23 @@ fn every_number_test_file_is_of_the_set_514() {
 }
 
 #[test]
-fn every_fuzz_target_of_the_numbers_feature_is_of_the_set_514() {
-    let manifest = read("fuzz/Cargo.toml");
+fn every_fuzz_target_that_compares_a_number_engine_is_of_the_set_514() {
+    // a target that reads the oracle (`num_bigint`) or a door of the engine
+    // and its oracle compares the two
     let mut found = 0;
-    for bin in manifest.split("[[bin]]").skip(1) {
-        let bin = bin.split("\n[").next().unwrap_or(bin);
-        if !bin.contains("required-features = [\"numbers\"]") {
+    for entry in fs::read_dir("fuzz/fuzz_targets").expect("the fuzz targets") {
+        let path = entry.expect("an entry").path();
+        if path.extension().is_none_or(|e| e != "rs") {
             continue;
         }
-        let path = bin
-            .lines()
-            .find_map(|l| l.trim().strip_prefix("path = \""))
-            .and_then(|l| l.strip_suffix('"'))
-            .unwrap_or_else(|| panic!("a target of `numbers` names no path: {bin}"));
-        let path = format!("fuzz/{path}");
-        assert!(SET.contains(&path.as_str()), "{path} is not of the set");
-        found += 1;
+        let path = path.to_str().expect("a UTF-8 path").replace('\\', "/");
+        let code = code_of(&read(&path));
+        if code.contains("num_bigint") || code.contains("number_engine_") {
+            assert!(SET.contains(&path.as_str()), "{path} is not of the set");
+            found += 1;
+        }
     }
-    assert_eq!(found, 4, "the targets of the `numbers` feature");
-}
-
-#[test]
-fn the_corpus_generator_is_built_without_the_flag_514() {
-    // the ground of its row of `ALLOWED`: `BigNumber` there is the shipped engine
-    let manifest = read("fuzz/corpus-gen/Cargo.toml");
-    assert!(
-        !manifest.contains("a8-numbers") && !manifest.contains("default-features"),
-        "the corpus generator builds `bsv-rs` with the unstable feature"
-    );
+    assert_eq!(found, 4, "the targets that compare a number engine");
 }
 
 #[test]

@@ -14,25 +14,19 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 pub mod bignum;
-// `BigNumber`'s engine (#514): `num-bigint`'s `BigInt`, or with the UNSTABLE
-// `a8-numbers` the crate-private `Int`, whose large form is this crate's own
-// engine.
-#[cfg(not(feature = "a8-numbers"))]
-#[path = "bignum_engine.rs"]
-mod bignum_engine;
-#[cfg(feature = "a8-numbers")]
+// `BigNumber`'s engine (#514): the crate-private `Int`, whose large form is
+// this crate's own engine.
 #[path = "bignum_engine_int.rs"]
 mod bignum_engine;
-// The first engine's functions under `a8-numbers`: the unit tests' oracle
-// alone, no operation of the flag's engine reaching them (#514, step L7).
-#[cfg(all(feature = "a8-numbers", test))]
+// The first engine's functions over `num-bigint`: the unit tests' oracle
+// alone, no operation of the shipped engine reaching them (#514).
+#[cfg(test)]
 #[allow(dead_code)]
 #[path = "bignum_engine.rs"]
 mod bignum_engine_big;
 // `BigNumber`'s own files built over the first engine, the oracle of the
-// differential tests under `a8-numbers` (#514).
+// differential tests (#514).
 #[cfg(test)]
-#[cfg(feature = "a8-numbers")]
 #[path = "bignum_oracle.rs"]
 mod bignum_oracle;
 pub mod bsv;
@@ -42,7 +36,6 @@ pub mod encoding;
 pub mod hash;
 pub mod hash_state;
 pub(crate) mod narrow;
-#[cfg(feature = "a8-numbers")]
 pub(crate) mod number;
 pub mod p256;
 pub(crate) mod random;
@@ -79,9 +72,9 @@ pub use hash_state::{SeededHashMap, SeededHashSet, SeededHasher, SeededState};
 pub(crate) use narrow::{at_both_widths, at_index_width};
 pub(crate) use narrow::{saturating_byte_count, saturating_usize, to_index};
 // The number engine's differential door (#514, `fuzz_number_engine`): NO
-// PART OF THE API, built only with `internal-test-doors` beside the unstable
-// `a8-numbers`, for this repository's tests and fuzz crate alone.
-#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]
+// PART OF THE API, built only with `internal-test-doors`, for this
+// repository's tests and fuzz crate alone.
+#[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub use number::number_engine_mul_agree_for_test;
 pub use symmetric::SymmetricKey;

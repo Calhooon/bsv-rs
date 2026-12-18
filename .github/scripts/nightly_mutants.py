@@ -54,13 +54,10 @@ SURFACES = {
     # `contacts_actions.rs`, split off `contacts.rs`), the others held at GATE_FLOOR
     # until a run measures them.
     "identity": ["src/identity/*.rs"],
-    # #514: the number type of the unstable `a8-numbers` and the interpreter's arm over it,
-    # built with the feature alone (`SURFACE_FEATURES`). The interpreter runs one engine at a
-    # time, so the script surface keeps measuring the shipped arm WITHOUT the feature and
-    # leaves `num_int.rs` to this one (`SURFACE_EXCLUDES`): under one word, the other arm's
-    # mutants would rewrite unbuilt text and read missed (the probe of #514's pull request).
-    # `BigNumber`'s engine on the number type is built with the feature alone too.
-    # The large form's engine (the design's steps L1 to L4) sits under `number/large/`, each
+    # #514: the number type, the interpreter's arm over it (`num_int.rs`, left to this
+    # surface by the script one, `SURFACE_EXCLUDES`, so one file is measured once) and
+    # `BigNumber`'s engine on the number type, built with the differential doors
+    # (`SURFACE_FEATURES`). The large form's engine (the design's steps L1 to L4) sits under `number/large/`, each
     # transform's field in a folder of its own; the unit tests build both transforms.
     "numbers": ["src/primitives/number/*.rs", "src/primitives/number/large/*.rs",
                 "src/primitives/number/large/*/*.rs",
@@ -69,9 +66,8 @@ SURFACES = {
 # #514: a file a surface's globs name that another surface measures, by the surface.
 SURFACE_EXCLUDES = {"script": ["src/script/spend/num_int.rs"]}
 # #514: the surfaces whose files are judged by the library's unit tests alone: the number
-# type's own tests, the flag's opcode arm against `num-bigint`'s and the engines'
-# differential are unit tests, and an integration binary that names `primitives` or `script`
-# reaches the number type only under a feature word it is not built with in the night.
+# type's own tests, the interpreter's opcode arm against `num-bigint`'s, the oracle, and the
+# engine's differential are unit tests.
 LIB_ONLY_SURFACES = ("numbers",)
 # #1183: what a surface's shards give cargo beside the workflow's environment, in every mode
 # (a probe of a diff or of a file, the night's incremental pass, the complete run), since
@@ -333,13 +329,10 @@ COST_CHECKS = {"merkle_path_cost", "beef_deep_chain", "beef_stream_deep", "beef_
 # doors feature they compile to nothing and every mutant they catch reads as missed. The
 # two binaries are run apart in CI (`APART`), so the script surface runs them beside its
 # selection, as the wire surface runs the tracing sink.
-# #514: the number surface builds `a8-numbers` and `internal-test-doors` (the engines'
-# differential door), and the script surface does not: the interpreter runs one engine at a
-# time, so one word cannot build both arms' callers, and the shipped arm is the script
-# surface's to measure as consumers build it.
+# #514: the number surface builds `internal-test-doors` (the engine's differential doors).
 SURFACE_FEATURES = {"wire": "full,http,tracing",
                     "script": "full,http,a8-read-in-place,internal-test-doors",
-                    "numbers": "full,http,a8-numbers,internal-test-doors"}
+                    "numbers": "full,http,internal-test-doors"}
 SURFACE_TESTS = {"wire": ["wire_tracing_sink"],
                  "script": ["script_read_in_place_differential_601",
                             "script_read_in_place_peak_601"]}
@@ -3254,9 +3247,8 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # when a set moves; a surface that grows past it without a recount is covered by the
 # third of the runner's limit SHARD_BOUND_MINUTES leaves.
 # #514: the script set is listed under its own word with `num_int.rs` left to the number
-# surface (`SURFACE_EXCLUDES`), so its listing holds the shipped arm's mutants alone, and the
-# number surface's set (the number type's two files and the interpreter's arm over it) is
-# listed under its word, the one that builds `a8-numbers`; listed again when
+# surface (`SURFACE_EXCLUDES`), and the number surface's set (the number type's two files
+# and the interpreter's arm over it) is listed under its word; listed again when
 # `BigNumber`'s engine on the number type joined it, and again when the engine's own
 # representation (`number/large.rs` and its three parts under `number/large/`) joined it,
 # and again when its multiply below the transform (`number/large/mul.rs`) joined it,
@@ -4197,7 +4189,7 @@ def probe_entries(repo, surface, files, tests, diff=None):
 def mutant_key(mutant):
     """What makes a listed mutant the same mutation as another: its file, its line and column
     and its replacement. The tool lists a source compiled under two module paths
-    (`src/primitives/mod.rs` compiles `bignum_engine.rs` twice) once a path, two entries the
+    (as `src/primitives/mod.rs` compiled `bignum_engine.rs` until #514's switch) once a path, two entries the
     same in every field; a mutant without a span is told apart by its name."""
     span = (mutant.get("span") or {}).get("start")
     if span is None or "file" not in mutant:

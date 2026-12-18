@@ -45,7 +45,7 @@
 //! bounds that need no witness.
 //! A site is an allocation's call path as dhat records it, to
 //! `BACKTRACE_FRAMES` frames: deep enough that a buffer the number engine
-//! asks for through its one reserving helper (under `a8-numbers`) is named
+//! asks for through its one reserving helper is named
 //! by the code that asked (an operand's limbs, a product, a scratch), not
 //! summed with every other buffer of the engine live at that moment; a
 //! record that ends at that helper fails the test.
@@ -131,7 +131,7 @@ struct Measured {
     verdict: Result<bool, ScriptEvaluationError>,
     peak: usize,
     split: Option<Split>,
-    /// The bytes the number engine's buffers (under `a8-numbers`) held at
+    /// The bytes the number engine's buffers held at
     /// the run's peak, summed over their sites.
     engine: usize,
 }
@@ -185,7 +185,7 @@ const RESERVATION_FRAME: &str = "arithmetic_room::reserve";
 /// frames, so the probe's absence there is a finding, not the build's.
 const INTERPRETER_FRAME: &str = "bsv_rs::script::spend::";
 
-/// A frame of the number engine (under `a8-numbers`): a site under it is one
+/// A frame of the number engine: a site under it is one
 /// of the engine's buffers.
 const ENGINE_FRAME: &str = "primitives::number::large";
 
@@ -215,8 +215,7 @@ const ENGINE_HELPER_FRAMES: &[&str] = &[
 
 /// The frames dhat records for each allocation. Its default of 10 stops a
 /// buffer the number engine asks for at the engine's reserving helper (six
-/// of the ten are the allocator's and the vector's own), so under
-/// `a8-numbers` an operand's limbs, the product and the scratch of one step
+/// of the ten are the allocator's and the vector's own), so an operand's limbs, the product and the scratch of one step
 /// read as one site; 16 reaches the engine's caller with room to spare. A
 /// deeper record costs time at every allocation (32 takes minutes here).
 const BACKTRACE_FRAMES: usize = 16;
@@ -452,8 +451,7 @@ fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize, reservations
     );
 }
 
-/// The number engine's buffers live at the run's peak (under `a8-numbers`;
-/// none under the default engine) are within the step's reservation: the
+/// The number engine's buffers live at the run's peak are within the step's reservation: the
 /// largest the witness found, or where none did, the largest the sizes name.
 /// A step's charge covers its operands' working set and the transform's
 /// tables, so a buffer of the engine past it is one the budget does not see.
@@ -470,17 +468,13 @@ fn assert_engine_within_the_reservation(measured: &Measured, reservations: &[Sit
 }
 
 /// The largest site but a reservation's is below `bound`, where a witness
-/// told them apart. Under the unstable `a8-numbers` the transform's twiddle
-/// tables are a site beside the step's (#514, the design's steps L3 and L4,
-/// section 2.2): a cache of the thread, built once and kept, bounded by their
-/// own cap ([`TABLES`]) and charged beside the step's multiple, so the bound
-/// admits that cap.
+/// told them apart. The transform's twiddle tables are sites beside the
+/// step's (#514, the design's steps L3 and L4, section 2.2): a cache of the
+/// thread, built once and kept, bounded by their own cap ([`TABLES`]) and
+/// charged beside the step's multiple, so the bound admits the largest one
+/// of them ([`TABLE_SITE`]).
 fn assert_largest_site_below(measured: &Measured, bound: usize, what: &str) {
-    let bound = if cfg!(feature = "a8-numbers") {
-        bound.max(TABLES as usize + 1)
-    } else {
-        bound
-    };
+    let bound = bound.max(TABLE_SITE as usize + 1);
     if let Some(split) = &measured.split {
         assert!(
             split.largest_site < bound,
@@ -490,36 +484,15 @@ fn assert_largest_site_below(measured: &Measured, bound: usize, what: &str) {
     }
 }
 
-/// bsv-rs#348's reservation sites, recorded from a build that names the probe
-/// (each step's request is a multiple of its operands' bytes, which only the
-/// run knows): a site of one block, one of 66 and one of 50.
-#[cfg(not(feature = "a8-numbers"))]
-const ISSUE_348_RESERVATIONS: &[Site] = &[
-    Site {
-        bytes: 112_594,
-        blocks: 1,
-        largest: 112_594,
-    },
-    Site {
-        bytes: 99_645_148,
-        blocks: 66,
-        largest: 4_117_104,
-    },
-    Site {
-        bytes: 24_073_146,
-        blocks: 50,
-        largest: 1_028_234,
-    },
-];
-
-/// bsv-rs#348's reservation sites under the unstable `a8-numbers` (#514, the
-/// design's steps L3 and L4), recorded the same way: an `OP_MUL` step is
-/// charged seven times its operands' bytes and, where its shorter operand can
-/// reach the transform (fifteen steps here; twenty-three on 32-bit pointers,
-/// whose threshold is a quarter as many bytes under the flag), the twiddle
-/// tables' bytes beside them, so three more steps (four on 32-bit pointers)
-/// pass the reservation floor.
-#[cfg(feature = "a8-numbers")]
+/// bsv-rs#348's reservation sites (#514, the design's steps L3 and L4),
+/// recorded from a build that names the probe (each step's request is a
+/// multiple of its operands' bytes, which only the run knows): an `OP_MUL`
+/// step is charged five times its operands' bytes where its shorter operand
+/// cannot reach the transform, and where it can (fifteen steps here;
+/// twenty-three on 32-bit pointers, whose threshold is a quarter as many
+/// bytes) seven times them and the twiddle tables' bytes beside them, the
+/// budget being unbounded under the block word (#1520). The 32-bit figures
+/// are those charges summed over the same steps.
 const ISSUE_348_RESERVATIONS: &[Site] = &[
     Site {
         bytes: 112_594,
@@ -528,14 +501,14 @@ const ISSUE_348_RESERVATIONS: &[Site] = &[
     },
     #[cfg(target_pointer_width = "64")]
     Site {
-        bytes: 116_367_774 + 15 * TABLES,
-        blocks: 69,
+        bytes: 93_525_069 + 15 * TABLES,
+        blocks: 66,
         largest: 4_773_524 + TABLES,
     },
     #[cfg(target_pointer_width = "32")]
     Site {
-        bytes: 116_412_588 + 23 * TABLES,
-        blocks: 70,
+        bytes: 95_217_097 + 23 * TABLES,
+        blocks: 68,
         largest: 4_798_395 + TABLES,
     },
     Site {
@@ -545,29 +518,12 @@ const ISSUE_348_RESERVATIONS: &[Site] = &[
     },
 ];
 
-/// bsv-rs#349's reservation sites, recorded as #348's are.
-#[cfg(not(feature = "a8-numbers"))]
-const ISSUE_349_RESERVATIONS: &[Site] = &[
-    Site {
-        bytes: 37_155_504,
-        blocks: 42,
-        largest: 4_955_436,
-    },
-    Site {
-        bytes: 9_315_467,
-        blocks: 24,
-        largest: 1_238_865,
-    },
-];
-
-/// bsv-rs#349's reservation sites under the unstable `a8-numbers`, recorded
-/// as #348's are there: eight steps can reach the transform on 64-bit
+/// bsv-rs#349's reservation sites, recorded as #348's are: eight steps can reach the transform on 64-bit
 /// pointers (its threshold 1,024 limbs) and fourteen on 32-bit ones (512).
-#[cfg(feature = "a8-numbers")]
 const ISSUE_349_RESERVATIONS: &[Site] = &[
     Site {
-        bytes: 43_348_088 + REACHING_349 * TABLES,
-        blocks: 42,
+        bytes: STEPS_349.0 + REACHING_349 * TABLES,
+        blocks: STEPS_349.1,
         largest: 5_781_342 + TABLES,
     },
     Site {
@@ -577,16 +533,24 @@ const ISSUE_349_RESERVATIONS: &[Site] = &[
     },
 ];
 
+/// The bytes and blocks of bsv-rs#349's `OP_MUL` reservations without the
+/// tables, by pointer width: the steps that cannot reach the transform are
+/// charged five times their operands' bytes, so the widths part (#1520).
+const STEPS_349: (u64, u64) = if cfg!(target_pointer_width = "64") {
+    (35_668_398, 39)
+} else {
+    (36_026_898, 40)
+};
+
 /// The steps of bsv-rs#349's input whose shorter operand reaches the
 /// transform's threshold, by pointer width.
-#[cfg(feature = "a8-numbers")]
 const REACHING_349: u64 = if cfg!(target_pointer_width = "64") {
     8
 } else {
     14
 };
 
-/// The transform's twiddle tables under the unstable `a8-numbers`, the cap of
+/// The transform's twiddle tables, the cap of
 /// each pointer width (`NTT_TABLE_BYTES`).
 const TABLES: u64 = if cfg!(target_pointer_width = "64") {
     1_572_864
@@ -594,23 +558,33 @@ const TABLES: u64 = if cfg!(target_pointer_width = "64") {
     786_432
 };
 
-/// The charge of an `OP_MUL` step on operands of `n` bytes each: six times
-/// their bytes, and under the unstable `a8-numbers` seven times them and the
-/// twiddle tables' bytes where the transform can be reached (#514, the
-/// design's steps L3 and L4).
+/// The largest of the tables' sites: on 64-bit pointers the three primes'
+/// forward tables, or their inverse ones, each half the cap (786,432 bytes,
+/// read by `a_pushed_product_holds_the_bytes_it_is_charged` on aarch64), so
+/// the bound of #348's input, a budget of 1 MiB, still sees a site past it;
+/// on 32-bit pointers, where the sites have not been read, the cap.
+const TABLE_SITE: u64 = if cfg!(target_pointer_width = "64") {
+    TABLES / 2
+} else {
+    TABLES
+};
+
+/// The charge of an `OP_MUL` step on operands of `n` bytes each under an
+/// unbounded budget: seven times their bytes and the twiddle tables' bytes
+/// where the transform can be reached (#514, the design's steps L3 and L4),
+/// five times them where it cannot (#1520).
 fn mul_charge(n: u64) -> u64 {
-    if cfg!(feature = "a8-numbers") {
-        // `MUL_NTT_THRESHOLD`: 1024 limbs on 64-bit pointers, 512 on 32-bit
-        let limb = size_of::<usize>() as u64;
-        let at = if cfg!(target_pointer_width = "64") {
-            1024
-        } else {
-            512
-        };
-        let tables = if n + limb > at * limb { TABLES } else { 0 };
-        7 * (n + n) + tables
+    // `MUL_NTT_THRESHOLD`: 1024 limbs on 64-bit pointers, 512 on 32-bit
+    let limb = size_of::<usize>() as u64;
+    let at = if cfg!(target_pointer_width = "64") {
+        1024
     } else {
-        6 * (n + n)
+        512
+    };
+    if n + limb > at * limb {
+        7 * (n + n) + TABLES
+    } else {
+        5 * (n + n)
     }
 }
 
@@ -632,9 +606,9 @@ fn issue_348_a_multiplication_chain_stays_within_the_budgets_bounds() {
     // on beta, and this assertion pins it against a return: with the buffer
     // doubled again it reads 1,380,138 bytes (a mutation RED; the same figure
     // at sixteen frames as at ten), 695,285 without it (the error's stack
-    // snapshot). Under `a8-numbers` the bound admits the transform's tables
-    // (1,572,864 bytes on 64-bit pointers), so there this assertion does not
-    // see the doubled buffer.
+    // snapshot). The bound admits the largest site of the transform's tables
+    // (786,432 bytes on 64-bit pointers, `TABLE_SITE`), under the budget, so
+    // the doubled buffer is still seen there.
     let what = format!("under a budget of {MEMORY_LIMIT}");
     assert_largest_site_below(&measured, MEMORY_LIMIT, &what);
 }

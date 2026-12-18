@@ -13,8 +13,8 @@
 //!   to 42 bits and the peel) and every block form whose buffers are inside
 //!   the product's budget, the one of least work.
 //! - **The budget** ([`NTT_BUFFER_CEILING`]): the buffers of a product never
-//!   pass five words a limb of its operands, so `STEP_PEAK_MUL` bounds the
-//!   step whatever the lengths.
+//!   pass five words a limb of its operands, so `STEP_PEAK_MUL_TRANSFORM`
+//!   bounds the step whatever the lengths.
 //! - **The split**: a product no form holds within that budget, one past the
 //!   longest transform (2^[`NTT_MAX_LOG`], the root bound) among them, has
 //!   its longer operand halved, the halves' products computed one after the
@@ -46,6 +46,8 @@ use field::{
 use std::{cell::RefCell, collections::TryReserveError};
 
 pub(in crate::primitives::number::large) use field::NTT_MAX_LOG;
+// the interpreter's charge and the tables' tests
+#[cfg(any(test, feature = "script"))]
 pub(crate) use field::NTT_TABLE_BYTES;
 
 /// The most words a product's buffers hold, as a multiple of its operands'
@@ -555,6 +557,8 @@ pub(super) fn mag_mul_ntt(
     b: &[Word],
     max_log: u32,
 ) -> Result<Vec<Word>, TryReserveError> {
+    #[cfg(test)]
+    super::transform_entered();
     let limbs = a.len().checked_add(b.len()).ok_or_else(too_large)?;
     let mut out = zeroed(limbs)?;
     let max_log = max_log.clamp(NTT_MIN_LOG, NTT_MAX_LOG);

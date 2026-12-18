@@ -225,7 +225,7 @@ fn residue_rows_between(from: u32, to: u32) -> usize {
 }
 
 /// The longer lengths, 2^17 to 2^20 coefficients, by hand in a release build:
-/// `cargo test --release --lib --features "full,a8-numbers" residue_rows_from_2_17 -- --ignored --nocapture`.
+/// `cargo test --release --lib --features full residue_rows_from_2_17 -- --ignored --nocapture`.
 #[test]
 #[ignore = "long: run by hand in a release build"]
 fn the_residue_rows_from_2_17_to_2_20_agree_514() {
@@ -234,7 +234,7 @@ fn the_residue_rows_from_2_17_to_2_20_agree_514() {
 
 /// The longest the tests reach, 2^21 and 2^22 coefficients (a product of two
 /// 16 MiB operands), by hand in a release build:
-/// `cargo test --release --lib --features "full,a8-numbers" residue_rows_at_2_21 -- --ignored --nocapture`.
+/// `cargo test --release --lib --features full residue_rows_at_2_21 -- --ignored --nocapture`.
 #[test]
 #[ignore = "long: run by hand in a release build"]
 fn the_residue_rows_at_2_21_and_2_22_agree_514() {
@@ -667,7 +667,7 @@ fn mul_past_the_threshold_takes_the_transform_514() {
 /// against the transform at shorter-operand lengths around it, balanced,
 /// squared and with the longer four times the shorter, two attempts; the
 /// record is `docs/a8/sweep-514-l3.md`. Run with
-/// `cargo test --release --lib --features "full,a8-numbers" sweep_514_l3 -- --ignored --nocapture`.
+/// `cargo test --release --lib --features full sweep_514_l3 -- --ignored --nocapture`.
 #[test]
 #[ignore = "a timing, run by hand in a release build"]
 fn sweep_514_l3() {

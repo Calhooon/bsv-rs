@@ -1,7 +1,7 @@
 //! Today's side of the comparisons of the two number engines (#514): a script
 //! number's value read from its bytes as `num-bigint`'s `BigInt`, and a
-//! `BigInt`'s minimal script encoding written from the `BigInt` alone. Under
-//! `a8-numbers` `BigNumber`'s value is held by `Int`, so an oracle that read
+//! `BigInt`'s minimal script encoding written from the `BigInt` alone.
+//! `BigNumber`'s value is held by `Int`, so an oracle that read
 //! today's side through `BigNumber` (or through `ScriptNum`, which answers a
 //! `BigNumber`) would pass through the engine it judges; these two read and
 //! write the dependency's value with no `BigNumber` and no `Int` between.

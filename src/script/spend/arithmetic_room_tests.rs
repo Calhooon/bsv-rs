@@ -198,10 +198,11 @@ fn refused(result: Result<bool, ScriptEvaluationError>, held: u64, asked: u64) -
 }
 
 /// `OP_MUL` of two 40,000-byte operands: the product needs at most 80,000
-/// bytes, which a ceiling of 100,000 grants, and the step six times the
-/// operands' 80,000 (num-bigint's Toom-3 scratch), which it refuses: the
-/// decline names the step's 480,000 bytes, where the arithmetic would have
-/// asked past the ceiling (bsv-rs#374, the review of PR #370's fold 2).
+/// bytes, which a ceiling of 100,000 grants; the step's whole charge (the
+/// transform's) is refused, then the rungs below the transform's room, five
+/// times the operands' 80,000, is refused too, and the decline names those
+/// 400,000 bytes, where the arithmetic would have asked past the ceiling
+/// (bsv-rs#374, the review of PR #370's fold 2; #1520).
 #[test]
 fn a_product_whose_step_passes_the_allocators_ceiling_is_declined() {
     let message = refused(
@@ -211,44 +212,39 @@ fn a_product_whose_step_passes_the_allocators_ceiling_is_declined() {
             &then_true(OP_MUL),
         ),
         80_000,
-        mul_charge(40_000, 40_000),
+        400_000,
     );
     assert_eq!(
         message,
-        format!("Stack memory usage has exceeded 80000 bytes: the allocator refused the {} bytes OP_MUL's step may need, from operands of 40000 and 40000 bytes.", mul_charge(40_000, 40_000))
+        "Stack memory usage has exceeded 80000 bytes: the allocator refused the 400000 bytes OP_MUL's step may need, from operands of 40000 and 40000 bytes."
     );
 }
 
-/// The charge of an `OP_MUL` step on operands of `a` and `b` bytes, in
-/// figures written here by hand: 6 times their bytes, and under the unstable
-/// `a8-numbers` 7 times them and the transform's tables (1,572,864 bytes on
-/// 64-bit pointers, 786,432 on 32-bit ones) where the shorter operand can
-/// hold the transform's threshold, `threshold_limbs` (#514, the design's steps L3
-/// and L4).
+/// The whole charge of an `OP_MUL` step on operands of `a` and `b` bytes,
+/// in figures written here by hand: 7 times their bytes and the transform's
+/// tables (1,572,864 bytes on 64-bit pointers, 786,432 on 32-bit ones)
+/// where the shorter operand can hold the transform's threshold,
+/// `threshold_limbs` (#514, the design's steps L3 and L4); 5 times them
+/// where it cannot, the rungs below the transform (#1520).
 fn mul_charge(a: usize, b: usize) -> u64 {
     let operands = (a + b) as u64;
-    if cfg!(feature = "a8-numbers") {
-        let limb = size_of::<usize>();
-        let tables = if a.min(b) + limb > threshold_limbs() * limb {
-            if limb == 8 {
-                1_572_864
-            } else {
-                786_432
-            }
+    let limb = size_of::<usize>();
+    let tables = if a.min(b) + limb > threshold_limbs() * limb {
+        if limb == 8 {
+            1_572_864
         } else {
-            0
-        };
-        7 * operands + tables
+            786_432
+        }
     } else {
-        6 * operands
-    }
+        return 5 * operands;
+    };
+    7 * operands + tables
 }
 
-/// The transform's threshold in limbs (`MUL_NTT_THRESHOLD`) under the
-/// unstable `a8-numbers`: 1,024 on 64-bit pointers, 512 on 32-bit ones; 512
-/// without the flag, the length this test has always run there.
+/// The transform's threshold in limbs (`MUL_NTT_THRESHOLD`): 1,024 on 64-bit
+/// pointers, 512 on 32-bit ones.
 fn threshold_limbs() -> usize {
-    if cfg!(feature = "a8-numbers") && size_of::<usize>() == 8 {
+    if size_of::<usize>() == 8 {
         1024
     } else {
         512
@@ -257,40 +253,31 @@ fn threshold_limbs() -> usize {
 
 /// The charge's boundary at the transform's threshold, run through the
 /// interpreter: a shorter operand one byte under what can hold the
-/// threshold's limbs is
-/// charged its multiple alone (at its charge it runs, one byte under it
-/// declines), and one byte more is charged the tables beside it under the
-/// unstable `a8-numbers` (one byte under that charge declines). The longer
-/// operand holds each step past the reservation floor.
+/// threshold's limbs is charged the rungs' multiple alone (at its charge it
+/// runs, one byte under it declines), and one byte more is charged the
+/// transform's multiple and the tables beside it where the budget holds
+/// them, the rungs' multiple where it does not (#1520). The longer operand,
+/// 16,000 bytes, holds each step past the reservation floor on either
+/// pointer width (with 9,000 bytes a 32-bit step was under it, uncharged,
+/// and ran one byte under its charge, as the first engine ran it:
+/// `rungs_1520::the_fallbacks_figures_on_either_pointer_width_1520`).
 #[test]
 fn the_tables_are_charged_from_the_first_length_that_reaches_the_transform_514() {
     let limb = size_of::<usize>();
     let last_rung = (threshold_limbs() - 1) * limb;
     for shorter in [last_rung, last_rung + 1] {
-        let operands = [widest(shorter), widest(9_000)];
-        let charge = mul_charge(shorter, 9_000);
-        let at = run_mem(
-            &operands,
-            &then_true(OP_MUL),
-            Some(usize::try_from(charge).unwrap()),
-        );
-        assert_eq!(at.map_err(|e| e.message), Ok(true), "{shorter} bytes");
-        let over = declined(run_mem(
-            &operands,
-            &then_true(OP_MUL),
-            Some(usize::try_from(charge - 1).unwrap()),
-        ))
-        .1;
-        let in_hand = (shorter + 9_000) as u64;
+        let operands = [widest(shorter), widest(16_000)];
+        let charges = rungs_1520::at_every_edge(OP_MUL, &operands);
+        let rungs = 5 * (shorter + 16_000) as u64;
+        assert!(rungs >= super::RESERVATION_FLOOR);
         assert_eq!(
-            (over.limit, over.attempted),
-            (charge - 1, charge + in_hand),
+            charges,
+            (mul_charge(shorter, 16_000), rungs),
             "{shorter} bytes"
         );
     }
     // the tables' own figure at the boundary, read from the function that
     // charges them
-    #[cfg(feature = "a8-numbers")]
     {
         let cap: u64 = if limb == 8 { 1_572_864 } else { 786_432 };
         let charge = super::super::num_int::transform_tables;
@@ -305,8 +292,8 @@ fn the_tables_are_charged_from_the_first_length_that_reaches_the_transform_514()
 
 /// `OP_DIV` and `OP_MOD` of a 40,000-byte dividend by a 600-byte divisor: a
 /// quotient or remainder of at most 40,000 bytes, and a step of its charge
-/// (`div_charge`: twelve times the operands' 40,600, six under the unstable
-/// `a8-numbers` on 64-bit pointers), refused.
+/// (`div_charge`: six times the operands' 40,600 on 64-bit pointers, twelve
+/// on 32-bit ones), refused.
 #[test]
 fn a_division_whose_step_passes_the_allocators_ceiling_is_declined() {
     let charge = divide_514::div_charge(&widest(40_000), &widest(600));
@@ -505,9 +492,9 @@ fn run_mem(
 
 /// Site 1 (the arithmetic result, `arithmetic_room`): a caller's `memory_limit`
 /// caps its division step. `OP_DIV` of a 20,000-byte dividend by a 600-byte
-/// divisor holds its charge past them (`div_charge`: twelve times their
-/// 20,600 bytes, 247,200, or six under the unstable `a8-numbers` on 64-bit
-/// pointers, 123,600), over a caller budget of 100,000, declined though the
+/// divisor holds its charge past them (`div_charge`: six times their 20,600
+/// bytes on 64-bit pointers, 123,600, or twelve on 32-bit ones, 247,200),
+/// over a caller budget of 100,000, declined though the
 /// allocator grants it. RED on a scratch copy with the
 /// `peak > step_memory_budget()` charge removed (the step computes, no budget
 /// decline).
@@ -591,25 +578,13 @@ fn a_callers_budget_caps_a_number_read_1244() {
 /// The budget charge is a strict `>`: a step whose peak is exactly a caller's
 /// budget is computed, one byte of budget below it declines. Pins the
 /// comparison so a loosening (`>=`, or a wider multiple) turns one case RED.
+/// `OP_MUL` of 20,000 + 20,000 holds the transform's multiple of 40,000 past
+/// its operands and its tables (`mul_charge`), or, under a budget that does
+/// not hold them, 5 times 40,000 on the rungs below the transform (#1520).
 #[test]
 fn a_step_at_the_budget_passes_and_one_byte_over_declines_1244() {
-    // OP_MUL of 20,000 + 20,000 holds its multiple of 40,000 past its
-    // operands (6 * 40,000 = 240,000 on the default engine), and under the
-    // flag the transform's tables beside it
-    let charge = mul_charge(20_000, 20_000);
-    let at = run_mem(
-        &[widest(20_000), widest(20_000)],
-        &then_true(OP_MUL),
-        Some(usize::try_from(charge).unwrap()),
-    );
-    assert_eq!(at.map_err(|e| e.message), Ok(true));
-    let over = declined(run_mem(
-        &[widest(20_000), widest(20_000)],
-        &then_true(OP_MUL),
-        Some(usize::try_from(charge - 1).unwrap()),
-    ))
-    .1;
-    assert_eq!((over.limit, over.attempted), (charge - 1, charge + 40_000));
+    let charges = rungs_1520::at_every_edge(OP_MUL, &[widest(20_000), widest(20_000)]);
+    assert_eq!(charges, (mul_charge(20_000, 20_000), 200_000));
 }
 
 /// A do-nothing caller is never moved: `OP_MUL` of two 20,000-byte operands
@@ -757,14 +732,13 @@ mod survivors_705;
 #[path = "arithmetic_room_div_tests.rs"]
 mod divide_514;
 
-/// Under the unstable `a8-numbers` a divide or a remainder that can take the
+/// A divide or a remainder that can take the
 /// top rung is charged the transform's tables beside its multiple, one limb
 /// either side of each bound of the engine's rule on the magnitudes (a
 /// divisor of 4,096 limbs, a quotient of as many); a divide that cannot reach
 /// it, and every other opcode, is charged none (#514, the design's step L5).
 /// The figures here are `widest`'s, whose magnitude is one bit under its
 /// bytes'.
-#[cfg(feature = "a8-numbers")]
 #[test]
 fn a_divide_that_can_reach_the_transform_is_charged_its_tables_514() {
     use crate::primitives::number::{DIV_NEWTON_THRESHOLD_BYTES, NTT_TABLE_BYTES};
@@ -791,6 +765,8 @@ fn a_divide_that_can_reach_the_transform_is_charged_its_tables_514() {
     assert_eq!(charge(OP_MUL, &[2 * t, t]), tables);
 }
 
-#[cfg(all(test, feature = "a8-numbers"))]
 #[path = "arithmetic_room_tests_514.rs"]
 mod padded_514;
+
+#[path = "arithmetic_room_rungs_tests.rs"]
+mod rungs_1520;

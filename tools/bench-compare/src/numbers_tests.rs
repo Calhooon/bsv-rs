@@ -355,14 +355,14 @@ fn an_entry_may_leave_out_the_large_bench_by_name_alone_514() {
 
 #[test]
 fn an_extra_feature_is_one_side_of_an_ab_and_never_a_record_514() {
-    assert!(valid_feature("a8-numbers"));
+    assert!(valid_feature("a8-read-in-place"));
     for bad in ["", "wallet", "a,b", "A8", "a b"] {
         assert!(!valid_feature(bad), "{bad:?}");
     }
     let base = fixture();
     let mut head = base.clone();
-    head.settings.extra_features = "a8-numbers".into();
-    assert_eq!(head.settings.cargo_features(), "wallet,a8-numbers");
+    head.settings.extra_features = "a8-read-in-place".into();
+    assert_eq!(head.settings.cargo_features(), "wallet,a8-read-in-place");
     validate_measured(&head).unwrap();
     // The A/B judges the rows; the settings differ in that field alone.
     assert!(ab_compare(1, &base, &head).unwrap().is_empty());
@@ -377,10 +377,10 @@ fn an_extra_feature_is_one_side_of_an_ab_and_never_a_record_514() {
     assert!(!text.contains("extra_features"));
     assert!(serde_json::to_string(&head.settings)
         .unwrap()
-        .contains("\"extra_features\":\"a8-numbers\""));
+        .contains("\"extra_features\":\"a8-read-in-place\""));
     // The cargo line carries it.
     let args = only::bench_args(&["numbers"], &head.settings, &[]);
-    assert_eq!(args[3], "wallet,a8-numbers");
+    assert_eq!(args[3], "wallet,a8-read-in-place");
 }
 
 /// Every row of the two number benches builds what it measures inside its own closure: in each

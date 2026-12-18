@@ -1,6 +1,5 @@
 //! One crate-private integer for the interpreter's script numbers and, through
-//! `bignum_engine_int.rs`, `BigNumber`'s value (#514), behind the UNSTABLE
-//! `a8-numbers` feature.
+//! `bignum_engine_int.rs`, `BigNumber`'s value (#514).
 //!
 //! [`Int`] has two forms. The small form holds an `i128` inline, as two words
 //! so the type keeps an alignment of 8; it holds every value of
@@ -21,11 +20,18 @@
 //! and the differential tests hold the two engines equal on value, width, sign
 //! and every refusal.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+// The script number's doors and the interpreter's charges are the
+// interpreter's alone: a build without `script` leaves them unread.
+#![cfg_attr(
+    not(feature = "script"),
+    allow(dead_code, reason = "the interpreter's alone")
+)]
 
 mod large;
 mod powers;
 
-use large::Large;
+pub(crate) use large::Rungs;
+use large::{Large, Refused};
 #[cfg(test)]
 use num_bigint::BigInt;
 use std::borrow::Cow;
@@ -54,31 +60,37 @@ thread_local! {
 pub(crate) use large::TextRefusal;
 #[cfg(test)]
 pub(crate) use large::{with_engine_ceiling, with_engine_grants, CROSSINGS};
+// Read by the script interpreter's tests alone: without the `script` feature nothing names it.
+#[cfg(all(test, feature = "script"))]
+pub(crate) use large::TRANSFORMS;
 // The engine's differential door (#514): NO PART OF THE API, built only with
-// `internal-test-doors` beside the unstable flag.
+// `internal-test-doors`.
 #[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub use large::number_engine_mul_agree_for_test;
+#[cfg(feature = "script")]
 pub(crate) use large::{
     can_take_top_rung, DIV_NEWTON_THRESHOLD_BYTES, MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES,
 };
 
 /// An engine refusal reaching an operation that cannot return one (the
-/// infallible forms `BigNumber` and the interpreter's `Number` trait keep):
-/// handed to the allocator's failure handler, the end a failed allocation of
-/// `num-bigint`'s own vectors meets, so the engine adds no panic of its own.
-/// That end is an abort, not an unwind. Its layout is one limb's: for an
-/// allocator's refusal the handler's end; for a size past `usize`
-/// (`large::too_large`, a capacity overflow) the same abort, where the
-/// standard vectors' own growth panics `capacity overflow`.
+/// infallible forms `BigNumber` and the interpreter's `Number` trait keep),
+/// ended as the standard vectors end it, `num-bigint`'s among them: a size
+/// past a vector's reach is asked of a standard vector, whose own refusal is
+/// its panic `capacity overflow`; the allocator's failure handler ends the rest.
 fn refused<T>(result: Result<T, TryReserveError>) -> T {
-    match result {
-        Ok(value) => value,
-        Err(_) => std::alloc::handle_alloc_error(std::alloc::Layout::new::<large::Limb>()),
+    let refusal = match result {
+        Ok(value) => return value,
+        Err(refusal) => large::refused_as(&refusal),
+    };
+    match refusal {
+        Refused::PastReach => drop(Vec::<u16>::with_capacity(usize::MAX)),
+        Refused::Allocator => {}
     }
+    std::alloc::handle_alloc_error(std::alloc::Layout::new::<large::Limb>())
 }
 
-/// The interpreter's integer under `a8-numbers`: a small inline form and a
+/// The interpreter's integer and `BigNumber`'s value: a small inline form and a
 /// large form, held canonical (see the module's docs).
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Int(Repr);
@@ -193,7 +205,7 @@ impl Int {
 
     /// Whether this value is held in the small form (for the tests of the
     /// canonical rule).
-    #[cfg(any(test, feature = "internal-test-doors"))]
+    #[cfg(any(all(test, feature = "script"), feature = "internal-test-doors"))]
     pub(crate) fn is_small(&self) -> bool {
         matches!(self.0, Repr::Small { .. })
     }
@@ -209,9 +221,7 @@ impl Int {
         let value = match &self.0 {
             Repr::Large(value) => refused(large::to_bigint(value)),
             Repr::Small { .. } => {
-                #[cfg(test)]
                 BIG_FROM_SMALL.with(|made| made.set(made.get() + 1));
-                #[cfg(test)]
                 CROSSINGS.with(|crossed| crossed.set(crossed.get() + 1));
                 BigInt::from(self.as_small().unwrap_or_default())
             }
@@ -220,7 +230,7 @@ impl Int {
     }
 
     /// A `BigInt` in its canonical form.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "script"))]
     pub(crate) fn from_bigint(value: BigInt) -> Self {
         let held = refused(Self::try_from_bigint(&value));
         // today's value freed once the engine holds its copy
@@ -229,13 +239,13 @@ impl Int {
     }
 
     /// A `BigInt` in its canonical form, the engine's buffer reserved first.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "script"))]
     fn try_from_bigint(value: &BigInt) -> Result<Self, TryReserveError> {
         Ok(Self::from_large(large::from_bigint(value)?))
     }
 
     /// The value as a `BigInt`, moved out.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "script"))]
     pub(crate) fn into_bigint(self) -> BigInt {
         self.bigint().into_owned()
     }
@@ -374,13 +384,13 @@ impl Int {
     }
 
     /// `self * other`: the engine's multiply below the transform's
-    /// threshold (step L2), and at and above it the engine's transform (step
-    /// L3 on 64-bit pointers, step L4 on 32-bit ones).
+    /// threshold (step L2), and at and above it, on [`Rungs::Every`], the
+    /// engine's transform (steps L3 and L4; on [`Rungs::TableFree`] the L2 rungs).
     /// Two small operands whose product leaves the small range take one
     /// reservation, the product's, and never a buffer each. Both operands
     /// borrowed: the engine reads their limbs where they lie, so neither is
     /// copied (a small operand beside a large one is widened).
-    pub(crate) fn try_mul(&self, other: &Self) -> Result<Self, TryReserveError> {
+    pub(crate) fn try_mul(&self, other: &Self, rungs: Rungs) -> Result<Self, TryReserveError> {
         if let (Some(a), Some(b)) = (self.as_small(), other.as_small()) {
             return match Self::checked(a.checked_mul(b)) {
                 Some(product) => Ok(product),
@@ -388,20 +398,20 @@ impl Int {
             };
         }
         let (a, b) = (self.large_ref()?, other.large_ref()?);
-        Ok(Self::from_large(large::mul(&a, &b)?))
+        Ok(Self::from_large(large::mul_on(&a, &b, rungs)?))
     }
 
     /// `self / other`, truncated toward zero: the engine's divide at every
-    /// length (step L5). The caller has
+    /// length (step L5) on `rungs`. The caller has
     /// refused a zero divisor (`i128::MIN / -1` cannot arise: `i128::MIN` is not small).
-    pub(crate) fn try_div(self, other: Self) -> Result<Self, TryReserveError> {
-        self.try_on_engine(other, i128::checked_div, large::div)
+    pub(crate) fn try_div(self, other: Self, rungs: Rungs) -> Result<Self, TryReserveError> {
+        self.try_on_engine(other, i128::checked_div, |a, b| large::div(a, b, rungs))
     }
 
-    /// `self % other`, of the dividend's sign. The caller has refused a zero
-    /// divisor.
-    pub(crate) fn try_rem(self, other: Self) -> Result<Self, TryReserveError> {
-        self.try_on_engine(other, i128::checked_rem, large::rem)
+    /// `self % other`, of the dividend's sign, on `rungs`. The caller has
+    /// refused a zero divisor.
+    pub(crate) fn try_rem(self, other: Self, rungs: Rungs) -> Result<Self, TryReserveError> {
+        self.try_on_engine(other, i128::checked_rem, |a, b| large::rem(a, b, rungs))
     }
 
     /// A binary operation of the large form's engine: the small form's
@@ -430,7 +440,7 @@ impl Int {
     }
 
     // the tests' and the differential door's infallible form
-    #[cfg(any(test, feature = "internal-test-doors"))]
+    #[cfg(any(all(test, feature = "script"), feature = "internal-test-doors"))]
     /// `self - other`.
     pub(crate) fn sub(self, other: Self) -> Self {
         refused(self.try_sub(other))
@@ -438,19 +448,19 @@ impl Int {
 
     /// `self * other`, both borrowed, infallible (`BigNumber`'s multiply).
     pub(crate) fn mul(&self, other: &Self) -> Self {
-        refused(self.try_mul(other))
+        refused(self.try_mul(other, Rungs::Every))
     }
 
     /// `self / other`, truncated toward zero, infallible (the caller has
     /// refused a zero divisor).
     pub(crate) fn div(self, other: Self) -> Self {
-        refused(self.try_div(other))
+        refused(self.try_div(other, Rungs::Every))
     }
 
     /// `self % other`, of the dividend's sign, infallible (the caller has
     /// refused a zero divisor).
     pub(crate) fn rem(self, other: Self) -> Self {
-        refused(self.try_rem(other))
+        refused(self.try_rem(other, Rungs::Every))
     }
 
     /// `-self`: no allocation in either form.
@@ -723,7 +733,7 @@ impl Int {
     }
 
     /// Writes the minimal encoding into `bytes`, whose capacity is already
-    /// [`script_len`](Self::script_len); `ScriptNum`'s writer under the flag.
+    /// [`script_len`](Self::script_len); `ScriptNum`'s writer.
     pub(crate) fn write_script(&self, bytes: &mut Vec<u8>) {
         let len = self.script_len();
         match &self.0 {
@@ -778,7 +788,8 @@ impl std::fmt::Debug for Int {
 #[cfg(any(test, feature = "internal-test-doors"))]
 pub(crate) mod bigint_script;
 
-#[cfg(test)]
+// they read the script number (`ScriptNum`) beside `Int`
+#[cfg(all(test, feature = "script"))]
 #[path = "number_tests.rs"]
 mod tests;
 

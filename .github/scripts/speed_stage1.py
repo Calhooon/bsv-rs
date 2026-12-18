@@ -136,7 +136,7 @@ from the sources and the manifest at both commits and from no list:
   module reads with `include_str!` among them);
 - a file the counts' build compiles out is not: a file holding an inner `cfg` that build makes
   false (`#![cfg(test)]`), a file a declaration under such a `cfg` names (`#[cfg(test)]
-  #[path = "x_tests.rs"] mod x_tests;`, `#[cfg(feature = "a8-numbers")] mod number;`, or by the
+  #[path = "x_tests.rs"] mod x_tests;`, `#[cfg(feature = "f")] mod y;`, or by the
   module's default path), and every file such a file declares, to every depth; a file is out
   only when every declaration of it is, so one a measured file also declares under no such
   `cfg` is measured. A `cfg` is false in that build when `cfg_holds` says so: `test`; `feature =
@@ -146,7 +146,7 @@ from the sources and the manifest at both commits and from no list:
 - inside a file that is measured, a hunk is not measured when every line it adds or removes is
   blank or a comment (`//`, `///`, `//!`), or lies inside an item or a statement under such a
   `cfg` on the side it is on (`uncounted_lines`: an inline `#[cfg(test)] mod name { .. }`, a
-  function, a `let` under `#[cfg(feature = "a8-numbers")]`), the `cfg` line apart (adding or
+  function, a `let` under `#[cfg(feature = "f")]`), the `cfg` line apart (adding or
   removing that line is measured); any other line is measured, a block comment among them; a
   mode change of a measured file is measured.
 

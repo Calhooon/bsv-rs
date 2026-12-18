@@ -65,6 +65,8 @@ pub(super) use bytes::{
     from_be_magnitude, from_le_magnitude, from_script_bytes, from_signed_be, magnitude_bytes,
     write_magnitude,
 };
+// the interpreter's charges alone
+#[cfg(feature = "script")]
 pub(crate) use div::{can_take_top_rung, DIV_NEWTON_THRESHOLD_BYTES};
 #[cfg(not(test))]
 pub(super) use div::{div, rem};
@@ -74,7 +76,9 @@ pub(super) use div::{div, rem};
 // reaches a loop that stands on it (`large/div_held_tests.rs`).
 #[cfg(test)]
 pub(super) use div_held_tests::{div, rem};
+#[cfg(any(test, feature = "internal-test-doors"))]
 pub(super) use mul::mul;
+pub(super) use mul::mul_on;
 #[cfg(test)]
 use text::{dec_chunk_room, dec_chunks};
 #[cfg(test)]
@@ -84,10 +88,12 @@ pub(super) use {
     mul::{MUL_KARATSUBA_THRESHOLD, MUL_NTT_THRESHOLD, SQR_KARATSUBA_THRESHOLD, SQR_NTT_THRESHOLD},
 };
 // The engine's differential door (#514): NO PART OF THE API, built only with
-// `internal-test-doors` beside the unstable flag.
+// `internal-test-doors`.
 #[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub use door::number_engine_mul_agree_for_test;
+// the interpreter's charges alone
+#[cfg(feature = "script")]
 pub(crate) use mul::MUL_NTT_THRESHOLD_BYTES;
 // the target's transform, by one name
 #[cfg(target_pointer_width = "64")]
@@ -98,6 +104,8 @@ pub(crate) use text::TextRefusal;
 pub(super) use text::{
     from_digits, magnitude_hex, signed_digits, to_dec_string, unsigned_digits, Radix,
 };
+// the interpreter's charges alone
+#[cfg(feature = "script")]
 pub(crate) use transform::NTT_TABLE_BYTES;
 
 use std::cmp::Ordering;
@@ -116,6 +124,21 @@ compile_error!("the large form's limb is chosen for 32- and 64-bit targets alone
 pub(super) const LIMB_BITS: u32 = Limb::BITS;
 /// A limb's bytes.
 pub(super) const LIMB_BYTES: usize = size_of::<Limb>();
+
+/// The rungs a multiply or a divide may take (#1520): every one, or every
+/// one but the transform, whose twiddle tables outlive the step. The
+/// interpreter takes the second where a caller's memory budget does not hold
+/// the tables and the transform's multiple together, or the allocator refuses
+/// their room, and charges that rung's own multiple (`arithmetic_room.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rungs {
+    /// Every rung: the transform from its threshold, and the divide's top
+    /// rung, whose products ride it, from its own.
+    Every,
+    /// The rungs below the transform at every length: Karatsuba's product
+    /// and the recursive division. No table is built.
+    TableFree,
+}
 
 /// A value outside the small range, in the engine's own form (see the
 /// module's docs for the invariant).
@@ -140,6 +163,19 @@ const _: () = assert!(size_of::<Large>() == 16);
 
 #[cfg(test)]
 thread_local! {
+    /// How many products the transform took on this thread: a test's witness
+    /// that a step charged for the rungs below it built no table (#1520).
+    pub(crate) static TRANSFORMS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts an entry of the transform for the tests.
+#[cfg(test)]
+fn transform_entered() {
+    TRANSFORMS.with(|c| c.set(c.get() + 1));
+}
+
+#[cfg(test)]
+thread_local! {
     /// The unit tests' model of an allocator that refuses a buffer of more
     /// than this many bytes (the `ALLOCATOR_CEILING` of `arithmetic_room.rs`
     /// is the model): an engine reservation past it is refused.
@@ -161,6 +197,25 @@ pub(crate) fn with_engine_grants<T>(grants: usize, body: impl FnOnce() -> T) -> 
     let out = body();
     GRANTS.with(|c| c.set(before));
     out
+}
+
+/// The count of reservations the unit tests' allocator has left to grant
+/// (`usize::MAX` where no test set one, less one for each it was asked).
+#[cfg(test)]
+pub(crate) fn engine_grants_left() -> usize {
+    GRANTS.with(std::cell::Cell::get)
+}
+
+/// The most bytes one vector can hold, `isize::MAX`: a size past it is
+/// refused as a capacity overflow before any allocator is asked. One body on
+/// every build, so the unit tests read the reach the library reads; in them
+/// the engine's ceiling, where it is lower, is the reach, as it answers every
+/// reservation past it as one past a vector's reach.
+pub(super) fn vector_reach() -> u64 {
+    let reach = u64::try_from(isize::MAX.unsigned_abs()).unwrap_or(u64::MAX);
+    #[cfg(test)]
+    let reach = reach.min(u64::try_from(CEILING.with(std::cell::Cell::get)).unwrap_or(u64::MAX));
+    reach
 }
 
 /// Runs `body` with the engine's reservations refused past `bytes`, the
@@ -587,6 +642,25 @@ pub(super) fn shr_toward_zero(value: &Large, bits: u64) -> Result<Large, TryRese
         }
     }
     Ok(Large::from_parts(value.negative, mag))
+}
+
+/// Which way `refused` (the number module's) ends a refusal.
+pub(super) enum Refused {
+    /// A size past what one allocation can reach ([`too_large`]): it unwinds
+    /// as a standard vector's `capacity overflow` does.
+    PastReach,
+    /// An allocator's refusal: it goes to the allocator's failure handler.
+    Allocator,
+}
+
+/// The way `refused` ends `refusal`: [`Refused::PastReach`] for the refusal
+/// [`too_large`] makes, [`Refused::Allocator`] for any other.
+pub(super) fn refused_as(refusal: &TryReserveError) -> Refused {
+    if *refusal == too_large() {
+        Refused::PastReach
+    } else {
+        Refused::Allocator
+    }
 }
 
 #[cfg(test)]

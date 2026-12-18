@@ -7,6 +7,7 @@
 //! refusal of the engine inside them an `Err`, never an answer.
 
 use super::super::bigint_script::{big_of_script_bytes, script_bytes_of_big};
+use super::super::large::{refused_as, too_large, Refused};
 use super::super::large::{
     DIV_DC_THRESHOLD, DIV_NEWTON_THRESHOLD, LIMB_BYTES, MUL_KARATSUBA_THRESHOLD, MUL_NTT_THRESHOLD,
     SQR_KARATSUBA_THRESHOLD, SQR_NTT_THRESHOLD,
@@ -453,8 +454,8 @@ fn panic_text<T>(f: impl FnOnce() -> T) -> Option<String> {
 #[test]
 fn a_zero_modulus_or_a_negative_exponent_panics_as_the_old_path_does_never_an_answer_514() {
     use crate::primitives::BigNumber;
-    // the door's refusals, before any engine: the same two asserts the build
-    // without the flag runs ahead of `num-bigint`'s `modpow`
+    // the door's refusals, before any engine: the same two asserts the first
+    // engine runs ahead of `num-bigint`'s `modpow`
     let cells: [(i64, i64, i64, &str); 6] = [
         (5, 3, 0, "Modulus cannot be zero"),
         (-5, 0, 0, "Modulus cannot be zero"),
@@ -474,5 +475,251 @@ fn a_zero_modulus_or_a_negative_exponent_panics_as_the_old_path_does_never_an_an
             BigNumber::from_i64(b).mod_pow(&BigNumber::from_i64(e), &BigNumber::from_i64(m))
         });
         assert_eq!(engine.as_deref(), Some(text), "{b}^{e} mod {m}");
+    }
+}
+
+/// What a door's panic carried as its words, or `None` where it returned.
+#[cfg(panic = "unwind")]
+fn panic_words(door: impl FnOnce() + std::panic::UnwindSafe) -> Option<String> {
+    let payload = std::panic::catch_unwind(door).err()?;
+    payload
+        .downcast_ref::<&str>()
+        .map(|words| (*words).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+}
+
+/// Every public door of `BigNumber` whose result's size an argument sets
+/// (the shift count of `shl_bits`, the exponent of `pow`, the length of
+/// `to_bytes_be` and `to_bytes_le`) asked for a size past what a vector can
+/// hold panics `capacity overflow`, an unwind a caller's `catch_unwind`
+/// holds, as the first engine's vectors did (#1520): never the abort of the
+/// allocator's failure handler. A shift by `u64::MAX` passes `usize` on
+/// 32-bit pointers alone; on 64-bit ones it asks the allocator for 2^61
+/// bytes, whose refusal is an abort, as it was on the first engine. So past
+/// what the target can name, `shl_bits` and `pow` are read under the unit
+/// tests' engine ceiling, which answers every reservation past it as a size
+/// past a vector's reach: this holds that each door's refusal is that
+/// panic, and no more (that `pow` judges its result before it reserves
+/// anything is held by
+/// `a_power_past_a_vectors_reach_is_refused_before_anything_is_reserved_1520`,
+/// and its bound's edges by `the_bound_of_a_powers_size_at_its_edges_1520`).
+#[cfg(panic = "unwind")]
+#[test]
+fn a_size_past_a_vectors_reach_panics_capacity_overflow_1520() {
+    let overflow = Some("capacity overflow".to_string());
+    #[cfg(target_pointer_width = "32")]
+    {
+        assert_eq!(
+            panic_words(|| drop(crate::primitives::BigNumber::one().shl_bits(u64::MAX))),
+            overflow
+        );
+        let wide = crate::primitives::BigNumber::from_i64(-3).shl_bits(200);
+        assert_eq!(panic_words(|| drop(wide.shl_bits(u64::MAX - 7))), overflow);
+    }
+    assert_eq!(
+        panic_words(|| drop(crate::primitives::BigNumber::one().to_bytes_be(usize::MAX))),
+        overflow
+    );
+    assert_eq!(
+        panic_words(|| drop(crate::primitives::BigNumber::one().to_bytes_le(usize::MAX))),
+        overflow
+    );
+    let shl = || drop(crate::primitives::BigNumber::from_i64(-3).shl_bits(1 << 20));
+    assert_eq!(panic_words(|| with_engine_ceiling(1 << 10, shl)), overflow);
+    let pow = || drop(crate::primitives::BigNumber::from_i64(3).pow(100_000));
+    assert_eq!(panic_words(|| with_engine_ceiling(1 << 10, pow)), overflow);
+    // a size the engine holds is no panic
+    assert_eq!(
+        panic_words(|| drop(crate::primitives::BigNumber::from_i64(3).pow(1_000))),
+        None
+    );
+}
+
+/// Which way an engine refusal ends where no `Err` can be returned
+/// (`refused`): a size past one allocation's reach unwinds, as a standard
+/// vector's `capacity overflow` does; an allocator's refusal does not, it goes
+/// to the allocator's failure handler. The allocator's refusal here is a
+/// reservation of `isize::MAX` bytes: a size one allocation may name, so the
+/// request reaches the allocator, and one no 64-bit address space can hold, so
+/// the allocator refuses it without touching memory. On 32-bit pointers that
+/// size is 2 GiB, which an allocator may grant, so that case is read on 64-bit
+/// pointers alone.
+#[test]
+fn a_refusal_unwinds_for_a_size_past_reach_and_not_for_an_allocators_1520() {
+    assert!(matches!(refused_as(&too_large()), Refused::PastReach));
+    #[cfg(target_pointer_width = "64")]
+    {
+        let refusal = Vec::<u8>::new()
+            .try_reserve_exact(usize::try_from(isize::MAX).unwrap_or(usize::MAX))
+            .expect_err("no allocator holds isize::MAX bytes");
+        assert!(
+            format!("{refusal:?}").contains("AllocError"),
+            "an allocator's refusal: {refusal:?}"
+        );
+        assert!(
+            matches!(refused_as(&refusal), Refused::Allocator),
+            "{refusal:?} unwinds"
+        );
+    }
+}
+
+/// `pow`'s bound at its edges, through the functions `try_pow` judges by:
+/// one allocation holds `isize::MAX` bytes (2^63 - 1 on 64-bit pointers,
+/// 2^31 - 1 on 32-bit ones), in whole limbs; a magnitude of the most bits
+/// those limbs hold is held, one bit more is not, one bit fewer is. The
+/// fewest bits of a power: `e(b - 1) + 1` for a base of `b` bits. A reach
+/// that is a whole number of limbs (the unit tests' ceiling of 1,024 bytes)
+/// is held to its last byte. The read's figures on 32-bit pointers:
+/// `32^(2^32 - 1)` has at least 21,474,836,476 bits (2,684,354,560 bytes),
+/// `(2^65536)^(2^20)` at least 68,719,476,737: both past.
+#[test]
+fn the_bound_of_a_powers_size_at_its_edges_1520() {
+    use super::{least_power_bits, past_reach};
+    let reach_64 = (1u64 << 63) - 1;
+    let reach_32 = (1u64 << 31) - 1;
+    for (limb, reach) in [(8, reach_64), (4, reach_32), (8, 1_024), (4, 1_024)] {
+        let most = u128::from(reach / limb) * u128::from(limb) * 8;
+        // the largest base of bits a `u64` names: `u64::MAX` bits on 64-bit
+        // pointers are held, `most` on 32-bit ones and under the ceiling
+        let base = u64::try_from(most).unwrap_or(u64::MAX);
+        let base = u128::from(base);
+        if base == most {
+            // a base of `most` bits to the power 1: exactly `most` bits
+            let most = most as u64;
+            assert_eq!(least_power_bits(most, 1), u128::from(most));
+            assert!(!past_reach(least_power_bits(most - 1, 1), limb, reach));
+            assert!(!past_reach(least_power_bits(most, 1), limb, reach));
+            assert!(past_reach(least_power_bits(most + 1, 1), limb, reach));
+        }
+        // a square: 2(b - 1) + 1 bits, at the last base it holds and past it
+        // (where a `u64` names that base)
+        if let Ok(b) = u64::try_from((most - 1) / 2 + 1) {
+            assert_eq!(least_power_bits(b, 2), most - 1);
+            assert!(
+                !past_reach(least_power_bits(b, 2), limb, reach),
+                "{limb} {reach}"
+            );
+            assert!(
+                past_reach(least_power_bits(b + 1, 2), limb, reach),
+                "{limb} {reach}"
+            );
+        }
+        // the bits themselves, a bit either side of the most held
+        assert!(!past_reach(most - 1, limb, reach));
+        assert!(!past_reach(most, limb, reach));
+        assert!(past_reach(most + 1, limb, reach));
+    }
+    assert_eq!(least_power_bits(6, u32::MAX), 21_474_836_476);
+    assert!(past_reach(21_474_836_476, 4, reach_32));
+    assert_eq!(least_power_bits(65_537, 1 << 20), 68_719_476_737);
+    assert!(past_reach(68_719_476_737, 4, reach_32));
+    // a base of 2 GiB to the power `u32::MAX` on 64-bit pointers: a base of
+    // 2^34 + 4 bits is held, of 2^34 + 5 past
+    assert!(!past_reach(
+        least_power_bits((1 << 34) + 4, u32::MAX),
+        8,
+        reach_64
+    ));
+    assert!(past_reach(
+        least_power_bits((1 << 34) + 5, u32::MAX),
+        8,
+        reach_64
+    ));
+    // zero, one and the power 0: nothing past
+    assert_eq!(least_power_bits(0, u32::MAX), 0);
+    assert_eq!(least_power_bits(1, u32::MAX), 1);
+    assert_eq!(least_power_bits(u64::MAX, 0), 1);
+    // the widest count, never wrapped
+    assert_eq!(
+        least_power_bits(u64::MAX, u32::MAX),
+        u128::from(u32::MAX) * u128::from(u64::MAX - 1) + 1
+    );
+}
+
+/// A power past a vector's reach is refused before the engine is asked for
+/// any room: `3^100000` has at least 100,001 bits, 12,504 bytes, past a
+/// ceiling of 1,024; before the bound the powers up to the ceiling were
+/// reserved, one after another, before the square past it was refused.
+/// The refusal is the fallible door's `Err` and the infallible door's panic
+/// `capacity overflow`.
+#[test]
+fn a_power_past_a_vectors_reach_is_refused_before_anything_is_reserved_1520() {
+    use super::super::large::engine_grants_left;
+    let base = Int::small(3);
+    let (refusal, left) = with_engine_ceiling(1 << 10, || {
+        with_engine_grants(1_000, || {
+            (base.try_pow(100_000).err(), engine_grants_left())
+        })
+    });
+    assert_eq!(refusal, Some(too_large()));
+    assert_eq!(left, 1_000, "a reservation made before the refusal");
+    #[cfg(panic = "unwind")]
+    {
+        let big = crate::primitives::BigNumber::from_i64(3);
+        let (words, left) = with_engine_ceiling(1 << 10, || {
+            with_engine_grants(1_000, || {
+                (panic_words(|| drop(big.pow(100_000))), engine_grants_left())
+            })
+        });
+        assert_eq!(words.as_deref(), Some("capacity overflow"));
+        assert_eq!(left, 1_000, "a reservation made before the panic");
+    }
+}
+
+/// `pow`'s bound reads the reach of one allocation on this pointer width,
+/// `isize::MAX` bytes, where no test ceiling lowers it (#1520): a result
+/// under it is not refused by the bound and the engine is asked for its
+/// room, which the unit tests' allocator refuses after three grants; one
+/// past it is refused as a size past a vector's reach with nothing asked.
+/// On 32-bit pointers (limbs of 4 bytes, the most held 2^34 - 32 bits) a
+/// base of 5 bits, 16, to the power 2^32 - 9 has at least 2^34 - 35 bits,
+/// under the bound, and to the power 2^32 - 8 at least 2^34 - 31, past it;
+/// on 64-bit ones no power of a base a test can hold reaches the bound (a
+/// base of 2^34 + 5 bits to the power `u32::MAX` is the first past it), so
+/// the edge is read by the bound's own functions with the reach `try_pow`
+/// reads, on each width's figures.
+#[test]
+fn a_powers_bound_reads_one_allocations_reach_on_this_width_1520() {
+    use super::super::large::{engine_grants_left, vector_reach};
+    use super::{least_power_bits, past_reach};
+    let reach = vector_reach();
+    assert_eq!(Ok(reach), u64::try_from(isize::MAX));
+    let limb = LIMB_BYTES as u64;
+    let edge = |exp: u32| past_reach(least_power_bits(5, exp), 4, (1 << 31) - 1);
+    assert!(!edge(u32::MAX - 8));
+    assert!(edge(u32::MAX - 7));
+    let edge_64 = |bits: u64| past_reach(least_power_bits(bits, u32::MAX), 8, (1 << 63) - 1);
+    assert!(!edge_64((1 << 34) + 4));
+    assert!(edge_64((1 << 34) + 5));
+    // the same edges with the reach `try_pow` reads, on this width's limbs
+    #[cfg(target_pointer_width = "64")]
+    let (base_bits, exps) = ([(1 << 34) + 4, (1 << 34) + 5], [u32::MAX; 2]);
+    #[cfg(target_pointer_width = "32")]
+    let (base_bits, exps) = ([5; 2], [u32::MAX - 8, u32::MAX - 7]);
+    let at = |bits: u64, exp: u32| past_reach(least_power_bits(bits, exp), limb, reach);
+    assert!(!at(base_bits[0], exps[0]));
+    assert!(at(base_bits[1], exps[1]));
+    let asked = |base: i128, exp: u32| {
+        with_engine_grants(3, || {
+            let refusal = Int::small(base).try_pow(exp).err();
+            (refusal, engine_grants_left())
+        })
+    };
+    // under the bound: the engine is asked for room
+    let under: &[(i128, u32)] = if cfg!(target_pointer_width = "64") {
+        &[(3, 100_000), (16, u32::MAX - 8), (16, u32::MAX)]
+    } else {
+        &[(3, 100_000), (16, u32::MAX - 8)]
+    };
+    for &(base, exp) in under {
+        let (refusal, left) = asked(base, exp);
+        assert!(refusal.is_some(), "{base}^{exp} past three grants");
+        assert_eq!(left, 0, "{base}^{exp} refused before the engine was asked");
+    }
+    // past it on 32-bit pointers: refused by the bound, nothing asked
+    #[cfg(target_pointer_width = "32")]
+    for exp in [u32::MAX - 7, u32::MAX] {
+        let refusal = Some(too_large());
+        assert_eq!(asked(16, exp), (refusal, 3), "16^{exp}");
     }
 }
