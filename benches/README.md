@@ -623,7 +623,12 @@ carries no time and the bench is a target of its own, apart from the timed
 one. The count repeats to the byte from run to run on one platform (two runs
 on the tree at `18067387`: the eighteen rows equal). A row is printed
 `BSV_BENCH_MEMORY {json}` with `family`, `bytes`, `mode`, `transactions`,
-`largest_element_bytes`, `peak_alloc_bytes`, `entries` and `verdict`. The
+`largest_element_bytes`, `peak_alloc_bytes`, `entries`,
+`retained_output_script_bytes` and `verdict`. `retained_output_script_bytes`
+is the reader's own count: the most script bytes of outputs kept for later
+inputs that its index answered over the reading
+(`BeefIndex::retained_outputs`); it is null in `two_pass`, whose reader lends
+no index. The
 bench takes about a minute and, at its largest, 100 MB of disk and more than
 200 MB of memory while that fixture is written (the BEEF held and its bytes
 beside it); a reading holds at most the 100 MB of the one-pass `outputs` row.
@@ -631,33 +636,83 @@ beside it); a reading holds at most the 100 MB of the one-pass `outputs` row.
 The tool judges the rows of every run it compares (`--from-run`, the default
 comparison, `--record`, and the head of an `--ab`; `src/memory.rs`):
 
-- `bytes`: the peak at 100 MB less the peak at 1 MB is at most the largest
-  element, one chunk (16,384) and a slack of 65,536 bytes. A row past the
-  bound is printed `NOT FLAT bytes/<mode>: ...` with its figures and the run
-  exits 1, whatever its time rows read. The slack is measured: in `structure`
-  mode the peak grows 161,474 bytes for an element of 99,999 (45,091 over one
+- `bytes` and `outputs` (the count of entries is fixed, the bytes grow): each
+  row at 10 MB and at 100 MB is read against its family's 1 MB row in the same
+  mode, eight rows in all. From both peaks the row's
+  `retained_output_script_bytes` are taken off first: the locking scripts a
+  one-pass reader must keep until they are spent grow with the scripts still
+  spendable, not with the element, and a caller's limit is what bounds them.
+  The count is the largest the index answered after any step of the
+  reading, and the peak may fall at an earlier step: the row is then read
+  lower than what the reader held beside its retained scripts at its peak,
+  by the scripts kept after the peak (in `outputs` nothing is spent, so the
+  count only rises to the verdict). Each byte counted is a kept script's own
+  heap byte, so the step with the most of them lies under the peak too: the
+  shortfall is at most what the reader's other holdings fell by after its
+  peak, and the figure judged is never below what the reader holds beside
+  its retained scripts at that step, the verdict's in `outputs`. No tighter
+  bound is shown: a holding let go of before the last output is kept may
+  pass the row more easily by at most that fall, and one kept to the
+  verdict is judged whole. The 1 MB row is read the same way, so its own
+  shortfall can only raise the growth judged.
+  What is left may grow by at most the mode's factor times the row's largest
+  element, one chunk (16,384) and a slack of 65,536 bytes. The factor is 1 in
+  `structure` (the element in hand, once) and 2 where scripts run, `scripts`
+  and `two_pass` (the element once, and its largest push once more on a stack
+  that owns its items): #91's comment of 2026-12-16. A row past its bound is
+  printed `NOT FLAT <family>/<mode>/<size> MB: ...` with its figures and the
+  bytes it is past by, and the run exits 1, whatever its time rows read. A
+  row within it is printed `FLAT ...`. The slack is measured: in `structure`
+  mode `bytes` grows 161,474 bytes for an element of 99,999 (45,091 over one
   element and one chunk; the element is built in a vector that doubles).
-- A `bytes` row on the tool's list of known rows is printed
-  `KNOWN NOT FLAT bytes/<mode>: ...` and counted in the verdict's line, never
-  a silent pass. The list holds one row, `bytes/scripts`: while a
-  transaction's scripts run the reader holds several copies of it, and the
-  peak grows 490,547 bytes, 4.9 times the largest element. The row is held
-  under 6 elements (past that it is `NOT FLAT`), and it fails once it is
-  flat, so the entry leaves the list with the change that mends it.
+- Measured on the tree at `e059c7af4`
+  (`tools/bench-compare/tests/fixtures/memory_line_e059c7af4.json`, the
+  bench's own lines), growth from 1 MB to 100 MB with the retained scripts
+  off, against the bound: `bytes/structure` 161,474 against 181,919;
+  `bytes/scripts` 490,547 against 281,918, **208,629 bytes past it** (4.9
+  largest elements against 2); `outputs/scripts` 95,185 against 281,918 (its
+  peak is 100,372,445 bytes, of which 99,921,952 are retained scripts);
+  `outputs/two_pass` 190,757 against 281,918. The four rows at 10 MB grow
+  11,215 to 18,000 bytes and are within their bounds. So one row of the eight
+  fails today: `bytes/scripts` at 100 MB.
+- That row is held by one allowance, named and dated in the tool's source
+  (`ALLOWED` of `src/memory.rs`): `91-scripts-row-above-two-elements`, of
+  2026-12-18, for `bytes/scripts` at 100 MB alone, under a ceiling of 490,547
+  bytes of growth, the figure measured the day it was granted (the larger of
+  the two platforms `benches/baseline.json` records: 490,547 on
+  macos-aarch64, 490,531 on linux-x86_64). The row is printed
+  `ALLOWED PAST ITS FACTOR bytes/scripts/100 MB: ...` with the allowance's
+  name, date, ceiling and the bytes the row is past its bound, and counted in
+  the verdict's line: never a silent pass. Past the ceiling the row is
+  `NOT FLAT`; within its factor it is `NOT FLAT` too ("take the allowance off
+  the list"), so the allowance leaves with the change that brings the reader
+  to its factor. The ceiling only falls:
+  `the_allowance_is_the_scripts_row_at_100_mb_alone_and_its_ceiling_only_falls_91`
+  holds the list to that one row and the ceiling to at most 490,547.
+- A run none of whose rows carries `retained_output_script_bytes` was
+  recorded before the bench printed it (the entries of `benches/baseline.json`
+  as they stand). A row with no count cannot be held to a factor, so its
+  `bytes` and `outputs` rows are neither passed nor failed: the run is
+  printed `NOT JUDGED BY ITS FACTORS: ...` in the rows' place, and its
+  verdict's line opens with those words in place of `PASS` and ends
+  `; the bytes and outputs rows not judged`. Its `count` family is judged
+  all the same and fails the run (`FAIL`, exit 1) where it fails; otherwise
+  the exit is 0, as for a run that was not measured. Only a saved run can be
+  such a run: a fresh run of this tree whose rows carry no count is a setup
+  error where it is measured (exit 2), never a run that is not judged. A run
+  in which some row names the field and a row that should carry its count
+  does not is a setup error (exit 2); the tool's tests hold the bench of
+  this tree to printing it.
 - `count`: the bytes an added entry costs, read against the 1 MB row, are at
   most 400 at 10 MB and at 100 MB (the figure `tests/memory_profiling.rs`
   holds an element to) and do not rise from the one to the other; else
   `NOT FLAT PER ENTRY count/<mode>: ...` and exit 1. Measured: 250.9 and
   205.3 bytes in both modes.
-- `outputs`: printed `MEASURED outputs/<mode>: ...` and judged by nothing.
-  Measured: one pass keeps every unspent output's script to the end, so its
-  peak is the body's (1,279,260, 10,290,475 and 100,372,445 bytes); two
-  passes keep none (483,208, 501,208 and 673,965). The `two_pass` row
-  (`verify_stream_two_pass`) is printed and not judged with them: the bound a
-  reading is held to is the next step of #91.
 
-The verdict's line is `PASS (memory line): <n> rows not flat; <n> rows known
-not flat` or `FAIL (memory line): ...`. A run with no row of the families (an
+The verdict's line is `PASS (memory line): <n> rows not flat; <n> rows allowed
+past their factor`, `FAIL (memory line): ...`, or, for a run recorded before
+the count with no failing row, `NOT JUDGED BY ITS FACTORS (memory line): ...`.
+A run with no row of the families (an
 entry of `benches/baseline.json` recorded before the bench, a base tree
 without its file, `--skip beef_stream`) is printed
 `MEMORY LINE NOT MEASURED: ...`: nothing of it was judged, neither a pass nor
@@ -671,13 +726,21 @@ whose medians pass and whose memory line fails is said
 `A/B: FAIL (memory line: ...)`, each `NOT FLAT` row is copied into the
 summary, and a verdict line the exit does not agree with is said
 `A/B: TOOLING FAILURE` with the exit (`tools/bench-compare/tests/summary.rs`
-runs the workflow's own steps over every way the tool ends).
+runs the workflow's own steps over every way the tool ends). Two places read
+the memory line's verdict line, both in `bench.yml`. The A/B's summary step
+copies it after the A/B's own verdict: a head that is not judged is said
+`memory line NOT JUDGED BY ITS FACTORS: ...`, never `memory line PASS`, and
+the step changes no job's conclusion. The baseline job counts the lines that
+open `FAIL (memory line)` and says nothing of a memory line that did not
+fail. No job turns green by a run that is not judged: the exit that decides
+is the medians' (or the p99 rows'), and the head either job reads is a fresh
+run, refused without its counts where it is measured.
 
 `BSV_BEEF_PLANT=hold` plants a source that keeps a copy of every byte it has
 handed out, as a reader that buffered the body would. Its rows
 (`tools/bench-compare/tests/fixtures/memory_line_planted_hold.json`, beside
-the tree's own, `memory_line_180673878.json`) fail both `bytes` rows and both
-`count` rows, and the tool's tests hold that.
+the tree's own, `memory_line_e059c7af4.json`) fail all eight rows judged by a
+factor and both `count` rows, and the tool's tests hold that.
 
 The proof fixture has 2^20 distinct synthetic leaves. All 10,000 paths belong
 to that single block. Building the tree and paths is excluded. The signing
@@ -1188,15 +1251,23 @@ a run holding every row of a bench or none, a large row's and a 1 MiB row's
 ten samples, the rows `numbers` gained later held whole or not at all (an
 entry recorded before them a sound run, named, and no fresh run), the
 one skip an entry may carry and an extra feature on one side of an A/B and
-never in a record. Seven
-(`src/memory_tests.rs`) and seven (`tests/memory_line.rs`) hold the memory
+never in a record. Eleven
+(`src/memory_tests.rs`) and nine (`tests/memory_line.rs`) hold the memory
 line (#91) on the two recordings named under "The memory line": the tree's
-rows pass with `bytes/scripts` named as known, the planted rows fail, the
-bound and the known row's ceiling hold to the byte on both sides, a known row
-gone flat fails, an entry over its pin or dearer at the larger size fails, an
+rows pass with `bytes/scripts` at 100 MB named as allowed past its factor,
+the planted rows fail, each mode's factor holds to the byte on both sides (a
+`structure` row at the bound of `scripts` fails), the one-pass `outputs` row
+fails when its retained scripts are not taken off, the allowance is that one
+row with a ceiling of at most 490,547 and the row fails one byte past it and
+once it is within its factor, a run recorded before the count says its rows
+were not judged, in the binary's own lines and in its verdict's line, which
+never opens with `PASS`: with `NOT JUDGED BY ITS FACTORS` where no row of its
+`count` family fails and with `FAIL` where one does (a run with no memory row
+opens `MEMORY LINE NOT MEASURED`), an entry over its pin or dearer at the
+larger size fails, an
 incomplete or invalid set of rows is refused, a run without the rows says so,
 and the binary answers exit 1 for the planted run under `--from-run` and
-under `--ab`. Twenty-six (`src/tests.rs`) judge a
+under `--ab`. Twenty-seven (`src/tests.rs`) judge a
 fixture built in the test and never open `benches/baseline.json`; three of
 them hold the 50 ns floor (#1107's reopening): the red run's two tables
 (`tests/fixtures/run_46375297132_ab.json`, written from the job's log by
