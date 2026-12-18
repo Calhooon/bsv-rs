@@ -1,4 +1,4 @@
-//! The eleven client result-validation sites in WalletWireTransceiver.ts (#487, #495).
+//! The client result-validation sites in WalletWireTransceiver.ts (#487, #495) and getVersion's length.
 //! The existing BRC-100 serde forms borrow the typed answer for the shared
 //! validator; returning the original value preserves every public field.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
@@ -98,6 +98,16 @@ pub(super) fn request_length(length: usize) -> Result<()> {
 
 pub(super) fn response_length(length: usize) -> Result<()> {
     result_values::wire_response_length(length)
+}
+
+/// getVersion's answer is 7 to 30 bytes, judged before its UTF-8
+/// (`WalletWireTransceiver.ts:2077-2078`), as the processor's
+/// `validation::version_result` judges the wallet's.
+pub(super) fn version_length(length: usize) -> Result<()> {
+    if !(7..=30).contains(&length) {
+        return Err(super::refused("Wallet returned an invalid version"));
+    }
+    Ok(())
 }
 
 /// Certificate.fromBinary bounds the entire certificate, including its prefix.

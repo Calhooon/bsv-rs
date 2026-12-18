@@ -243,6 +243,13 @@ async fn a_held_txid_other_than_the_requests_subject_is_refused_1058() {
     );
 }
 
+/// The reference's words and order (`ts-stack@9bb8cd06`
+/// `packages/sdk/src/wallet/substrates/HTTPWalletJSON.ts:332-334`, then
+/// `:271-278`): `if (!Array.isArray(data.sendWithResults)) {` `throw new
+/// Error('Invalid wallet error sendWithResults')`, then `if (data.tx !==
+/// undefined || data.noSendChange !== undefined || data.signableTransaction
+/// !== undefined) {` `throw new Error('Invalid wallet error internalizeAction
+/// review')`.
 #[tokio::test]
 async fn a_held_body_carrying_tx_no_send_change_or_a_signable_transaction_is_refused_1058() {
     let (atomic, subject, _) = witnesses();
@@ -257,7 +264,20 @@ async fn a_held_body_carrying_tx_no_send_change_or_a_signable_transaction_is_ref
         let mut body = held(&subject);
         body[member] = value;
         let words = refused(internalize(atomic.clone(), 400, &body).await);
-        assert_eq!(words, format!("Invalid wallet error {member}"));
+        assert_eq!(words, "Invalid wallet error internalizeAction review");
+        // the members are judged before the txid (`:272-278` ahead of `:286-288`):
+        // a body carrying both faults answers the member's words
+        let mut both = body.clone();
+        both["txid"] = json!(7);
+        let words = refused(internalize(atomic.clone(), 400, &both).await);
+        assert_eq!(
+            words, "Invalid wallet error internalizeAction review",
+            "{member}"
+        );
+        // the send results are judged an array first
+        body.as_object_mut().unwrap().remove("sendWithResults");
+        let words = refused(internalize(atomic.clone(), 400, &body).await);
+        assert_eq!(words, "Invalid wallet error sendWithResults", "{member}");
     }
 }
 
@@ -265,17 +285,42 @@ async fn a_held_body_carrying_tx_no_send_change_or_a_signable_transaction_is_ref
 async fn a_send_or_review_result_for_another_txid_is_refused_1058() {
     let (atomic, subject, _) = witnesses();
     let other = "aa".repeat(32);
+    // each refused by its index in the reference's words (`ts-stack@9bb8cd06`
+    // `HTTPWalletJSON.ts:292-315`)
     let sends = [
-        json!([{ "txid": other, "status": "sending" }]),
-        json!([{ "txid": subject, "status": "sending" }, { "txid": subject, "status": "failed" }]),
-        json!({ "txid": subject, "status": "sending" }),
+        (
+            json!([{ "txid": other, "status": "sending" }]),
+            "sendWithResults[0].txid",
+        ),
+        (
+            json!([{ "txid": subject, "status": "sending" }, { "txid": subject, "status": "failed" }]),
+            "sendWithResults[1].txid",
+        ),
+        (
+            json!({ "txid": subject, "status": "sending" }),
+            "sendWithResults",
+        ),
+        (json!([1]), "sendWithResults[0]"),
+        (
+            json!([{ "txid": "zz", "status": "sending" }]),
+            "sendWithResults[0].txid",
+        ),
+        (
+            json!([{ "txid": subject, "status": "done" }]),
+            "sendWithResults[0].status",
+        ),
+        (
+            Value::Array(vec![json!({ "txid": subject, "status": "sending" }); 1002]),
+            "sendWithResults",
+        ),
     ];
-    for send in sends {
+    for (send, field) in sends {
         let mut body = held(&subject);
         body["sendWithResults"] = send;
         let words = refused(internalize(atomic.clone(), 400, &body).await);
-        assert_eq!(words, "Invalid wallet error sendWithResults");
+        assert_eq!(words, format!("Invalid wallet error {field}"));
     }
+
     let mut body = held(&subject);
     body["reviewActionResults"] = json!([{ "txid": other, "status": "serviceError" }]);
     let words = refused(internalize(atomic.clone(), 400, &body).await);
@@ -288,6 +333,52 @@ async fn a_send_or_review_result_for_another_txid_is_refused_1058() {
         matches!(answer, Err(Error::WalletReviewActions(_))),
         "{answer:?}"
     );
+}
+
+/// The send results' bound at its two edges, as the reference reads it
+/// (`ts-stack@9bb8cd06` `packages/sdk/src/wallet/substrates/HTTPWalletJSON.ts:294-296`,
+/// `if (results.length > MAXIMUM_SEND_WITH_TRANSACTIONS + 1) {` `throw new
+/// Error('Invalid wallet error sendWithResults')`, `MAXIMUM_SEND_WITH_TRANSACTIONS`
+/// 1000 at `validationHelpers.ts:70`; then each entry, `:303-309`, `if (typeof
+/// result.txid !== 'string' || !/^[0-9a-fA-F]{64}$/.test(result.txid))` and `if
+/// (seen.has(txid) || txid !== subjectTxid)`, each refused `Invalid wallet error
+/// sendWithResults[${index}].txid`): a list of 1,001 passes the
+/// bound and is read as far as its second entry, the subject again, refused by
+/// its index; a list of 1,002 is refused whole. A send result's txid is read on
+/// each side of its form: the subject in upper case is the subject, and 63 or
+/// 65 hex digits, or 64 characters that are not all hex, are refused by index.
+#[tokio::test]
+async fn the_send_results_bound_and_a_send_txids_form_are_read_at_their_edges_1058() {
+    let (atomic, subject, _) = witnesses();
+    let sending = json!({ "txid": subject, "status": "sending" });
+    for (count, field) in [(1001, "sendWithResults[1].txid"), (1002, "sendWithResults")] {
+        let mut body = held(&subject);
+        body["sendWithResults"] = Value::Array(vec![sending.clone(); count]);
+        let words = refused(internalize(atomic.clone(), 400, &body).await);
+        assert_eq!(words, format!("Invalid wallet error {field}"), "{count}");
+    }
+    let mut body = held(&subject);
+    body["sendWithResults"] =
+        json!([{ "txid": subject.to_ascii_uppercase(), "status": "sending" }]);
+    let Err(Error::WalletReviewActions(review)) = internalize(atomic.clone(), 400, &body).await
+    else {
+        panic!("the subject in upper case is not read as the subject")
+    };
+    assert_eq!(review.send_with_results.len(), 1);
+    assert_eq!(review.send_with_results[0].txid.to_string(), subject);
+    for text in [
+        subject[..63].to_string(),
+        format!("{subject}0"),
+        format!("{}zz", &subject[..62]),
+    ] {
+        let mut body = held(&subject);
+        body["sendWithResults"] = json!([{ "txid": text, "status": "sending" }]);
+        let words = refused(internalize(atomic.clone(), 400, &body).await);
+        assert_eq!(
+            words, "Invalid wallet error sendWithResults[0].txid",
+            "{text}"
+        );
+    }
 }
 
 /// A request `tx` that is no Atomic BEEF (the parent's plain BEEF, bytes
@@ -346,24 +437,24 @@ async fn every_other_call_keeps_the_references_refusal_1058() {
     );
 }
 
-/// A held txid that is no 32-byte hex text is refused in the result
-/// validator's words (`hex32`, `WalletResultValidation.ts:908-925`), ahead of
-/// the binding: a number, an odd-length text, 31 bytes.
+/// A held txid that is no text of 64 hex digits is refused in the
+/// reference's one sentence (`ts-stack@9bb8cd06` `HTTPWalletJSON.ts:286-288`:
+/// `if (typeof data.txid !== 'string' || !/^[0-9a-fA-F]{64}$/.test(data.txid))`
+/// `throw new Error('Invalid wallet error txid')`): a number, an odd-length
+/// text, 31 bytes, 64 digits that are not hex.
 #[tokio::test]
-async fn a_held_txid_that_is_no_32_byte_hex_is_refused_in_the_result_words_1058() {
+async fn a_held_txid_that_is_no_32_byte_hex_is_refused_as_the_reference_refuses_it_1058() {
     let (atomic, subject, _) = witnesses();
-    for (value, expected) in [
-        (json!(7), "a string"),
-        (json!("a".repeat(63)), "an even-length hex string"),
-        (json!("aa".repeat(31)), "32 hexadecimal bytes"),
+    for value in [
+        json!(7),
+        json!("a".repeat(63)),
+        json!("aa".repeat(31)),
+        json!("zz".repeat(32)),
     ] {
         let mut body = held(&subject);
         body["txid"] = value;
         let words = refused(internalize(atomic.clone(), 400, &body).await);
-        assert_eq!(
-            words,
-            format!("Invalid internalizeAction result txid: expected {expected}")
-        );
+        assert_eq!(words, "Invalid wallet error txid");
     }
 }
 
