@@ -1,5 +1,9 @@
-//! #429: the SDK default verifies a no-FORKID signature over the original
-//! digest; an explicit word retains the node's mandatory FORKID check.
+//! #429, turned over: the default refuses a signature without `SIGHASH_FORKID`,
+//! whichever digest it signs, in the words of the flag words, as the
+//! reference's default does since ts-stack@21972f250 (`Spend.ts:604-614` at
+//! ts-stack@9bb8cd069); an explicit word keeps the node's mandatory check. The
+//! recording is the #417 recorder's `--forkid-gate` run at ts-stack@9bb8cd069;
+//! ts-sdk@9e3ede6b's, which accepted, is kept as the older reference's.
 #![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -34,7 +38,7 @@ fn recording() -> Recording {
         serde_json::from_str(include_str!("vectors/script_forkid_gate_429.json")).unwrap();
     assert_eq!(
         r.reference,
-        "ts-stack@edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9"
+        "ts-stack@9bb8cd0691d0c5037d1e3030f0febbeb2b252fb8"
     );
     assert_eq!(r.node, "v22.18.0");
     assert_eq!(r.cases.len(), 12);
@@ -59,6 +63,10 @@ fn spend(c: &Case) -> Spend {
     })
 }
 
+const REFUSAL: &str = "The signature must use SIGHASH_FORKID.";
+
+/// The default refuses the case before its signature is verified, over
+/// either digest, as the reference's head does.
 fn default_case(version: i32, digest: &str) {
     let r = recording();
     let c = r
@@ -68,38 +76,30 @@ fn default_case(version: i32, digest: &str) {
         .unwrap();
     assert_eq!(c.scope, 0x01);
     assert_ne!(c.original_digest, c.bip143_digest);
-    let result = spend(c).validate();
-    if digest == "original" {
-        assert_eq!(c.valid, Some(true));
-        assert_eq!(result.map_err(|e| e.message), Ok(true), "{}", c.name);
-    } else {
-        let error = result.unwrap_err();
-        assert!(!error.is_resource_limit());
-        assert_eq!(
-            error.message,
-            "The top stack element must be truthy after script evaluation."
-        );
-        assert_eq!(
-            error.to_string().lines().next(),
-            c.error.as_deref(),
-            "{}",
-            c.name
-        );
-    }
+    assert_eq!(c.valid, None, "{}", c.name);
+    let error = spend(c).validate().unwrap_err();
+    assert!(!error.is_resource_limit());
+    assert_eq!(error.message, REFUSAL, "{}", c.name);
+    assert_eq!(
+        error.to_string().lines().next(),
+        c.error.as_deref(),
+        "{}",
+        c.name
+    );
 }
 
 #[test]
-fn issue_429_default_version_1_accepts_no_forkid_over_the_original_digest() {
+fn issue_429_default_version_1_refuses_no_forkid_over_the_original_digest() {
     default_case(1, "original");
 }
 
 #[test]
-fn issue_429_default_version_1_refuses_the_wrong_digest_in_reference_words() {
+fn issue_429_default_version_1_refuses_no_forkid_over_the_bip143_digest() {
     default_case(1, "bip143");
 }
 
 #[test]
-fn issue_429_default_version_2_also_uses_the_original_digest_without_forkid() {
+fn issue_429_default_version_2_refuses_no_forkid_over_either_digest() {
     default_case(2, "original");
     default_case(2, "bip143");
 }
@@ -112,24 +112,25 @@ fn issue_429_a_word_requires_forkid_in_both_versions_even_without_explicit_stric
             ScriptFlags::GENESIS | ScriptFlags::UTXO_AFTER_GENESIS | ScriptFlags::SIGHASH_FORKID;
         if c.mode == "forkid-strict-word" {
             word |= ScriptFlags::STRICTENC;
-            assert_eq!(
-                c.error.as_deref(),
-                Some("Script evaluation error: The signature format is invalid.")
-            );
         }
-        s.set_flags(word);
-        let error = s.validate().unwrap_err();
-        assert!(!error.is_resource_limit());
         assert_eq!(
-            error.message, "The signature must use SIGHASH_FORKID.",
+            c.error.as_deref(),
+            Some("Script evaluation error: The signature must use SIGHASH_FORKID."),
             "{}",
             c.name
         );
+        s.set_flags(word);
+        let error = s.validate().unwrap_err();
+        assert!(!error.is_resource_limit());
+        assert_eq!(error.message, REFUSAL, "{}", c.name);
     }
 }
 
+/// The older reference, ts-sdk@9e3ede6b, accepted a signature without the
+/// bit over the original digest in its default and under a word without
+/// STRICTENC; the head refuses every case it accepted.
 #[test]
-fn issue_429_both_sdk_pins_agree_without_a_word_but_differ_on_implied_strictenc() {
+fn issue_429_the_reference_head_refuses_what_the_older_sdk_pin_accepted() {
     let sdk: Recording =
         serde_json::from_str(include_str!("vectors/script_forkid_gate_429_ts_sdk.json")).unwrap();
     assert_eq!(
@@ -138,17 +139,16 @@ fn issue_429_both_sdk_pins_agree_without_a_word_but_differ_on_implied_strictenc(
     );
     assert_eq!(sdk.node, "v22.18.0");
     assert_eq!(sdk.cases.len(), 12);
-    for (stack, sdk) in recording().cases.iter().zip(&sdk.cases) {
-        assert_eq!(stack.name, sdk.name);
-        assert_eq!(stack.unlock, sdk.unlock);
-        if stack.mode == "forkid-implied-word" {
-            assert_eq!(
-                sdk.error.as_deref(),
-                Some("Script evaluation error: The signature format is invalid.")
-            );
-        } else {
-            assert_eq!(stack.valid, sdk.valid, "{}", stack.name);
-            assert_eq!(stack.error, sdk.error, "{}", stack.name);
+    let mut accepted = 0;
+    for (head, sdk) in recording().cases.iter().zip(&sdk.cases) {
+        assert_eq!(head.name, sdk.name);
+        assert_eq!(head.unlock, sdk.unlock);
+        assert_eq!(head.valid, None, "{}", head.name);
+        if sdk.valid == Some(true) {
+            accepted += 1;
+            assert_eq!(head.signed_digest, "original", "{}", head.name);
+            assert_ne!(head.mode, "forkid-strict-word", "{}", head.name);
         }
     }
+    assert_eq!(accepted, 2);
 }

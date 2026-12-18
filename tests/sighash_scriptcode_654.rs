@@ -403,13 +403,23 @@ fn a_non_forkid_signature_is_refused_by_the_words_before_its_script_code_654() {
             }
         }
     }
-    // The default mode verifies a 0x01 signature over the original digest
-    // (#429), its push deleted from the node's scriptCode read through the
-    // OP_RETURN: L1 is valid at both versions here (the reference's stop
-    // keeps the push, false there: the parity note of #654).
-    assert_eq!(run(&case("L1", 1), "default"), Ok(true));
-    assert_eq!(run(&case("L1", 2), "default"), Ok(true));
-    assert_eq!(run(&case("U1", 2), "default_no_push_only"), Ok(true));
+    // The default mode refuses a 0x01 signature at its encoding too, as the
+    // reference's default does since ts-stack@21972f250, so no scriptCode is
+    // built for it: L1 and U1 are refused at both versions in both default
+    // modes (until then valid, their push deleted from the node's scriptCode).
+    let forkid = Err("The signature must use SIGHASH_FORKID.".to_owned());
+    for name in ["L1", "U1"] {
+        for version in [1, 2] {
+            assert_eq!(
+                run(&case(name, version), "default_no_push_only"),
+                forkid,
+                "{name} v{version}"
+            );
+        }
+    }
+    assert_eq!(run(&case("L1", 1), "default"), forkid);
+    assert_eq!(run(&case("L1", 2), "default"), forkid);
+    assert_eq!(run(&case("U1", 2), "default"), forkid);
 }
 
 /// The chunk serializer's stop stays: it is the reference's writer

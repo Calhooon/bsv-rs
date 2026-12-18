@@ -228,8 +228,11 @@ fn a_child_ahead_of_its_txid_only_parent_is_released_by_it_beef_026() {
 
 /// beef-026 as the sibling wrote it (`shape: child-before-parent`): the child
 /// ahead of its parent, the parent under its BUMP. Valid for the reference
-/// (the sort, `Beef.ts:1065`) and for this reader (bsv-rs#240), on the
-/// structure and with the scripts; the Lean's row (b) again.
+/// (the sort, `Beef.ts:1065`) and for this reader (bsv-rs#240) on the
+/// structure; the Lean's row (b) again. With the scripts the child, signed
+/// `SIGHASH_ALL` without FORKID, is released and judged, and refused at its
+/// signature, as the reference's default `Spend` refuses it since
+/// ts-stack@21972f250.
 ///
 /// Kills: `fold_tx` 2200:19 (the parent read as a repeat: the held child never
 /// released).
@@ -251,10 +254,22 @@ fn a_child_ahead_of_its_parent_is_released_by_it_beef_026() {
     let at_170 = ChainTip::new(169, 1_231_731_025);
     let (verdict, _) = read(StreamVerifier::new(
         &bytes[..],
-        Tipped(headers.clone(), at_170),
+        Tipped(headers, at_170),
         None,
     ));
-    assert_eq!(checked(&verdict), headers);
+    assert!(
+        matches!(
+            &verdict,
+            Verdict::SpendRefused {
+                txid,
+                input: Some(0),
+                why: SpendRefusal::Script(words),
+                ..
+            } if *txid == wire("f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16")
+                && words == "The signature must use SIGHASH_FORKID."
+        ),
+        "{verdict:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------

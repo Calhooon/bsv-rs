@@ -1,5 +1,7 @@
 //! #429: re-judge every former missing-FORKID mismatch, plus #417's
-//! low-S and undefined-type rows and #397's empty-word Chronicle row.
+//! low-S and undefined-type rows and #397's empty-word Chronicle row, against
+//! the reference's default recorded at ts-stack@9bb8cd069, which refuses a
+//! signature without `SIGHASH_FORKID` as this crate's default does.
 
 use super::{corpus_dir, load_json, run_node_script, s, validate_tx_input};
 use bsv_rs::script::{ScriptFlags, ScriptFlagsError};
@@ -25,6 +27,18 @@ fn run(input: &Value) -> Result<bool, String> {
     Ok(true)
 }
 
+/// The rows refused in both whose words differ: the reference's hash-type
+/// words against this crate's DER wrapper at version 1.
+const HASH_TYPE_WORDS: [&str; 7] = [
+    "node.script.bitcoin-sv.1435",
+    "node.script.bitcoin-sv.1437",
+    "node.script.bitcoin-sv.1441",
+    "node.script.teranode.1386",
+    "node.script.teranode.1388",
+    "node.script.teranode.1392",
+    "node.tx-valid.shared.0023",
+];
+
 #[test]
 fn issue_429_former_forkid_mismatches_and_empty_word_rows_match_recorded_defaults() {
     let Some(dir) = corpus_dir() else { return };
@@ -33,7 +47,7 @@ fn issue_429_former_forkid_mismatches_and_empty_word_rows_match_recorded_default
         serde_json::from_str(include_str!("../vectors/script_forkid_census_429.json")).unwrap();
     assert_eq!(
         s(&recording, "reference"),
-        "ts-stack@edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9"
+        "ts-stack@9bb8cd0691d0c5037d1e3030f0febbeb2b252fb8"
     );
     assert_eq!(s(&recording, "node"), "v22.18.0");
     let cases = recording["cases"].as_array().unwrap();
@@ -53,11 +67,25 @@ fn issue_429_former_forkid_mismatches_and_empty_word_rows_match_recorded_default
                 .unwrap()
                 .to_owned()),
         };
-        assert_eq!(
-            run(&vector["input"]),
-            want,
-            "{id}: default verdict and words"
-        );
+        let got = run(&vector["input"]);
+        if HASH_TYPE_WORDS.contains(&id) {
+            // Refused in both; the reference's hash-type words, rethrown out
+            // of its DER wrapper since ts-stack@21972f250 (Spend.ts:641 at
+            // ts-stack@9bb8cd069), where this crate's version-1 default keeps
+            // the wrapper's (docs/DIVERGENCES.md, #417).
+            assert!(
+                want.as_ref()
+                    .is_err_and(|w| w.starts_with("The signature hash type is invalid")),
+                "{id}: {want:?}"
+            );
+            assert_eq!(
+                got,
+                Err("The signature format is invalid.".to_owned()),
+                "{id}"
+            );
+        } else {
+            assert_eq!(got, want, "{id}: default verdict and words");
+        }
         for word in case["words"].as_array().unwrap() {
             let flags = ScriptFlags::from_names(
                 word["flags"]

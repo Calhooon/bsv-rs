@@ -1,7 +1,8 @@
 //! Signature encoding order and the default mode's visible refusal (#417).
-//! Spend.ts:609-629 checks hash type, fork ID, then low-S inside a catch
-//! that replaces inner errors when DER is enforced (always without a word).
-//! A word retains the node's DER, low-S, hash-type order and distinct words.
+//! Spend.ts:625-647 (`ts-stack@9bb8cd069`) checks hash type, fork ID, then
+//! low-S; at version 1 this crate keeps the DER wrapper's words for the hash
+//! type and low-S (docs/DIVERGENCES.md, #417), the fork ID in its own.
+//! A word retains the node's DER, low-S, hash-type, fork-ID order and words.
 //! After the strict encoding check the signature is read by the mode's judge
 //! (`signature_read.rs`, #842's fold): the node's lax parse under a word, the
 //! reference's `fromDER` without one.
@@ -28,16 +29,32 @@ impl Spend {
 
         if self.flags.is_none() && !relaxed_by_default(self.transaction_version) {
             self.check_default_signature_requirements(&tx_sig)
-                .map_err(|_| self.error("The signature format is invalid."))?;
         } else {
             self.check_low_s(&tx_sig)?;
             self.check_signature_hash_type(tx_sig.scope)?;
+            self.check_forkid(&tx_sig)
         }
+    }
 
-        // The SDK default skips the fork-ID gate (Spend.ts:595-604).
-        // Every supported word requires FORKID and implies STRICTENC,
-        // as VerifyScript does (interpreter.cpp:2315-2318).
-        if self.flags.is_some() && !tx_sig.has_forkid() {
+    /// The default mode's checks at version 1 or below, in the reference's
+    /// order (Spend.ts:634-638 at `ts-stack@9bb8cd069`): the hash type, the
+    /// fork ID, low S; the first and the last in the DER wrapper's words.
+    fn check_default_signature_requirements(
+        &self,
+        sig: &ScriptSignature,
+    ) -> Result<(), ScriptEvaluationError> {
+        let wrapped = |_| self.error("The signature format is invalid.");
+        self.check_signature_hash_type(sig.scope).map_err(wrapped)?;
+        self.check_forkid(sig)?;
+        self.check_low_s(sig).map_err(wrapped)
+    }
+
+    /// The fork-ID gate, in every mode: the reference's default refuses a
+    /// signature without the bit since `ts-stack@21972f250` (Spend.ts:604-614
+    /// at `ts-stack@9bb8cd069`), and every supported word requires FORKID and
+    /// implies STRICTENC, as `VerifyScript` does (interpreter.cpp:2315-2318).
+    fn check_forkid(&self, sig: &ScriptSignature) -> Result<(), ScriptEvaluationError> {
+        if !sig.has_forkid() {
             return Err(self.error("The signature must use SIGHASH_FORKID."));
         }
         Ok(())
@@ -54,16 +71,6 @@ impl Spend {
         } else {
             signature_read::by_default(sig).ok()
         }
-    }
-
-    fn check_default_signature_requirements(
-        &self,
-        sig: &ScriptSignature,
-    ) -> Result<(), ScriptEvaluationError> {
-        // The default fork-ID check is a no-op at every version (#429).
-        // Version-2 undefined-type words stay as pinned by the #23 witness.
-        self.check_signature_hash_type(sig.scope)?;
-        self.check_low_s(sig)
     }
 
     fn check_low_s(&self, sig: &ScriptSignature) -> Result<(), ScriptEvaluationError> {
@@ -122,10 +129,63 @@ mod tests {
         );
         assert_eq!(
             spend
-                .check_default_signature_requirements(&sig)
+                .check_signature_hash_type(sig.scope)
                 .unwrap_err()
                 .message,
             "The signature's hash type (0x44) has no defined base type."
         );
+        assert_eq!(
+            spend
+                .check_default_signature_requirements(&sig)
+                .unwrap_err()
+                .message,
+            "The signature format is invalid."
+        );
+    }
+
+    /// The reference's default checks the fork ID after the hash type and
+    /// before low S (Spend.ts:634-638 at `ts-stack@9bb8cd069`): on the same
+    /// high-S signature, an undefined type without the bit is the hash
+    /// type's refusal and a defined type without the bit the fork ID's.
+    #[test]
+    fn the_default_checks_forkid_after_the_hash_type_and_before_low_s_forkid_default() {
+        let recording: serde_json::Value = crate::util::json::from_str(include_str!(
+            "../../../tests/vectors/script_signature_words_417.json"
+        ))
+        .unwrap();
+        let case = recording["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "undefined-hash-type-and-high-s")
+            .unwrap();
+        let unlock = from_hex(case["unlock"].as_str().unwrap()).unwrap();
+        let spend = Spend::new(SpendParams {
+            source_txid: [0; 32],
+            source_output_index: 0,
+            source_satoshis: 1,
+            locking_script: LockingScript::new(),
+            transaction_version: 1,
+            other_inputs: vec![],
+            outputs: vec![],
+            input_index: 0,
+            unlocking_script: UnlockingScript::new(),
+            input_sequence: u32::MAX,
+            lock_time: 0,
+            memory_limit: None,
+            work_limit: None,
+        });
+        let words = |scope: u32| {
+            let mut sig = signature_read::by_default(&unlock[1..]).unwrap();
+            assert!(!sig.low_s);
+            sig.scope = scope;
+            spend
+                .check_default_signature_requirements(&sig)
+                .unwrap_err()
+                .message
+        };
+        assert_eq!(words(0x04), "The signature format is invalid.");
+        assert_eq!(words(0x01), "The signature must use SIGHASH_FORKID.");
+        assert_eq!(words(0x41), "The signature format is invalid.");
     }
 }

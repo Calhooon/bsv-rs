@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use bsv_rs::primitives::{from_hex, sha256d, to_hex, Writer};
 use bsv_rs::script::{LockingScript, UnlockingScript};
-use bsv_rs::transaction::beef_stream::{AsyncByteSource, Hash32, StreamError};
+use bsv_rs::transaction::beef_stream::{AsyncByteSource, Hash32, SpendRefusal, StreamError};
 use bsv_rs::transaction::{
     verify_stream, AsyncStreamVerifier, Beef, BeefDecoder, BeefStream, BeefTx, Cursor, Element,
     Kind, MerklePath, MockChainTracker, Progress, Reason, StreamVerifier, Timed, Transaction,
@@ -318,14 +318,36 @@ fn a_level_1_leaf_past_its_level_is_refused_wire_bump_003() {
 // The verifier's steps and the named subject
 // ---------------------------------------------------------------------------
 
-/// Each row's verdict, `Valid` where the reference's `verifyValid` is true.
+/// The rows whose child, block 170's spend, is unproven and signed
+/// `SIGHASH_ALL` without FORKID: the reference's `verifyValid` reads no
+/// script, and the default mode refuses that signature, as the reference's
+/// default `Spend` does since ts-stack@21972f250. A spend from before the
+/// fork judged without its proof is what that refusal takes away.
+const CHILD_WITHOUT_FORKID: [&str; 4] = ["beef-023", "beef-024", "beef-026", "atomic-beef-023"];
+
+/// Each row's verdict, `Valid` where the reference's `verifyValid` is true,
+/// but the rows of [`CHILD_WITHOUT_FORKID`], refused at the child's input.
 fn whole(id: &str) -> Verdict {
     let verdict = verify_stream(&row(id)[..], headers(), None).unwrap();
-    assert_eq!(
-        verdict.is_valid(),
-        reading(id)["verify_valid"].as_bool().unwrap(),
-        "{id}: {verdict:?}"
-    );
+    let valid = reading(id)["verify_valid"].as_bool().unwrap();
+    if CHILD_WITHOUT_FORKID.contains(&id) {
+        assert!(valid, "{id}");
+        assert!(
+            matches!(
+                &verdict,
+                Verdict::SpendRefused {
+                    txid,
+                    input: Some(0),
+                    why: SpendRefusal::Script(words),
+                    ..
+                } if *txid == wire(BLOCK_170_SPEND)
+                    && words == "The signature must use SIGHASH_FORKID."
+            ),
+            "{id}: {verdict:?}"
+        );
+    } else {
+        assert_eq!(verdict.is_valid(), valid, "{id}: {verdict:?}");
+    }
     verdict
 }
 
@@ -680,7 +702,9 @@ fn a_bsc3_cursor_with_flags_its_writer_never_writes_is_refused_wire_beef_023() {
 fn a_cursor_edge_of_a_transaction_not_held_raw_is_refused_wire_atomic_beef_023() {
     let bytes = row("atomic-beef-023");
     let tracker = headers();
-    let mut reader = StreamVerifier::new(&bytes[..], &tracker, None);
+    // The structure alone: the child's script is refused at its signature
+    // (`CHILD_WITHOUT_FORKID`), and the edges are the reading's, not a script's.
+    let mut reader = StreamVerifier::structure_only(&bytes[..], &tracker, None);
     for _ in 0..3 {
         assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     }
