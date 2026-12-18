@@ -545,9 +545,10 @@ def reach_by_path(paths: list[str], targets: list[str], root: Path) -> dict[str,
     (`named_modules`) and every module those can run (`module_graph`, closed by `closure`).
 
     - a path of `EVERY_TARGET` or under `EVERY_TARGET_UNDER` other than a target's own corpus,
-      a path under `NO_TARGET_UNDER` or a document reaches every target; a target's own file or
-      its corpus folder reaches that target, and so does a file its own files include
-      (`target_includes`); a path under `NO_TARGET_UNDER` reaches no other;
+      a path under `NO_TARGET_UNDER` or a document reaches every target; a target's own file
+      (`target_files`: its source and each file its module declarations reach, by `#[path]` too,
+      inside `fuzz/` or outside it) or its corpus folder reaches that target, and so does a file
+      its own files include (`target_includes`); a path under `NO_TARGET_UNDER` reaches no other;
     - a unit-test file under `src/` (declared under `cfg(test)`, `speed_stage1.uncounted_files`,
       held so by `tests/arch_src_files_declared_1187.rs`) and a document under `src/` reach none;
     - a file the build reads into another subtree (`borrowed_files`) reaches the targets of the
@@ -572,6 +573,11 @@ def reach_by_path(paths: list[str], targets: list[str], root: Path) -> dict[str,
             add(t, path, reason)
 
     for path in paths:
+        # a target's own file reaches it wherever the file lives: one it declares by `#[path]`
+        # from outside `fuzz/` (`target_files`) is no file of the fuzz crate's folder
+        holders = [t for t in targets if path in own[t]]
+        for t in holders:
+            add(t, path)
         for t in targets:
             if any(path == read or (read.endswith("/") and path.startswith(read)) or not read for read in rule["reads"][t]):
                 add(t, path)
@@ -582,9 +588,8 @@ def reach_by_path(paths: list[str], targets: list[str], root: Path) -> dict[str,
         if path.startswith(NO_TARGET_UNDER):
             continue
         if path in EVERY_TARGET or (path.startswith(EVERY_TARGET_UNDER) and not path.endswith(".md")):
-            holders = [t for t in targets if path in own[t]]
-            for t in holders or targets:
-                add(t, path)
+            if not holders:
+                every(path, path)
             continue
         homes = borrowed.get(path, set())
         if not path.startswith("src/") and not homes:

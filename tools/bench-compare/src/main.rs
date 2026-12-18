@@ -511,8 +511,11 @@ fn options(repo: &Path) -> Result<Options> {
                     bench-compare --layouts N --ab BASE_L0.json HEAD_L0.json ... (N pairs an attempt, one or two attempts)\n\
                     Default: run all eleven benches and fail any p99 increase over 5% against the baseline entry.\n\
                     Every mode but --measure also judges the run's memory line (beef_stream_memory, run with\n\
-                    beef_stream): a row of the bytes family that is not flat, or an entry's cost in the count\n\
-                    family over its pin or dearer at 100 MB than at 10 MB, exits 1.\n\
+                    beef_stream): a row of the bytes or outputs family that grows, its retained output scripts\n\
+                    taken off, by more than its mode's factor of its largest element (structure 1, scripts 2),\n\
+                    one chunk and the slack, and that no named allowance holds, or an entry's cost in the count\n\
+                    family over its pin or dearer at 100 MB than at 10 MB, exits 1. A saved run whose rows carry\n\
+                    no count of retained output scripts is NOT JUDGED BY ITS FACTORS: neither passed nor failed.\n\
                     --measure runs the benches of DIR (default this checkout) and writes run.json; it compares nothing.\n\
                     --ab compares the head's medians with the base's, measured on one runner: a row over +5% in the\n\
                     one attempt given exits 4 (measure again); given two attempts, a row fails only over +5% and\n\
@@ -891,10 +894,22 @@ fn require_number_rows(run: &Run) -> Result<()> {
 }
 
 /// A whole run that measured `beef_stream` holds the memory line's rows (#91): a bench that
-/// printed none is refused, never read as a run recorded before the families.
+/// printed none is refused, never read as a run recorded before the families. Its rows carry
+/// the reader's count of retained outputs too: a bench that printed none is refused, never
+/// read as a run recorded before the count, whose rows no factor is held to.
 fn require_memory_rows(run: &Run) -> Result<()> {
-    if !run.skips("beef_stream") && memory::rows(&run.memory).is_empty() {
+    if run.skips("beef_stream") {
+        return Ok(());
+    }
+    if memory::rows(&run.memory).is_empty() {
         return Err(format!("{MEMORY_BENCH} printed no memory row").into());
+    }
+    if memory::before_the_count(&run.memory) {
+        return Err(format!(
+            "{MEMORY_BENCH} printed no {} on any memory row",
+            memory::RETAINED
+        )
+        .into());
     }
     Ok(())
 }

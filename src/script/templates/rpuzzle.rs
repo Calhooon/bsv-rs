@@ -103,12 +103,12 @@ impl RPuzzleType {
     /// Returns the opcode for this hash type, if any.
     fn hash_opcode(self) -> Option<u8> {
         match self {
-            RPuzzleType::Raw => None,
-            RPuzzleType::Sha1 => Some(OP_SHA1),
-            RPuzzleType::Sha256 => Some(OP_SHA256),
-            RPuzzleType::Hash256 => Some(OP_HASH256),
-            RPuzzleType::Ripemd160 => Some(OP_RIPEMD160),
-            RPuzzleType::Hash160 => Some(OP_HASH160),
+            Self::Raw => None,
+            Self::Sha1 => Some(OP_SHA1),
+            Self::Sha256 => Some(OP_SHA256),
+            Self::Hash256 => Some(OP_HASH256),
+            Self::Ripemd160 => Some(OP_RIPEMD160),
+            Self::Hash160 => Some(OP_HASH160),
         }
     }
 
@@ -116,12 +116,12 @@ impl RPuzzleType {
     #[must_use]
     pub fn hash(self, data: &[u8]) -> Vec<u8> {
         match self {
-            RPuzzleType::Raw => data.to_vec(),
-            RPuzzleType::Sha1 => sha1(data).to_vec(),
-            RPuzzleType::Sha256 => sha256(data).to_vec(),
-            RPuzzleType::Hash256 => sha256d(data).to_vec(),
-            RPuzzleType::Ripemd160 => ripemd160(data).to_vec(),
-            RPuzzleType::Hash160 => hash160(data).to_vec(),
+            Self::Raw => data.to_vec(),
+            Self::Sha1 => sha1(data).to_vec(),
+            Self::Sha256 => sha256(data).to_vec(),
+            Self::Hash256 => sha256d(data).to_vec(),
+            Self::Ripemd160 => ripemd160(data).to_vec(),
+            Self::Hash160 => hash160(data).to_vec(),
         }
     }
 }

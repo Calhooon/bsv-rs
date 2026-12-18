@@ -249,10 +249,10 @@ enum St {
 
 impl St {
     /// The field after a boundary, as the frame decides.
-    fn following(frame: &Frame) -> St {
+    fn following(frame: &Frame) -> Self {
         match frame.phase {
-            Phase::Head => St::Frame(FrameField::Fixed(FrameFixed::Word)),
-            Phase::Bumps if frame.bumps_left > 0 => St::Bump(
+            Phase::Head => Self::Frame(FrameField::Fixed(FrameFixed::Word)),
+            Phase::Bumps if frame.bumps_left > 0 => Self::Bump(
                 BumpField::Varint(BumpVarint::Height),
                 BumpBuilder {
                     offset: frame.pos,
@@ -267,21 +267,21 @@ impl St {
                     offsets_seen: SeededHashSet::default(),
                 },
             ),
-            Phase::Bumps => St::Frame(FrameField::Varint(FrameVarint::NTxs)),
+            Phase::Bumps => Self::Frame(FrameField::Varint(FrameVarint::NTxs)),
             Phase::Txs if frame.txs_left > 0 => {
                 if frame.version == BEEF_V2 {
-                    St::Frame(FrameField::Fixed(FrameFixed::V2Format))
+                    Self::Frame(FrameField::Fixed(FrameFixed::V2Format))
                 } else {
                     Self::begin_tx(frame.pos, None)
                 }
             }
-            Phase::Txs => St::Done,
+            Phase::Txs => Self::Done,
         }
     }
 
     /// A transaction begins at `offset`: its version is the field read next.
-    fn begin_tx(offset: u64, bump_index: Option<u64>) -> St {
-        St::Tx(
+    fn begin_tx(offset: u64, bump_index: Option<u64>) -> Self {
+        Self::Tx(
             TxField::Fixed(TxFixed::Version),
             TxBuilder {
                 offset,
@@ -397,9 +397,9 @@ impl FrameFixed {
     /// The field's width in bytes.
     fn width(self) -> usize {
         match self {
-            FrameFixed::Word | FrameFixed::Version => 4,
-            FrameFixed::Subject | FrameFixed::StubTxid => 32,
-            FrameFixed::V2Format => 1,
+            Self::Word | Self::Version => 4,
+            Self::Subject | Self::StubTxid => 32,
+            Self::V2Format => 1,
         }
     }
 }
@@ -408,8 +408,8 @@ impl BumpFixed {
     /// The field's width in bytes.
     fn width(self) -> usize {
         match self {
-            BumpFixed::TreeHeight | BumpFixed::LeafFlag => 1,
-            BumpFixed::LeafHash => 32,
+            Self::TreeHeight | Self::LeafFlag => 1,
+            Self::LeafHash => 32,
         }
     }
 }
@@ -418,17 +418,17 @@ impl TxFixed {
     /// The field's width in bytes.
     fn width(self) -> usize {
         match self {
-            TxFixed::Version | TxFixed::InVout | TxFixed::InSequence | TxFixed::LockTime => 4,
-            TxFixed::InPrev => 32,
-            TxFixed::OutValue => 8,
-            TxFixed::V1Has => 1,
+            Self::Version | Self::InVout | Self::InSequence | Self::LockTime => 4,
+            Self::InPrev => 32,
+            Self::OutValue => 8,
+            Self::V1Has => 1,
         }
     }
 
     /// The field is part of the raw transaction, not of the frame after it:
     /// its bytes are hashed and kept.
     fn in_raw_tx(self) -> bool {
-        self != TxFixed::V1Has
+        self != Self::V1Has
     }
 }
 
@@ -436,7 +436,7 @@ impl TxVarint {
     /// The field is part of the raw transaction, not of the frame after it:
     /// its bytes are hashed and kept.
     fn in_raw_tx(self) -> bool {
-        self != TxVarint::V1Index
+        self != Self::V1Index
     }
 }
 

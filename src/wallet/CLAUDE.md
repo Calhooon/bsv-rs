@@ -9,7 +9,10 @@ Reference: the TypeScript SDK's wallet folder at the pin (`ProtoWallet.ts`, `val
    `HmacKeyEncoding::Legacy` and counted, and refused under `HmacVerifyPolicy::MinimalLengthOnly`
    (`tests/wallet_hmac_issuance_379.rs`, `tests/wallet_brc56_hmac_tests.rs`).
 3. Secrets (`reveal_specific_secret`, `reveal_counterparty_secret`) are never cached
-   (`tests/wallet_tests.rs`).
+   (`tests/wallet_tests.rs`). Each key `CachedKeyDeriver` keeps lies in an allocation of its own
+   that a table's growth never moves; a cached private or symmetric key is wiped there on eviction
+   and on drop, and a public key, no secret, is not wiped; a derivation's own temporaries are not
+   wiped (`src/wallet/cached_key_deriver_secret_tests.rs`).
 4. `ProtoWallet`'s and `KeyDeriver`'s `Debug` show the identity key alone, never the private key, and
    `AcquireCertificateArgs`' redacts its certifier URL and its field values; a certificate's
    encrypted fields, a keyring, an attribute's value, an encrypted linkage and an output's

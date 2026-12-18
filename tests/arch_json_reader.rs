@@ -373,11 +373,12 @@ fn hands_on(tokens: &[Token<'_>], open: usize, first: bool, handed: &[&str]) -> 
 
 /// Does the path that ends before `at` (its `::`) name `Value`: `Value ::`,
 /// `serde_json :: Value ::`, `< Value as FromStr > ::`?
-fn qualified_by_value(tokens: &[Token<'_>], at: usize) -> bool {
+/// A `Self` inside an `impl` for `Value` is its name (`blocks`).
+fn qualified_by_value(tokens: &[Token<'_>], blocks: &[(usize, usize, &str)], at: usize) -> bool {
     let mut i = at;
     while i > 0 {
         i -= 1;
-        let text = tokens[i].text;
+        let text = arch_support::type_named(tokens, blocks, i);
         if text == "Value" {
             return true;
         }
@@ -395,6 +396,7 @@ fn qualified_by_value(tokens: &[Token<'_>], at: usize) -> bool {
 fn sites(tokens: &[Token<'_>], helpers: &[&str]) -> Vec<String> {
     let tokens = unraw(tokens);
     let tokens = tokens.as_slice();
+    let blocks = arch_support::impl_blocks(tokens);
     let mut out = Vec::new();
     for (at, token) in tokens.iter().enumerate() {
         if token.literal {
@@ -430,11 +432,11 @@ fn sites(tokens: &[Token<'_>], helpers: &[&str]) -> Vec<String> {
         let parse_value = token.text == "parse"
             && path_or_method
             && next == Some("::")
-            && tokens[at + 1..past_turbofish(tokens, at + 1)]
-                .iter()
-                .any(|t| t.text == "Value");
-        let from_str_value =
-            token.text == "from_str" && prev == Some("::") && qualified_by_value(tokens, at - 1);
+            && (at + 1..past_turbofish(tokens, at + 1))
+                .any(|i| arch_support::type_named(tokens, &blocks, i) == "Value");
+        let from_str_value = token.text == "from_str"
+            && prev == Some("::")
+            && qualified_by_value(tokens, &blocks, at - 1);
         if parse_value || from_str_value {
             out.push(format!("{}: a value read from text by FromStr", token.line));
         }
@@ -654,6 +656,9 @@ fn the_guard_finds_each_form_it_names_1670() {
         "fn f() { let v = t.parse::<Value>()?; T::deserialize(v) }",
         "fn f() { let v = serde_json::Value::from_str(t)?; }",
         "fn f() { let v = <Value as std::str::FromStr>::from_str(t)?; }",
+        // The same inside an `impl` for `Value`, which writes the name `Self`.
+        "impl Read for serde_json::Value { fn read(t: &str) -> Option<Self> { Self::from_str(t).ok() } }",
+        "impl Read for Value { fn read(t: &str) -> Option<Self> { t.parse::<Self>().ok() } }",
         // A helper of the crate generic over its deserializer, handed a
         // value by hand, by name or by path.
         "fn read<'de, D: Deserializer<'de>>(d: D) -> T { T::deserialize(d) } fn f(v: Value) { read(v) }",
@@ -682,6 +687,9 @@ fn the_guard_finds_each_form_it_names_1670() {
         "fn d<'de, D: Deserializer<'de>>(deserializer: D) -> R { T::deserialize::<D>(deserializer) }",
         "fn read<'de, D: Deserializer<'de>>(d: D) -> T { T::deserialize(d) } fn deserialize<'de, D: Deserializer<'de>>(d: D) -> T { read(d) }",
         "fn f() { let n = t.parse::<u64>()?; let w = crate::util::json::from_str::<Value>(t)?; }",
+        // A `Self` that is no `Value`.
+        "impl Read for Held { fn read(t: &str) -> Option<Self> { Self::from_str(t).ok() } }",
+        "impl From<Value> for Held { fn read(t: &str) -> Option<Self> { t.parse::<Self>().ok() } }",
     ];
     for text in read {
         assert!(fixture_sites(text).is_empty(), "{text}");
@@ -1747,6 +1755,18 @@ const SECOND_READS: &[(&str, &str, usize, &str)] = &[
 /// and a type that flattens or tags a type parameter (`generic`, by the
 /// type's name).
 const UNREAD_SITES: &[(&str, &str, &str, &str)] = &[
+    (
+        "src/primitives/mod.rs",
+        "path",
+        "../../tests/support/number_oracle_514.rs",
+        "the number engine's oracle, built under `cfg(test)` alone: it reads no JSON",
+    ),
+    (
+        "src/primitives/mod.rs",
+        "path",
+        "../../tests/support/script_bytes_big_514.rs",
+        "the oracle's script-byte helpers, built under `cfg(test)` alone: they read no JSON",
+    ),
     (
         "src/auth/types.rs",
         "generic",

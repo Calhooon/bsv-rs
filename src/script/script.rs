@@ -217,10 +217,10 @@ impl Script {
     /// the Bytes program and the `Err` arm to the Chunks program; until then
     /// nothing reads it.
     #[cfg(feature = "a8-read-in-place")]
-    pub(crate) fn into_source_bytes(self) -> std::result::Result<Vec<u8>, Script> {
+    pub(crate) fn into_source_bytes(self) -> std::result::Result<Vec<u8>, Self> {
         self.cache
             .into_source_bytes()
-            .map_err(|cache| Script { cache })
+            .map_err(|cache| Self { cache })
     }
 
     /// Serializes the script to a hexadecimal string.
@@ -259,7 +259,7 @@ impl Script {
     }
 
     /// Appends another script to this script.
-    pub fn write_script(&mut self, script: &Script) -> &mut Self {
+    pub fn write_script(&mut self, script: &Self) -> &mut Self {
         // the write door parses BEFORE it drops the byte cache: on a `from_binary` script the
         // raw bytes are the only source of chunks, and the old order (invalidate, then parse)
         // parsed from nothing and returned an EMPTY script (a consumer's report;
@@ -401,7 +401,7 @@ impl Script {
     }
 
     /// Deletes the given script wherever it appears in the current script.
-    pub fn find_and_delete(&mut self, script: &Script) -> &mut Self {
+    pub fn find_and_delete(&mut self, script: &Self) -> &mut Self {
         let target = script.cache.bytes();
         self.cache.write(|chunks| {
             chunks.retain(|chunk| serialize_chunks(std::slice::from_ref(chunk)) != target);

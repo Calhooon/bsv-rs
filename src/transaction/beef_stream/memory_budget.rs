@@ -233,16 +233,16 @@ impl Halt {
     /// As a [`BeefStream`] answers it.
     pub(super) fn into_error(self) -> StreamError {
         match self {
-            Halt::Refused(refusal) => StreamError::Refused(refusal),
-            Halt::Declined(decline) => StreamError::ReaderDeclined(decline),
+            Self::Refused(refusal) => StreamError::Refused(refusal),
+            Self::Declined(decline) => StreamError::ReaderDeclined(decline),
         }
     }
 
     /// As a verifier answers it.
     pub(super) fn into_verdict(self) -> Verdict {
         match self {
-            Halt::Refused(refusal) => refusal.into(),
-            Halt::Declined(decline) => Verdict::ReaderDeclined(decline),
+            Self::Refused(refusal) => refusal.into(),
+            Self::Declined(decline) => Verdict::ReaderDeclined(decline),
         }
     }
 }
@@ -415,7 +415,7 @@ impl TxFixed {
     /// The bytes a fixed field promises beyond its own: the sequence completes
     /// an input, whose reference is kept with it.
     pub(super) fn promises(self) -> u64 {
-        if self == TxFixed::InSequence {
+        if self == Self::InSequence {
             slots::<InputRef>(1)
         } else {
             0
@@ -431,9 +431,9 @@ impl TxVarint {
     /// yet.
     pub(super) fn promises(self, value: u64) -> u64 {
         match self {
-            TxVarint::InScriptLen => exact_sum(&[value, 4, slots::<InputRef>(1)]),
-            TxVarint::OutScriptLen => exact_sum(&[value, slots::<OutputRef>(1)]),
-            TxVarint::NIn | TxVarint::NOut | TxVarint::V1Index => 0,
+            Self::InScriptLen => exact_sum(&[value, 4, slots::<InputRef>(1)]),
+            Self::OutScriptLen => exact_sum(&[value, slots::<OutputRef>(1)]),
+            Self::NIn | Self::NOut | Self::V1Index => 0,
         }
     }
 }

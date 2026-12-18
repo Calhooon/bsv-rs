@@ -46,7 +46,7 @@ impl Beef {
         not(feature = "kvstore"),
         allow(dead_code, reason = "used with `kvstore` alone")
     )]
-    pub(crate) fn merge_beefs(&mut self, sources: &[Beef]) -> Result<()> {
+    pub(crate) fn merge_beefs(&mut self, sources: &[Self]) -> Result<()> {
         let mut orders: Vec<Vec<usize>> = Vec::with_capacity(sources.len());
         for (r, src) in sources.iter().enumerate() {
             let order = src.written_order();
@@ -68,15 +68,15 @@ impl Beef {
     /// `internal-test-doors` feature alone builds it.
     #[cfg(any(test, feature = "internal-test-doors"))]
     #[doc(hidden)]
-    pub fn merge_beefs_for_fuzz(sources: &[Beef]) -> (Beef, Result<()>) {
-        let mut merged = Beef::new();
+    pub fn merge_beefs_for_fuzz(sources: &[Self]) -> (Self, Result<()>) {
+        let mut merged = Self::new();
         let answer = merged.merge_beefs(sources);
         (merged, answer)
     }
 
     /// Sources each judged mergeable (their `written_order`s in `orders`),
     /// merged in one pass where that is exact, else one at a time.
-    fn merge_judged_sources(&mut self, sources: &[Beef], orders: &[Vec<usize>]) {
+    fn merge_judged_sources(&mut self, sources: &[Self], orders: &[Vec<usize>]) {
         let empty = self.bumps().is_empty() && self.txs().is_empty();
         if sources.is_empty() || !empty {
             for (src, order) in sources.iter().zip(orders) {
@@ -157,7 +157,7 @@ impl Beef {
     /// The loop [`merge_beefs`](Self::merge_beefs) answers as, kept as the
     /// oracle of its differentials.
     #[cfg(test)]
-    pub(crate) fn merge_beefs_by_loop(&mut self, sources: &[Beef]) -> Result<()> {
+    pub(crate) fn merge_beefs_by_loop(&mut self, sources: &[Self]) -> Result<()> {
         sources.iter().try_for_each(|src| self.merge_beef(src))
     }
 }

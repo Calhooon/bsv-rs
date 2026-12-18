@@ -150,8 +150,9 @@ def test_skips(surface):
                 if name != "tests"]
 
     if surface == "numbers":
-        # #514: the number type's unit tests are `primitives::number::`'s and the opcode arms'
-        # `script::spend::num_int::`'s; every other crate module's are skipped, as a surface
+        # #514: the number type's unit tests are `primitives::number::`'s, its oracle's
+        # `primitives::number_oracle::`'s and the opcode arms' `script::spend::num_int::`'s;
+        # every other crate module's are skipped, as a surface
         # skips the modules outside its root.
         return sorted({f"{name}::" for name in modules("src/lib.rs")
                        if name not in ("primitives", "script")}

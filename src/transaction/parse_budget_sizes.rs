@@ -46,7 +46,7 @@ pub(super) struct Sizes {
 impl Sizes {
     /// This build's sizes, the ones `tx_entry_heap` and `peak_heap_per_leaf`
     /// read.
-    pub(super) const NATIVE: Sizes = Sizes {
+    pub(super) const NATIVE: Self = Self {
         transaction: size_of::<Transaction>() as u64,
         input: size_of::<TransactionInput>() as u64,
         output: size_of::<TransactionOutput>() as u64,
@@ -58,7 +58,7 @@ impl Sizes {
     /// The sizes on a 64-bit target (`x86_64` and `aarch64`, Linux, macOS and
     /// Windows alike), read from that target's compiler at the tree this test
     /// lands with.
-    pub(super) const SIXTY_FOUR: Sizes = Sizes {
+    pub(super) const SIXTY_FOUR: Self = Self {
         transaction: 248,
         input: 288,
         output: 120,
@@ -69,7 +69,7 @@ impl Sizes {
 
     /// The sizes on `wasm32-unknown-unknown` (4-byte pointers, a `u64` aligned
     /// to 8).
-    pub(super) const WASM32: Sizes = Sizes {
+    pub(super) const WASM32: Self = Self {
         transaction: 160,
         input: 176,
         output: 72,
@@ -80,7 +80,7 @@ impl Sizes {
 
     /// The sizes on `i686-unknown-linux-gnu` (4-byte pointers, a `u64` aligned
     /// to 4, so a struct holding one packs tighter than on wasm32).
-    pub(super) const X86_32: Sizes = Sizes {
+    pub(super) const X86_32: Self = Self {
         transaction: 152,
         input: 168,
         output: 64,
@@ -89,7 +89,7 @@ impl Sizes {
         hash: 32,
     };
 
-    pub(super) const fn same(self, other: Sizes) -> bool {
+    pub(super) const fn same(self, other: Self) -> bool {
         self.transaction == other.transaction
             && self.input == other.input
             && self.output == other.output

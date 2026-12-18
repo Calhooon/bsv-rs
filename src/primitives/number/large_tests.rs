@@ -34,7 +34,7 @@ impl Plain {
             mag.pop();
         }
         let negative = negative && !mag.is_empty();
-        Plain { negative, mag }
+        Self { negative, mag }
     }
 }
 

@@ -493,7 +493,7 @@ fn the_figures_setters_commute_and_a_word_carries_them_855() {
 // (3) InputRefusal's equality tells refusals apart
 // ============================================================================
 
-fn evaluation(message: &str, limit: Option<ScriptResourceLimit>) -> Box<ScriptEvaluationError> {
+fn evaluation(message: &str, limit: Option<ScriptResourceLimit>) -> ScriptEvaluationError {
     let error = ScriptEvaluationError::new(
         message,
         String::new(),
@@ -506,10 +506,10 @@ fn evaluation(message: &str, limit: Option<ScriptResourceLimit>) -> Box<ScriptEv
         1,
         0,
     );
-    Box::new(match limit {
+    match limit {
         Some(limit) => error.with_resource_limit(limit),
         None => error,
-    })
+    }
 }
 
 const WORK: ScriptResourceLimit =
@@ -530,11 +530,11 @@ fn refusals_that_differ_compare_unequal_855() {
     assert_ne!(index(2, 1), index(3, 1), "the index");
     assert_ne!(index(2, 1), index(2, 2), "the input count");
 
-    let invalid = |message| InputRefusal::Invalid(evaluation(message, None));
+    let invalid = |message| InputRefusal::Invalid(Box::new(evaluation(message, None)));
     assert_eq!(invalid("a"), invalid("a"));
     assert_ne!(invalid("a"), invalid("b"), "the message");
 
-    let declined = |limit| InputRefusal::Declined(evaluation("w", Some(limit)));
+    let declined = |limit| InputRefusal::Declined(Box::new(evaluation("w", Some(limit))));
     assert_eq!(declined(WORK), declined(WORK));
     assert_ne!(declined(WORK), declined(work_with(|l| l.limit = 4)));
     assert_ne!(declined(WORK), declined(work_with(|l| l.attempted = 5)));
@@ -548,7 +548,7 @@ fn refusals_that_differ_compare_unequal_855() {
     );
 
     // One error, two arms.
-    let same = evaluation("w", Some(WORK));
+    let same = Box::new(evaluation("w", Some(WORK)));
     assert_ne!(
         InputRefusal::Invalid(same.clone()),
         InputRefusal::Declined(same),

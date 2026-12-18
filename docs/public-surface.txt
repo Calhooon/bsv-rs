@@ -38,9 +38,9 @@ auth/certificates/certificate_json.rs			impl<'de> Deserialize<'de> for Certifica
 auth/certificates/certificate_json.rs	mod revocation_outpoint_json		impl<'de> Visitor<'de> for Read
 auth/certificates/certificate_json.rs	mod revocation_outpoint_json :: impl<'de> Visitor<'de> for Read		type Value = Option<Outpoint>
 auth/certificates/certificate_type.rs			impl AsRef<[u8]> for CertificateType
-auth/certificates/certificate_type.rs			impl From<[u8; CertificateType::LEN]> for CertificateType
+auth/certificates/certificate_type.rs			impl From<[u8; Self::LEN]> for CertificateType
 auth/certificates/certificate_type.rs			impl PartialEq<CertificateType> for [u8; CertificateType::LEN]
-auth/certificates/certificate_type.rs			impl PartialEq<[u8; CertificateType::LEN]> for CertificateType
+auth/certificates/certificate_type.rs			impl PartialEq<[u8; Self::LEN]> for CertificateType
 auth/certificates/certificate_type.rs			impl fmt::Debug for CertificateType
 auth/certificates/certificate_type.rs		#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]	pub struct CertificateType(Vec<u8>)
 auth/certificates/certificate_type.rs	impl CertificateType		pub const LEN: usize
@@ -1630,30 +1630,30 @@ primitives/bignum.rs	impl BigNumber		pub fn to_bytes_le_min(&self) -> Vec<u8>
 primitives/bignum.rs	impl BigNumber		pub fn to_dec_string(&self) -> String
 primitives/bignum.rs	impl BigNumber		pub fn to_hex(&self) -> String
 primitives/bignum.rs	impl BigNumber		pub fn zero() -> Self
-primitives/bignum_arith.rs	impl BigNumber		pub fn abs(&self) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn add(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn abs(&self) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn add(&self, other: &Self) -> Self
 primitives/bignum_arith.rs	impl BigNumber		pub fn bit_length(&self) -> usize
 primitives/bignum_arith.rs	impl BigNumber		pub fn byte_length(&self) -> usize
-primitives/bignum_arith.rs	impl BigNumber		pub fn compare(&self, other: &BigNumber) -> Ordering
-primitives/bignum_arith.rs	impl BigNumber		pub fn div(&self, other: &BigNumber) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn gcd(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn compare(&self, other: &Self) -> Ordering
+primitives/bignum_arith.rs	impl BigNumber		pub fn div(&self, other: &Self) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn gcd(&self, other: &Self) -> Self
 primitives/bignum_arith.rs	impl BigNumber		pub fn is_even(&self) -> bool
 primitives/bignum_arith.rs	impl BigNumber		pub fn is_negative(&self) -> bool
 primitives/bignum_arith.rs	impl BigNumber		pub fn is_odd(&self) -> bool
 primitives/bignum_arith.rs	impl BigNumber		pub fn is_positive(&self) -> bool
 primitives/bignum_arith.rs	impl BigNumber		pub fn is_zero(&self) -> bool
-primitives/bignum_arith.rs	impl BigNumber		pub fn mod_floor(&self, other: &BigNumber) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn mod_inverse(&self, modulus: &BigNumber) -> Option<BigNumber>
-primitives/bignum_arith.rs	impl BigNumber		pub fn mod_pow(&self, exp: &BigNumber, modulus: &BigNumber) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn modulo(&self, other: &BigNumber) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn mul(&self, other: &BigNumber) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn neg(&self) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn pow(&self, exp: u32) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn secp256k1_order() -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn secp256k1_prime() -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn shl_bits(&self, bits: u64) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn shr_bits_toward_zero(&self, bits: u64) -> BigNumber
-primitives/bignum_arith.rs	impl BigNumber		pub fn sub(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn mod_floor(&self, other: &Self) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn mod_inverse(&self, modulus: &Self) -> Option<Self>
+primitives/bignum_arith.rs	impl BigNumber		pub fn mod_pow(&self, exp: &Self, modulus: &Self) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn modulo(&self, other: &Self) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn mul(&self, other: &Self) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn neg(&self) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn pow(&self, exp: u32) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn secp256k1_order() -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn secp256k1_prime() -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn shl_bits(&self, bits: u64) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn shr_bits_toward_zero(&self, bits: u64) -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn sub(&self, other: &Self) -> Self
 primitives/bignum_arith.rs	impl BigNumber		pub fn to_i64(&self) -> Option<i64>
 primitives/bignum_arith.rs	impl BigNumber		pub fn to_u64(&self) -> Option<u64>
 primitives/bsv/mod.rs			pub mod schnorr
@@ -1799,7 +1799,7 @@ primitives/ec/private_key.rs			impl Eq for PrivateKey
 primitives/ec/private_key.rs			impl PartialEq for PrivateKey
 primitives/ec/private_key.rs			impl std::fmt::Debug for PrivateKey
 primitives/ec/private_key.rs		#[derive(Clone)]	pub struct PrivateKey
-primitives/ec/private_key.rs	impl PrivateKey		pub fn derive_child(&self, other_pubkey: &PublicKey, invoice_number: &str) -> Result<PrivateKey>
+primitives/ec/private_key.rs	impl PrivateKey		pub fn derive_child(&self, other_pubkey: &PublicKey, invoice_number: &str) -> Result<Self>
 primitives/ec/private_key.rs	impl PrivateKey		pub fn derive_shared_secret(&self, other_pubkey: &PublicKey) -> Result<super::SharedSecret>
 primitives/ec/private_key.rs	impl PrivateKey		pub fn from_bytes(bytes: &[u8]) -> Result<Self>
 primitives/ec/private_key.rs	impl PrivateKey		pub fn from_hex(hex: &str) -> Result<Self>
@@ -1819,16 +1819,16 @@ primitives/ec/public_key.rs			impl std::fmt::Display for PublicKey
 primitives/ec/public_key.rs			impl std::hash::Hash for PublicKey
 primitives/ec/public_key.rs			impl<'de> serde::Deserialize<'de> for PublicKey
 primitives/ec/public_key.rs		#[derive(Clone)]	pub struct PublicKey
-primitives/ec/public_key.rs	impl PublicKey		pub fn add(&self, other: &PublicKey) -> Result<PublicKey>
-primitives/ec/public_key.rs	impl PublicKey		pub fn derive_child(&self, other_privkey: &super::PrivateKey, invoice_number: &str) -> Result<PublicKey>
+primitives/ec/public_key.rs	impl PublicKey		pub fn add(&self, other: &Self) -> Result<Self>
+primitives/ec/public_key.rs	impl PublicKey		pub fn derive_child(&self, other_privkey: &super::PrivateKey, invoice_number: &str) -> Result<Self>
 primitives/ec/public_key.rs	impl PublicKey		pub fn derive_shared_secret(&self, other_privkey: &super::PrivateKey) -> Result<super::SharedSecret>
 primitives/ec/public_key.rs	impl PublicKey		pub fn from_bytes(bytes: &[u8]) -> Result<Self>
 primitives/ec/public_key.rs	impl PublicKey		pub fn from_hex(hex: &str) -> Result<Self>
 primitives/ec/public_key.rs	impl PublicKey		pub fn from_private_key(private_key: &super::PrivateKey) -> Self
-primitives/ec/public_key.rs	impl PublicKey		pub fn from_scalar_mul_generator(scalar_bytes: &[u8; 32]) -> Result<PublicKey>
+primitives/ec/public_key.rs	impl PublicKey		pub fn from_scalar_mul_generator(scalar_bytes: &[u8; 32]) -> Result<Self>
 primitives/ec/public_key.rs	impl PublicKey		pub fn hash160(&self) -> [u8; 20]
 primitives/ec/public_key.rs	impl PublicKey		pub fn is_valid(&self) -> bool
-primitives/ec/public_key.rs	impl PublicKey		pub fn mul_scalar(&self, scalar_bytes: &[u8; 32]) -> Result<PublicKey>
+primitives/ec/public_key.rs	impl PublicKey		pub fn mul_scalar(&self, scalar_bytes: &[u8; 32]) -> Result<Self>
 primitives/ec/public_key.rs	impl PublicKey		pub fn to_address(&self) -> String
 primitives/ec/public_key.rs	impl PublicKey		pub fn to_address_with_prefix(&self, version: u8) -> String
 primitives/ec/public_key.rs	impl PublicKey		pub fn to_compressed(&self) -> [u8; 33]
@@ -1858,7 +1858,7 @@ primitives/ec/signature.rs	impl Signature		pub fn r(&self) -> &[u8; 32]
 primitives/ec/signature.rs	impl Signature		pub fn s(&self) -> &[u8; 32]
 primitives/ec/signature.rs	impl Signature		pub fn to_compact(&self) -> [u8; 64]
 primitives/ec/signature.rs	impl Signature		pub fn to_der(&self) -> Vec<u8>
-primitives/ec/signature.rs	impl Signature		pub fn to_low_s(&self) -> Signature
+primitives/ec/signature.rs	impl Signature		pub fn to_low_s(&self) -> Self
 primitives/ec/signature.rs	impl Signature		pub fn verify(&self, msg_hash: &[u8; 32], public_key: &super::PublicKey) -> bool
 primitives/encoding.rs			pub const BASE58_ALPHABET: &str
 primitives/encoding.rs			pub fn from_base58(s: &str) -> Result<Vec<u8>>
@@ -1978,15 +1978,15 @@ primitives/mod.rs			pub use hash_state::{SeededHashMap, SeededHashSet, SeededHas
 primitives/mod.rs			pub use symmetric::SymmetricKey
 primitives/mod.rs			pub use u256::U256
 primitives/mod.rs		#![cfg_attr(not(test), deny(clippy::indexing_slicing))]	pub mod bignum
-primitives/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use number::number_engine_mul_agree_for_test
+primitives/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use number::number_engine_mul_for_test
 primitives/mod.rs		#[cfg(feature = "wallet")]	pub use hash_state::SeededIndexMap
-primitives/number/large.rs		#[cfg(feature = "internal-test-doors")]	pub use door::number_engine_mul_agree_for_test
-primitives/number/large/door.rs			pub fn number_engine_mul_agree_for_test(input: &[u8]) -> Result<(), String>
+primitives/number/large.rs		#[cfg(feature = "internal-test-doors")]	pub use door::number_engine_mul_for_test
+primitives/number/large/door.rs			pub fn number_engine_mul_for_test(input: &[u8]) -> Result<Vec<Vec<u8>>, String>
 primitives/number/large/text.rs			impl core::fmt::Debug for Digits<'_>
 primitives/number/mod.rs			impl Ord for Int
 primitives/number/mod.rs			impl PartialOrd for Int
 primitives/number/mod.rs			impl std::fmt::Debug for Int
-primitives/number/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use large::number_engine_mul_agree_for_test
+primitives/number/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use large::number_engine_mul_for_test
 primitives/p256.rs			impl Eq for P256PrivateKey
 primitives/p256.rs			impl PartialEq for P256PrivateKey
 primitives/p256.rs			impl std::fmt::Debug for P256PrivateKey
@@ -2028,7 +2028,7 @@ primitives/p256.rs	impl P256Signature		pub fn r(&self) -> [u8; 32]
 primitives/p256.rs	impl P256Signature		pub fn s(&self) -> [u8; 32]
 primitives/p256.rs	impl P256Signature		pub fn to_compact(&self) -> [u8; 64]
 primitives/p256.rs	impl P256Signature		pub fn to_der(&self) -> Vec<u8>
-primitives/p256.rs	impl P256Signature		pub fn to_low_s(&self) -> P256Signature
+primitives/p256.rs	impl P256Signature		pub fn to_low_s(&self) -> Self
 primitives/symmetric.rs			impl Drop for SymmetricKey
 primitives/symmetric.rs			impl Eq for SymmetricKey
 primitives/symmetric.rs			impl PartialEq for SymmetricKey
@@ -2444,7 +2444,7 @@ script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-
 script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test}
 script/mod.rs		#[cfg(feature = "block")]	pub use input_flags::{input_script_flags, Word}
 script/mod.rs		#[cfg(feature = "block")]	pub use not_judged::NotJudgedCause
-script/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use spend::number_engine_agree_for_test
+script/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use spend::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest}
 script/not_judged.rs			impl fmt::Display for NotJudgedCause
 script/not_judged.rs		#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive]	pub enum NotJudgedCause
 script/not_judged.rs	enum NotJudgedCause		PreGenesisCoin { height: u32, genesis_height: u32}
@@ -2729,7 +2729,7 @@ script/script.rs		#[derive(Debug, Clone)]	pub struct Script
 script/script.rs	impl Script		pub fn chunks(&self) -> &[ScriptChunk]
 script/script.rs	impl Script		pub fn chunks_bounded(&self, limit: Option<usize>) -> Result<Vec<ScriptChunk>>
 script/script.rs	impl Script		pub fn extract_pubkey_hash(&self) -> Option<[u8; 20]>
-script/script.rs	impl Script		pub fn find_and_delete(&mut self, script: &Script) -> &mut Self
+script/script.rs	impl Script		pub fn find_and_delete(&mut self, script: &Self) -> &mut Self
 script/script.rs	impl Script		pub fn from_binary(bin: &[u8]) -> Result<Self>
 script/script.rs	impl Script		pub fn from_chunks(chunks: Vec<ScriptChunk>) -> Self
 script/script.rs	impl Script		pub fn from_hex(hex: &str) -> Result<Self>
@@ -2756,7 +2756,7 @@ script/script.rs	impl Script		pub fn truncated_push(&self) -> Option<usize>
 script/script.rs	impl Script		pub fn write_bin(&mut self, bin: &[u8]) -> &mut Self
 script/script.rs	impl Script		pub fn write_number(&mut self, num: i64) -> &mut Self
 script/script.rs	impl Script		pub fn write_opcode(&mut self, op: u8) -> &mut Self
-script/script.rs	impl Script		pub fn write_script(&mut self, script: &Script) -> &mut Self
+script/script.rs	impl Script		pub fn write_script(&mut self, script: &Self) -> &mut Self
 script/script_asm.rs	impl Script		pub fn from_asm(asm: &str) -> Result<Self>
 script/script_asm.rs	impl Script		pub fn to_asm(&self) -> String
 script/script_cache.rs			impl Clone for Cache
@@ -2785,7 +2785,7 @@ script/spend/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal
 script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub const STEP_PEAK_DIV_FOR_TEST: u64
 script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub const STEP_PEAK_MUL_FOR_TEST: u64
 script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub const STEP_PEAK_MUL_TRANSFORM_FOR_TEST: u64
-script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use num_int::number_engine_agree_for_test
+script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use num_int::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest}
 script/spend/mod.rs	impl Spend		pub fn new(params: SpendParams) -> Self
 script/spend/mod.rs	impl Spend		pub fn reset(&mut self)
 script/spend/mod.rs	impl Spend		pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError>
@@ -2813,8 +2813,10 @@ script/spend/mod.rs	struct TxSpendParams		pub work_limit: Option<u64>
 script/spend/num.rs	impl Spend		pub fn max_script_num_length(&self) -> Option<usize>
 script/spend/num.rs	impl Spend		pub fn set_script_num_length_policy(&mut self, bytes: usize)
 script/spend/num_int.rs			impl Number for Int
-script/spend/num_int.rs		#[cfg(feature = "internal-test-doors")]	pub use agree::number_engine_agree_for_test
-script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub fn number_engine_agree_for_test(op: u8, a: &[u8], b: &[u8], require_minimal: bool) -> Result<Result<Vec<u8>, String>, String>
+script/spend/num_int.rs		#[cfg(feature = "internal-test-doors")]	pub use agree::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest}
+script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub fn number_engine_run_for_test(op: u8, a: &[u8], b: &[u8], require_minimal: bool) -> NumberRunForTest
+script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub type NumberReadingsForTest = (Vec<u8>, Option<Vec<u8>>, usize, usize, u64, bool, bool, Option<i64>, Option<u64>, String, bool)
+script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub type NumberRunForTest = (Result<NumberReadingsForTest, String>, Result<NumberReadingsForTest, String>, Option<i64>, Option<NumberReadingsForTest>)
 script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_agree_for_test(unlocking: &[u8], locking: &[u8], uncapped: bool) -> Result<usize, String>
 script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> Result<bool, String>
 script/spend/step.rs	impl Spend		pub fn step(&mut self) -> Result<bool, ScriptEvaluationError>
@@ -3161,7 +3163,7 @@ transaction/beef/parse_budget.rs	impl Transaction		pub fn from_beef_subject_with
 transaction/beef/parse_budget.rs	impl Transaction		pub fn from_beef_with_limits_and_parse_budget(beef: &[u8], txid: Option<Txid>, limits: &crate::transaction::BeefLinkLimits, budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/parse_budget.rs	impl Transaction		pub fn from_beef_with_parse_budget(beef: &[u8], txid: Option<Txid>, budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/parse_budget.rs	impl Transaction		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
-transaction/beef/proof_fold.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn merge_beefs_for_fuzz(sources: &[Beef]) -> (Beef, Result<()>)
+transaction/beef/proof_fold.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn merge_beefs_for_fuzz(sources: &[Self]) -> (Self, Result<()>)
 transaction/beef/proof_link.rs	impl Beef		pub fn find_bump_index(&self, txid: Txid) -> Option<usize>
 transaction/beef/proof_link.rs	impl Beef		pub fn link_proof(&mut self, txid: Txid) -> Result<Option<usize>>
 transaction/beef/proof_link.rs	impl Beef		pub fn link_proofs(&mut self) -> usize
@@ -3410,7 +3412,7 @@ transaction/beef_stream/reason.rs	enum Reason		TxidNotInBump { index: u64, txid:
 transaction/beef_stream/reason.rs	enum Reason		UnprovenCoinbase
 transaction/beef_stream/reason.rs	enum Reason		UnrelatedTransaction { txid: Hash32}
 transaction/beef_stream/reason.rs	enum Reason		ValueOutOfRange
-transaction/beef_stream/reason.rs	impl Kind		pub const ALL: &'static [Kind]
+transaction/beef_stream/reason.rs	impl Kind		pub const ALL: &'static [Self]
 transaction/beef_stream/reason.rs	impl Reason		pub fn kind(&self) -> Kind
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold<H: Headers + ?Sized>(&mut self, element: &Element, headers: &H) -> Result<(), Stop>
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop>
@@ -3536,12 +3538,12 @@ transaction/beef_tx.rs	impl TxDataFormat		pub fn from_u8(value: u8) -> Option<Se
 transaction/beef_tx_bump_index.rs	impl BeefTx		pub fn bump_index(&self) -> Option<usize>
 transaction/beef_tx_bump_index.rs	impl BeefTx		pub fn bump_index_as_written(&self) -> Option<usize>
 transaction/beef_tx_writer.rs	impl BeefTx		pub fn to_writer(&self, writer: &mut Writer, version: u32) -> Result<()>
-transaction/beef_writable.rs	impl Beef		pub fn merge_beef(&mut self, other: &Beef) -> Result<()>
+transaction/beef_writable.rs	impl Beef		pub fn merge_beef(&mut self, other: &Self) -> Result<()>
 transaction/beef_writable.rs	impl Beef		pub fn merge_raw_tx(&mut self, raw_tx: Vec<u8>, bump_index: Option<usize>) -> Result<&BeefTx>
 transaction/beef_writable.rs	impl Beef		pub fn to_binary(&mut self) -> Result<Vec<u8>>
 transaction/beef_writable.rs	impl Beef		pub fn to_hex(&mut self) -> Result<String>
 transaction/beef_writable.rs	impl Beef		pub fn to_writer(&self, writer: &mut Writer) -> Result<()>
-transaction/beef_writable.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn merge_snapshot_oracle(&self) -> Result<Beef>
+transaction/beef_writable.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn merge_snapshot_oracle(&self) -> Result<Self>
 transaction/broadcaster.rs			pub fn is_broadcast_failure(result: &BroadcastResult) -> bool
 transaction/broadcaster.rs			pub fn is_broadcast_success(result: &BroadcastResult) -> bool
 transaction/broadcaster.rs			pub type BroadcastResult = Result<BroadcastResponse, BroadcastFailure>
@@ -3813,7 +3815,7 @@ transaction/merkle_node.rs	struct MerklePathLeaf		pub node: MerkleNode
 transaction/merkle_node.rs	struct MerklePathLeaf		pub offset: u64
 transaction/merkle_path.rs			pub use super::merkle_node::{MerkleHash, MerkleNode, MerklePathLeaf}
 transaction/merkle_path.rs		#[derive(Debug, Clone)]	pub struct MerklePath
-transaction/merkle_path.rs	impl MerklePath		pub fn combine(&mut self, other: &MerklePath) -> Result<()>
+transaction/merkle_path.rs	impl MerklePath		pub fn combine(&mut self, other: &Self) -> Result<()>
 transaction/merkle_path.rs	impl MerklePath		pub fn compute_root(&self, txid: Option<Txid>) -> Result<MerkleHash>
 transaction/merkle_path.rs	impl MerklePath		pub fn contains(&self, txid: Txid) -> bool
 transaction/merkle_path.rs	impl MerklePath		pub fn contains_and_mark(&mut self, txid: Txid) -> bool
@@ -3959,7 +3961,7 @@ transaction/transaction/beef_doors.rs	impl Transaction		pub fn to_beef_v1(&self,
 transaction/transaction/builder.rs	impl Transaction		pub fn add_hash_puzzle_output(&mut self, secret: &str, public_key_hash: &str, satoshis: u64) -> Result<()>
 transaction/transaction/builder.rs	impl Transaction		pub fn add_input(&mut self, mut input: TransactionInput) -> Result<()>
 transaction/transaction/builder.rs	impl Transaction		pub fn add_input_from(&mut self, prev_txid: Txid, vout: u32, prev_locking_script: &LockingScript, satoshis: u64, template: crate::script::ScriptTemplateUnlock) -> Result<()>
-transaction/transaction/builder.rs	impl Transaction		pub fn add_input_from_tx(&mut self, source_tx: Transaction, vout: u32, template: crate::script::ScriptTemplateUnlock) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_input_from_tx(&mut self, source_tx: Self, vout: u32, template: crate::script::ScriptTemplateUnlock) -> Result<()>
 transaction/transaction/builder.rs	impl Transaction		pub fn add_inputs_from_utxos(&mut self, utxos: &[super::input::Utxo]) -> Result<()>
 transaction/transaction/builder.rs	impl Transaction		pub fn add_op_return_output(&mut self, data: &[u8]) -> Result<()>
 transaction/transaction/builder.rs	impl Transaction		pub fn add_op_return_parts_output(&mut self, parts: &[&[u8]]) -> Result<()>
@@ -4021,7 +4023,7 @@ transaction/transaction/writer.rs	impl Transaction		pub fn to_ef(&self) -> Resul
 transaction/transaction/writer.rs	impl Transaction		pub fn to_hex(&self) -> String
 transaction/transaction/writer.rs	impl Transaction		pub fn to_hex_ef(&self) -> Result<String>
 transaction/transaction/writer.rs	impl Transaction		pub fn txid(&self) -> Txid
-transaction/tx_json.rs	impl Transaction		pub fn from_json(json: &str) -> Result<Transaction>
+transaction/tx_json.rs	impl Transaction		pub fn from_json(json: &str) -> Result<Self>
 transaction/tx_json.rs	impl Transaction		pub fn to_json(&self) -> Result<String>
 transaction/tx_json.rs	impl Transaction		pub fn to_json_pretty(&self) -> Result<String>
 transaction/txid.rs			impl FromStr for Txid

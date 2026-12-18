@@ -134,7 +134,7 @@ enum Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        if let Server::Raw(task) = self {
+        if let Self::Raw(task) = self {
             task.abort();
         }
     }

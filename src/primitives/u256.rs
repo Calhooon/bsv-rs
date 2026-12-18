@@ -343,18 +343,18 @@ impl PartialOrd for U256 {
 impl Not for U256 {
     type Output = Self;
     fn not(self) -> Self {
-        U256::not(self)
+        Self::not(self)
     }
 }
 impl Shl<u32> for U256 {
     type Output = Self;
     fn shl(self, shift: u32) -> Self {
-        U256::shl(self, shift)
+        Self::shl(self, shift)
     }
 }
 impl Shr<u32> for U256 {
     type Output = Self;
     fn shr(self, shift: u32) -> Self {
-        U256::shr(self, shift)
+        Self::shr(self, shift)
     }
 }

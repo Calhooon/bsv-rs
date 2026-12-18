@@ -159,11 +159,11 @@ mod stack_ops;
 mod step;
 mod word;
 
-/// The differential door of the interpreter's number engine and its oracle (#514), for
-/// this crate's tests and fuzz crate alone; no part of the API.
+/// The differential door of the interpreter's number engine (#514), its answers plain
+/// readings, for this crate's tests and fuzz crate alone; no part of the API.
 #[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
-pub use num_int::number_engine_agree_for_test;
+pub use num_int::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest};
 /// The build's multiple of a divide's operands that a step charges
 /// (`arithmetic_room.rs`'s `STEP_PEAK_DIV`), read by the test that measures
 /// it (`tests/number_div_peak_514.rs`) so the figure lowered below what a

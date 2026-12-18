@@ -32,20 +32,20 @@ pub(crate) enum Family {
 }
 
 impl Family {
-    pub(crate) const ALL: [Family; 3] = [Family::Count, Family::Bytes, Family::Outputs];
+    pub(crate) const ALL: [Self; 3] = [Self::Count, Self::Bytes, Self::Outputs];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Family::Count => "count",
-            Family::Bytes => "bytes",
-            Family::Outputs => "outputs",
+            Self::Count => "count",
+            Self::Bytes => "bytes",
+            Self::Outputs => "outputs",
         }
     }
 
     fn transactions(self, bytes: usize) -> usize {
         match self {
-            Family::Count => bytes / 1_000,
-            Family::Bytes | Family::Outputs => FIXED_TRANSACTIONS,
+            Self::Count => bytes / 1_000,
+            Self::Bytes | Self::Outputs => FIXED_TRANSACTIONS,
         }
     }
 }

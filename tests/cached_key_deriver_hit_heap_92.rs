@@ -5,6 +5,8 @@
 //! It is now written on the stack, so a hit of each cache (public, private,
 //! symmetric and the raw derivation's) is 0 blocks; that the key is today's,
 //! byte for byte, is `src/wallet/cached_key_deriver_key_tests.rs`'s.
+//! Beside it, the bytes a deriver holds as its caches fill, now that each
+//! cache's table holds a pointer where it held the key (#92).
 #![cfg(feature = "wallet")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test assertions
 
@@ -142,5 +144,62 @@ fn a_hit_of_every_cache_makes_no_heap_block_92() {
                 );
             }
         }
+    }
+}
+
+/// The bytes a deriver holds, live, after `n` new key ids filed in each of
+/// its three caches (public, private, symmetric), at the default bound.
+fn held_after(n: usize) -> usize {
+    let (counted, deriver) = heap_count::least_heap(
+        || (),
+        |()| {
+            let deriver = CachedKeyDeriver::new(Some(key(0xa0)), None);
+            let protocol = Protocol::new(SecurityLevel::App, "sign paths bench");
+            let counterparty = Counterparty::Other(key(0xc0).public_key());
+            for i in 0..n {
+                let id = format!("new {i}");
+                deriver
+                    .derive_public_key(&protocol, &id, &counterparty, false)
+                    .unwrap();
+                deriver
+                    .derive_private_key(&protocol, &id, &counterparty)
+                    .unwrap();
+                deriver
+                    .derive_symmetric_key(&protocol, &id, &counterparty)
+                    .unwrap();
+            }
+            deriver
+        },
+    );
+    drop(deriver);
+    counted.live
+}
+
+/// What a deriver holds as its caches fill: each cache's table is sized for
+/// its bound when the deriver is made and holds a pointer a slot, and each
+/// filed key adds its own block (#92). Printed beside the sizes of the three
+/// key types; the same test on the parent, whose tables held each key inline,
+/// gives that side.
+#[test]
+fn the_bytes_a_deriver_holds_as_its_caches_fill_92() {
+    let _serial = serial();
+    println!(
+        "#92 size_of PublicKey {}, PrivateKey {}, SymmetricKey {} ({} build)",
+        size_of::<bsv_rs::primitives::PublicKey>(),
+        size_of::<PrivateKey>(),
+        size_of::<bsv_rs::primitives::SymmetricKey>(),
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
+    );
+    let bound = bsv_rs::wallet::CacheConfig::default().max_size;
+    let mut last = 0;
+    for n in [0, 4, bound] {
+        let held = held_after(n);
+        println!("#92 a deriver after {n} new key ids in each cache: {held} bytes live");
+        assert!(held > last, "a deriver holds more as its caches fill");
+        last = held;
     }
 }

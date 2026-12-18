@@ -381,11 +381,7 @@ impl PrivateKey {
     /// // They get the same public key
     /// assert_eq!(bob_child.public_key().to_compressed(), alice_derived_pub.to_compressed());
     /// ```
-    pub fn derive_child(
-        &self,
-        other_pubkey: &PublicKey,
-        invoice_number: &str,
-    ) -> Result<PrivateKey> {
+    pub fn derive_child(&self, other_pubkey: &PublicKey, invoice_number: &str) -> Result<Self> {
         // 1. Compute shared secret
         let shared_secret = self.derive_shared_secret(other_pubkey)?;
 
@@ -411,7 +407,7 @@ impl PrivateKey {
         }
 
         let new_bytes = new_scalar.to_bytes();
-        PrivateKey::from_bytes(new_bytes.as_slice())
+        Self::from_bytes(new_bytes.as_slice())
     }
 }
 

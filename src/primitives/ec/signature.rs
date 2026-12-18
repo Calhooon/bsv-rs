@@ -239,7 +239,7 @@ impl Signature {
     ///
     /// A signature in low-S form when S was a canonical high-S, else a clone
     #[must_use]
-    pub fn to_low_s(&self) -> Signature {
+    pub fn to_low_s(&self) -> Self {
         // Read S on the curve's scalar field. An S at or past the order `n` is
         // not a field scalar: it is returned as given, never folded to its
         // reduction `n - S`. A canonical high-S folds to `n - S` (the
@@ -252,7 +252,7 @@ impl Signature {
         }
         let mut new_s = [0u8; 32];
         new_s.copy_from_slice(&s.negate().to_bytes());
-        Signature {
+        Self {
             r: self.r,
             s: new_s,
         }

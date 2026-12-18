@@ -417,7 +417,7 @@ impl Transaction {
     /// assert_eq!(tx.lock_time(), 1);
     /// ```
     pub fn parts_mut(&mut self) -> TransactionPartsMut<'_> {
-        let Transaction {
+        let Self {
             fields,
             metadata,
             merkle_path,
@@ -581,8 +581,8 @@ impl Transaction {
         }
         // Every reachable source to hash, each after the one that links it,
         // so the reversed list hashes a source before anything that reads it.
-        let mut order: Vec<&Transaction> = Vec::new();
-        let mut stack: Vec<&Transaction> = Vec::from([self]);
+        let mut order: Vec<&Self> = Vec::new();
+        let mut stack: Vec<&Self> = Vec::from([self]);
         while let Some(tx) = stack.pop() {
             for source in tx.inputs().iter().filter_map(unhashed) {
                 order.push(source);
@@ -633,8 +633,8 @@ impl Transaction {
     /// ([`OutpointTxid::Source`]) named by that source's id, the same bytes
     /// (#869's second fold; the sealed module's `Fields::copy_named` since the
     /// sixth).
-    pub(in crate::transaction) fn clone_for_beef(&self) -> Transaction {
-        let copy = Transaction {
+    pub(in crate::transaction) fn clone_for_beef(&self) -> Self {
+        let copy = Self {
             fields: self.fields.copy_named(),
             metadata: self.metadata.clone(),
             merkle_path: self.merkle_path.clone(),
@@ -656,8 +656,8 @@ impl Transaction {
     pub(in crate::transaction) fn replace_source(
         &mut self,
         index: usize,
-        source: Option<Box<Transaction>>,
-    ) -> Option<Box<Transaction>> {
+        source: Option<Box<Self>>,
+    ) -> Option<Box<Self>> {
         self.fields.replace_source(index, source)
     }
 }
@@ -773,7 +773,7 @@ impl Clone for Transaction {
                 continue;
             }
             let Frame { original, sources } = current;
-            let done = Transaction {
+            let done = Self {
                 fields: original.fields.copy_relinked(sources),
                 metadata: original.metadata.clone(),
                 merkle_path: original.merkle_path.clone(),

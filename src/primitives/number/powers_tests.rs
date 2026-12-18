@@ -6,13 +6,13 @@
 //! and the divide's rungs, one limb either side, both signs; and every
 //! refusal of the engine inside them an `Err`, never an answer.
 
-use super::super::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use super::super::large::{refused_as, too_large, Refused};
 use super::super::large::{
     DIV_DC_THRESHOLD, DIV_NEWTON_THRESHOLD, LIMB_BYTES, MUL_KARATSUBA_THRESHOLD, MUL_NTT_THRESHOLD,
     SQR_KARATSUBA_THRESHOLD, SQR_NTT_THRESHOLD,
 };
 use super::super::{with_engine_ceiling, with_engine_grants, Int};
+use crate::primitives::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use num_bigint::BigInt;
 use num_integer::Integer;
 use num_traits::Signed;

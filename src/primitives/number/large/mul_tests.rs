@@ -755,7 +755,7 @@ fn the_number_types_multiply_below_the_transform_is_this_files_514() {
 #[cfg(feature = "internal-test-doors")]
 #[test]
 fn the_engine_door_agrees_on_its_seed_shapes_514() {
-    use super::super::number_engine_mul_agree_for_test as door;
+    use crate::primitives::number_oracle::number_engine_mul_agree as door;
     let input = |op: u8, la: u16, lb: u16, kinds: u8| {
         let mut v = vec![op];
         v.extend_from_slice(&la.to_le_bytes());

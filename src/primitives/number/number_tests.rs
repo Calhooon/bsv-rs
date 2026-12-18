@@ -5,8 +5,8 @@
 //! so no `BigNumber` and no `Int` sits on the oracle's side).
 #![cfg(test)]
 
-use super::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use super::Int;
+use crate::primitives::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use crate::script::script_num::ScriptNum;
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};

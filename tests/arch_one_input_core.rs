@@ -1,7 +1,9 @@
 //! One core judges an input (#855): outside `src/script/`, every construction
 //! of the interpreter for one input of a transaction (`Spend::new(`,
 //! `Spend::with_transaction(`, a `SpendParams {` or `TxSpendParams {`
-//! literal) sits in `src/transaction/spending.rs`, the file of the door and
+//! literal; a `Spend::` written `Self::` inside an `impl` of `Spend` is the
+//! same site, and an `impl` of either params type is one by its header) sits
+//! in `src/transaction/spending.rs`, the file of the door and
 //! the crate-private core `Transaction::verify` and the streaming reader call.
 //! A third site is refused by its `file:line`, so the door, the whole
 //! verifier and the stream cannot drift apart.
@@ -23,19 +25,25 @@ fn is_test_file(path: &str) -> bool {
 /// The sites of one source: `(line, what)` for each construction found.
 fn construction_sites(tokens: &[arch_support::Token<'_>]) -> Vec<(usize, &'static str)> {
     let text = |i: usize| tokens.get(i).map(|t| (t.text, t.literal));
+    // An `impl` of `Spend` writes the name `Self` (`use_self` is denied); an `impl` of
+    // either params type is a site by its header, the name before its `{`.
+    let blocks = arch_support::impl_blocks(tokens);
     let mut sites = Vec::new();
     for (at, token) in tokens.iter().enumerate() {
         if token.literal {
             continue;
         }
+        let spend = arch_support::type_named(tokens, &blocks, at) == "Spend";
         let what = match token.text {
-            "Spend" if text(at + 1) == Some(("::", false)) => match text(at + 2) {
-                Some(("new", false)) if text(at + 3) == Some(("(", false)) => "Spend::new(",
-                Some(("with_transaction", false)) if text(at + 3) == Some(("(", false)) => {
-                    "Spend::with_transaction("
+            "Spend" | "Self" if spend && text(at + 1) == Some(("::", false)) => {
+                match text(at + 2) {
+                    Some(("new", false)) if text(at + 3) == Some(("(", false)) => "Spend::new(",
+                    Some(("with_transaction", false)) if text(at + 3) == Some(("(", false)) => {
+                        "Spend::with_transaction("
+                    }
+                    _ => continue,
                 }
-                _ => continue,
-            },
+            }
             "SpendParams" if text(at + 1) == Some(("{", false)) => "SpendParams {",
             "TxSpendParams" if text(at + 1) == Some(("{", false)) => "TxSpendParams {",
             _ => continue,
@@ -99,6 +107,32 @@ mod tests { fn d() { Spend::new(p); } }
             (1, "SpendParams {"),
             (4, "Spend::with_transaction("),
             (4, "TxSpendParams {"),
+        ]
+    );
+}
+
+/// A `Spend` built by `Self::` inside an `impl` of `Spend` is the same site
+/// (`use_self` is denied, so the type's own `impl` writes no other), an `impl`
+/// of either params type is a site by its header, and a `Self` of another
+/// type is none.
+#[test]
+fn the_scan_reads_self_as_the_type_of_its_impl_1334() {
+    let probe = "\
+impl From<u8> for TxSpendParams { fn from(y: u8) -> Self { Self { y } } }
+impl Spend { fn again(p: P) -> Self { Self::new(p) } }
+impl crate::script::Spend { fn tx(p: P) -> Self { Self::with_transaction(p) } }
+impl Default for SpendParams { fn default() -> Self { Self { x: 1 } } }
+impl Other { fn new(p: P) -> Self { Self { p } } fn again(p: P) -> Self { Self::new(p) } }
+trait Build { fn build(p: P) -> Self { Self::new(p) } }
+";
+    let tokens = arch_support::code_tokens(probe, false);
+    assert_eq!(
+        construction_sites(&tokens),
+        vec![
+            (1, "TxSpendParams {"),
+            (2, "Spend::new("),
+            (3, "Spend::with_transaction("),
+            (4, "SpendParams {"),
         ]
     );
 }

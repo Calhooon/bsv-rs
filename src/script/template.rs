@@ -47,9 +47,9 @@ impl SignOutputs {
     #[must_use]
     pub fn to_sighash_flag(self) -> u32 {
         match self {
-            SignOutputs::All => SIGHASH_ALL,
-            SignOutputs::None => SIGHASH_NONE,
-            SignOutputs::Single => SIGHASH_SINGLE,
+            Self::All => SIGHASH_ALL,
+            Self::None => SIGHASH_NONE,
+            Self::Single => SIGHASH_SINGLE,
         }
     }
 }

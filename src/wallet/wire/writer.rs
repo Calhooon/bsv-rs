@@ -458,7 +458,7 @@ impl WireWriter {
         // no frame is written that it refuses.
         let info = &cert.certifier_info;
         super::require_discovery_trust(info.trust)?;
-        let mut cert_writer = WireWriter::new();
+        let mut cert_writer = Self::new();
         cert_writer.write_wallet_certificate(&cert.certificate)?;
         let cert_bytes = cert_writer.into_bytes();
         self.write_var_int(cert_bytes.len() as u64);

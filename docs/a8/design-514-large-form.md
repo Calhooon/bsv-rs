@@ -268,7 +268,9 @@ after the switch it stays as a dev-dependency for ever.
 ### 3.1 The differential, through the code that ships
 
 - **The fuzz target `fuzz_script_numbers`** (on the line, under the fuzz crate's `numbers`
-  feature) compares the two engines on one operation through `number_engine_agree_for_test`. It
+  feature) compares the two engines on one operation: since #1520's last step the door
+  `script::number_engine_run_for_test` hands `Int`'s answers back as plain readings and the
+  target holds them to `num-bigint` itself (`tests/support/number_oracle_514.rs`). It
   gains operands that reach the large rungs from a short input: a length and a repeated pattern,
   so a few bytes of input name an operand at any threshold of section 1 (a generator added as
   `fuzz/fuzz_targets/support/number_operands.rs`, from the bench rows' seeds and pattern in
@@ -276,8 +278,10 @@ after the switch it stays as a dev-dependency for ever.
 - **A second target on the engine itself**, `fuzz_number_engine`, through a door under
   `internal-test-doors` and the flag (the `a8-read-in-place` precedent,
   `tests/arch_test_doors_869.rs`): one input picks an operation and two magnitudes, the engine
-  and `num-bigint` answer, any difference in a limb or in an `Err` is a failure. It reaches the
-  rungs' thresholds directly, without the interpreter's opcode costs.
+  answers, any difference from `num-bigint`'s in a limb or an `Err` of the engine is a failure.
+  The door (`primitives::number_engine_mul_for_test`) hands the operands and the answer back as
+  bytes, and the target makes the comparison, so no build of the library names `num-bigint`. It
+  reaches the rungs' thresholds directly, without the interpreter's opcode costs.
 
 ### 3.2 The property tests
 
@@ -580,7 +584,7 @@ is marked `after the issue's exit` and is not a step of this plan.
 | L5 (built). The divide: basecase, Burnikel-Ziegler, Newton and Barrett with the peel | architecture | section 3.3's division checks at every length class; the correction loop's count bounded and pinned; the peak measured at each length class, the flag's `STEP_PEAK_DIV` raised in this step if any reads above 12 | L2 (L3 for its top rung) | the divide and the remainder on the engine; nothing on the bridge but what L7 removes |
 | L6 (built). The budget's figures confirmed under the flag: every multiple of section 2.3 measured again over the whole ladder and written in `cfg` arms, the allocator-ceiling tests | architecture: no step allocates past what is charged | the counting allocator and `dhat` pins under the flag; each `Err` path killed by a test (section 3.7) | L3, L4, L5 | nothing new: the same rungs, their constants confirmed |
 | L7 (built). The bridge removed: no operation of the engine reaches `num-bigint` outside the tests; the quiet host's confirmation of the rows against the prototypes' figures above (an `OPEN` entry of `docs/SPEED-LOOP.md`, no claim) | the engine complete behind the flag | the whole suite with the flag on (`tests-a8-numbers`), the wasm32 slices with the flag, the mutation pass on the hosted runners (section 3.7), the residue checks for hours on the quiet host | L1 to L6 | the whole engine; `num-bigint` reached by the tests alone |
-| The switch (built, #1520). The crate's own engine is the default of `BigNumber` and of the interpreter's numbers; `a8-numbers` read by no `cfg` (its name kept until 0.10, doing nothing), every `cfg` arm resolved to the engine's and every arm without it deleted; `num-bigint` a dev-dependency (the oracle of the tests, the benches and the fuzz targets) and an optional dependency `internal-test-doors` alone turns on (the differential doors the fuzz crate reaches) | speed, judged by the hosted counts of every `numbers` and `numbers_mib` row, A the line and B the switch (`docs/speed-loop.d/2026-12-17-514-the-switch.md`) | the whole suite on the default build, every test the flag's job ran; the step budget's cells that moved, each held at its boundary through the interpreter (a product's multiple 6 to 5 on the rungs below the transform, `STEP_PEAK_MUL`, and 7 on the transform, `STEP_PEAK_MUL_TRANSFORM`; `STEP_PEAK_DIV` 12 to 6 on 64-bit pointers; the transform's tables charged beside an `OP_MUL` or a divide that takes the transform); no vector, corpus total or verdict under the default budgets moved | L7 | the engine, in every build |
+| The switch (built, #1520). The crate's own engine is the default of `BigNumber` and of the interpreter's numbers; `a8-numbers` read by no `cfg` (its name kept until 0.10, doing nothing), every `cfg` arm resolved to the engine's and every arm without it deleted; `num-bigint` a dev-dependency alone (the oracle of the tests and the benches; the fuzz crate lists it itself, and the differential doors of `internal-test-doors` hand bytes its targets compare) | speed, judged by the hosted counts of every `numbers` and `numbers_mib` row, A the line and B the switch (`docs/speed-loop.d/2026-12-17-514-the-switch.md`) | the whole suite on the default build, every test the flag's job ran; the step budget's cells that moved, each held at its boundary through the interpreter (a product's multiple 6 to 5 on the rungs below the transform, `STEP_PEAK_MUL`, and 7 on the transform, `STEP_PEAK_MUL_TRANSFORM`; `STEP_PEAK_DIV` 12 to 6 on 64-bit pointers; the transform's tables charged beside an `OP_MUL` or a divide that takes the transform); no vector, corpus total or verdict under the default budgets moved | L7 | the engine, in every build |
 | After the issue's exit (not a step of this plan) | none here | each its own design and its own measurement: the wrap-around product for the Barrett step's `q * b` and the middle product for the reciprocal's correction (section 1.2); anything else that would close the distance of section 7 | the issue's exit | nothing |
 
 This moves the issue's order: its fourth pull request was to claim speed on the large `mul`,

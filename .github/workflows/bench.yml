@@ -516,9 +516,10 @@ jobs:
       # line is said only where the exit agrees with it, so a run whose medians pass and whose
       # memory line fails is said `A/B: FAIL (memory line: ...)`, and any other exit beside a
       # verdict line is a TOOLING FAILURE naming the exit; the memory line's own verdict follows
-      # the A/B's. Under a verdict it names each row the A/B set apart because its input
-      # differs (#1247), with their count in the line, a blank line between the rows so the
-      # summary shows one a line. Every way the tool ends is pinned against this line by
+      # the A/B's: PASS, FAIL, or NOT JUDGED BY ITS FACTORS for a saved run whose rows carry no
+      # count of retained output scripts, which is never said to pass. Under a verdict it names
+      # each row the A/B set apart because its input differs (#1247), with their count in the
+      # line, a blank line between the rows so the summary shows one a line. Every way the tool ends is pinned against this line by
       # tools/bench-compare/tests/summary.rs.
       - name: Say the A/B's verdict in the summary
         if: ${{ !cancelled() && inputs.bench_baseline_record != true }}
@@ -569,7 +570,7 @@ jobs:
           memory = [
               text
               for text in lines_of(last + ".out")
-              if re.match(r"(PASS|FAIL) \(memory line\): ", text)
+              if re.match(r"(PASS|FAIL|NOT JUDGED BY ITS FACTORS) \(memory line\): ", text)
           ]
           not_measured = any(text.startswith("MEMORY LINE NOT MEASURED") for text in lines_of(last + ".out"))
           memory_failed = bool(memory) and memory[-1].startswith("FAIL ")

@@ -137,7 +137,7 @@ impl Transaction {
     /// let json = r#"{"hex": "0100000001...", "version": 1, "lockTime": 0, ...}"#;
     /// let tx = Transaction::from_json(json)?;
     /// ```
-    pub fn from_json(json: &str) -> Result<Transaction> {
+    pub fn from_json(json: &str) -> Result<Self> {
         let parsed: TxJsonOptional = json::from_str(json).map_err(|e| {
             crate::Error::TransactionError(format!("JSON deserialization failed: {e}"))
         })?;
@@ -145,7 +145,7 @@ impl Transaction {
         // If hex is present, reconstruct from hex (matching Go SDK behavior)
         if let Some(ref hex) = parsed.hex {
             if !hex.is_empty() {
-                return Transaction::from_hex(hex);
+                return Self::from_hex(hex);
             }
         }
 
@@ -175,9 +175,7 @@ impl Transaction {
             None => Vec::new(),
         };
 
-        Ok(Transaction::with_params(
-            version, inputs, outputs, lock_time,
-        ))
+        Ok(Self::with_params(version, inputs, outputs, lock_time))
     }
 
     /// Builds the internal `TxJson` representation for serialization.

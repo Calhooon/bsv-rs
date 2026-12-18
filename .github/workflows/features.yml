@@ -396,11 +396,12 @@ jobs:
       # The number engine (#514) on 32 bits with the differential doors that
       # `internal-test-doors` builds: the number type's unit tests, its size pinned for this
       # width at compile time and by a unit test, the interpreter's opcode arm against
-      # `num-bigint`'s own arithmetic, the oracle, and the engine's differential doors. The
+      # `num-bigint`'s own arithmetic, the oracle and its own tests (`primitives::number_oracle`,
+      # a module of the unit-test build alone), and the engine's differential doors. The
       # suite below runs them again under `full`, without the doors
       - name: Run the number type's unit tests with the differential doors on 32 bits
         run: |
-          cargo test --target "$TARGET_32" --no-default-features --features "transaction,internal-test-doors" --lib --no-fail-fast -- primitives::number:: primitives::bignum script::spend::num_int::
+          cargo test --target "$TARGET_32" --no-default-features --features "transaction,internal-test-doors" --lib --no-fail-fast -- primitives::number:: primitives::number_oracle:: primitives::bignum script::spend::num_int::
 
       # The 32-bit transform's long rows (the design's step L4), which the unit tests above
       # leave ignored: the residue checks at every transform length from 2^17 to the longest,

@@ -169,7 +169,7 @@ impl Transaction {
     /// links each distinct parent once and hands later inputs a bare stub),
     /// and keeps the work linear even on a graph linked by an older,
     /// duplicating walk.
-    pub(super) fn reachable_by_txid(&self) -> SeededHashMap<String, &Transaction> {
+    pub(super) fn reachable_by_txid(&self) -> SeededHashMap<String, &Self> {
         /// Whether a copy's path proves it: it carries a merkle path the
         /// ambiguous-length rule does not set aside. A 64-byte transaction's
         /// path proves nothing (CVE-2017-12842, `is_ambiguous_merkle_leaf`), so
@@ -193,8 +193,8 @@ impl Transaction {
             }
         }
 
-        let mut by_txid: SeededHashMap<String, &Transaction> = SeededHashMap::default();
-        let mut stack: Vec<&Transaction> = vec![self];
+        let mut by_txid: SeededHashMap<String, &Self> = SeededHashMap::default();
+        let mut stack: Vec<&Self> = vec![self];
         while let Some(tx) = stack.pop() {
             match by_txid.entry(tx.id()) {
                 std::collections::hash_map::Entry::Occupied(mut slot) => {
@@ -340,7 +340,7 @@ impl Drop for Transaction {
     /// `source_transaction` is taken out before its owner is dropped, so no
     /// drop reaches below the one in hand.
     fn drop(&mut self) {
-        let mut ancestry: Vec<Box<Transaction>> = self
+        let mut ancestry: Vec<Box<Self>> = self
             .inputs_mut()
             .iter_mut()
             .filter_map(|input| input.source_transaction.take())

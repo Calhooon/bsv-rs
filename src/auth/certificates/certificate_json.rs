@@ -204,7 +204,7 @@ mod revocation_outpoint_json {
             self,
             deserializer: D,
         ) -> Result<Self::Value, D::Error> {
-            deserializer.deserialize_any(Read)
+            deserializer.deserialize_any(Self)
         }
     }
 
