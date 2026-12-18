@@ -5291,9 +5291,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # then its door and its two transforms, each with its field, and their plan type (9 to 15),
         # then its divide below Newton's threshold, `number/large/div.rs` (15 to 16),
         # then the divide's top rung, `number/large/div/newton.rs` (16 to 17).
+        # `number/bigint_script.rs` left it (18 to 17): the doors hand bytes, and its two
+        # helpers are the tests' and the fuzz crate's oracle (`tests/support/`), no library file.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
                          {"script": 60, "beef": 47, "merkle": 7, "wire": 22,
-                          "substrates": 25, "identity": 28, "numbers": 18})
+                          "substrates": 25, "identity": 28, "numbers": 17})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
         # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved. #514: the script set
@@ -5870,7 +5872,6 @@ class NumberSurface514(unittest.TestCase):
         measured = nightly.measured_files(self.ROOT)
         self.assertEqual(sorted(f for f, s in measured.items() if s == "numbers"),
                          ["src/primitives/bignum_engine_int.rs",
-                          "src/primitives/number/bigint_script.rs",
                           "src/primitives/number/large.rs",
                           "src/primitives/number/large/bridge.rs",
                           "src/primitives/number/large/bytes.rs",
@@ -5910,7 +5911,7 @@ class NumberSurface514(unittest.TestCase):
         self.assertIn("--cargo-arg=--lib", command)
         self.assertFalse([a for a in command if a.startswith("--cargo-arg=--test=")])
         skips = nightly.test_skips("numbers")
-        for kept in ("primitives::number::", "script::spend::num_int::"):
+        for kept in ("primitives::number::", "primitives::number_oracle::", "script::spend::num_int::"):
             self.assertFalse([s for s in skips if s in kept], kept)
         self.assertIn("wallet::", skips)
 

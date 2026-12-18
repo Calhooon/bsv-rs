@@ -31,7 +31,9 @@ const SET: &[&str] = &[
     // the number module's tests, and the reader their oracle reads through
     "src/primitives/number/number_tests.rs",
     "src/primitives/number/differential_tests.rs",
-    "src/primitives/number/bigint_script.rs",
+    "tests/support/script_bytes_big_514.rs",
+    // the oracle of the two differential doors, the fuzz targets' and the unit tests'
+    "tests/support/number_oracle_514.rs",
     "src/primitives/number/large_tests.rs",
     "src/primitives/number/powers_tests.rs",
     // the interpreter's number tests, and the engines' differential door

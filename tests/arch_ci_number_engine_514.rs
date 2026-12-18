@@ -11,7 +11,7 @@ fn read(path: &str) -> String {
 }
 
 /// The number type's unit tests with the doors, on the 32-bit target.
-const UNIT_32: &str = "cargo test --target \"$TARGET_32\" --no-default-features --features \"transaction,internal-test-doors\" --lib --no-fail-fast -- primitives::number:: primitives::bignum script::spend::num_int::";
+const UNIT_32: &str = "cargo test --target \"$TARGET_32\" --no-default-features --features \"transaction,internal-test-doors\" --lib --no-fail-fast -- primitives::number:: primitives::number_oracle:: primitives::bignum script::spend::num_int::";
 
 #[test]
 fn the_32_bit_job_runs_the_number_type_s_unit_tests_with_the_doors_514() {

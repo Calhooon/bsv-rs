@@ -7,10 +7,10 @@ exclude_re = [
   # accumulator has no bit at or above `8 * k` and the byte shifted by `8 * k` has bits only
   # from `8 * k` to `8 * k + 7`. The two operands share no set bit, and on such operands `|`
   # and `^` give the same value, so every limb is the same either way.
-  '^src/primitives/number/large/door\.rs:55:25: replace \| with \^ in operand$',
-  '^src/primitives/number/large/door\.rs:68:21: replace \| with \^ in operand$',
-  # src/primitives/number/large/door.rs:294:53, `|` to `^` in `transform_32` (#514, step L4).
+  '^src/primitives/number/large/door\.rs:56:25: replace \| with \^ in operand$',
+  '^src/primitives/number/large/door\.rs:69:21: replace \| with \^ in operand$',
+  # src/primitives/number/large/door.rs:290:53, `|` to `^` in `transform_32` (#514, step L4).
   # The rule: `acc << 8` has its low eight bits zero and a byte has no bit above them, so the
   # two operands share no set bit and `|` and `^` give the same value.
-  '^src/primitives/number/large/door\.rs:293:53: replace \| with \^ in transform_32$',
+  '^src/primitives/number/large/door\.rs:290:53: replace \| with \^ in transform_32$',
 ]

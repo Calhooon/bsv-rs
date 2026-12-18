@@ -10,7 +10,7 @@
 //! transform, so no multiply and no divide of any length leaves the engine.
 //! The powers and the greatest common divisor (step L7) are `Int`'s, over
 //! these (`number/powers.rs`); the bridge to `num-bigint`'s value is built
-//! for the tests and the differential doors alone.
+//! for the unit tests alone.
 //!
 //! The value is a sign and a magnitude, the magnitude a vector of limbs,
 //! least significant first, with no zero limb at the top (zero is the empty
@@ -27,10 +27,10 @@
 //! run-time `assert!` (`tests/arch_number_engine_no_panic_514.rs`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-// `num-bigint`'s value and back: the unit tests' and the differential
-// doors' alone, so no operation of the engine reaches `num-bigint` (#514,
-// step L7, `tests/arch_number_engine_no_bridge_514.rs`)
-#[cfg(any(test, feature = "internal-test-doors"))]
+// `num-bigint`'s value and back: the unit tests' alone (the differential
+// doors hand bytes), so no operation of the engine reaches `num-bigint`
+// (#514, step L7, `tests/arch_number_engine_no_bridge_514.rs`)
+#[cfg(test)]
 mod bridge;
 mod bytes;
 mod div;
@@ -59,7 +59,7 @@ mod text;
 
 #[cfg(test)]
 pub(crate) use bridge::CROSSINGS;
-#[cfg(any(test, feature = "internal-test-doors"))]
+#[cfg(test)]
 pub(super) use bridge::{from_bigint, to_bigint};
 pub(super) use bytes::{
     from_be_magnitude, from_le_magnitude, from_script_bytes, from_signed_be, magnitude_bytes,
@@ -91,7 +91,7 @@ pub(super) use {
 // `internal-test-doors`.
 #[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
-pub use door::number_engine_mul_agree_for_test;
+pub use door::number_engine_mul_for_test;
 // the interpreter's charges alone
 #[cfg(feature = "script")]
 pub(crate) use mul::MUL_NTT_THRESHOLD_BYTES;

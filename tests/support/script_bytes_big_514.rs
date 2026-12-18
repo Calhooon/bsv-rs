@@ -1,16 +1,16 @@
-//! Today's side of the comparisons of the two number engines (#514): a script
-//! number's value read from its bytes as `num-bigint`'s `BigInt`, and a
-//! `BigInt`'s minimal script encoding written from the `BigInt` alone.
-//! `BigNumber`'s value is held by `Int`, so an oracle that read
-//! today's side through `BigNumber` (or through `ScriptNum`, which answers a
-//! `BigNumber`) would pass through the engine it judges; these two read and
-//! write the dependency's value with no `BigNumber` and no `Int` between.
-//! Built in the unit tests and, beside `internal-test-doors`, for the
-//! differential door `script::number_engine_agree_for_test`.
-#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+//! A script number's value read from its bytes as `num-bigint`'s `BigInt`,
+//! and a `BigInt`'s minimal script encoding written from the `BigInt` alone
+//! (#514): the first engine's side of the comparisons of the two number
+//! engines. `BigNumber`'s value is held by the crate's own engine, so an
+//! oracle that read this side through `BigNumber` (or through `ScriptNum`,
+//! which answers a `BigNumber`) would pass through the engine it judges;
+//! these two read and write the dependency's value with nothing of the crate
+//! between. Read by `number_oracle_514.rs` (the fuzz targets' and the unit
+//! tests' oracle of the differential doors) and by the library's unit tests
+//! (`#[path]`); no build of the library names `num-bigint`.
+#![allow(dead_code)]
 
 use num_bigint::{BigInt, Sign};
-use num_traits::{Signed, Zero};
 
 /// A script number's value read from its bytes as a `BigInt` alone: the
 /// little-endian magnitude with the top byte's sign bit cleared, negative
@@ -30,11 +30,11 @@ pub(crate) fn big_of_script_bytes(bytes: &[u8]) -> BigInt {
 /// the magnitude's little-endian bytes, then the sign in the top byte's high
 /// bit, or in a byte of its own where that bit is taken.
 pub(crate) fn script_bytes_of_big(v: &BigInt) -> Vec<u8> {
-    if v.is_zero() {
+    if v.sign() == Sign::NoSign {
         return Vec::new();
     }
     let mut out = v.magnitude().to_bytes_le();
-    let negative = v.is_negative();
+    let negative = v.sign() == Sign::Minus;
     match out.last_mut() {
         Some(top) if *top & 0x80 != 0 => out.push(if negative { 0x80 } else { 0x00 }),
         Some(top) if negative => *top |= 0x80,

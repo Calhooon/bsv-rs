@@ -1978,15 +1978,15 @@ primitives/mod.rs			pub use hash_state::{SeededHashMap, SeededHashSet, SeededHas
 primitives/mod.rs			pub use symmetric::SymmetricKey
 primitives/mod.rs			pub use u256::U256
 primitives/mod.rs		#![cfg_attr(not(test), deny(clippy::indexing_slicing))]	pub mod bignum
-primitives/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use number::number_engine_mul_agree_for_test
+primitives/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use number::number_engine_mul_for_test
 primitives/mod.rs		#[cfg(feature = "wallet")]	pub use hash_state::SeededIndexMap
-primitives/number/large.rs		#[cfg(feature = "internal-test-doors")]	pub use door::number_engine_mul_agree_for_test
-primitives/number/large/door.rs			pub fn number_engine_mul_agree_for_test(input: &[u8]) -> Result<(), String>
+primitives/number/large.rs		#[cfg(feature = "internal-test-doors")]	pub use door::number_engine_mul_for_test
+primitives/number/large/door.rs			pub fn number_engine_mul_for_test(input: &[u8]) -> Result<Vec<Vec<u8>>, String>
 primitives/number/large/text.rs			impl core::fmt::Debug for Digits<'_>
 primitives/number/mod.rs			impl Ord for Int
 primitives/number/mod.rs			impl PartialOrd for Int
 primitives/number/mod.rs			impl std::fmt::Debug for Int
-primitives/number/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use large::number_engine_mul_agree_for_test
+primitives/number/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use large::number_engine_mul_for_test
 primitives/p256.rs			impl Eq for P256PrivateKey
 primitives/p256.rs			impl PartialEq for P256PrivateKey
 primitives/p256.rs			impl std::fmt::Debug for P256PrivateKey
@@ -2444,7 +2444,7 @@ script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-
 script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test}
 script/mod.rs		#[cfg(feature = "block")]	pub use input_flags::{input_script_flags, Word}
 script/mod.rs		#[cfg(feature = "block")]	pub use not_judged::NotJudgedCause
-script/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use spend::number_engine_agree_for_test
+script/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use spend::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest}
 script/not_judged.rs			impl fmt::Display for NotJudgedCause
 script/not_judged.rs		#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive]	pub enum NotJudgedCause
 script/not_judged.rs	enum NotJudgedCause		PreGenesisCoin { height: u32, genesis_height: u32}
@@ -2785,7 +2785,7 @@ script/spend/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal
 script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub const STEP_PEAK_DIV_FOR_TEST: u64
 script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub const STEP_PEAK_MUL_FOR_TEST: u64
 script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub const STEP_PEAK_MUL_TRANSFORM_FOR_TEST: u64
-script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use num_int::number_engine_agree_for_test
+script/spend/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use num_int::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest}
 script/spend/mod.rs	impl Spend		pub fn new(params: SpendParams) -> Self
 script/spend/mod.rs	impl Spend		pub fn reset(&mut self)
 script/spend/mod.rs	impl Spend		pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError>
@@ -2813,8 +2813,10 @@ script/spend/mod.rs	struct TxSpendParams		pub work_limit: Option<u64>
 script/spend/num.rs	impl Spend		pub fn max_script_num_length(&self) -> Option<usize>
 script/spend/num.rs	impl Spend		pub fn set_script_num_length_policy(&mut self, bytes: usize)
 script/spend/num_int.rs			impl Number for Int
-script/spend/num_int.rs		#[cfg(feature = "internal-test-doors")]	pub use agree::number_engine_agree_for_test
-script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub fn number_engine_agree_for_test(op: u8, a: &[u8], b: &[u8], require_minimal: bool) -> Result<Result<Vec<u8>, String>, String>
+script/spend/num_int.rs		#[cfg(feature = "internal-test-doors")]	pub use agree::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest}
+script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub fn number_engine_run_for_test(op: u8, a: &[u8], b: &[u8], require_minimal: bool) -> NumberRunForTest
+script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub type NumberReadingsForTest = (Vec<u8>, Option<Vec<u8>>, usize, usize, u64, bool, bool, Option<i64>, Option<u64>, String, bool)
+script/spend/num_int.rs	#[cfg(feature = "internal-test-doors")] :: mod agree		pub type NumberRunForTest = (Result<NumberReadingsForTest, String>, Result<NumberReadingsForTest, String>, Option<i64>, Option<NumberReadingsForTest>)
 script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_agree_for_test(unlocking: &[u8], locking: &[u8], uncapped: bool) -> Result<usize, String>
 script/spend/program.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> Result<bool, String>
 script/spend/step.rs	impl Spend		pub fn step(&mut self) -> Result<bool, ScriptEvaluationError>

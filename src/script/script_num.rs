@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn the_byte_doors_read_and_write_on_the_number_engine_with_no_value_carried_across_514() {
-        use crate::primitives::number::bigint_script::{big_of_script_bytes, script_bytes_of_big};
+        use crate::primitives::bigint_script::{big_of_script_bytes, script_bytes_of_big};
         // the count reads a crossing: a value lent as `num-bigint`'s is one
         let (_, crossed) = crossed_by(|| BigNumber::from_i64(5).as_bigint().bits());
         assert_eq!(crossed, 1);

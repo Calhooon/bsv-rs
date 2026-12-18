@@ -10,7 +10,7 @@
 
 use super::super::num::Number;
 use super::super::{Spend, SpendParams};
-use crate::primitives::number::bigint_script::{big_of_script_bytes, script_bytes_of_big};
+use crate::primitives::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use crate::primitives::number::{Int, MADE_FROM_U64};
 use crate::script::op::{
     OP_0NOTEQUAL, OP_1, OP_1ADD, OP_1SUB, OP_2DIV, OP_2MUL, OP_ABS, OP_ADD, OP_BOOLAND, OP_BOOLOR,
