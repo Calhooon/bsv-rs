@@ -179,7 +179,7 @@ fn skipping_beef_stream_drops_its_rss_rows_too() {
 fn the_families_rows_stand_beside_the_four_sampled_rows_91() {
     let mut run = fixture();
     let rows: Vec<Value> =
-        serde_json::from_str(include_str!("../tests/fixtures/memory_line_180673878.json")).unwrap();
+        serde_json::from_str(include_str!("../tests/fixtures/memory_line_e059c7af4.json")).unwrap();
     run.memory.extend(rows);
     assert!(validate_run(&run).is_ok());
     assert!(compare(&fixture(), &run).unwrap());
@@ -683,7 +683,7 @@ fn only_the_own_rows_of_the_corpus_bench_are_set_apart_1247() {
 }
 
 fn memory_rows() -> Vec<Value> {
-    serde_json::from_str(include_str!("../tests/fixtures/memory_line_180673878.json")).unwrap()
+    serde_json::from_str(include_str!("../tests/fixtures/memory_line_e059c7af4.json")).unwrap()
 }
 
 /// A run whose memory line is not flat is never written as a baseline entry (#91): `--record`
@@ -724,4 +724,23 @@ fn a_whole_run_without_the_memory_rows_is_refused_91() {
     let mut skipped = run;
     skipped.skipped = vec!["beef_stream".to_string()];
     assert!(require_memory_rows(&skipped).is_ok());
+}
+
+/// A whole fresh run whose memory rows carry no count of retained outputs is refused (#91):
+/// a run that is not judged by its factors is a saved one, never one a job has just measured.
+#[test]
+fn a_whole_run_whose_memory_rows_carry_no_count_is_refused_91() {
+    let mut run = fixture();
+    run.memory.extend(memory_rows());
+    assert!(require_memory_rows(&run).is_ok());
+    for row in &mut run.memory {
+        row.as_object_mut().unwrap().remove(memory::RETAINED);
+    }
+    let error = require_memory_rows(&run).unwrap_err().to_string();
+    assert_eq!(
+        error,
+        format!("{MEMORY_BENCH} printed no retained_output_script_bytes on any memory row")
+    );
+    run.skipped = vec!["beef_stream".to_string()];
+    assert!(require_memory_rows(&run).is_ok());
 }

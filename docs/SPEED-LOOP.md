@@ -324,6 +324,16 @@ item 4) are decided so:
   not read it. It is a timing's kind: kept when its value at B is under its
   value at A by more than 5% in both attempts of a timing taken as above, and
   stated as such.
+- The streaming reader's memory line (the allocator's peaks
+  `benches/beef_stream_memory.rs` prints, #91): not read by the counts, and
+  judged by `tools/bench-compare` in every run it compares. At a fixed count
+  of entries a row's peak, less the script bytes of the outputs the reader
+  reports as retained, may grow with the BEEF by at most its mode's factor
+  times its largest element (1 in `structure`, 2 where scripts run), one read
+  chunk and the tool's slack. A row past that fails the run. One row,
+  `bytes/scripts` at 100 MB, is past it today and is held by a named, dated
+  allowance under the growth measured when it was granted; the rule in full,
+  its figures and the allowance are `benches/README.md`, "The memory line".
 
 An entry is `KEEP` when every row it claims is kept by its own kind's line, no
 row of the counts reads `SLOWER` but a row a revert's counts acquit, and the
