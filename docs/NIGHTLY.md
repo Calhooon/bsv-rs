@@ -793,11 +793,15 @@ unit-test module (it spans every module) but the cost checks every surface
 leaves to the full gate, takes the largest surface's minimum test timeout, and
 runs the two stages as a surface's shard does. A file of a module directory,
 or a crate-root file a directory of `src/` shares its name with (`src/error.rs`
-takes the module `error`'s set), takes its module's direct set (#685); any
-other crate-root file (`src/lib.rs`, `src/public_address.rs`) is no module the
-tests' graph keys by, so its set is the binaries naming it, by its row or one
-of its items. A `rest` file whose set holds no binary (no test names its
-module, its row or one of its items) is refused by name, in the pin job and
+takes the module `error`'s set), takes its module's direct set (#685); a file
+of a top module `src/lib.rs` declares without `pub` (`src/outward_client.rs`,
+`src/public_address.rs`, `src/util/`), which no test can name, takes the
+binaries of the modules calling it (`Tree.users`, the callers' level, #1752);
+any other crate-root file (`src/lib.rs`) is no module the tests' graph keys
+by, so its set is the binaries naming it, by its row or one of its items. A
+`rest` file whose set holds no binary (no test names its module, its row or
+one of its items, nor, for a module the crate does not make public, uses a
+module calling it: `src/send_rule.rs`) is refused by name, in the pin job and
 again in the plan, so the run is red and the file is never measured against
 `--lib` alone; a file whose stage one alone is empty (stage one, below: no row
 under `tests/rows/` names it and no test names one of its items) runs stage one
@@ -1203,7 +1207,8 @@ and `tests/CLAUDE.md`, "Files", holds its rules). A pull
 request's plan (`reach`, #680) reads `Tree.users` instead: those binaries and,
 one level, the binaries of the modules whose library code names `crate::<m>`;
 the run does not take the callers' level, where a build and not a run per
-mutant is the cost. The branch's reading before the fold took it and put 216
+mutant is the cost (save a probe's file of a top module the crate does not make
+public, which no test can name: #1752, the `rest` shard). The branch's reading before the fold took it and put 216
 of the 283 binaries in a script file's set, about 5,237 to 8,090 estimated
 shard-minutes against the 903 of run 41347058507 (the fixed lists; the complete run 41753882105
 under the direct reading measured 4,438, below). Three of that reading's targets are
@@ -1612,8 +1617,9 @@ interpreter's `spend/tests.rs` drives `crate::script` from `spend/`). A file a
 source reads through a path built from one-deep pieces (`vectors/` and a name
 computed at run time). A test outside a file's selection that kills its mutant
 (the oracle is `--lib` plus the selection; such a kill is never counted): since
-#685 the selection is the direct reading, so this is a binary reaching the file
-only through another module (a caller's binary driving it through `transaction`
+#685 the selection is the direct reading (a crate-private module's file, the
+callers' level, #1752), so this is a binary reaching the file only through
+another module (a caller's binary driving it through `transaction`
 or `wallet`, the direct rule leaves out by the decision on the cost) or
 through no module path (a source-text reader). The toolchain: the nightly runs the unpinned `stable`, so a
 compiler release between the complete run and a night can move a figure no
