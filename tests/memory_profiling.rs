@@ -1200,23 +1200,21 @@ fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
     peak.saturating_sub(lens.iter().sum::<usize>() as u64)
 }
 
-/// The room an arithmetic step's guard asks of the allocator, in the build's
-/// figures written here by hand (`src/script/spend/arithmetic_room.rs`,
-/// `STEP_PEAK_*`, and `src/script/spend/num_int.rs`, `transform_tables`):
-/// the operands' bytes times 6 for `OP_MUL` (7 under the unstable
-/// `a8-numbers`, and beside it the transform's twiddle tables, 1,572,864
-/// bytes on 64-bit pointers and 786,432 on 32-bit ones, where the shorter
-/// operand can reach the transform's threshold, `ntt_threshold_limbs`), 12 for
-/// `OP_DIV` and `OP_MOD` (6 under the unstable `a8-numbers` on 64-bit
-/// pointers, #514, the design's step L6; the cases here reach no tables),
-/// 2 for the rest.
+/// A bound on the room an arithmetic step's guard asks of the allocator with
+/// no limit set, in figures written here by hand (`arithmetic_room.rs`,
+/// `STEP_PEAK_*`, and `num_int.rs`, `transform_tables`): the operands' bytes
+/// times 7 for `OP_MUL`, and beside it the transform's twiddle tables,
+/// 1,572,864 bytes on 64-bit pointers and 786,432 on 32-bit ones, where the
+/// shorter operand can reach the transform's threshold (`ntt_threshold_limbs`;
+/// below it the guard asks 5 times, under this 7); 6 for `OP_DIV` and `OP_MOD`
+/// on 64-bit pointers and 12 on 32-bit ones (#514, the design's step L6; the
+/// cases here reach no tables); 2 for the rest.
 fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
     use bsv_rs::script::op::{OP_DIV, OP_MOD, OP_MUL};
     let limb_bytes = || size_of::<usize>();
     let operands = lens.iter().sum::<usize>() as u64;
-    let flag = cfg!(feature = "a8-numbers");
     match opcode {
-        OP_MUL if flag => {
+        OP_MUL => {
             let limb = size_of::<usize>();
             let shorter = lens.iter().copied().min().unwrap_or(0);
             let tables = if shorter + limb > ntt_threshold_limbs() * limb {
@@ -1230,18 +1228,16 @@ fn guard_room(opcode: u8, lens: &[usize]) -> u64 {
             };
             7 * operands + tables
         }
-        OP_MUL => 6 * operands,
-        OP_DIV | OP_MOD if flag && limb_bytes() == 8 => 6 * operands,
+        OP_DIV | OP_MOD if limb_bytes() == 8 => 6 * operands,
         OP_DIV | OP_MOD => 12 * operands,
         _ => 2 * operands,
     }
 }
 
-/// `MUL_NTT_THRESHOLD` of the build in limbs: 1,024 under the unstable
-/// `a8-numbers` on 64-bit pointers, 512 otherwise (the length these shapes
-/// have always read without the flag).
+/// `MUL_NTT_THRESHOLD` of the build in limbs: 1,024 on 64-bit pointers, 512
+/// on 32-bit ones.
 fn ntt_threshold_limbs() -> usize {
-    if cfg!(feature = "a8-numbers") && size_of::<usize>() == 8 {
+    if size_of::<usize>() == 8 {
         1024
     } else {
         512
@@ -1250,15 +1246,14 @@ fn ntt_threshold_limbs() -> usize {
 
 /// An arithmetic step's peak of the heap against the room its guard asks of
 /// the allocator first (bsv-rs#374, the review of PR #370's fold 2): the
-/// operands' bytes times 6 for `OP_MUL`, 12 for `OP_DIV` and `OP_MOD`, 2 for
-/// the rest (`src/script/spend/arithmetic_room.rs`, `STEP_PEAK_*`; under the
-/// unstable `a8-numbers` 7 for `OP_MUL` and the transform's tables beside
-/// it, and 6 for `OP_DIV` and `OP_MOD` on 64-bit pointers, `guard_room`).
-/// Each case
-/// is the worst shape found for its opcode: `OP_MUL` where the shorter operand
-/// is just over half the longer (5.1 times the operands), `OP_DIV` a dividend
-/// just past a power of two of digits over a divisor just past
-/// Burnikel-Ziegler's 64 digits (10.0 times). The operands are pushed by the
+/// operands' bytes times 7 for an `OP_MUL` that reaches the transform, its
+/// tables beside it, 6 for `OP_DIV` and `OP_MOD` on 64-bit pointers (12 on
+/// 32-bit ones), 2 for the rest (`arithmetic_room.rs`, `STEP_PEAK_*`,
+/// `guard_room`). Each case is the worst shape the first engine, `num-bigint`,
+/// read for its opcode: `OP_MUL` where the shorter operand is just over half
+/// the longer (5.1 times the operands), `OP_DIV` a dividend just past a power
+/// of two of digits over a divisor just past Burnikel-Ziegler's 64 digits
+/// (10.0 times). The operands are pushed by the
 /// unlocking script, built before the profiler starts, so the peak past the
 /// operands' stack copies is the step's own: the guard's probe (the declared
 /// room, held and released before the arithmetic, beside the guard's few
@@ -1291,9 +1286,8 @@ fn test_each_arithmetic_steps_peak_is_within_the_room_its_guard_asks() {
     }
 }
 
-/// `OP_MUL`'s step at each shape that reaches the transform under the
-/// unstable `a8-numbers`, and the one just under it (the same shapes on
-/// `num-bigint` without the flag), its peak against the room its guard asks
+/// `OP_MUL`'s step at each shape that reaches the transform, and the one just
+/// under it, its peak against the room its guard asks
 /// (`guard_room`): one limb under the threshold and at it
 /// (`ntt_threshold_limbs` each), balanced where the tables reach their cap
 /// (8,192 limbs each), the multiply's worst shape (the longer operand one

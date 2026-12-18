@@ -366,8 +366,8 @@ numbers (`script_int64_operand_witness`, `script_shift_count_witness`,
 `script_arithmetic_result_bound_374`, `script_arithmetic_allocations_378`,
 `script_stack_memory_witness`, `transaction_verify_step_default_1244`), the conformance corpus
 (`tests/conformance_scripts.rs`, its pinned totals), the node's fixtures
-(`tests/conformance_node_words_1059.rs`), and `features.yml`'s `tests-a8-numbers` job (the whole
-suite with the flag on, `tests/arch_ci_a8_numbers_514.rs`).
+(`tests/conformance_node_words_1059.rs`), and the whole suite on the engine (behind the flag
+until the switch, `features.yml`'s former `tests-a8-numbers` job; the default build since).
 
 ### 3.5 The sweep that sets each threshold
 
@@ -552,6 +552,13 @@ every sign, and each engine refusal inside them an `Err`, never an answer) and
 it outside the tests and refuses the name `num_bigint` there. Owed after publication: the
 mutation pass of section 3.7 on the hosted runners, the hosted 32-bit job, and the quiet host's
 rows against the prototypes' figures.
+The switch (#1520): the flag read by no `cfg` and every arm without it deleted, so each build runs the
+engine; the flag's figures are every build's on the transform (its 7 for a product now named
+`STEP_PEAK_MUL_TRANSFORM`, `STEP_PEAK_DIV` 6 on 64-bit pointers and 12 on 32-bit ones, the tables
+charged) and `STEP_PEAK_MUL` is 5, the rungs below it; the flag's job's suite runs on the default
+build, and `tests/arch_number_engine_no_bridge_514.rs` reads the crate as every build compiles it
+outside the tests. What it owes measured is its entry,
+[`docs/speed-loop.d/2026-12-17-514-the-switch.md`](../speed-loop.d/2026-12-17-514-the-switch.md).
 
 **The scope.** The steps build the engine the prototypes measured, made whole: the three-prime
 transform in its two forms, the square and the unbalanced path, the lengths that are not a power
@@ -573,6 +580,7 @@ is marked `after the issue's exit` and is not a step of this plan.
 | L5 (built). The divide: basecase, Burnikel-Ziegler, Newton and Barrett with the peel | architecture | section 3.3's division checks at every length class; the correction loop's count bounded and pinned; the peak measured at each length class, the flag's `STEP_PEAK_DIV` raised in this step if any reads above 12 | L2 (L3 for its top rung) | the divide and the remainder on the engine; nothing on the bridge but what L7 removes |
 | L6 (built). The budget's figures confirmed under the flag: every multiple of section 2.3 measured again over the whole ladder and written in `cfg` arms, the allocator-ceiling tests | architecture: no step allocates past what is charged | the counting allocator and `dhat` pins under the flag; each `Err` path killed by a test (section 3.7) | L3, L4, L5 | nothing new: the same rungs, their constants confirmed |
 | L7 (built). The bridge removed: no operation of the engine reaches `num-bigint` outside the tests; the quiet host's confirmation of the rows against the prototypes' figures above (an `OPEN` entry of `docs/SPEED-LOOP.md`, no claim) | the engine complete behind the flag | the whole suite with the flag on (`tests-a8-numbers`), the wasm32 slices with the flag, the mutation pass on the hosted runners (section 3.7), the residue checks for hours on the quiet host | L1 to L6 | the whole engine; `num-bigint` reached by the tests alone |
+| The switch (built, #1520). The crate's own engine is the default of `BigNumber` and of the interpreter's numbers; `a8-numbers` read by no `cfg` (its name kept until 0.10, doing nothing), every `cfg` arm resolved to the engine's and every arm without it deleted; `num-bigint` a dev-dependency (the oracle of the tests, the benches and the fuzz targets) and an optional dependency `internal-test-doors` alone turns on (the differential doors the fuzz crate reaches) | speed, judged by the hosted counts of every `numbers` and `numbers_mib` row, A the line and B the switch (`docs/speed-loop.d/2026-12-17-514-the-switch.md`) | the whole suite on the default build, every test the flag's job ran; the step budget's cells that moved, each held at its boundary through the interpreter (a product's multiple 6 to 5 on the rungs below the transform, `STEP_PEAK_MUL`, and 7 on the transform, `STEP_PEAK_MUL_TRANSFORM`; `STEP_PEAK_DIV` 12 to 6 on 64-bit pointers; the transform's tables charged beside an `OP_MUL` or a divide that takes the transform); no vector, corpus total or verdict under the default budgets moved | L7 | the engine, in every build |
 | After the issue's exit (not a step of this plan) | none here | each its own design and its own measurement: the wrap-around product for the Barrett step's `q * b` and the middle product for the reciprocal's correction (section 1.2); anything else that would close the distance of section 7 | the issue's exit | nothing |
 
 This moves the issue's order: its fourth pull request was to claim speed on the large `mul`,

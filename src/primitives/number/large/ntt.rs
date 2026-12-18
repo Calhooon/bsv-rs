@@ -53,6 +53,8 @@ use std::collections::TryReserveError;
 mod field;
 
 pub(in crate::primitives::number::large) use field::NTT_MAX_LOG;
+// the interpreter's charge and the tables' tests
+#[cfg(any(test, feature = "script"))]
 pub(crate) use field::NTT_TABLE_BYTES;
 use field::{
     mulmod, recombine, redc, reduce_wide, roots, running, scale_for, shoup, shoup_mul, shoup_quick,
@@ -67,8 +69,7 @@ pub(super) const NTT_BUFFER_LIMIT: usize = 4;
 /// The most transform words a product holds, as a multiple of its operands'
 /// limbs: a plan past it is computed by the rungs below the transform (always
 /// right, slower), so the step's peak is bounded whatever the lengths (the
-/// buffers, the operands' copies and the product: `STEP_PEAK_MUL` 7 under
-/// the flag).
+/// buffers, the operands' copies and the product: `STEP_PEAK_MUL_TRANSFORM` 7).
 pub(super) const NTT_BUFFER_CEILING: usize = 5;
 
 const _: () = assert!(NTT_BUFFER_LIMIT < NTT_BUFFER_CEILING);
@@ -779,6 +780,8 @@ pub(super) fn mag_mul_ntt(
     b: &[Limb],
     max_log: u32,
 ) -> Result<Vec<Limb>, TryReserveError> {
+    #[cfg(test)]
+    super::transform_entered();
     let (mut out, len) = mul::product_room(a, b)?;
     out.resize(len, 0);
     mul_add(&mut out, a, b, max_log, 0)?;

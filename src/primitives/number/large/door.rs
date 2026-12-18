@@ -4,13 +4,12 @@
 //! limb or an `Err` is reported. It reaches the multiply's thresholds and the
 //! divide's (step L5: the recursive one and Newton's, the top rung past it
 //! on either pointer width) directly, without the interpreter's opcode
-//! costs. NO PART OF THE API:
-//! built only with `internal-test-doors` beside the unstable `a8-numbers`,
-//! for this repository's tests and fuzz crate alone.
+//! costs. NO PART OF THE API: built only with `internal-test-doors`, for
+//! this repository's tests and fuzz crate alone.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::div::DIV_NEWTON_THRESHOLD;
-use super::{div, from_bigint, mul, rem, to_bigint, Large, Limb};
+use super::{div, from_bigint, mul, rem, to_bigint, Large, Limb, Rungs};
 use num_bigint::{BigInt, Sign};
 
 /// The longest operand the door builds, in limbs: past the transform's
@@ -227,8 +226,8 @@ fn divide_agrees(op: u8, la: usize, lb: usize, x: &Large, y: &Large) -> Result<(
         return Ok(());
     }
     let refused = |e| format!("op {op}: {la} by {lb} limbs refused: {e}");
-    let q = div(x.clone(), y.clone()).map_err(refused)?;
-    let r = rem(x.clone(), y.clone()).map_err(refused)?;
+    let q = div(x.clone(), y.clone(), Rungs::Every).map_err(refused)?;
+    let r = rem(x.clone(), y.clone(), Rungs::Every).map_err(refused)?;
     let (x, y, q, r) = (big(x)?, big(y)?, big(&q)?, big(&r)?);
     judge_divide(&x, &y, &q, &r).map_err(|what| format!("op {op}: {la} by {lb} limbs: {what}"))
 }

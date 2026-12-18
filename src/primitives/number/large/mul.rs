@@ -26,7 +26,7 @@
 //! assertion holds the threshold well inside that bound.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::{add_carry, sub_borrow, too_large, with_room, Large, Limb, LIMB_BYTES};
+use super::{add_carry, sub_borrow, too_large, with_room, Large, Limb, Rungs, LIMB_BYTES};
 use std::cmp::Ordering;
 use std::collections::TryReserveError;
 
@@ -132,12 +132,24 @@ const _: () = assert!(
     "the threshold's depth must sit inside the depth bound"
 );
 
+/// `a * b` on every rung: the unit tests' and the differential door's
+/// way to [`mul_on`].
+#[cfg(any(test, feature = "internal-test-doors"))]
+pub(in crate::primitives::number) fn mul(a: &Large, b: &Large) -> Result<Large, TryReserveError> {
+    mul_on(a, b, Rungs::Every)
+}
+
 /// `a * b`, the sign the product of the signs: this file's rungs below
 /// [`MUL_NTT_THRESHOLD`] ([`SQR_NTT_THRESHOLD`] for a square), the transform
-/// at and above it. Two equal magnitudes take the square (a comparison of the
-/// limbs, stopping at a limb that differs). The operands are borrowed: no
-/// copy of either is made.
-pub(in crate::primitives::number) fn mul(a: &Large, b: &Large) -> Result<Large, TryReserveError> {
+/// at and above it; with [`Rungs::TableFree`] this file's rungs at every
+/// length, the transform never taken. Two equal magnitudes take the square (a
+/// comparison of the limbs, stopping at a limb that differs). The operands are
+/// borrowed: no copy of either is made.
+pub(in crate::primitives::number) fn mul_on(
+    a: &Large,
+    b: &Large,
+    rungs: Rungs,
+) -> Result<Large, TryReserveError> {
     if a.mag.is_empty() || b.mag.is_empty() {
         return Ok(Large::default());
     }
@@ -148,7 +160,7 @@ pub(in crate::primitives::number) fn mul(a: &Large, b: &Large) -> Result<Large, 
     } else {
         MUL_NTT_THRESHOLD
     };
-    if a.mag.len().min(b.mag.len()) >= threshold {
+    if rungs == Rungs::Every && a.mag.len().min(b.mag.len()) >= threshold {
         return above_threshold(a, b);
     }
     let negative = a.negative != b.negative;

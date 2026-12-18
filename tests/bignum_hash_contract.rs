@@ -7,8 +7,7 @@
 //! - equal numbers hash equal, each built by several routes (a decimal or hex
 //!   text, big-endian bytes, an integer constructor, a shift, a sum that comes
 //!   back down from past the 128-bit range), so a number held in any internal
-//!   form (under the unstable `a8-numbers`, a 128-bit inline form or the
-//!   arbitrary-precision one) hashes as its equal does;
+//!   form (a 128-bit inline form or the arbitrary-precision one) hashes as its equal does;
 //! - a table of distinct numbers hashes to as many distinct hashes, where a
 //!   `Hash` that fed the hasher nothing would give them all one.
 

@@ -1,9 +1,8 @@
 //! Arithmetic guard metadata stays off the heap (#378). For single-digit
-//! operands num-bigint allocates the two decode buffers and `ScriptNum` the
-//! one-byte result; the interpreter needs no additional allocation. Under the
-//! unstable `a8-numbers` the operands are read into the engine's inline form
-//! and only the result's encoding is allocated: one block of one byte (#514,
-//! the design's step L6).
+//! operands the interpreter needs no allocation of its own: the operands are
+//! read into the engine's inline form and only the result's encoding is
+//! allocated, one block of one byte (#514, the design's step L6; the first
+//! engine, `num-bigint`, allocated its two decode buffers beside it).
 #![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test assertions
 
@@ -55,12 +54,6 @@ fn arithmetic_guard_metadata_allocates_nothing() {
             (done, spend)
         });
     assert!(done);
-    #[cfg(not(feature = "a8-numbers"))]
-    {
-        assert!(counted.blocks <= 3, "{counted:?}");
-        assert!(counted.bytes <= 17, "{counted:?}");
-    }
-    #[cfg(feature = "a8-numbers")]
     assert_eq!((counted.blocks, counted.bytes), (1, 1), "{counted:?}");
     assert_eq!(counted.live, 1, "{counted:?}");
 }

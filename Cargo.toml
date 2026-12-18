@@ -75,10 +75,12 @@ aes-gcm = { version = "0.11", default-features = false, features = ["aes", "allo
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc"] }
 
-# Big Integers
-num-bigint = "0.4"
+# The wallet substrates narrow their numbers by `num_traits::ToPrimitive`.
 num-traits = "0.2"
-num-integer = "0.1"
+# NO PART OF THE API: the oracle of the differential doors `internal-test-doors` builds for
+# this repository's fuzz crate alone (#514); `BigNumber` and the interpreter run on the
+# crate's own engine (`src/primitives/number/`), and the tests read it as a dev-dependency.
+num-bigint = { version = "0.4", optional = true }
 
 # Randomness: read by `src/primitives/random.rs` alone (`tests/arch_one_random_source.rs`).
 # `wasm_js` on every build, so a wasm32-unknown-unknown build compiles with or without this
@@ -296,6 +298,10 @@ too_many_lines = "allow"
 
 [dev-dependencies]
 rand = "0.10"
+# The oracle of the number engine's tests, benches and differential doors (#514): the
+# first engine of `BigNumber`, read beside the crate's own.
+num-bigint = "0.4"
+num-integer = "0.1"
 criterion = "0.5"
 tokio = { version = "1.49", features = ["rt", "rt-multi-thread", "macros", "net", "test-util"] }
 memory-stats = "1.2"
@@ -353,12 +359,9 @@ socketio = ["auth"]
 # semver guarantee and may change or be removed until the interpreter's default
 # changes, which is a separate, measured decision.
 a8-read-in-place = ["script"]
-# UNSTABLE, off by default and NOT in `full` (#514): the interpreter's script
-# numbers on one crate-private integer type with a small inline form (an i128,
-# no allocation) and a large form (the current engine behind one seam). With
-# the feature off nothing it adds is compiled and the interpreter's numbers are
-# `BigNumber`, as before. It carries no semver guarantee and may change or be
-# removed until the interpreter's default changes, a separate decision.
+# DOES NOTHING: the crate's own number engine is the default since this release (#1520); the
+# name is kept so a manifest that names it still resolves, no `cfg` reads it, and it goes
+# away at 0.10 (docs/MIGRATION-0.10.md, row 1). It turns on `script`, as it did.
 a8-numbers = ["script"]
 dhat-profiling = ["dep:dhat"]
 # A diagnostics sink, not a module, so not in `full`: `full` builds are unchanged.
@@ -370,7 +373,7 @@ tracing = ["dep:tracing"]
 # repository's own fuzz crate, which turns it on (`fuzz/Cargo.toml`); not
 # in `full`, never in a release note's features, and free to change or
 # vanish in any release (#869's fold).
-internal-test-doors = ["transaction"]
+internal-test-doors = ["transaction", "dep:num-bigint"]
 
 [[bench]]
 name = "hash_bench"

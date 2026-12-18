@@ -1,6 +1,6 @@
 #![no_main]
 //! The number engine's multiply and divide against `num-bigint` (#514, the
-//! design's section 3.1, behind the unstable `a8-numbers` feature): one input
+//! design's section 3.1): one input
 //! names an operation (the engine's whole ladder, a square, the transform
 //! alone, the transform with its longest length held short so the split
 //! above it is reached, each transform the target's or, by one bit, the
@@ -13,8 +13,7 @@
 //! every limb all ones, #378's witness, a repeated pattern), a seed and a
 //! pattern, so a few bytes name an operand at any threshold. Through the door
 //! `primitives::number_engine_mul_agree_for_test` (`#[doc(hidden)]`, built
-//! only with `internal-test-doors` beside the flag), under the fuzz crate's
-//! `numbers` feature alone. Never panics, save on a real difference.
+//! only with `internal-test-doors`). Never panics, save on a real difference.
 //!
 //! Input format: byte 0 the operation and the signs, bytes 1 to 4 the two
 //! lengths in limbs (little-endian; a product's at most 4096, a divide's

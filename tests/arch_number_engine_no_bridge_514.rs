@@ -1,12 +1,11 @@
 //! #514, the design's step L7 (`docs/a8/design-514-large-form.md`, section
-//! 5): under `a8-numbers` no operation of the number engine reaches
-//! `num-bigint` outside the tests. The rule reads the crate as the compiler
-//! builds it with the flag on and with neither the unit tests nor
-//! `internal-test-doors` (whose differential doors compare the engine with
-//! `num-bigint`, the oracle): from `src/lib.rs` it follows every `mod`
-//! declaration, a `#[path]` among them, past every item a `cfg` the rule
-//! knows false skips (`test`, `feature = "internal-test-doors"`,
-//! `not(feature = "a8-numbers")`), and refuses in what is left the name
+//! 5): no operation of the number engine reaches `num-bigint` outside the
+//! tests. The rule reads the crate as the compiler builds it with neither the
+//! unit tests nor `internal-test-doors` (whose differential doors compare the
+//! engine with `num-bigint`, the oracle): from `src/lib.rs` it follows every
+//! `mod` declaration, a `#[path]` among them, past every item a `cfg` the
+//! rule knows false skips (`test`, `feature = "internal-test-doors"`), and
+//! refuses in what is left the name
 //! `num_bigint` and every name `Cargo.toml` gives `num-bigint` by a rename. A
 //! `cfg` it does not know (another feature, a target) never hides code; an
 //! inner `cfg` known false leaves out the module whose head it stands in (a
@@ -64,7 +63,7 @@ fn after_item(tokens: &[Token<'_>], start: usize) -> Option<usize> {
     (i > start).then_some(i)
 }
 
-/// A `cfg` predicate in the build the rule reads: the flag on, the unit
+/// A `cfg` predicate in the build the rule reads: the unit
 /// tests and the test doors off, every other fact unknown.
 fn cfg_value(tokens: &[Token<'_>]) -> Truth {
     let Some(head) = tokens.first() else {
@@ -80,7 +79,6 @@ fn cfg_value(tokens: &[Token<'_>]) -> Truth {
     if tokens.len() == 3 && tokens[1].text == "=" {
         let value = tokens[2].text.trim_matches('"');
         return match (head.text, value) {
-            ("feature", "a8-numbers") => Truth::Yes,
             ("feature", "internal-test-doors") => Truth::No,
             _ => Truth::Unknown,
         };
@@ -348,9 +346,9 @@ fn children(tokens: &[Token<'_>], here: &Path, dir: &Path, out: &mut Vec<PathBuf
 /// and the shapes the rule cannot read in it.
 type Read = (String, Vec<usize>, Vec<(usize, &'static str)>);
 
-/// Every source file the flag's build compiles outside the tests, from
+/// Every source file the build compiles outside the tests, from
 /// `src/lib.rs`, with the sites of `num-bigint`'s names in each.
-fn the_flags_build() -> Vec<Read> {
+fn the_build() -> Vec<Read> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let names = bigint_names(&arch_support::read("Cargo.toml"));
     let mut queue = vec![root.join("src/lib.rs")];
@@ -387,8 +385,8 @@ fn the_flags_build() -> Vec<Read> {
 }
 
 #[test]
-fn no_code_the_flag_builds_outside_the_tests_names_num_bigint_514() {
-    let build = the_flags_build();
+fn no_code_built_outside_the_tests_names_num_bigint_514() {
+    let build = the_build();
     let unread: Vec<String> = build
         .iter()
         .flat_map(|(f, _, refused)| {
@@ -399,7 +397,7 @@ fn no_code_the_flag_builds_outside_the_tests_names_num_bigint_514() {
         .collect();
     assert!(
         unread.is_empty(),
-        "a shape this rule cannot read, so it cannot say what the flag builds:\n{}",
+        "a shape this rule cannot read, so it cannot say what the build compiles:\n{}",
         unread.join("\n")
     );
     let named: Vec<String> = build
@@ -408,7 +406,7 @@ fn no_code_the_flag_builds_outside_the_tests_names_num_bigint_514() {
         .collect();
     assert!(
         named.is_empty(),
-        "code built with `a8-numbers` outside the tests names `num_bigint`:\n{}",
+        "code built outside the tests and the doors names `num_bigint`:\n{}",
         named.join("\n")
     );
     let files: Vec<&str> = build.iter().map(|(f, _, _)| f.as_str()).collect();
@@ -425,7 +423,7 @@ fn no_code_the_flag_builds_outside_the_tests_names_num_bigint_514() {
         "src/script/spend/num_int.rs",
         "src/script/script_num.rs",
     ] {
-        assert!(files.contains(&built), "{built} is built with the flag");
+        assert!(files.contains(&built), "{built} is built");
     }
     for unbuilt in [
         "src/primitives/bignum_engine.rs",
@@ -434,17 +432,14 @@ fn no_code_the_flag_builds_outside_the_tests_names_num_bigint_514() {
         "src/primitives/number/bigint_script.rs",
         "src/primitives/number/powers_tests.rs",
     ] {
-        assert!(
-            !files.contains(&unbuilt),
-            "{unbuilt} is not built with the flag"
-        );
+        assert!(!files.contains(&unbuilt), "{unbuilt} is not built");
     }
     assert!(files.iter().all(|f| !f.ends_with("_tests.rs")), "{files:?}");
     assert!(files.len() >= 300, "{} files read", files.len());
 }
 
 #[test]
-fn the_rule_finds_the_name_and_spares_only_what_the_flags_build_leaves_out_514() {
+fn the_rule_finds_the_name_and_spares_only_what_the_build_leaves_out_514() {
     let names = bigint_names("");
     let found = |text: &str| {
         sites(
@@ -462,7 +457,7 @@ fn the_rule_finds_the_name_and_spares_only_what_the_flags_build_leaves_out_514()
         vec![2]
     );
     assert_eq!(
-        found("#[cfg(feature = \"a8-numbers\")]\nuse num_bigint::BigInt;\n"),
+        found("#[cfg(not(test))]\nuse num_bigint::BigInt;\n"),
         vec![2]
     );
     assert_eq!(
@@ -471,10 +466,10 @@ fn the_rule_finds_the_name_and_spares_only_what_the_flags_build_leaves_out_514()
     );
     for spared in [
         "#[cfg(test)]\nuse num_bigint::BigInt;\n",
-        "#[cfg(not(feature = \"a8-numbers\"))]\nimpl X { fn f() { num_bigint::f() } }\n",
+        "#[cfg(all(test, feature = \"wallet\"))]\nimpl X { fn f() { num_bigint::f() } }\n",
         "#[cfg(feature = \"internal-test-doors\")]\nmod agree { use num_bigint::BigInt; }\n",
         "#[cfg(any(test, feature = \"internal-test-doors\"))]\nmod bridge;\nuse num_bigint::f;\n",
-        "#[cfg(any(not(feature = \"a8-numbers\"), test))]\nuse num_bigint::BigInt;\n",
+        "#[cfg(not(not(test)))]\nuse num_bigint::BigInt;\n",
         "#![cfg(test)]\nuse num_bigint::BigInt;\n",
         "// num_bigint in a comment\nconst S: &str = \"num_bigint\";\n",
     ] {

@@ -1,53 +1,32 @@
-//! `BigNumber`'s modular arithmetic allocates the same heap blocks and bytes as
-//! the same steps written on `num-bigint`, counted by `dhat` on fixed inputs:
-//! the code before its engine seam (#514) for the inverse, the remainder and
-//! the hex text, and for `mod_pow` under a negative modulus the power by the
-//! modulus's magnitude, the code that answers now.
+//! `BigNumber`'s owned arithmetic on this crate's engine (#514, #1520):
+//! where its modular arithmetic hands the engine a value it owns, the engine
+//! writes the answer into that value's buffer, so each place allocates fewer
+//! blocks than the same steps written on `BigNumber` from two borrowed
+//! operands: counted by `dhat` on fixed inputs. The same steps on `num-bigint`
+//! (the first engine) are run beside them for their answers and their counts,
+//! which the test prints and does not judge.
 //!
-//! The seam (`src/primitives/bignum_engine.rs`), as it landed, gave every operation two
-//! borrowed operands, so five places that had handed `num-bigint` an owned
-//! value, whose buffer it writes the answer into, built a new value instead:
+//! The places, each an owned form of the engine's seam
+//! (`src/primitives/bignum_engine_int.rs`):
 //!
-//! - the extended Euclid step of `mod_inverse`. Each step computes
-//!   `r = old_r - q * r` and `s = old_s - q * s`. The code before the seam
-//!   wrote each difference into the buffer of the product it had just built
-//!   (`&old_r - (&q * &r)`, a borrowed value minus an owned one), so a step
-//!   cost its quotient, its two products and the two clones the step keeps
-//!   (`temp_r`, `temp_s`) and nothing for the differences; built from two
-//!   borrowed operands, a difference takes a block of its own wherever
-//!   `num-bigint` cannot write it into an operand it was handed, one more
-//!   block a step on the fixed value here (26 steps: 96 blocks against 70).
-//!   The sign correction after the loop,
-//!   `old_s + modulus`, took `old_s`'s buffer; built new, one block more
-//!   where `old_s` is negative.
-//! - `modulo`'s correction of a negative remainder, `remainder + |divisor|`:
-//!   both owned before, one block more when built from borrowed operands.
-//! - `mod_pow`'s correction of a negative answer (a negative modulus),
-//!   `answer + modulus`: owned plus borrowed before, one block more after.
-//!   That correction gave a wrong answer (a negative number below the
-//!   modulus) and is gone: `mod_pow` now works modulo `|modulus|` on a base
-//!   already in `[0, |modulus|)`, and the case here holds its cost to that
-//!   code written on `num-bigint`.
-//! - `from_hex` of a negative text: the value read was negated in place, so a
-//!   negative text cost what its magnitude's text costs; a borrowed negation
-//!   clones, one block more.
+//! - the extended Euclid step of `mod_inverse`, `r = old_r - q * r` and
+//!   `s = old_s - q * s`: each difference written into the buffer of the
+//!   product it follows (`sub_owned_rhs`); and the sign correction after the
+//!   loop, `old_s + modulus`, into `old_s`'s (`add_owned`);
+//! - `modulo`'s correction of a negative remainder, `remainder + |divisor|`
+//!   (`add_owned_pair`);
+//! - `mod_pow` under a negative modulus: the power by the modulus's
+//!   magnitude, and one block beyond it, the magnitude's copy;
+//! - `from_hex` of a negative text: the value read negated in place
+//!   (`neg_owned`), so a negative text costs what its magnitude's text costs.
 //!
-//! The one test counts the blocks and bytes `BigNumber`'s operation allocates
-//! and those of the code before the seam, written here on `num-bigint` as it
-//! stood, on the same inputs, and requires them equal; it also counts the
-//! same steps written with two borrowed operands and requires those dearer,
-//! so the inputs reach every place above. On the seam's borrowed forms
-//! (before the owned forms `add_owned`, `add_owned_pair`, `sub_owned_rhs` and
-//! `neg_owned`) the counts were 96 blocks against 70 for the inverse of the
-//! fixed value modulo the field prime, 3 against 2 for the positive remainder
-//! and 3 against 2 for the negative hex text; and one 3 of 5 Shamir recovery
-//! counted 1,225 against 1,003.
-//!
-//! Under the UNSTABLE `a8-numbers` the value is the crate-private `Int`, which
-//! holds a small value inline and allocates by its own rule; its answers are
-//! held to `num-bigint`'s by the differential tests, and this file pins
-//! the default build alone.
-#![cfg(all(feature = "primitives", not(feature = "a8-numbers")))]
+//! On aarch64 the inverse of the first fixed value modulo the field prime
+//! counted 101 blocks of 2,872 bytes (the same steps from borrowed operands
+//! 127 blocks; on `num-bigint` 70 blocks of 2,224 bytes). With
+//! `sub_owned_rhs` written as `a.clone().sub_ref(&b)` it counts 146 blocks
+//! and the test fails; with `add_owned_pair` taking a copy of its second
+//! operand `modulo` counts as its borrowed form and the test fails.
+#![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
 use bsv_rs::primitives::BigNumber;
@@ -123,33 +102,66 @@ fn mod_inverse_before(a: &BigInt, m: &BigInt, borrowed: bool) -> (Option<BigInt>
     (Some(result), steps, corrected)
 }
 
+/// `mod_inverse`'s steps written on `BigNumber` from two borrowed operands:
+/// each difference and the sign correction a value of its own.
+fn mod_inverse_borrowed(a: &BigNumber, m: &BigNumber) -> BigNumber {
+    let mut old_r = a.clone();
+    let mut r = m.clone();
+    let mut old_s = BigNumber::one();
+    let mut s = BigNumber::zero();
+    while !r.is_zero() {
+        let quotient = old_r.div(&r);
+        let temp_r = r.clone();
+        r = old_r.sub(&quotient.mul(&r));
+        old_r = temp_r;
+        let temp_s = s.clone();
+        s = old_s.sub(&quotient.mul(&s));
+        old_s = temp_s;
+    }
+    if old_s.is_negative() {
+        old_s.add(m)
+    } else {
+        old_s
+    }
+}
+
+/// `(blocks, bytes)` at most `(blocks_than, bytes_than)`, each.
+fn at_most(counted: (u64, u64), than: (u64, u64), what: &str) {
+    assert!(
+        counted.0 <= than.0 && counted.1 <= than.1,
+        "{what}: {counted:?} blocks and bytes, against {than:?}"
+    );
+}
+
 fn same_value(number: &BigNumber, value: &BigInt) {
     assert_eq!(number.to_dec_string(), value.to_string());
 }
 
-/// The inverse's blocks and bytes equal the code before the seam's, and are
-/// below the borrowed form's.
+/// The inverse's blocks and bytes at most the code before the seam's, and
+/// its blocks below the same steps written from borrowed operands, on
+/// `num-bigint` and on `BigNumber`.
 fn inverse_costs_what_it_cost_before(a_hex: &str, expect_correction: bool) {
     let (a, m) = (big(a_hex), big(P_HEX));
     let (a_n, m_n) = (number(a_hex), number(P_HEX));
     let (blocks, bytes, answer) = heap(|| a_n.mod_inverse(&m_n));
     let (blocks_before, bytes_before, (expected, steps, corrected)) =
         heap(|| mod_inverse_before(&a, &m, false));
-    let (blocks_borrowed, _, (borrowed, _, _)) = heap(|| mod_inverse_before(&a, &m, true));
+    let (_, _, (borrowed, _, _)) = heap(|| mod_inverse_before(&a, &m, true));
+    let (blocks_engine_borrowed, _, engine_borrowed) = heap(|| mod_inverse_borrowed(&a_n, &m_n));
     let expected = expected.unwrap();
     same_value(&answer.unwrap(), &expected);
+    same_value(&engine_borrowed, &expected);
     assert_eq!(borrowed.unwrap(), expected);
     assert_eq!(corrected, expect_correction);
     assert!(steps >= 20, "the inverse takes {steps} steps");
-    assert_eq!(
-        (blocks, bytes),
-        (blocks_before, bytes_before),
-        "mod_inverse over {steps} steps (correction {corrected}): {blocks} blocks and {bytes} bytes, \
-         the code before the seam {blocks_before} and {bytes_before}, the borrowed form {blocks_borrowed} blocks"
+    eprintln!(
+        "mod_inverse over {steps} steps (correction {corrected}): {blocks} blocks and {bytes} bytes; \
+         the first engine's {blocks_before} and {bytes_before}; borrowed on this engine \
+         {blocks_engine_borrowed} blocks"
     );
     assert!(
-        blocks_borrowed > blocks_before,
-        "the borrowed form ({blocks_borrowed}) must cost more than the owned one ({blocks_before}) on these inputs"
+        blocks < blocks_engine_borrowed,
+        "the owned form ({blocks}) must cost less than the borrowed one ({blocks_engine_borrowed})"
     );
 }
 
@@ -169,8 +181,20 @@ fn a_negative_dividends_positive_remainder_allocates_what_it_allocated_before() 
         &result + &n.abs()
     });
     same_value(&answer, &expected);
-    assert_eq!((blocks, bytes), (blocks_before, bytes_before));
-    assert!(blocks_borrowed > blocks_before);
+    eprintln!(
+        "modulo: {blocks} blocks and {bytes} bytes; the first engine's {blocks_before} and \
+         {bytes_before}, from borrowed operands {blocks_borrowed}"
+    );
+    // the same correction from borrowed operands on this engine
+    let (blocks_engine_borrowed, _, _) = heap(|| {
+        let remainder = a_n.mod_floor(&n_n);
+        remainder.add(&n_n.abs())
+    });
+    eprintln!("modulo from borrowed operands on this engine: {blocks_engine_borrowed} blocks");
+    assert!(
+        blocks < blocks_engine_borrowed,
+        "{blocks} against {blocks_engine_borrowed}"
+    );
 }
 
 fn mod_pow_of_a_negative_modulus_allocates_what_the_power_by_its_magnitude_allocates() {
@@ -186,7 +210,20 @@ fn mod_pow_of_a_negative_modulus_allocates_what_the_power_by_its_magnitude_alloc
     });
     assert!(!expected.is_negative() && expected < m.abs());
     same_value(&answer, &expected);
-    assert_eq!((blocks, bytes), (blocks_before, bytes_before));
+    eprintln!(
+        "mod_pow: {blocks} blocks and {bytes} bytes; the first engine's {blocks_before} and \
+         {bytes_before}"
+    );
+    // the same power by the modulus's magnitude on this engine
+    let magnitude = number(N_HEX);
+    let (blocks_magnitude, bytes_magnitude, by_magnitude) = heap(|| a_n.mod_pow(&e_n, &magnitude));
+    assert_eq!(answer, by_magnitude);
+    // one block beyond it, the magnitude's copy
+    at_most(
+        (blocks, bytes),
+        (blocks_magnitude + 1, bytes_magnitude + 32),
+        "mod_pow of a negative modulus",
+    );
 }
 
 fn a_negative_hex_text_allocates_what_its_magnitudes_text_allocates() {
@@ -197,13 +234,16 @@ fn a_negative_hex_text_allocates_what_its_magnitudes_text_allocates() {
     assert_eq!(value, magnitude.neg());
     // The negation takes the value read: no block beyond the magnitude's.
     assert_eq!((blocks, bytes), (blocks_magnitude, bytes_magnitude));
+    // a borrowed negation is a copy
+    let (blocks_negated, _, _) = heap(|| BigNumber::from_hex(A_HEX).unwrap().neg());
+    assert!(blocks < blocks_negated, "{blocks} against {blocks_negated}");
 }
 
 /// One test, so no neighbour allocates while it counts (the profiler counts
 /// the whole process; `tests/arch_heap_measuring_tests_take_the_guard.rs`);
 /// the harness's own thread still can, so each count is the least of several.
 #[test]
-fn bignumber_modular_arithmetic_allocates_what_its_steps_on_num_bigint_allocate() {
+fn bignumber_owned_arithmetic_allocates_less_than_its_borrowed_steps_1520() {
     inverse_costs_what_it_cost_before(A_HEX, false);
     inverse_costs_what_it_cost_before(B_HEX, true);
     a_negative_dividends_positive_remainder_allocates_what_it_allocated_before();

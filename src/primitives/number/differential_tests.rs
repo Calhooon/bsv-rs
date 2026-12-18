@@ -2,8 +2,8 @@
 //! a plain oracle. Each case runs one operation on two script numbers through
 //! the differential door (`script::number_engine_agree_for_test`: today's
 //! `ScriptNum`'s refusal and `num-bigint`'s own arithmetic, each value read
-//! and answered as a `BigInt` alone) against the small-form `Int` of the UNSTABLE
-//! `a8-numbers` feature, every answer compared, the canonical form included),
+//! and answered as a `BigInt` alone) against the small-form `Int`, every
+//! answer compared, the canonical form included),
 //! then compares the agreed result with an ORACLE written here in the plainest
 //! form: sign and magnitude over byte vectors, schoolbook addition,
 //! subtraction and multiplication, long division bit by bit. The oracle shares

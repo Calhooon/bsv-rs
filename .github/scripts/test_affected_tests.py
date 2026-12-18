@@ -1241,68 +1241,6 @@ class BuildsTests(PlanRepository):
         self.assertEqual(len(affected.feature_set(self.root, ("--all-features",))), 12)
 
 
-class NumberFlagTests(unittest.TestCase):
-    """The plan's `numbers` (#1183): a change that can reach the number engine's flag-on builds
-    runs them in the 32-bit shards: any Rust source under `src/`, read for nothing, a test, bench
-    or example that names the flag or is gone, and a change that reaches everything."""
-
-    ROOT = Path(__file__).resolve().parents[2]
-
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        for path, text in FILES.items():
-            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / path).write_text(text)
-        put_rows(self.root, ROWS)
-
-    def plan(self, root, changed):
-        return affected.finish(affected.reach(changed, root, ROWS), changed)
-
-    def test_every_rust_source_under_src_of_this_tree_fires_it_and_no_path_outside_the_rule_does(self):
-        tracked = subprocess.check_output(["git", "ls-files"], cwd=self.ROOT, text=True).split()
-        sources = [p for p in tracked if p.startswith("src/") and p.endswith(".rs")]
-        self.assertGreater(len(sources), 100)
-        for path in sources:
-            self.assertTrue(affected.touches_numbers(self.ROOT, path), path)
-        naming = {p for p in tracked if p.startswith(("tests/", "benches/", "examples/")) and p.endswith(".rs")
-                  and affected.NUMBER_FLAG in (self.ROOT / p).read_text(encoding="utf-8", errors="replace")}
-        self.assertTrue(naming, "a test that names the flag")
-        for path in tracked:
-            if path not in sources and path not in naming:
-                self.assertFalse(affected.touches_numbers(self.ROOT, path), path)
-        # through the plan, a source of the engine and one far from it alike, by themselves
-        tree = affected.Tree(self.ROOT)
-        for path in ("src/primitives/bignum_engine_int_tests.rs", "src/script/spend/num_int_tests.rs",
-                     "src/wallet/mod.rs"):
-            with self.subTest(path=path):
-                plan = affected.finish(affected.reach([path], self.ROOT, None, tree), [path])
-                self.assertTrue(plan["numbers"])
-                self.assertFalse(plan["everything"], "the rule fires by itself, not by everything")
-
-    def test_a_test_or_bench_that_names_the_flag_fires_it_and_one_that_does_not_does_not(self):
-        (self.root / "tests/num_h.rs").write_text('#![cfg(feature = "a8-numbers")]\n')
-        (self.root / "benches/num_bench.rs").parent.mkdir(parents=True, exist_ok=True)
-        (self.root / "benches/num_bench.rs").write_text('// with --features a8-numbers\n')
-        for path in ("src/script/spend.rs", "tests/num_h.rs", "benches/num_bench.rs"):
-            self.assertTrue(self.plan(self.root, [path])["numbers"], path)
-        for path in ("tests/script_a.rs", "docs/notes.md", "src/script/CLAUDE.md"):
-            self.assertFalse(self.plan(self.root, [path])["numbers"], path)
-
-    def test_a_removed_test_whose_text_is_gone_fires_it(self):
-        self.assertTrue(self.plan(self.root, ["tests/gone.rs"])["numbers"])
-
-    def test_everything_and_a_whole_plan_fire_it(self):
-        self.assertTrue(self.plan(self.root, ["Cargo.toml"])["numbers"])
-        self.assertTrue(affected.whole_plan(self.root, "a push")["numbers"])
-
-    def test_the_32_bit_step_prints_the_key_from_the_plan(self):
-        job = jobs(CI_YML.read_text())["tests-32-bit-shards"]
-        self.assertIn("""print(f"numbers={'true' if plan['numbers'] else 'false'}")""", job)
-        self.assertIn("if plan[\"numbers\"] and not words:", job)
-
-
 class RecordOfThisTreeTests(unittest.TestCase):
     """The record of this repository, as far as it is read without a build (the build's half
     is `lint`'s Clippy step, which ends with the `documents` operation)."""

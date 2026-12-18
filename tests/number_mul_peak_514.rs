@@ -6,20 +6,17 @@
 //! to 512 limbs, and past the floor the least step from one limb under
 //! `MUL_NTT_THRESHOLD` that clears it: that one on 64-bit limbs, past the
 //! threshold on 32-bit ones), and
-//! read as a multiple of the operands' bytes beside the default build's
-//! `STEP_PEAK_MUL` (6). Under the unstable `a8-numbers` feature the step
-//! runs this crate's own engine (the whole suite with the feature on, the
-//! features workflow's job, reads it there);
-//! without it, today's engine, `num-bigint`, for which the same figure was
-//! measured. Each step of the classes is under the interpreter's reservation
+//! read as a multiple of the operands' bytes beside `STEP_PEAK_MUL` (5, the
+//! rungs' own figure; the transform above them is charged
+//! `STEP_PEAK_MUL_TRANSFORM`, 7, and its tables). The step
+//! runs this crate's own engine. Each step of the classes is under the interpreter's reservation
 //! floor (64 KiB of peak), so the step's own reservation probe does not run
 //! and the reading is the arithmetic's alone: the decode into limbs, the
 //! product, the rungs' scratch and the result's encoding. Beside them the
 //! multiply's worst operand shape, the longer operand one limb under twice
 //! the shorter, at two sizes past the floor (one just past it, one an order
-//! of magnitude above it), read for whichever engine the build selects: the
-//! integration tests' feature set selects `num-bigint`, the one the default
-//! build ships, and every feature selects the flag's engine. Every reading
+//! of magnitude above it), and past the transform's threshold the shapes a
+//! caller's budget sends to the rungs below the transform (#1520). Every reading
 //! is the bytes the step holds at its peak past what is live when the step
 //! begins (the operands among them).
 #![cfg(feature = "script")]
@@ -30,18 +27,12 @@ use bsv_rs::script::{op::OP_MUL, LockingScript, Script, Spend, SpendParams, Unlo
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-/// The rungs' bound below the transform: the default build's
-/// `STEP_PEAK_MUL` (`src/script/spend/arithmetic_room.rs`), which the rungs
-/// hold under the flag too.
-const RUNGS_PEAK: f64 = 6.0;
-
-/// The build's `STEP_PEAK_MUL` as this file writes it: 7 under the unstable
-/// `a8-numbers`, where a product past `MUL_NTT_THRESHOLD` takes the transform
-/// (steps L3 and L4), else 6. With `internal-test-doors` the tests read the
-/// library's own figure and this one is held to it
-/// (a `const` assertion below); without that feature,
-/// the figure as written.
-const WRITTEN_STEP_PEAK_MUL: u64 = if cfg!(feature = "a8-numbers") { 7 } else { 6 };
+/// The build's `STEP_PEAK_MUL` as this file writes it: 5, the rungs below
+/// the transform at every length (#514's step L2, #1520), at or under the 6
+/// the first engine's product was charged. With `internal-test-doors` the
+/// tests read the library's own figure and this one is held to it (a
+/// `const` assertion below); without that feature, the figure as written.
+const WRITTEN_STEP_PEAK_MUL: u64 = 5;
 
 /// The build's `STEP_PEAK_MUL`, read from the library through
 /// `internal-test-doors`, so the constant lowered below what a product holds
@@ -56,17 +47,6 @@ const _: () = assert!(
     WRITTEN_STEP_PEAK_MUL == bsv_rs::script::spend::STEP_PEAK_MUL_FOR_TEST,
     "the figure this file writes is not the library's"
 );
-
-/// The transform's twiddle tables (`NTT_TABLE_BYTES`, the target's), which
-/// the step charges beside its multiple under the flag where the shorter
-/// operand reaches the transform.
-const TABLE_BYTES: u64 = if !cfg!(feature = "a8-numbers") {
-    0
-} else if cfg!(target_pointer_width = "64") {
-    1_572_864
-} else {
-    786_432
-};
 
 /// A limb's bytes on this target.
 const LIMB: usize = size_of::<usize>();
@@ -100,6 +80,11 @@ fn number(len: usize, seed: u64, all_ones: bool) -> Vec<u8> {
 /// it (a small step), the reading is that earlier peak's, never less than
 /// the step's own.
 fn peak(a: &[u8], b: &[u8]) -> u64 {
+    peak_under(a, b, None)
+}
+
+/// [`peak`] under a caller's `memory_limit`.
+fn peak_under(a: &[u8], b: &[u8], memory_limit: Option<usize>) -> u64 {
     let mut lock = Script::new();
     lock.write_bin(a).write_bin(b).write_opcode(OP_MUL);
     let mut spend = Spend::new(SpendParams {
@@ -114,7 +99,7 @@ fn peak(a: &[u8], b: &[u8]) -> u64 {
         unlocking_script: UnlockingScript::new(),
         input_sequence: u32::MAX,
         lock_time: 0,
-        memory_limit: None,
+        memory_limit,
         work_limit: None,
     });
     let _profiler = dhat::Profiler::builder().testing().build();
@@ -134,13 +119,9 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
     let square = 52 * 8 / LIMB;
     // the classes under the reservation floor run to 512 limbs
     let ntt = 512;
-    // `MUL_NTT_THRESHOLD` of the build: 1,024 limbs under the flag on
-    // 64-bit pointers, 512 otherwise
-    let threshold = if cfg!(feature = "a8-numbers") && LIMB == 8 {
-        1024
-    } else {
-        512
-    };
+    // `MUL_NTT_THRESHOLD` of the build: 1,024 limbs on 64-bit pointers, 512
+    // on 32-bit ones
+    let threshold = if LIMB == 8 { 1024 } else { 512 };
     let mut classes: Vec<(usize, usize, bool)> = Vec::new();
     for s in [1, 2, 4, 8] {
         classes.push((s, s, false));
@@ -184,35 +165,33 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
     eprintln!("{}", readings.join("\n"));
     eprintln!("the worst: {worst:.2} times the operands' bytes");
     assert!(
-        worst <= RUNGS_PEAK,
-        "an OP_MUL step held {worst:.2} times its operands, past the rungs' bound"
+        worst <= STEP_PEAK_MUL,
+        "an OP_MUL step held {worst:.2} times its operands, past STEP_PEAK_MUL"
     );
 
-    // The worst shape past the floor, for the engine this build selects. Past
-    // the floor the step asks the allocator for exactly `STEP_PEAK_MUL` times
-    // the operands' bytes (and, under the flag where the shorter operand
-    // reaches the transform, the twiddle tables' charge beside it) and gives
-    // it back before the arithmetic, so a step whose arithmetic stays under
-    // the constant reads the constant itself, and one whose arithmetic passes
-    // it reads past it; the tables' charge is taken off the reading before it
-    // is compared. Measured with that reservation lowered under the
-    // arithmetic, so the reading is the arithmetic's own, on 64-bit limbs:
-    // `num-bigint` (the default build's engine) 5.02 times the operands' bytes
-    // just past the floor and 5.15 an order of magnitude above it; the flag's
-    // engine 2.92 at 511 limbs, below the transform's threshold. Past
-    // the threshold the flag's engine is the transform, whose arithmetic at
-    // this shape `number_mul_peak_ntt_514.rs` reads (at most 6.00 times the
-    // operands' bytes on 64-bit limbs and 6.11 on 32-bit ones). The sizes:
-    // the least shorter operand from one limb under the transform's threshold
-    // whose step clears the floor (on 64-bit limbs that one, below the
-    // transform; on 32-bit limbs a step below the threshold stays under the
-    // floor, so the least past it), and the least from ten times the
-    // threshold whose step clears ten times the floor.
-    let engine = if cfg!(feature = "a8-numbers") {
-        "this crate's engine"
-    } else {
-        "num-bigint"
-    };
+    // The worst shape past the floor, and past the transform's threshold
+    // the shapes a caller's budget sends to the rungs below it (#1520): each
+    // step run under a `memory_limit` of exactly its charge on those rungs,
+    // `STEP_PEAK_MUL` times the operands' bytes, which the transform's own
+    // charge (`STEP_PEAK_MUL_TRANSFORM` times them and the tables) passes, so
+    // the step takes the rungs below the transform. Past the floor the step
+    // asks the allocator for exactly its charge and gives it back before the
+    // arithmetic, so a step whose arithmetic stays under the constant reads
+    // the constant itself, and one whose arithmetic passes it reads past it.
+    // Measured with that reservation lowered under the arithmetic, so the
+    // reading is the arithmetic's own, on 64-bit limbs: 2.92 at 511 limbs;
+    // past the threshold, on the rungs below the transform, at most 3.00
+    // (the first engine, `num-bigint`, read 5.02 just past the floor and
+    // 5.15 an order of magnitude above it). With no limit a product past the
+    // threshold takes the transform, whose arithmetic
+    // `number_mul_peak_ntt_514.rs` reads. The sizes: the least shorter
+    // operand from one limb under the transform's threshold whose step
+    // clears the floor (on 64-bit limbs that one, below the transform; on
+    // 32-bit limbs a step below the threshold stays under the floor, so the
+    // least past it), the least from ten times the threshold whose step
+    // clears ten times the floor, and past the threshold a balanced product,
+    // a square and two operands of 65,536 bytes.
+    let engine = "this crate's engine";
     let clears =
         |s: usize, floor: u64| (STEP_PEAK_MUL as u64) * ((3 * s - 1) * LIMB) as u64 >= floor;
     let first = (threshold - 1..=usize::MAX)
@@ -228,17 +207,27 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
             "the step past the floor is below the transform"
         );
     }
-    for (i, s) in [first, second].into_iter().enumerate() {
-        let l = 2 * s - 1;
+    let past = threshold + 1;
+    let shapes = [
+        (first, 2 * first - 1, false),
+        (second, 2 * second - 1, false),
+        (past, 2 * past - 1, false),
+        (past, past, false),
+        (4 * threshold, 4 * threshold, true),
+        (65_536 / LIMB, 65_536 / LIMB, false),
+    ];
+    for (i, (s, l, square)) in shapes.into_iter().enumerate() {
         let a = number(l * LIMB, 0x5eed + i as u64, false);
-        let b = number(s * LIMB, 0xbeef + i as u64, false);
+        let b = if square {
+            a.clone()
+        } else {
+            number(s * LIMB, 0xbeef + i as u64, false)
+        };
         let operands = (a.len() + b.len()) as u64;
-        let tables = if s >= threshold { TABLE_BYTES } else { 0 };
-        let held = peak(&a, &b);
-        let multiple = held.saturating_sub(tables) as f64 / operands as f64;
-        eprintln!(
-            "{engine}, {s:5} x {l:5} limbs: {held} bytes, the tables' {tables} apart, {multiple:.2}"
-        );
+        let charge = (STEP_PEAK_MUL as u64) * operands;
+        let held = peak_under(&a, &b, Some(usize::try_from(charge).unwrap()));
+        let multiple = held as f64 / operands as f64;
+        eprintln!("{engine}, {s:5} x {l:5} limbs: {held} bytes, {multiple:.2}");
         assert!(
             multiple <= STEP_PEAK_MUL,
             "{engine}: an OP_MUL step on {s} x {l} limbs held {multiple:.2} times its \

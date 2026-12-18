@@ -14,7 +14,7 @@
 
 use crate::primitives::BigNumber;
 use crate::Result;
-#[cfg(any(not(feature = "a8-numbers"), test))]
+#[cfg(test)]
 use std::collections::TryReserveError;
 
 /// Bitcoin Script number utilities.
@@ -54,9 +54,8 @@ impl ScriptNum {
         }
 
         // The engine reads the element itself, the sign bit cleared in place,
-        // no copy of the operand (bsv-rs#374); under the UNSTABLE
-        // `a8-numbers` sixteen bytes or fewer with no allocation, a longer
-        // number's limbs from the element (#514)
+        // no copy of the operand (bsv-rs#374); sixteen bytes or fewer with
+        // no allocation, a longer number's limbs from the element (#514)
         Ok(BigNumber::from_script_bytes(bytes))
     }
 
@@ -78,8 +77,8 @@ impl ScriptNum {
 
     /// [`to_bytes`](Self::to_bytes) with its one allocation asked of the
     /// allocator first: a refusal is an `Err`, never an abort (bsv-rs#374).
-    /// Under `a8-numbers` the interpreter writes through `Int` instead.
-    #[cfg(any(not(feature = "a8-numbers"), test))]
+    /// The unit tests' door: the interpreter writes through `Int` instead.
+    #[cfg(test)]
     pub(crate) fn try_to_bytes(value: &BigNumber) -> std::result::Result<Vec<u8>, TryReserveError> {
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(Self::encoded_len(value))?;
@@ -255,9 +254,8 @@ mod tests {
         }
     }
 
-    /// The three byte doors at each boundary, in every build (the engine
-    /// `num-bigint`'s, or the number type's under the UNSTABLE `a8-numbers`):
-    /// zero and negative zero, one byte, a full limb, one bit past it, a
+    /// The three byte doors at each boundary, on the number type's engine
+    /// (`Int`): zero and negative zero, one byte, a full limb, one bit past it, a
     /// megabyte and the largest script number a coin after Chronicle reads,
     /// both signs, against bytes written here from the magnitude alone; each
     /// encoding in one allocation of exactly its length (#514).
@@ -348,7 +346,6 @@ mod tests {
     }
 
     /// How many values `f` carried to `num-bigint` or back (#514).
-    #[cfg(feature = "a8-numbers")]
     fn crossed_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
         use crate::primitives::number::CROSSINGS;
         CROSSINGS.with(|n| n.set(0));
@@ -356,7 +353,6 @@ mod tests {
         (out, CROSSINGS.with(std::cell::Cell::get))
     }
 
-    #[cfg(feature = "a8-numbers")]
     #[test]
     fn the_byte_doors_read_and_write_on_the_number_engine_with_no_value_carried_across_514() {
         use crate::primitives::number::bigint_script::{big_of_script_bytes, script_bytes_of_big};

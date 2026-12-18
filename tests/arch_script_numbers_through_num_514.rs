@@ -1,9 +1,9 @@
 //! #514: every place the interpreter makes, reads, writes or pushes a script
 //! number goes through its one number type, `Num` (`src/script/spend/num.rs`),
-//! so the UNSTABLE `a8-numbers` feature changes the engine at every such site.
+//! so one change of that type changes the engine at every such site.
 //! Read lexically over the interpreter's sources (`src/script/spend/`, its unit
 //! test files and its test-only items left out, every other line read):
-//! outside the files that define the two arms, no source
+//! outside the files that define the type and its arm, no source
 //! names `BigNumber` or one of `ScriptNum`'s value conversions, but the rows of
 //! `ALLOWED`, each a value that is no script number.
 
@@ -22,7 +22,7 @@ const ENGINE_NAMES: [&str; 7] = [
     "ScriptNum::minimally_encode",
 ];
 
-/// The interpreter's files that define the number type and its two arms.
+/// The interpreter's files that define the number type and its arm.
 const ARMS: [&str; 2] = ["num.rs", "num_int.rs"];
 
 /// A name that stays, with the reason it is no script number.

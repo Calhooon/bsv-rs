@@ -644,8 +644,8 @@ mod tests {
     }
 
     /// The value moved out as a `BigInt` is the value held, for numbers on
-    /// both sides of the 128-bit range (under the unstable `a8-numbers` the
-    /// two internal forms), negative ones included.
+    /// both sides of the 128-bit range (the two internal forms), negative
+    /// ones included.
     #[test]
     #[cfg(feature = "script")]
     fn the_value_moved_out_as_a_bigint_is_the_value_held() {

@@ -53,8 +53,7 @@ A row that names paths below a subtree, and no subtree, is narrower than the
 module bound by choice: `numbers_mib`. Its six rows time `BigNumber::mul` and
 `BigNumber::div` at 1 MiB and nothing else of the crate, and the code of those
 two is the files the row names: `BigNumber` with its arithmetic, its engine
-seam and the engine behind the seam under either setting of `a8-numbers`
-(`src/primitives/bignum*.rs`), and the number engine's modules
+seam and the engine behind the seam (`src/primitives/bignum*.rs`), and the number engine's modules
 (`src/primitives/number/`). A folder is written with its `/`; a file's name may
 hold `*` for any run of characters. `affected` names such a target for a change
 to measured code under those paths, or to the target's own sources, and for no
@@ -88,25 +87,21 @@ leads to it, followed from `src/lib.rs` down, stands under a `cfg` that build
 makes false: `#[cfg(test)]`, or `#[cfg(feature = "<f>")]` for a feature the
 counts do not turn on. The features they turn on are read from the manifest at
 each commit: the script's `FEATURES` (`wallet`), `default`, and every feature
-those name, so `a8-numbers`, `http` and `auth` are off. A change wholly inside
-such files reaches no target (`src/primitives/number/`, `src/script/spend/num_int.rs`
-and `src/primitives/bignum_engine_int.rs` while `a8-numbers` gates them); a
+those name, so `http` and `auth` are off. A change wholly inside
+such files reaches no target (`src/primitives/bignum_engine.rs` and
+`src/primitives/bignum_oracle.rs`, the unit tests' oracle under `#[cfg(test)]`); a
 change to such a file and to a compiled one maps as the compiled one does. A file declared under no such `cfg` and again under one
-(plainly and by a test module; under a feature and under its absence, as
-`src/primitives/bignum_engine.rs` is) is measured, adding or removing a `cfg` line is a
+(plainly and by a test module, or under a feature and under its absence) is measured, adding or removing a `cfg` line is a
 measured change, and a `cfg` the script cannot decide (a target, a predicate
 over several lines) reads as compiled. The day a gate is lifted, or the counts
 or `default` gain the feature, the files map as their paths do, with no list
-to edit. The change that lifts the gate is not itself counted on `numbers_mib`
-by this rule (the engine's files are compiled out until it is merged, and the
-lines it changes, the `cfg` lines of `src/primitives/mod.rs` or `default` in
-the manifest, are outside the row's paths, so its narrowed run names every
+to edit. A change that lifts a gate is not itself counted on a row whose
+paths it compiles in by this rule (the files are compiled out until it is
+merged, and the lines it changes, `cfg` lines of a module file or `default` in
+the manifest, may be outside the row's paths, so its narrowed run names every
 other target): whoever builds it dispatches its counts by hand with the target
-named (`-f benches='numbers_mib'`, or no `benches` input), and it is the change
-on which the script's tests that read the gate from the tree fail
-(`test_the_tree_s_number_engine_is_compiled_out_while_its_feature_gates_it` for
-a `cfg` line gone, `test_the_counts_do_not_turn_the_number_engine_s_feature_on`
-for a feature the counts gain), which is where the exclusion ends. Outside
+named (`-f benches='numbers_mib'`, or no `benches` input). The number engine's
+switch (#1520) was such a change. Outside
 `src/`, a change to the manifest, the lock file, the build script, the
 toolchain file or cargo's configuration file (`.cargo/config.toml`,
 `.cargo/config`) reaches every target but one whose row names paths, and the

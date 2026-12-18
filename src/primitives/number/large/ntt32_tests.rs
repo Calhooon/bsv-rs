@@ -490,7 +490,7 @@ fn the_32_bit_residue_rows_to_2_16_agree_514() {
 
 /// The longer lengths, 2^17 to the longest, 2^23 (the unbalanced rows'
 /// squares there past it, so split), by hand in a release build:
-/// `cargo test --release --lib --features a8-numbers the_32_bit_residue_rows_from -- --ignored --nocapture`.
+/// `cargo test --release --lib --features script the_32_bit_residue_rows_from -- --ignored --nocapture`.
 #[test]
 #[ignore = "long: run by hand in a release build"]
 fn the_32_bit_residue_rows_from_2_17_to_2_23_agree_514() {

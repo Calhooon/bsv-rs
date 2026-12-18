@@ -52,20 +52,18 @@ def a_tree(folder: str, edits: dict[str, tuple[str, str]] | None = None) -> str:
 
 SETTINGS = speed_guards.fuzz_settings(NIGHTLY)
 TARGETS = SETTINGS["targets"]
-NUMBER_TARGETS = ["fuzz_bignumber_readers", "fuzz_number_engine", "fuzz_script_numbers", "fuzz_script_numbers_long"]
 NUMBER_FILES = ["src/primitives/number/mod.rs", "src/primitives/number/large.rs", "src/primitives/number/large/mul.rs"]
 
 
 def lists_of_a_tree() -> dict[str, list[str]]:
     """Planted lists of one tree, one a build set of the nightly, shaped as the compiler's are:
-    every set reads the crate root and the primitives; the `numbers` sets the engine's files
-    beside them, the `a8` sets the in-place reader."""
+    every set reads the crate root, the primitives and the number engine's files (#514's switch
+    put the engine in every build), the `a8` sets the in-place reader."""
     out: dict[str, list[str]] = {}
     for sanitizer, features in speed_guards.build_sets(SETTINGS):
         files = ["src/lib.rs", "src/primitives/mod.rs", "src/totp/core.rs", "src/compat/bip39/wordlists/english.txt",
                  "env:CARGO_PKG_VERSION=0.9.11"]
-        if features == "numbers":
-            files += NUMBER_FILES
+        files += NUMBER_FILES
         if features == "a8":
             files += ["src/script/read_in_place.rs"]
         out[speed_guards.set_key(sanitizer, features)] = sorted(files)
@@ -223,9 +221,9 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
     def test_the_plan_writes_the_matrix_and_its_count(self) -> None:
         outputs, plan = run_plan("src/primitives/number/large.rs,README.md")
         matrix = json.loads(outputs["fuzz_matrix"])
-        self.assertEqual(sorted(e["target"] for e in matrix["include"]), NUMBER_TARGETS)
-        self.assertEqual(outputs["fuzz_count"], "4")
-        self.assertEqual(len(plan["fuzz_left_out"]), len(TARGETS) - 4)
+        self.assertEqual(sorted(e["target"] for e in matrix["include"]), sorted(TARGETS))
+        self.assertEqual(outputs["fuzz_count"], str(len(TARGETS)))
+        self.assertEqual(plan["fuzz_left_out"], [])
         self.assertEqual(plan["base"], A)
         self.assertEqual(plan["paths"], ["src/primitives/number/large.rs", "README.md"])
         self.assertEqual(plan["pins_differ"], {"conformance": [], "node-oracle": []})
@@ -301,16 +299,15 @@ class TheCompilersLists(unittest.TestCase):
     """A fuzz target is left out only when the compiler builds the same library for it on A and
     on B (`select_by_lists`)."""
 
-    def test_the_number_engines_pair_runs_the_four_targets_of_its_flag(self) -> None:
+    def test_the_number_engines_pair_runs_every_target(self) -> None:
         # the paths of #1695's pair: the engine's files, test files and documents
         paths = [".cargo/mutants.d/primitives-number-large.toml", "changelog.d/x.md", "src/primitives/number/large.rs",
                  "src/primitives/number/large/mul.rs", "src/primitives/number/number_tests.rs",
                  "src/primitives/bignum_differential_tests.rs", "tests/number_mul_peak_514.rs"]
         names, run, left = select(paths)
-        self.assertEqual(sorted(names), NUMBER_TARGETS)
-        self.assertEqual(len(left), len(TARGETS) - 4)
-        self.assertTrue(all("the library is the same on A and B for this set" in e["reason"] for e in left))
-        self.assertIn("src/primitives/number/large.rs is in the list of address/numbers", next(e for e in run if e["target"] == "fuzz_script_numbers")["reached_by"])
+        self.assertEqual(sorted(names), sorted(TARGETS))
+        self.assertEqual(left, [])
+        self.assertIn("src/primitives/number/large.rs is in the list of address/shipped", next(e for e in run if e["target"] == "fuzz_script_numbers")["reached_by"])
 
     def test_test_files_alone_run_no_target(self) -> None:
         names, _, left = select(["src/primitives/number/number_tests.rs", "src/transaction/merkle_path_603_tests.rs", "tests/x.rs", "docs/a.md"])
@@ -319,11 +316,10 @@ class TheCompilersLists(unittest.TestCase):
 
     def test_the_switch_runs_every_target(self) -> None:
         # the flag's cfg gone from src/primitives/mod.rs: that file is in every list, and the
-        # shipped sets' lists on B gain the engine's files
+        # lists on B hold the engine's files, which A's built without the flag did not
         lists = same_lists()
-        for key, files in lists["head"].items():
-            if not key.endswith("/numbers"):
-                files += NUMBER_FILES
+        for files in lists["base"].values():
+            files[:] = [f for f in files if f not in NUMBER_FILES]
         names, run, _ = select(["src/primitives/mod.rs"], lists)
         self.assertEqual(sorted(names), sorted(TARGETS))
         base58 = next(e for e in run if e["target"] == "fuzz_base58")["reached_by"]
@@ -342,10 +338,10 @@ class TheCompilersLists(unittest.TestCase):
 
     def test_a_file_outside_the_tree_in_a_list_runs_its_set(self) -> None:
         lists = same_lists()
-        lists["head"]["none/numbers"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
-        lists["base"]["none/numbers"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
+        lists["head"]["none/a8"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
+        lists["base"]["none/a8"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
         names, _, _ = select(["docs/a.md"], lists)
-        self.assertEqual(names, ["fuzz_number_engine"])
+        self.assertEqual(names, ["fuzz_script_read_in_place"])
 
     def test_a_path_that_reaches_every_build_runs_every_target(self) -> None:
         for path in ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain", "rust-toolchain.toml", ".cargo/config",
@@ -366,11 +362,11 @@ class TheCompilersLists(unittest.TestCase):
     def test_a_list_that_could_not_be_made_runs_every_target(self) -> None:
         for side in ("base", "head"):
             lists = same_lists()
-            lists[side]["address/numbers"] = "cargo +nightly rustc exited 101: error[E0432]"
+            lists[side]["address/a8"] = "cargo +nightly rustc exited 101: error[E0432]"
             names, run, left = select(["docs/a.md"], lists)
             self.assertEqual(sorted(names), sorted(TARGETS), side)
             self.assertEqual(left, [])
-            self.assertIn("the list of address/numbers could not be made", run[0]["reached_by"][0])
+            self.assertIn("the list of address/a8 could not be made", run[0]["reached_by"][0])
 
     def test_a_target_whose_set_has_no_list_runs_every_target(self) -> None:
         for side in ("base", "head"):
@@ -439,7 +435,7 @@ class TheCompilersLists(unittest.TestCase):
         def fake_run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
             calls.append(cmd)
             if cmd[2] == "tree":
-                return subprocess.CompletedProcess(cmd, 0, stdout="bsv-rs v0.9.11 (/w)|full,a8-numbers\n", stderr="")
+                return subprocess.CompletedProcess(cmd, 0, stdout="bsv-rs v0.9.11 (/w)|full,internal-test-doors\n", stderr="")
             dep = next(a for a in cmd if a.startswith("--emit=dep-info="))[len("--emit=dep-info="):]
             Path(dep).write_text("out: src/lib.rs\n\nsrc/lib.rs:\n", encoding="utf-8")
             msg = json.dumps({"reason": "build-script-executed", "package_id": "path+file:///w#bsv-rs@0.9.11",
@@ -447,13 +443,13 @@ class TheCompilersLists(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, stdout=msg + "\n", stderr="")
 
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(speed_guards.subprocess, "run", fake_run):
-            got = speed_guards.library_list(Path(folder), "nightly-x", "address", "numbers", Path(folder) / "t", Path(folder) / "s")
+            got = speed_guards.library_list(Path(folder), "nightly-x", "address", "shipped", Path(folder) / "t", Path(folder) / "s")
         self.assertEqual(got, ["src/lib.rs"])
-        self.assertEqual(calls[0][:7], ["cargo", "+nightly-x", "tree", "--manifest-path", "fuzz/Cargo.toml", "--features", "numbers"])
+        self.assertEqual(calls[0][:7], ["cargo", "+nightly-x", "tree", "--manifest-path", "fuzz/Cargo.toml", "--features", "shipped"])
         rustc = calls[1]
         self.assertEqual(rustc[:8], ["cargo", "+nightly-x", "rustc", "--lib", "--profile", "check", "--message-format=json",
                                      "--no-default-features"])
-        self.assertEqual(rustc[8:10], ["--features", "full,a8-numbers"])
+        self.assertEqual(rustc[8:10], ["--features", "full,internal-test-doors"])
         self.assertEqual(rustc[-5:], ["--cfg", "fuzzing", "-C", "debug-assertions=off", "-Zsanitizer=address"])
 
     def test_the_cache_shards_are_the_replays(self) -> None:
@@ -929,11 +925,11 @@ class BothRules(unittest.TestCase):
     paths that can reach the code it runs) selects it; either rule not computed runs what the
     other selects, a list not made runs every target."""
 
-    def test_the_flag_pair_runs_the_four_targets_of_its_flag(self) -> None:
+    def test_the_number_engine_pair_runs_every_target_since_every_build_holds_the_engine(self) -> None:
         outputs, plan = run_plan(",".join(FLAG_PAIR), base_tree=str(ROOT))
-        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]), NUMBER_TARGETS)
+        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]), sorted(TARGETS))
         self.assertEqual(plan["fuzz_reach"], "the reach rule was computed on A and on B")
-        self.assertEqual(outputs["fuzz_count"], "4")
+        self.assertEqual(outputs["fuzz_count"], str(len(TARGETS)))
 
     def test_the_merkle_pair_runs_every_target_since_every_module_can_run_transaction(self) -> None:
         _, plan = run_plan(",".join(MERKLE_PAIR), base_tree=str(ROOT), lists=shipped_lists(MERKLE_PAIR))
@@ -958,9 +954,8 @@ class BothRules(unittest.TestCase):
 
     def test_the_switch_runs_every_target(self) -> None:
         lists = same_lists()
-        for key, files in lists["head"].items():
-            if not key.endswith("/numbers"):
-                files += NUMBER_FILES
+        for files in lists["base"].values():
+            files[:] = [f for f in files if f not in NUMBER_FILES]
         _, plan = run_plan("src/primitives/mod.rs", base_tree=str(ROOT), lists=lists)
         self.assertEqual(sorted(e["target"] for e in plan["fuzz"]), sorted(TARGETS))
 

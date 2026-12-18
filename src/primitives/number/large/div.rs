@@ -51,9 +51,9 @@
 //! never a panic. The top rung takes no scratch: it reserves its reciprocal
 //! and each product fallibly as it goes ([`newton`]'s docs).
 //!
-//! Depth: each level halves the quotient, and the recursion is entered only
-//! for a quotient below [`DIV_NEWTON_THRESHOLD`] limbs;
-//! [`DIV_DEPTH_LIMIT`] bounds it whatever the lengths, a block past it
+//! Depth: each level halves the quotient; with `Rungs::Every` the recursion
+//! is entered only below [`DIV_NEWTON_THRESHOLD`] limbs, with
+//! `Rungs::TableFree` at any length; [`DIV_DEPTH_LIMIT`] bounds it, a block past it
 //! computed by the basecase, and a `const` assertion holds the halvings from
 //! that threshold down to the recursive one inside the bound. A digit's
 //! estimate is taken down at most [`ESTIMATE_STEPS`] times, a count the loop
@@ -62,7 +62,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::mul::{add_at, high, low, mul_scratch, mul_slices, split, sub_at, zeroed, Wide};
-use super::{mag_cmp, reserve, too_large, with_room, Large, Limb, LIMB_BYTES};
+use super::{mag_cmp, reserve, too_large, with_room, Large, Limb, Rungs, LIMB_BYTES};
 
 mod newton;
 use std::cmp::Ordering;
@@ -126,11 +126,11 @@ const DIV_CORRECTION_LIMIT: u32 = 2;
 const DIGIT_CORRECTION_LIMIT: u32 = 1;
 
 /// The deepest the recursion goes: past it a block is computed by the
-/// basecase. A bound the code states whatever the lengths, a few levels
-/// past the halvings from Newton's threshold down to the recursive one, and
-/// no further: each level splits in two, so the bound is also the most a
-/// walk of the recursion (the scratch's length, [`div_scratch`]) can cost,
-/// whatever its lengths are taken to be.
+/// basecase, whose time is quadratic in the block: on the rungs below the
+/// transform, from a divisor of about 2.25 MiB. A few levels past the
+/// halvings from Newton's threshold down to the recursive one, and no
+/// further: each level splits in two, so the bound is also the most a walk
+/// of the recursion (the scratch's length, [`div_scratch`]) can cost.
 const DIV_DEPTH_LIMIT: u32 = 12;
 
 /// The most steps down a digit's estimate takes ([`estimate`]'s docs).
@@ -176,27 +176,47 @@ fn entered(at: usize) {
     });
 }
 
-/// `a / b` truncated toward zero. The caller has refused a zero divisor; one
-/// reaching here is an `Err`, never a panic.
-pub(in crate::primitives::number) fn div(a: Large, b: Large) -> Result<Large, TryReserveError> {
+/// `a / b` truncated toward zero, on `rungs`. The caller has refused a zero
+/// divisor; one reaching here is an `Err`, never a panic.
+pub(in crate::primitives::number) fn div(
+    a: Large,
+    b: Large,
+    rungs: Rungs,
+) -> Result<Large, TryReserveError> {
     let negative = a.negative != b.negative;
-    let (quotient, _) = mag_divrem(a.mag, b.mag)?;
+    let (quotient, _) = mag_divrem(a.mag, b.mag, top_rung(rungs))?;
     Ok(Large::from_parts(negative, quotient))
 }
 
-/// `a % b`, of the dividend's sign. The caller has refused a zero divisor.
-pub(in crate::primitives::number) fn rem(a: Large, b: Large) -> Result<Large, TryReserveError> {
+/// `a % b`, of the dividend's sign, on `rungs`. The caller has refused a
+/// zero divisor.
+pub(in crate::primitives::number) fn rem(
+    a: Large,
+    b: Large,
+    rungs: Rungs,
+) -> Result<Large, TryReserveError> {
     let negative = a.negative;
-    let (_, remainder) = mag_divrem(a.mag, b.mag)?;
+    let (_, remainder) = mag_divrem(a.mag, b.mag, top_rung(rungs))?;
     Ok(Large::from_parts(negative, remainder))
 }
 
+/// The least length, in limbs, of a quotient and a divisor that take the top
+/// rung on `rungs`: [`DIV_NEWTON_THRESHOLD`], or none (`usize::MAX`) where
+/// the transform is barred, every length then on the recursive division.
+const fn top_rung(rungs: Rungs) -> usize {
+    match rungs {
+        Rungs::Every => DIV_NEWTON_THRESHOLD,
+        Rungs::TableFree => usize::MAX,
+    }
+}
+
 /// The quotient and the remainder of two magnitudes, computed in their own
-/// buffers beside the quotient's and the scratch. A zero divisor is an
-/// `Err`.
+/// buffers beside the quotient's and the scratch, the top rung taken from
+/// `rung` limbs ([`top_rung`]). A zero divisor is an `Err`.
 fn mag_divrem(
     mut a: Vec<Limb>,
     mut b: Vec<Limb>,
+    rung: usize,
 ) -> Result<(Vec<Limb>, Vec<Limb>), TryReserveError> {
     let Some(&top) = b.last() else {
         return Err(too_large());
@@ -222,10 +242,10 @@ fn mag_divrem(
         a.push(carried);
     }
     let m = a.len() - b.len();
-    let need = div_scratch(m, b.len()).ok_or_else(too_large)?;
+    let need = div_scratch(m, b.len(), rung).ok_or_else(too_large)?;
     let mut q = zeroed(m)?;
     let mut scratch = zeroed(need)?;
-    divide_blocks(&mut q, &mut a, &b, &mut scratch)?;
+    divide_blocks(&mut q, &mut a, &b, &mut scratch, rung)?;
     a.truncate(b.len());
     shift_down(&mut a, shift);
     Ok((q, a))
@@ -279,45 +299,46 @@ fn shift_down(mag: &mut [Limb], shift: u32) {
 // ----------------------------------------------------------------------------
 
 /// The scratch limbs [`divide_blocks`] uses for an `m`-limb quotient by an
-/// `n`-limb divisor (`n` not zero); `None` past `usize`.
-fn div_scratch(m: usize, n: usize) -> Option<usize> {
+/// `n`-limb divisor (`n` not zero), the top rung from `top` limbs; `None`
+/// past `usize`.
+fn div_scratch(m: usize, n: usize, top: usize) -> Option<usize> {
     if m.min(n) < DIV_DC_THRESHOLD {
         return Some(0);
     }
     if m < n {
-        return divide_scratch(m, n, 0);
+        return divide_scratch(m, n, 0, top);
     }
-    if n >= DIV_NEWTON_THRESHOLD {
+    if n >= top {
         // the top rung reserves its own buffers
         return Some(0);
     }
-    Some(divide_scratch(n, n, 0)?.max(divide_scratch(m % n, n, 0)?))
+    Some(divide_scratch(n, n, 0, top)?.max(divide_scratch(m % n, n, 0, top)?))
 }
 
 /// The scratch limbs [`divide`] uses.
-fn divide_scratch(m: usize, n: usize, depth: u32) -> Option<usize> {
+fn divide_scratch(m: usize, n: usize, depth: u32, top: usize) -> Option<usize> {
     if m < DIV_DC_THRESHOLD || depth >= DIV_DEPTH_LIMIT {
         return Some(0);
     }
     if m < n {
-        return by_top_scratch(m, n, depth);
+        return by_top_scratch(m, n, depth, top);
     }
-    if m >= DIV_NEWTON_THRESHOLD {
+    if m >= top {
         return Some(0);
     }
     let k = m / 2;
-    Some(by_top_scratch(m - k, n, depth)?.max(by_top_scratch(k, n, depth)?))
+    Some(by_top_scratch(m - k, n, depth, top)?.max(by_top_scratch(k, n, depth, top)?))
 }
 
 /// The scratch limbs [`divide_by_top`] uses: the division by the top, or the
 /// product after it (`n` limbs) beside the multiply's own scratch; none for
-/// a quotient at Newton's threshold, whose product is the ladder's.
-fn by_top_scratch(m: usize, n: usize, depth: u32) -> Option<usize> {
-    if m >= DIV_NEWTON_THRESHOLD {
+/// a quotient at the top rung, whose product is the ladder's.
+fn by_top_scratch(m: usize, n: usize, depth: u32, top: usize) -> Option<usize> {
+    if m >= top {
         return Some(0);
     }
     let product = mul_scratch(m, n - m, 0)?.checked_add(n)?;
-    Some(divide_scratch(m, m, depth + 1)?.max(product))
+    Some(divide_scratch(m, m, depth + 1, top)?.max(product))
 }
 
 // ----------------------------------------------------------------------------
@@ -334,16 +355,18 @@ fn divide_blocks(
     a: &mut [Limb],
     b: &[Limb],
     scratch: &mut [Limb],
+    top: usize,
 ) -> Result<(), TryReserveError> {
     let n = b.len();
     if q.len().min(n) < DIV_DC_THRESHOLD {
         return divide_basecase(q, a, b);
     }
-    if q.len() >= n && takes_top_rung(q.len(), n) {
+    // [`takes_top_rung`]'s rule at `top`
+    if q.len() >= n && q.len() >= top && n >= top {
         return newton::divide(q, a, b);
     }
     each_block(q, a, n, |block, window| {
-        divide(block, window, b, scratch, 0)
+        divide(block, window, b, scratch, (0, top))
     })
 }
 
@@ -369,37 +392,39 @@ fn each_block(
     Ok(())
 }
 
-/// [`divide_blocks`]'s contract for a quotient no longer than the divisor.
+/// [`divide_blocks`]'s contract for a quotient no longer than the divisor,
+/// at `(depth, top)`: the recursion's depth and the top rung's least length.
 fn divide(
     q: &mut [Limb],
     a: &mut [Limb],
     b: &[Limb],
     scratch: &mut [Limb],
-    depth: u32,
+    at: (u32, usize),
 ) -> Result<(), TryReserveError> {
+    let (depth, top) = at;
     if q.len() < DIV_DC_THRESHOLD || depth >= DIV_DEPTH_LIMIT {
         return divide_basecase(q, a, b);
     }
     if q.len() < b.len() {
-        return divide_by_top(depth, scratch, q, a, b);
+        return divide_by_top(at, scratch, q, a, b);
     }
-    if q.len() >= DIV_NEWTON_THRESHOLD {
+    if q.len() >= top {
         return newton::divide(q, a, b);
     }
     // the quotient's high half, then its low half from what is left
     let half = q.len() / 2;
     let (q0, q1) = split(q, half)?;
     let (_, high_part) = split(a, half)?;
-    divide_by_top(depth, scratch, q1, high_part, b)?;
+    divide_by_top(at, scratch, q1, high_part, b)?;
     let (low_part, _) = split(a, b.len() + half)?;
-    divide_by_top(depth, scratch, q0, low_part, b)
+    divide_by_top(at, scratch, q0, low_part, b)
 }
 
 /// [`divide`]'s contract for a quotient of `m` limbs shorter than the
 /// divisor: the quotient of `a`'s top `2m` limbs by `b`'s top `m`, its
 /// product with the rest of `b` taken away, then corrected.
 fn divide_by_top(
-    depth: u32,
+    (depth, rung): (u32, usize),
     scratch: &mut [Limb],
     q: &mut [Limb],
     a: &mut [Limb],
@@ -414,7 +439,7 @@ fn divide_by_top(
     let (_, upper) = split(a, b0.len())?;
     let (_, top) = split(upper, m)?;
     if mag_cmp(top, b1) == Ordering::Less {
-        divide(q, upper, b1, scratch, depth + 1)?;
+        divide(q, upper, b1, scratch, (depth + 1, rung))?;
     } else {
         // the tops are equal (the dividend's is not above the divisor's):
         // the largest quotient `B^m - 1`, whose remainder is the limbs
@@ -423,7 +448,7 @@ fn divide_by_top(
         q.fill(Limb::MAX);
         add_at(upper, b1);
     }
-    let below = if m >= DIV_NEWTON_THRESHOLD {
+    let below = if m >= rung {
         // the top rung's product, on the whole ladder
         let product = newton::product(q, b0)?;
         sub_at(a, &product)
