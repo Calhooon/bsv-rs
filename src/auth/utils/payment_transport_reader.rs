@@ -9,8 +9,9 @@ use super::{
     BODY_PART_NAME, PAYMENT_PART_NAME,
 };
 
-/// A payment read out of a multipart request by [`parse_multipart_payment`]:
-/// the payment JSON and, when the request carried one, its own body part and
+/// A payment read out of a multipart request by [`parse_multipart_payment`].
+///
+/// It holds the payment JSON and, when the request carried one, its own body part and
 /// that part's content type, left for the host's handler. Its `Debug` prints
 /// the payment JSON's length and the body part's as `<N bytes>`, never the
 /// payment or the body.
@@ -247,7 +248,9 @@ fn json_type(kind: &str) -> bool {
 
 /// Reads a payment out of a `multipart/form-data` request body as the
 /// reference's door reads it (`parseMultipartPayment`,
-/// `multipartPayment.ts:117-148`), a bounded two-part profile: the
+/// `multipartPayment.ts:117-148`).
+///
+/// It reads a bounded two-part profile: the
 /// `x-bsv-payment` part (typed `application/json`, an optional
 /// `charset=utf-8`) and at most one `body` part, in either order, each part's
 /// headers no more than 2048 bytes of `Content-Disposition` and

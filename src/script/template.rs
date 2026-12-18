@@ -277,7 +277,9 @@ pub(crate) fn any_lent() -> bool {
 }
 
 /// The scriptCode of a CHECKSIG executing inside the unlocking script of a
-/// post-Chronicle spend: the bytes of `unlocking_script` after its last
+/// post-Chronicle spend.
+///
+/// It is the bytes of `unlocking_script` after its last
 /// `OP_CODESEPARATOR` (all of it when it has none), followed by
 /// `locking_script` (bitcoin-sv v1.2.3 `src/script/interpreter.cpp:1471-1481`,
 /// CHECKMULTISIG `:1569-1576`; the node's `VerifyScript` passes the

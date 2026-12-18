@@ -43,8 +43,9 @@ fn is_legacy_integrity(field: &str) -> bool {
 }
 
 /// Recovers a private key from a backup this crate wrote before #854
-/// (bsv-rs 0.8.5 and every published release before it, from 0.2.0):
-/// shares `x.y.threshold.tag` whose tag is 4 base58 characters. The crate
+/// (bsv-rs 0.8.5 and every published release before it, from 0.2.0).
+///
+/// Its shares are `x.y.threshold.tag`, whose tag is 4 base58 characters. The crate
 /// `bsv-sdk` on crates.io is another project; its shares carry BRC-140's tag
 /// and are read by [`KeyShares::from_backup_format`](super::KeyShares::from_backup_format).
 ///

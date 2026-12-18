@@ -123,7 +123,9 @@ impl AsyncStreamVerifier {
 }
 
 /// Two-pass verification retaining only referenced output scripts, with the
-/// node's standard word resolved inside the verifier from chain parameters,
+/// node's standard word resolved inside the verifier.
+///
+/// The word is resolved from chain parameters,
 /// the headers' tip and each source's verified BUMP height.
 ///
 /// The no-tip and pre-Genesis rules are [`StreamVerifier::with_chain_params`]'s.

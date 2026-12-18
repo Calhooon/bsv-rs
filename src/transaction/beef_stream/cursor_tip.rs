@@ -21,7 +21,9 @@ use super::{Cursor, Hash32};
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::TipProof;
 /// What the stream verifier decided about a raw transaction's merkle proof AT
-/// THE FOLD, read back here with no second derivation. Three states, and never
+/// THE FOLD.
+///
+/// It is read back here with no second derivation. Three states, and never
 /// a silent none: a caller that reads this word to decide "proven" learns
 /// exactly what the verifier judged, or that it cannot be told from the cursor
 /// alone.
@@ -60,7 +62,9 @@ pub enum TipProof {
 }
 
 /// A raw transaction a stream cursor names: the last one read ([`Cursor::tip`])
-/// or the atomic subject ([`Cursor::subject`]). Its txid, the offset of its
+/// or the atomic subject ([`Cursor::subject`]).
+///
+/// Its txid, the offset of its
 /// leading byte on the wire, its serialized length and the proof word above.
 /// Read it in place of the cursor's own versioned bytes, which are opaque.
 ///

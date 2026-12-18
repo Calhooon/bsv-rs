@@ -52,9 +52,10 @@ impl fmt::Display for HeaderRefusal {
     }
 }
 
-/// Block headers by height that a host feeds and keeps current, at most `capacity` of them
-/// (the lowest height leaves first), each linked by `prev_hash` to any held neighbour; it
-/// trusts its feeder, checks no proof of work, and confirms a root only for a header linked
+/// Block headers by height that a host feeds and keeps current, at most `capacity` of them.
+///
+/// The lowest height leaves first, each linked by `prev_hash` to any held neighbour; the
+/// window trusts its feeder, checks no proof of work, and confirms a root only for a header linked
 /// by `prev_hash`, through held headers with no height missing, to its highest header, and
 /// at least `min_depth` below it; it never answers `false`.
 ///

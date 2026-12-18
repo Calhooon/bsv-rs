@@ -19,7 +19,9 @@ fn is_unsafe_record_key(key: &str) -> bool {
 }
 
 /// Refuses a requested certificate set the reference's `Peer` refuses, in
-/// its words: `assertRequestedCertificateSet` (`ts-stack@edf6e03`
+/// its words.
+///
+/// The reference's rule is `assertRequestedCertificateSet` (`ts-stack@edf6e03`
 /// `packages/sdk/src/auth/AuthMessageValidation.ts:107-162`), which the
 /// reference calls on its own policy before it signs or sends it
 /// (`Peer.ts:158`, `:332`, `:434`) and on a received message's

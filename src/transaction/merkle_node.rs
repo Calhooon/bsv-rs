@@ -30,7 +30,9 @@ fn not_a_merkle_hash() -> Error {
 }
 
 /// A node of a block's merkle tree: an interior node, the root, or a level-0
-/// sibling held as a hash. 32 bytes, held in wire order (the order a BUMP
+/// sibling held as a hash.
+///
+/// 32 bytes, held in wire order (the order a BUMP
 /// writes); the display text is those bytes reversed, as a block header's
 /// merkle root is shown.
 ///

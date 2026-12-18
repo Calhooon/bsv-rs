@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/wallet/validation/crypto.rs:616:24, the length guard `bytes.len() < 8 ||
+  # src/wallet/validation/crypto.rs:635:24, the length guard `bytes.len() < 8 ||
   # bytes.len() > MAX_SIGNATURE_BYTES` of `is_canonical_der_signature` made `&&`, so it never
   # refuses. The rest of the function accepts only `30 L 02 a R 02 b S` with each of `a` and `b`
   # from 1 to 33 and the parts filling the input exactly (`offset == bytes.len()`), so every
@@ -12,5 +12,5 @@ exclude_re = [
   # other read goes through `get`. `canonical_der_agrees_with_a_plain_oracle_on_generated_shapes`
   # (`crypto_der_tests.rs`) reads every length from 0 to 80 and stays green with the mutant
   # planted. Three independent reads accept it as equivalent.
-  '''^src/wallet/validation/crypto\.rs:616:24: replace \|\| with && in is_canonical_der_signature$''',
+  '''^src/wallet/validation/crypto\.rs:635:24: replace \|\| with && in is_canonical_der_signature$''',
 ]

@@ -197,7 +197,9 @@ mod sealed {
 }
 
 /// A transaction's fields, owned: what [`Transaction::from_parts`] takes and
-/// [`Transaction::into_parts`] gives, all six of them, so
+/// [`Transaction::into_parts`] gives.
+///
+/// All six of them are here, so
 /// `Transaction::from_parts(tx.into_parts())` is `tx` in every field, its
 /// merkle path and metadata included (#869's fold).
 ///

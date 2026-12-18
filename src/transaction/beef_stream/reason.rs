@@ -6,7 +6,9 @@ use super::Hash32;
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::Kind;
-/// The kinds of refusal: the Lean's twenty-six `Kind`s, which a BEEF's bytes
+/// The kinds of refusal.
+///
+/// They are the Lean's twenty-six `Kind`s, which a BEEF's bytes
 /// are refused in, `ElementDisagrees` (bsv-rs#1033), which no bytes reach, and
 /// `StepIsTransaction` (BRC-240 section 3.2), this crate's. None is a size or a
 /// count: no byte is wrong by being one of many.

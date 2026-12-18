@@ -10,6 +10,7 @@ use crate::auth::transports::http::WRITTEN_HEADER_NAME_BYTES;
 pub(super) const MAX_SAFE_INTEGER: u64 = crate::auth::compact_size::MAX_SAFE_INTEGER;
 
 /// An owned, buffered equivalent of the reference's Fetch `Response`.
+///
 /// Headers use lowercase names; the body can be read repeatedly as bytes.
 /// No browser stream, status text, response URL or redirect metadata is implied.
 ///

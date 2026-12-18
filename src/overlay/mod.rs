@@ -77,7 +77,9 @@ pub use facilitators::{
 };
 
 /// Default total bound on the broadcast facilitator's `/submit` request, in
-/// milliseconds (30 s): the reference's figure, which races
+/// milliseconds (30 s).
+///
+/// It is the reference's figure, which races
 /// `SHIP_REQUEST_TIMEOUT_MS` with an abort (`ts-stack@39c431636`
 /// `packages/sdk/src/overlay-tools/SHIPBroadcaster.ts:102,458-490`), and
 /// go-sdk's `MAX_SHIP_QUERY_TIMEOUT`. A timed-out `/submit` is

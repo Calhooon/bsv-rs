@@ -608,7 +608,9 @@ impl PeerSession {
 }
 
 /// A requested certificate set's types: certificate type ID (base64) ->
-/// the field names to reveal, in insertion order, as the reference's
+/// the field names to reveal, in insertion order.
+///
+/// They are held as the reference's
 /// `RequestedCertificateTypeIDAndFieldList` (a `Record`) holds them
 /// (`ts-stack@edf6e03` `packages/sdk/src/auth/types.ts:21-23`, bsv-rs#288).
 pub type RequestedCertificateTypes = crate::primitives::SeededIndexMap<String, Vec<String>>;

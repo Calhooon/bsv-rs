@@ -58,11 +58,13 @@ const MAXIMUM_WALLET_COLLECTION_ITEMS: usize = 100_000;
 /// `MAXIMUM_DISCOVERY_ATTRIBUTES` (`validationHelpers.ts:71`).
 const MAXIMUM_DISCOVERY_ATTRIBUTES: usize = 32;
 
-/// The reference's `validateDiscoverByIdentityKeyArgs`
-/// (`ts-stack@edf6e03` `packages/sdk/src/wallet/validationHelpers.ts:1535-1546`),
-/// which its `WalletClient` and the toolbox wallet run before any lookup
-/// (`WalletClient.ts:509`, `wallet-toolbox/src/Wallet.ts:971`; #818b, #905):
-/// `identityKey` by [`validate_public_key`](crate::wallet::validate_public_key)
+/// The reference's `validateDiscoverByIdentityKeyArgs`, which its
+/// `WalletClient` and the toolbox wallet run before any lookup.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:1535-1546`, run at
+/// `WalletClient.ts:509` and `wallet-toolbox/src/Wallet.ts:971` (#818b, #905).
+/// It checks `identityKey` by [`validate_public_key`](crate::wallet::validate_public_key)
 /// (trimmed as JavaScript trims, even length, hex, 66 digits, then a
 /// compressed point), then `limit` from 1 to 10000. `offset`, `seekPermission`
 /// and the record are held by their types.
@@ -103,11 +105,13 @@ pub fn validate_discover_by_identity_key_args(
     Ok(key)
 }
 
-/// The reference's `validateDiscoverByAttributesArgs`
-/// (`ts-stack@edf6e03` `packages/sdk/src/wallet/validationHelpers.ts:1555-1587`),
-/// which its `WalletClient` and the toolbox wallet run before any lookup
-/// (`WalletClient.ts:524`, `wallet-toolbox/src/Wallet.ts:1029`; #818b, #905),
-/// in its order: the attributes as `validateRecord` reads a record (at most
+/// The reference's `validateDiscoverByAttributesArgs`, which its
+/// `WalletClient` and the toolbox wallet run before any lookup.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/validationHelpers.ts:1555-1587`, run at
+/// `WalletClient.ts:524` and `wallet-toolbox/src/Wallet.ts:1029` (#818b, #905).
+/// It checks, in its order: the attributes as `validateRecord` reads a record (at most
 /// 100000 names, then none of `__proto__`, `constructor`, `prototype`,
 /// `:81-103`), then 1 to 32 of them (`:1559-1562`), then each name (1 to 50
 /// UTF-8 bytes, as `field name <name>`) and its value (1 to 500, as

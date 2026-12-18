@@ -1,6 +1,8 @@
-//! Difficulty: `GetNextWorkRequired` and its three regimes, bitcoin-sv@6504a3af
-//! `src/pow.cpp:22-148,177-297`, with `GetMedianTimePast`
-//! (`src/block_index.h:720-737`) and the chain work `SetChainWork` sums
+//! Difficulty: `GetNextWorkRequired` and its three regimes, with
+//! `GetMedianTimePast` and the chain work `SetChainWork` sums.
+//!
+//! The node's are bitcoin-sv@6504a3af `src/pow.cpp:22-148,177-297`, with
+//! `GetMedianTimePast` (`src/block_index.h:720-737`) and `SetChainWork`
 //! (`src/block_index.h:661-666`). Moved from chaintracks-cloudflare@74cc110
 //! `src/consensus.rs`; header validity and proof of work are sibling #63's
 //! (`check_proof_of_work`), checkpoints the host's.
@@ -181,7 +183,9 @@ pub fn median_time_past<C: HeaderAncestry + ?Sized>(
 
 /// `GetNextWorkRequired(pindexPrev, pblock)` (src/pow.cpp:95-117): the bits a
 /// header with time `new_time` must carry on top of the parent at
-/// `prev_height`. Regtest keeps the parent's bits (:106-109), a parent at or
+/// `prev_height`.
+///
+/// Regtest keeps the parent's bits (:106-109), a parent at or
 /// above `daa_height` takes the DAA ([`next_cash_work_required`]), and
 /// below it the legacy retarget with the emergency adjustment and testnet's
 /// minimum-difficulty rule (`GetNextEDAWorkRequired`, :22-93). The genesis
@@ -284,7 +288,9 @@ fn next_eda_work_required<C: HeaderAncestry + ?Sized>(
 }
 
 /// `CalculateNextWorkRequired` (src/pow.cpp:119-148): the two-week retarget,
-/// the timespan clamped to a quarter and four times the target. The node's
+/// the timespan clamped to a quarter and four times the target.
+///
+/// The node's
 /// `bnNew *= nActualTimespan` takes the `uint32_t` overload
 /// (src/arith_uint256.cpp:52-60); the clamped timespan is far below 2^32.
 /// ```

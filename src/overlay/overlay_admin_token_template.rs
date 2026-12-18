@@ -51,9 +51,10 @@ impl OverlayAdminTokenData {
 }
 
 /// Decodes a SHIP or SLAP advertisement from a locking script, as the
-/// reference's static `OverlayAdminTokenTemplate.decode` does
-/// (`ts-stack@edf6e03` `OverlayAdminTokenTemplate.ts:159-197`, `:237-239`;
-/// #544): the canonical lock-before envelope of five fields
+/// reference's static `OverlayAdminTokenTemplate.decode` does.
+///
+/// The reference's is `ts-stack@edf6e03` `OverlayAdminTokenTemplate.ts:159-197`,
+/// `:237-239` (#544). It reads the canonical lock-before envelope of five fields
 ///
 ///   1. Protocol (`"SHIP"` or `"SLAP"`)
 ///   2. Identity key (a canonical 33-byte compressed public key)
@@ -101,9 +102,11 @@ pub fn decode_overlay_admin_token(script: &LockingScript) -> Result<OverlayAdmin
 }
 
 /// Decodes and authenticates a SHIP or SLAP advertisement, as the
-/// reference's `decodeAndVerifyOverlayAdvertisement` does
-/// (`ts-stack@edf6e03` `OverlayAdminTokenTemplate.ts:199-222`; #544): the
-/// static decode's checks, then the protocol `expected` when given, the
+/// reference's `decodeAndVerifyOverlayAdvertisement` does.
+///
+/// The reference's is `ts-stack@edf6e03` `OverlayAdminTokenTemplate.ts:199-222`
+/// (#544). It runs the static decode's checks, then checks the protocol
+/// `expected` when given, the
 /// signature by the identity key's child for `anyone` (protocol
 /// `[2, 'service host interconnect' | 'service lookup availability']`, key
 /// ID `1`) over the four data fields, and the locking key that child. The

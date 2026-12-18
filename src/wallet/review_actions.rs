@@ -3,8 +3,10 @@
 
 use super::{Outpoint, ReviewActionResult, SendWithResult, Txid};
 
-/// The reference's `WERR_REVIEW_ACTIONS` as an error with its evidence
-/// (`ts-stack@edf6e03` `packages/sdk/src/wallet/WERR_REVIEW_ACTIONS.ts`):
+/// The reference's `WERR_REVIEW_ACTIONS` as an error with its evidence.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/wallet/WERR_REVIEW_ACTIONS.ts`. The evidence is
 /// an undelayed createAction or signAction whose results require review,
 /// each result's status and, for a double spend, the competing
 /// transactions' txids and BEEF. [`crate::Error::WalletReviewActions`]

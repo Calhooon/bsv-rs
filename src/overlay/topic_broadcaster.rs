@@ -27,8 +27,10 @@ mod off_chain; // a transaction's off-chain values, bytes or a refusal (#815)
 mod requirements; // the acknowledgment requirements as the reference has them
 mod steak; // a host's STEAK judged as the reference's `validateSTEAK` (#815)
 
-/// A host's STEAK for a submission to `topics` judged as the broadcaster
-/// judges every facilitator's answer, the reference's public
+/// Judges a host's STEAK for a submission to `topics` as the broadcaster
+/// judges every facilitator's answer.
+///
+/// It is the reference's public
 /// `validateSTEAK(value, topics)` (`ts-stack@57c5f130`
 /// `packages/sdk/src/overlay-tools/SHIPBroadcaster.ts:239-276`; #1070), for
 /// a caller that uses an [`OverlayBroadcastFacilitator`]

@@ -4,12 +4,15 @@
 use crate::primitives::PublicKey;
 use crate::{Error, Result};
 
-/// The reference's `assertAuthIdentityKey` (`ts-stack@edf6e03`
-/// `packages/sdk/src/auth/AuthMessageValidation.ts:81-90`), public since #579:
-/// the rule the reference applies to a received message's `identityKey`
-/// (`:344`, the HTTP transport's `x-bsv-auth-identity-key` header folded into
-/// that message, `SimplifiedFetchTransport.ts:346`) and to a requested set's
-/// certifiers (`:124`).
+/// The reference's `assertAuthIdentityKey`, public since #579: the rule the
+/// reference applies to a received message's `identityKey` and to a
+/// requested set's certifiers.
+///
+/// The reference's is `ts-stack@edf6e03`
+/// `packages/sdk/src/auth/AuthMessageValidation.ts:81-90`, applied to the
+/// message's `identityKey` at `:344` (the HTTP transport's
+/// `x-bsv-auth-identity-key` header folded into that message,
+/// `SimplifiedFetchTransport.ts:346`) and to the certifiers at `:124`.
 ///
 /// Not the wallet's rule ([`validate_public_key`](crate::wallet::validate_public_key),
 /// `validationHelpers.ts:185-191`) at another site: the text is taken as

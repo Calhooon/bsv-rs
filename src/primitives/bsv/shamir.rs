@@ -500,7 +500,9 @@ pub fn split_private_key(key: &PrivateKey, threshold: usize, total: usize) -> Re
     }
 }
 
-/// [`split_private_key`] with its draws given: the coefficients `a_1..a_{t-1}`
+/// [`split_private_key`] with its draws given.
+///
+/// The draws are the coefficients `a_1..a_{t-1}`
 /// (each 32 bytes big-endian, reduced modulo p), the split's 64-byte HMAC
 /// `seed` and the 32-byte draws of the coordinate procedure, one per attempt
 /// in order (`total` of them unless an attempt is drawn again). The plain

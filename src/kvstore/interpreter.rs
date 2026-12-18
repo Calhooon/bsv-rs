@@ -50,9 +50,11 @@ fn parse_tags(bytes: &[u8]) -> Option<Vec<String>> {
     validate_tags(&json::from_slice::<serde_json::Value>(bytes).ok()?).ok()
 }
 
-/// Context for `KVStore` interpreter operations: the reference's `KVContext`
-/// (`kvStoreInterpreter.ts:6-10` at `ts-stack@edf6e03` and at its head
-/// `11faa7d16`): the key, the protocol and the controller a token must match.
+/// Context for `KVStore` interpreter operations: the key, the protocol and the
+/// controller a token must match.
+///
+/// It is the reference's `KVContext` (`kvStoreInterpreter.ts:6-10` at
+/// `ts-stack@edf6e03` and at its head `11faa7d16`).
 ///
 /// A context block that grows, so it is `#[non_exhaustive]` (#843): build it
 /// with [`KVStoreContext::new`]; the fields stay readable, and a pattern over

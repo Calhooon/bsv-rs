@@ -713,7 +713,9 @@ impl StaticAvatarUrls {
 // Default Certifier
 // ============================================================================
 
-/// The one certifier this crate anchors on: the default certifier a resolve
+/// The one certifier this crate anchors on.
+///
+/// It is the default certifier a resolve
 /// asks the overlay for when a caller names none, and the only certifier
 /// whose verified records are shown with its vouching badge; a record of any
 /// other certifier carries the neutral badge (bsv-rs#1118s).

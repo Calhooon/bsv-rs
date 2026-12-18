@@ -110,7 +110,9 @@ pub const SIGHASH_FORKID: u32 = 0x0000_0040;
 pub const SIGHASH_ANYONECANPAY: u32 = 0x0000_0080;
 
 /// `SIGHASH_CHRONICLE` (0x20): the hash type bit that sends the signature to
-/// the ORIGINAL (pre-fork) digest on the reference (`src/script/sighashtype.h:14`;
+/// the ORIGINAL (pre-fork) digest.
+///
+/// It does so on the reference (`src/script/sighashtype.h:14`;
 /// `SignatureHash`, `src/script/interpreter.cpp:2112-2124`), legal under
 /// STRICTENC only when the block is in the Chronicle era (`291-303`).
 pub const SIGHASH_CHRONICLE: u32 = 0x0000_0020;

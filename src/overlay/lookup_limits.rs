@@ -1,5 +1,6 @@
-//! The lookup client's operational limits (#775, #785), the reference's
-//! `LookupLimits` (`ts-stack@edf6e03`
+//! The lookup client's operational limits (#775, #785).
+//!
+//! They are the reference's `LookupLimits` (`ts-stack@edf6e03`
 //! `packages/sdk/src/overlay-tools/LookupResources.ts:2-27`): "operational
 //! client limits, not BEEF validity or service authority rules".
 //!
@@ -182,7 +183,9 @@ pub(crate) fn resource_limit(limit: &str) -> Error {
 
 /// A byte budget shared by the requests of one query or one discovery, the
 /// reference's `consumeBytes` (`LookupResolver.ts:1624-1631`,
-/// `LookupDiscovery.ts:21-29`). A facilitator that reads a response charges
+/// `LookupDiscovery.ts:21-29`).
+///
+/// A facilitator that reads a response charges
 /// the bytes as it reads them; the charge that would pass the budget is
 /// refused as [`Error::OverlayResourceLimit`] naming `maxTotalBytes`.
 #[derive(Debug)]
@@ -251,7 +254,9 @@ impl LookupByteBudget {
 }
 
 /// The bounds of one lookup request, the reference's `LookupRequestOptions`
-/// (`LookupResolver.ts:711-715`), handed to
+/// (`LookupResolver.ts:711-715`).
+///
+/// They are handed to
 /// [`OverlayLookupFacilitator::lookup_bounded`](crate::overlay::OverlayLookupFacilitator::lookup_bounded).
 /// `default()` is the reference's defaults with no shared budget.
 ///
@@ -294,9 +299,11 @@ crate::util::non_exhaustive::assert_no_drop!(
     bsv_rs::overlay::LookupRequestOptions
 );
 
-/// The options of one query, the reference's `LookupQueryOptions`
-/// (`ts-stack@57c5f130` `LookupResolver.ts:132-179`) as far as this crate
-/// carries them, handed to
+/// The options of one query, the reference's `LookupQueryOptions` as far as
+/// this crate carries them.
+///
+/// The reference's are `ts-stack@57c5f130` `LookupResolver.ts:132-179`;
+/// these are handed to
 /// [`LookupResolver::query_with_options`](crate::overlay::LookupResolver::query_with_options)
 /// (#1070). `default()` is the reference's defaults, the answer
 /// [`LookupResolver::query`](crate::overlay::LookupResolver::query) gives.

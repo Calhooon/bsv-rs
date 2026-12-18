@@ -5,7 +5,9 @@ use super::{NotJudgedCause, ProtocolEra, ScriptFlags, ScriptFlagsError};
 use crate::block::ChainParams;
 
 /// Computes the node's word for one input from chain facts, never a caller's
-/// flag word or era resolver. `spend_height` is the candidate block height
+/// flag word or era resolver.
+///
+/// `spend_height` is the candidate block height
 /// (tip + 1), or the containing block height when `mined`. For optional heights
 /// and typed refusals, use [`ChainParams::word_for_input`], which owns the no-tip rule.
 /// `source_proven_height` is the source transaction's verified BUMP height;
