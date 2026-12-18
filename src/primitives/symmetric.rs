@@ -318,13 +318,11 @@ impl PartialEq for SymmetricKey {
 
 impl Eq for SymmetricKey {}
 
-// Ensure key is zeroed when dropped
+// The key is wiped where it lies when dropped, by the crate's one wipe,
+// which the compiler does not remove (#92).
 impl Drop for SymmetricKey {
     fn drop(&mut self) {
-        // Zero out key bytes
-        // Note: This may be optimized away by the compiler in some cases.
-        // For production use, consider using `zeroize` crate.
-        self.key.fill(0);
+        crate::primitives::wipe::wipe(&mut self.key);
     }
 }
 

@@ -41,6 +41,7 @@ pub mod p256;
 pub(crate) mod random;
 pub mod symmetric;
 pub mod u256;
+pub(crate) mod wipe;
 
 /// A 32-byte digest in internal wire order. Display hex reverses these bytes.
 /// ```
