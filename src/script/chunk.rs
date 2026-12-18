@@ -71,14 +71,20 @@ impl ScriptChunk {
 
     /// Converts this chunk to its ASM string representation.
     ///
-    /// A chunk with data is its data's hex; one without is its opcode's
-    /// name, `OP_0` for `0x00` and `OP_1NEGATE` for `0x4f` as the reference
-    /// names them (`OP.ts:6-7,11` at `ts-stack@edf6e03`, the name listed
+    /// A chunk with data is its data's hex (save an empty push, below); one
+    /// without is its opcode's name, `OP_0` for `0x00` and `OP_1NEGATE` for
+    /// `0x4f` as the reference names them (`OP.ts:6-7,11` at `ts-stack@edf6e03`, the name listed
     /// before `OP_FALSE` the one its `toASM` writes); `0` and `-1` until
     /// #723, which `Script::from_asm` still reads. A direct push opcode
-    /// without data, which has no name, is `OP_UNKNOWN<n>`.
+    /// without data, which has no name, is `OP_UNKNOWN<n>`. A push opcode
+    /// (`OP_PUSHDATA4` or below) whose data is empty is `OP_0`, as the
+    /// reference writes it (`Script.ts:720-724` at `ts-stack@9bb8cd069`):
+    /// the empty token would be read back as nothing.
     pub fn to_asm(&self) -> String {
         match &self.data {
+            Some(data) if data.is_empty() && self.op <= super::op::OP_PUSHDATA4 => {
+                "OP_0".to_string()
+            }
             Some(data) => to_hex(data),
             None => opcode_to_name(self.op).map_or_else(
                 || format!("OP_UNKNOWN{}", self.op),
