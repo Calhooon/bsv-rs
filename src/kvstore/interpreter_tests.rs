@@ -196,10 +196,7 @@ fn test_extract_fields() {
     );
     assert_eq!(fields.key_string(), Some("my_key".to_string()));
     assert_eq!(fields.value_string(), Some("my_value".to_string()));
-    assert_eq!(
-        fields.controller_hex(),
-        crate::primitives::to_hex(&pubkey.to_compressed())
-    );
+    assert_eq!(fields.controller_hex(), to_hex(&pubkey.to_compressed()));
     assert!(fields.has_tags());
     assert_eq!(fields.tags_vec(), tags);
 }

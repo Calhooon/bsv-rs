@@ -548,7 +548,7 @@ async fn a_descriptor_source_is_still_signed_848() {
 /// hash, nothing disagrees and `sign` runs.
 #[tokio::test]
 async fn a_txid_text_that_does_not_parse_is_not_a_mismatch_848() {
-    assert!("zz".parse::<bsv_rs::transaction::Txid>().is_err());
+    assert!("zz".parse::<Txid>().is_err());
     let mut input = link(root("11", 1000, 1), None, 0, Some(&[]));
     input.source_txid = None;
     let tx = child(vec![input]);

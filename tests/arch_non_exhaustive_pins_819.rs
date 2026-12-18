@@ -127,8 +127,11 @@ const MACRO_FILE: &str = "src/util/non_exhaustive.rs";
 /// change: `assert_no_drop!` reads its name as a type (`$name:ty`, where an
 /// identifier and type arguments could name no lifetime), so
 /// `SigningContext<'static>` is pinned; one arm still. Moved by #1332: each
-/// allowance of the file states its reason.
-const MACRO_FILE_DIGEST: u64 = 0x2c86_32e0_dfb6_de35;
+/// allowance of the file states its reason. Moved by #1336: the item that
+/// resolves a pin's path expects `unused_qualifications`, so the public path
+/// stays whole (two rows of `ALLOWED` in
+/// `tests/arch_nursery_cargo_lints_1334.rs`).
+const MACRO_FILE_DIGEST: u64 = 0x6a0b_67b4_a332_9af9;
 
 use arch_support::fnv;
 

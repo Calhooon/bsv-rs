@@ -223,7 +223,7 @@ mod tests {
         ));
         // Not read whole: the script holds no chunks, so a bounded read walks the
         // bytes again and declines at the crossing chunk.
-        let unit = core::mem::size_of::<crate::script::ScriptChunk>() as u64;
+        let unit = size_of::<crate::script::ScriptChunk>() as u64;
         match script.as_script().chunks_bounded(Some(32_000_000)) {
             Err(Error::ScriptResourceLimit(limit)) => assert!(limit.attempted <= 32_000_000 + unit),
             other => panic!("expected a decline, got {other:?}"),

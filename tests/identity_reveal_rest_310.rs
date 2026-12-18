@@ -53,7 +53,7 @@ struct Witness {
 struct Reader {
     admitted: bool,
     #[serde(default)]
-    decrypted_fields: indexmap::IndexMap<String, String>,
+    decrypted_fields: IndexMap<String, String>,
     #[serde(default)]
     refusal: Option<String>,
 }

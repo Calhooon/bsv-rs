@@ -31,10 +31,10 @@ impl Words {
     fn operand(&mut self, len: usize, shape: Kind) -> Vec<Word> {
         let mut v: Vec<Word> = (0..len)
             .map(|i| match shape {
-                Kind::Drawn => self.word(),
-                Kind::Witness if i == 0 => Word::MAX - 1,
-                Kind::Ones | Kind::Witness => Word::MAX,
-                Kind::OneBit => Word::from(i + 1 == len) << 31,
+                Drawn => self.word(),
+                Witness if i == 0 => Word::MAX - 1,
+                Ones | Witness => Word::MAX,
+                OneBit => Word::from(i + 1 == len) << 31,
             })
             .collect();
         if let Some(top) = v.last_mut() {
@@ -661,7 +661,7 @@ fn table_bytes() -> usize {
             .flatten()
             .map(Vec::capacity)
             .sum::<usize>();
-        held * std::mem::size_of::<Twiddle>()
+        held * size_of::<Twiddle>()
     })
 }
 

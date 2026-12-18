@@ -48,7 +48,7 @@ fn rebuilt(name: &str) -> (build::Built, serde_json::Value) {
 
 /// The inputs along the path through `parent`: the subject's, the parent's
 /// and the grandparent's.
-fn path_inputs(beef: &sdk::transaction::Beef, built: &build::Built, parent: &str) -> usize {
+fn path_inputs(beef: &Beef, built: &build::Built, parent: &str) -> usize {
     [built.subject.as_str(), parent, built.g.as_str()]
         .iter()
         .map(|t| {
@@ -71,7 +71,7 @@ fn the_inputs_bound_sums_over_two_unproven_branches_741() {
         ("two_branches_at_bound", INPUTS),
     ] {
         let (built, case) = rebuilt(name);
-        let beef = sdk::transaction::Beef::from_binary(&built.beef).unwrap();
+        let beef = Beef::from_binary(&built.beef).unwrap();
         let graph: usize = beef
             .txs()
             .iter()

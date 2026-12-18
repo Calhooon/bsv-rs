@@ -250,7 +250,7 @@ impl PushDrop {
         let key_id = key_id.to_string();
         let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
         ScriptTemplateUnlock::awaited(
-            move |context: &SigningContext| -> SignFuture {
+            move |context: &SigningContext<'_>| -> SignFuture {
                 // Read before the future starts: it holds none of the context.
                 let read = Read::of(context);
                 let wallet = Arc::clone(&wallet);

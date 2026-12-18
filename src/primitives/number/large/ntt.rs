@@ -180,7 +180,7 @@ pub(super) fn table_bytes() -> usize {
         let t = t.borrow();
         t.primes
             .iter()
-            .map(|p| (p.forward.capacity() + p.inverse.capacity()) * std::mem::size_of::<Twiddle>())
+            .map(|p| (p.forward.capacity() + p.inverse.capacity()) * size_of::<Twiddle>())
             .sum()
     })
 }

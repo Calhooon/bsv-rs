@@ -204,7 +204,7 @@ fn one_clone(tx: &Transaction) -> (u64, u64) {
     let structs = size_of::<Transaction>()
         + tx.inputs().len()
             * (size_of::<TransactionInput>() - size_of::<Option<TransactionOutput>>())
-        + core::mem::size_of_val(tx.outputs());
+        + size_of_val(tx.outputs());
     (wire, wire + structs as u64)
 }
 

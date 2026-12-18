@@ -9,11 +9,9 @@ use crate::wallet::{ReviewActionResult, ReviewActionsRefusal};
 fn review() -> Error {
     Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
         ReviewActionResult {
-            txid: Some(crate::transaction::Txid::from_display_bytes([0x22; 32])),
+            txid: Some(Txid::from_display_bytes([0x22; 32])),
             status: ReviewActionResultStatus::DoubleSpend,
-            competing_txs: Some(vec![crate::transaction::Txid::from_display_bytes(
-                [0x33; 32],
-            )]),
+            competing_txs: Some(vec![Txid::from_display_bytes([0x33; 32])]),
             competing_beef: Some(vec![1]),
         },
     ])))
@@ -35,7 +33,7 @@ fn absent_empty_or_duplicate_competing_evidence_is_not_retried() {
     let Error::WalletReviewActions(error) = review() else {
         unreachable!()
     };
-    let id = crate::transaction::Txid::from_display_bytes([0x33; 32]);
+    let id = Txid::from_display_bytes([0x33; 32]);
     for (txids, beef) in [
         (None, Some(vec![1])),
         (Some(vec![]), Some(vec![1])),
@@ -60,10 +58,8 @@ fn review_result_and_competing_transaction_counts_are_bounded() {
     error.review_action_results.truncate(256);
     assert!(evidence(&Error::WalletReviewActions(error.clone())).is_some());
     error.review_action_results.truncate(1);
-    error.review_action_results[0].competing_txs = Some(vec![
-            crate::transaction::Txid::from_display_bytes([0x33; 32]);
-            257
-        ]);
+    error.review_action_results[0].competing_txs =
+        Some(vec![Txid::from_display_bytes([0x33; 32]); 257]);
     assert!(evidence(&Error::WalletReviewActions(error)).is_none());
 }
 
@@ -127,7 +123,7 @@ async fn malformed_competing_beef_keeps_the_callers_error_category() {
 /// parents, built by this crate's own writer; returns the bytes and the
 /// chain-top `Txid`. The chain links to a form whose heap grows with
 /// its length, which the per-link byte and heap bounds leave uncounted.
-fn competing_chain(n: u32) -> (Vec<u8>, crate::transaction::Txid) {
+fn competing_chain(n: u32) -> (Vec<u8>, Txid) {
     fn op_true() -> LockingScript {
         LockingScript::from_binary(&[0x51]).unwrap()
     }
@@ -157,7 +153,7 @@ fn competing_chain(n: u32) -> (Vec<u8>, crate::transaction::Txid) {
         prev = id.clone();
         top = id;
     }
-    let txid = crate::transaction::Txid::from_hex(&top).unwrap();
+    let txid = Txid::from_hex(&top).unwrap();
     (beef.to_binary().unwrap(), txid)
 }
 
@@ -180,7 +176,7 @@ async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() 
     );
     let error = Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
         ReviewActionResult {
-            txid: Some(crate::transaction::Txid::from_display_bytes([0x22; 32])),
+            txid: Some(Txid::from_display_bytes([0x22; 32])),
             status: ReviewActionResultStatus::DoubleSpend,
             competing_txs: Some(vec![top]),
             competing_beef: Some(beef),
@@ -273,7 +269,7 @@ async fn an_upper_case_competing_txid_is_malformed_evidence_843b() {
 /// A competing BEEF whose one transaction carries `extra` further empty
 /// outputs beside a spendable one, so its per-element struct overhead is
 /// disproportionate to its wire bytes; its subject is the fat transaction.
-fn competing_fat(extra: u32) -> (Vec<u8>, crate::transaction::Txid) {
+fn competing_fat(extra: u32) -> (Vec<u8>, Txid) {
     let op_true = || LockingScript::from_binary(&[0x51]).unwrap();
     let mut source = Transaction::new();
     source
@@ -299,10 +295,7 @@ fn competing_fat(extra: u32) -> (Vec<u8>, crate::transaction::Txid) {
     }
     let top = tx.id();
     beef.merge_raw_tx(tx.to_binary(), None).unwrap();
-    (
-        beef.to_binary().unwrap(),
-        crate::transaction::Txid::from_hex(&top).unwrap(),
-    )
+    (beef.to_binary().unwrap(), Txid::from_hex(&top).unwrap())
 }
 
 /// The competing double-spend evidence read takes the configured parse budget
@@ -319,7 +312,7 @@ async fn a_parse_budget_refuses_a_disproportionate_competing_beef_before_broadca
     let error = || {
         Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
             ReviewActionResult {
-                txid: Some(crate::transaction::Txid::from_display_bytes([0x44; 32])),
+                txid: Some(Txid::from_display_bytes([0x44; 32])),
                 status: ReviewActionResultStatus::DoubleSpend,
                 competing_txs: Some(vec![top]),
                 competing_beef: Some(beef.clone()),

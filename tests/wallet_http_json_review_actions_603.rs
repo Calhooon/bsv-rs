@@ -148,10 +148,7 @@ fn review_json(r: &ReviewActionsRefusal) -> Value {
                 "status": serde_json::to_value(x.status).unwrap(),
             });
             if let Some(txs) = &x.competing_txs {
-                v["competingTxs"] = json!(txs
-                    .iter()
-                    .map(std::string::ToString::to_string)
-                    .collect::<Vec<_>>());
+                v["competingTxs"] = json!(txs.iter().map(ToString::to_string).collect::<Vec<_>>());
             }
             if let Some(beef) = &x.competing_beef {
                 v["competingBeef"] = json!(to_hex(beef));

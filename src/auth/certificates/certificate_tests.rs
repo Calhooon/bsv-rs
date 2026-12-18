@@ -147,7 +147,7 @@ fn a_dotless_outpoint_of_64_non_hex_characters_is_a_wallet_error() {
     let text = "z".repeat(64);
     assert_eq!(
         revocation_outpoint_from_str(&text),
-        Err(crate::Error::WalletError(
+        Err(Error::WalletError(
             "Invalid outpoint format: expected 'txid.vout', got an outpoint text of 64 characters"
                 .to_owned()
         ))

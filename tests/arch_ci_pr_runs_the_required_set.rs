@@ -1297,11 +1297,11 @@ fn documentation_is_a_pr_and_push_gate_with_warnings_denied() {
     assert!(REQUIRED_ON_MAIN.contains(&"checks"));
     assert_eq!(
         pr_refusals(&ci, "main", REQUIRED_ON_MAIN),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     assert_eq!(
         push_refusals(&ci, "main", REQUIRED_ON_MAIN),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     assert!(
         !read(".github/workflows/docs.yml").contains("cargo doc"),
@@ -2560,7 +2560,7 @@ fn an_unrequired_job_left_on_pull_requests_is_refused() {
     );
     assert_eq!(
         pr_refusals(&ci, "main", REQUIRED_ON_MAIN),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     assert_eq!(
         push_refusals(&ci, "main", REQUIRED_ON_MAIN),

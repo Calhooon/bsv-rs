@@ -233,7 +233,7 @@ fn the_migration_lines_compile_and_answer_843() {
     // One type by the three paths that named two before.
     fn one<T>(_: &T, _: &T) {}
     let (wallet, counterparty, verifier) = parties();
-    let by_module: bsv_rs::wallet::interface::RevealCounterpartyKeyLinkageArgs =
+    let by_module: RevealCounterpartyKeyLinkageArgs =
         RevealCounterpartyKeyLinkageArgs::new(counterparty, verifier.clone());
     let by_alias: bsv_rs::wallet::WalletRevealCounterpartyArgs = by_module.clone();
     one(&by_module, &by_alias);

@@ -118,10 +118,7 @@ fn a_name_added_at_the_top_level_is_refused_1317() {
     }
     // A file inside a pinned folder is no new top-level name.
     let planted = format!("{}tools/new/file.py\0", pinned_listing());
-    assert_eq!(
-        refusals(&top_level(&planted)),
-        <[std::string::String; 0]>::default()
-    );
+    assert_eq!(refusals(&top_level(&planted)), <[String; 0]>::default());
 }
 
 #[test]

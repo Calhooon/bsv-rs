@@ -47,7 +47,7 @@ pub(crate) fn safe_amount(value: u64) -> std::result::Result<u64, &'static str> 
 
 /// Reads an amount, eight bytes little-endian, refusing one of 2^53 or more
 /// in the reference's words as `TransactionError`.
-pub(crate) fn read_amount(reader: &mut Reader) -> Result<u64> {
+pub(crate) fn read_amount(reader: &mut Reader<'_>) -> Result<u64> {
     held_amount(reader.read_u64_le()?)
 }
 
@@ -137,7 +137,7 @@ impl AmountRule {
     }
 
     /// Reads an amount, eight bytes little-endian, under this rule.
-    pub(crate) fn read(&mut self, reader: &mut Reader) -> Result<u64> {
+    pub(crate) fn read(&mut self, reader: &mut Reader<'_>) -> Result<u64> {
         match self {
             Self::Reference => read_amount(reader),
             Self::Node { unsafe_seen } => {

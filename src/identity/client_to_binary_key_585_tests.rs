@@ -124,7 +124,7 @@ fn the_reader_refuses_in_the_reference_to_binary_words_585() {
             let message = to_binary["message"].as_str().unwrap();
             assert_eq!(
                 read,
-                Err(crate::Error::CertificateValidationError(message.into())),
+                Err(Error::CertificateValidationError(message.into())),
                 "{field} {name}"
             );
         }

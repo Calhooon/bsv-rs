@@ -160,10 +160,7 @@ fn review_json(r: &ReviewActionsRefusal) -> Value {
                 "status": serde_json::to_value(x.status).unwrap(),
             });
             if let Some(txs) = &x.competing_txs {
-                v["competingTxs"] = json!(txs
-                    .iter()
-                    .map(std::string::ToString::to_string)
-                    .collect::<Vec<_>>());
+                v["competingTxs"] = json!(txs.iter().map(ToString::to_string).collect::<Vec<_>>());
             }
             if let Some(beef) = &x.competing_beef {
                 v["competingBeef"] = json!(to_hex(beef));
@@ -432,7 +429,7 @@ impl OverlayBroadcastFacilitator for Ship {
     async fn send(&self, _url: &str, tagged: &TaggedBEEF) -> bsv_rs::Result<Steak> {
         let tx = Transaction::from_beef(&tagged.beef, None).unwrap();
         self.0.lock().unwrap().push(tx.id());
-        let mut steak = bsv_rs::overlay::Steak::default();
+        let mut steak = Steak::default();
         steak.insert(
             "tm_identity".to_string(),
             AdmittanceInstructions {

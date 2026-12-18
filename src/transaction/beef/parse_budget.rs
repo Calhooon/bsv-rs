@@ -115,7 +115,7 @@ impl Default for BeefParseBudget {
 /// struct in its level's `Vec`, committed so a later BUMP is charged against what
 /// the earlier ones hold.
 fn retained_heap_per_leaf() -> u64 {
-    core::mem::size_of::<MerklePathLeaf>() as u64
+    size_of::<MerklePathLeaf>() as u64
 }
 
 /// The heap the reader holds per BUMP leaf at its PEAK while the one BUMP is read:
@@ -133,7 +133,7 @@ fn peak_heap_per_leaf() -> u64 {
 /// when unset). Script bytes are held with the input and bounded by it, not charged
 /// here. The proportional form's per-element overhead.
 fn tx_entry_heap(n_in: u64, n_out: u64) -> u64 {
-    (core::mem::size_of::<Transaction>() as u64).saturating_add(io_heap(n_in, n_out))
+    (size_of::<Transaction>() as u64).saturating_add(io_heap(n_in, n_out))
 }
 
 // The inputs' and outputs' struct backings, shared by both transaction charges.
@@ -203,18 +203,18 @@ fn tx_committed_heap(n_in: u64, n_out: u64, wire_span: u64) -> u64 {
 // on every target the crate builds (the wasm32 slice among them), so a struct
 // grown past these bounds, which would make the accounting above stale, fails
 // the build.
-const _: () = assert!(core::mem::size_of::<Leaf>() <= 256);
-const _: () = assert!(core::mem::size_of::<MerkleHash>() <= 64);
-const _: () = assert!(core::mem::size_of::<MerklePathLeaf>() <= 256);
-const _: () = assert!(core::mem::size_of::<Transaction>() <= 1024);
-const _: () = assert!(core::mem::size_of::<TransactionInput>() <= 512);
-const _: () = assert!(core::mem::size_of::<TransactionOutput>() <= 512);
+const _: () = assert!(size_of::<Leaf>() <= 256);
+const _: () = assert!(size_of::<MerkleHash>() <= 64);
+const _: () = assert!(size_of::<MerklePathLeaf>() <= 256);
+const _: () = assert!(size_of::<Transaction>() <= 1024);
+const _: () = assert!(size_of::<TransactionInput>() <= 512);
+const _: () = assert!(size_of::<TransactionOutput>() <= 512);
 // The structures the committed charge adds (bsv-rs #1609), held the same way.
 const _: () = {
-    assert!(core::mem::size_of::<BeefTx>() <= 512);
-    assert!(core::mem::size_of::<Txid>() <= 64);
-    assert!(core::mem::size_of::<(Hash32, u64)>() <= 64);
-    assert!(core::mem::size_of::<(u64, Hash32)>() <= 64);
+    assert!(size_of::<BeefTx>() <= 512);
+    assert!(size_of::<Txid>() <= 64);
+    assert!(size_of::<(Hash32, u64)>() <= 64);
+    assert!(size_of::<(u64, Hash32)>() <= 64);
     assert!(INDEX_TX_ENTRY_HEAP <= 512);
 };
 
@@ -386,7 +386,7 @@ pub(crate) fn charge_frame(bin: &[u8], meter: &mut ParseMeter) -> Result<()> {
 /// retain, refusing before the decoder builds it. Reads the BRC-62 V1 and V2
 /// entry framing, counting a transaction's inputs and outputs without building
 /// anything; a frame whose bytes this scan cannot read is left to the decoder.
-fn scan_tx_section(r: &mut Reader, version: u32, meter: &mut ParseMeter) -> Result<()> {
+fn scan_tx_section(r: &mut Reader<'_>, version: u32, meter: &mut ParseMeter) -> Result<()> {
     let Ok(tx_count) = r.read_var_int() else {
         return Ok(());
     };
@@ -411,7 +411,7 @@ fn scan_tx_section(r: &mut Reader, version: u32, meter: &mut ParseMeter) -> Resu
 /// Read one BEEF entry's framing at `r` and return its transaction's `(n_in,
 /// n_out, tx_bytes)`; `None` when the bytes run short (left to the decoder). A
 /// txid-only entry (BRC-96) holds no raw transaction, so its counts are zero.
-fn scan_one_entry(r: &mut Reader, version: u32) -> Option<(u64, u64, u64)> {
+fn scan_one_entry(r: &mut Reader<'_>, version: u32) -> Option<(u64, u64, u64)> {
     if version == BEEF_V2 {
         match r.read_u8().ok()? {
             // TxidOnly: a 32-byte txid; its wrapper and index slot are charged.
@@ -443,7 +443,7 @@ fn scan_one_entry(r: &mut Reader, version: u32) -> Option<(u64, u64, u64)> {
 /// streaming decoder refuses them), `Err` when the budget refused it. The one
 /// place a BUMP is scanned and charged, shared by the frame scan and the
 /// standalone [`MerklePath`] scan.
-fn scan_and_charge_bump(r: &mut Reader, meter: &mut ParseMeter) -> Result<bool> {
+fn scan_and_charge_bump(r: &mut Reader<'_>, meter: &mut ParseMeter) -> Result<bool> {
     let start = r.position();
     let Some((leaves, level0_hashes)) = scan_one_bump(r) else {
         return Ok(false);
@@ -461,7 +461,7 @@ fn scan_and_charge_bump(r: &mut Reader, meter: &mut ParseMeter) -> Result<bool> 
 /// read bounded by the bytes. The caller turns the counts and the entry's wire
 /// span into the overhead ([`tx_entry_heap`]) and the retained heap
 /// ([`tx_committed_heap`]).
-fn scan_one_tx(r: &mut Reader) -> Option<(u64, u64)> {
+fn scan_one_tx(r: &mut Reader<'_>) -> Option<(u64, u64)> {
     r.read_bytes(4).ok()?; // version
     let n_in = r.read_var_int().ok()?;
     for _ in 0..n_in {
@@ -485,7 +485,7 @@ fn scan_one_tx(r: &mut Reader) -> Option<(u64, u64)> {
 /// copies hold ([`BeefTx::serialized_len`], the raw transaction alone, no entry
 /// framing). The one place the raw span is measured, shared by the frame scan
 /// and the standalone transaction scan.
-fn scan_one_tx_with_span(r: &mut Reader) -> Option<(u64, u64, u64)> {
+fn scan_one_tx_with_span(r: &mut Reader<'_>) -> Option<(u64, u64, u64)> {
     let start = r.position();
     let (n_in, n_out) = scan_one_tx(r)?;
     let tx_bytes = (r.position() - start) as u64;
@@ -500,7 +500,7 @@ fn scan_one_tx_with_span(r: &mut Reader) -> Option<(u64, u64, u64)> {
 /// them). Reads the BRC-74 BUMP shape (block height, tree height, then per level
 /// a leaf count and each leaf's offset, flag and, unless duplicate, a 32-byte
 /// hash), counting without building anything, every read bounded by the bytes.
-fn scan_one_bump(r: &mut Reader) -> Option<(u64, u64)> {
+fn scan_one_bump(r: &mut Reader<'_>) -> Option<(u64, u64)> {
     let _block_height = r.read_var_int().ok()?;
     let tree_height = r.read_u8().ok()? as usize;
     let mut leaves: u64 = 0;

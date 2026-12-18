@@ -12,7 +12,7 @@ mod tests {
 
     /// The verdict for the transaction whose id is `expected`'s text.
     fn arc_success_verdict(body: ArcTxResponse, expected: &str) -> BroadcastResult {
-        super::verdict::arc_success_verdict(
+        verdict::arc_success_verdict(
             body,
             Txid::from_hex(expected).unwrap(),
             crate::util::debug_redact::AnswerText::for_answer(
@@ -219,7 +219,7 @@ mod tests {
         .expect("the vector parses");
         let txid = vectors["txid"].as_str().expect("txid");
         let cases = vectors["cases"].as_array().expect("cases");
-        assert_ne!(cases.as_slice(), <[serde_json::Value; 0]>::default());
+        assert_ne!(cases.as_slice(), <[Value; 0]>::default());
 
         let mut mismatches = Vec::new();
         for case in cases {

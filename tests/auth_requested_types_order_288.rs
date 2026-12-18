@@ -51,7 +51,7 @@ fn member_text(text: &str) -> String {
         #[serde(borrow, rename = "requestedCertificates")]
         requested_certificates: &'a RawValue,
     }
-    let members: Members = serde_json::from_str(text).unwrap();
+    let members: Members<'_> = serde_json::from_str(text).unwrap();
     members.requested_certificates.get().to_string()
 }
 

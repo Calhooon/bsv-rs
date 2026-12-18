@@ -123,7 +123,7 @@ impl OverlayBroadcastFacilitator for Ship {
         assert_eq!(tagged.topics, ["tm_identity"]);
         let tx = Transaction::from_beef(&tagged.beef, None).unwrap();
         self.0.lock().unwrap().push(tx.id());
-        let mut steak = bsv_rs::overlay::Steak::default();
+        let mut steak = Steak::default();
         steak.insert(
             "tm_identity".to_string(),
             AdmittanceInstructions {
@@ -175,7 +175,7 @@ async fn revoke_across(
         .map(|n| format!("http://identity-lookup-{n}.invalid"))
         .collect();
     let by_host: HashMap<String, LookupAnswer> = hosts.iter().cloned().zip(lookups).collect();
-    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
+    let mut host_overrides = HashMap::<String, Vec<String>>::new();
     host_overrides.insert("ls_identity".to_string(), hosts);
     let resolver = Arc::new(
         LookupResolver::new(
@@ -209,7 +209,7 @@ fn signed(r: &Run) -> SignActionResult {
 fn review(competing: Option<&Competing>) -> Error {
     Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
         ReviewActionResult {
-            txid: Some(bsv_rs::transaction::Txid::from_display_bytes([0x22; 32])),
+            txid: Some(Txid::from_display_bytes([0x22; 32])),
             status: ReviewActionResultStatus::DoubleSpend,
             competing_txs: competing.map(|c| vec![c.txid.parse().unwrap()]),
             competing_beef: competing.map(|c| c.beef.clone()),
@@ -566,7 +566,7 @@ async fn a_review_without_double_spend_evidence_is_not_retried() {
         .await;
         assert_eq!(verdict, Err(refused));
         assert_eq!(wallet.creates.lock().unwrap().len(), 1);
-        assert_eq!(sent, <[std::string::String; 0]>::default());
+        assert_eq!(sent, <[String; 0]>::default());
     }
 }
 

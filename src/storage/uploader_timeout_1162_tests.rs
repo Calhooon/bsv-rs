@@ -87,7 +87,7 @@ async fn the_storage_uploader_bounds_a_stalled_response_1162() {
     );
     assert_eq!(
         bounded.unwrap().unwrap_err(),
-        crate::Error::TransportFault {
+        Error::TransportFault {
             fault: crate::TransportFault::MayHaveBeenReceived,
             status: None,
             detail: "findFile request failed: no byte sent or received for 300 ms".into(),

@@ -531,7 +531,7 @@ fn the_legacy_reader_reads_only_what_the_old_writer_wrote_854() {
     );
     // A point the old writer never wrote: y at p.
     let y_at_p = PointInFiniteField::new(BigNumber::one(), BigNumber::one()).to_point_string();
-    let p_text = bsv_rs::primitives::to_base58(&BigNumber::secp256k1_prime().to_bytes_be(32));
+    let p_text = to_base58(&BigNumber::secp256k1_prime().to_bytes_be(32));
     let bad = format!("{}.{}.2.GuMr", &y_at_p[..1], p_text);
     assert_eq!(
         refused(vec![bad, s[1].clone()]),
@@ -564,8 +564,8 @@ fn the_legacy_reader_refuses_a_share_longer_than_the_old_writer_wrote_854() {
     assert!(refused(vec![".".repeat(1_000_000), s[1].clone()]).starts_with("Share 0 is longer"));
     // The longest the old writer could write: x of 11 characters (2^64 - 1),
     // y of 44 (a 32-byte value), a 3-digit threshold, a 4-character tag.
-    let x = bsv_rs::primitives::to_base58(&u64::MAX.to_be_bytes());
-    let y = bsv_rs::primitives::to_base58(
+    let x = to_base58(&u64::MAX.to_be_bytes());
+    let y = to_base58(
         &BigNumber::secp256k1_prime()
             .sub(&BigNumber::one())
             .to_bytes_be(32),

@@ -175,9 +175,9 @@ auth/mod.rs		#[cfg(feature = "websocket")]	pub use transports::{ WebSocketTransp
 auth/peer.rs			impl<W: WalletInterface, T: Transport> fmt::Debug for Peer<W, T>
 auth/peer.rs			impl<W: WalletInterface, T: Transport> fmt::Debug for PeerOptions<W, T>
 auth/peer.rs			pub struct Peer<W: WalletInterface, T: Transport>
-auth/peer.rs			pub type CertificateCallback = Box<dyn Fn(PublicKey, Vec<VerifiableCertificate>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync>
-auth/peer.rs			pub type CertificateRequestCallback = Box<dyn Fn(PublicKey, RequestedCertificateSet) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync>
-auth/peer.rs			pub type GeneralMessageCallback = Box<dyn Fn(PublicKey, Vec<u8>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync>
+auth/peer.rs			pub type CertificateCallback = Box<dyn Fn(PublicKey, Vec<VerifiableCertificate>) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>
+auth/peer.rs			pub type CertificateRequestCallback = Box<dyn Fn(PublicKey, RequestedCertificateSet) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>
+auth/peer.rs			pub type GeneralMessageCallback = Box<dyn Fn(PublicKey, Vec<u8>) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>
 auth/peer.rs		#[non_exhaustive]	pub struct PeerOptions<W: WalletInterface, T: Transport>
 auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn get_authenticated_session(&self, identity_key: Option<&str>, max_wait_time: Option<u64>) -> Result<PeerSession>
 auth/peer.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T>		pub async fn get_identity_key(&self) -> Result<PublicKey>
@@ -617,7 +617,7 @@ compat/bip32.rs			pub const HARDENED_KEY_START: u32
 compat/bip32.rs			pub const MAX_SEED_BYTES: usize
 compat/bip32.rs			pub const MIN_SEED_BYTES: usize
 compat/bip32.rs			pub const RECOMMENDED_SEED_LEN: usize
-compat/bip32.rs			pub fn generate_hd_key_from_mnemonic(mnemonic: &super::bip39::Mnemonic, passphrase: &str, network: Network) -> Result<ExtendedKey>
+compat/bip32.rs			pub fn generate_hd_key_from_mnemonic(mnemonic: &bip39::Mnemonic, passphrase: &str, network: Network) -> Result<ExtendedKey>
 compat/bip32.rs			pub use helpers::{ derive_addresses_for_path, derive_public_keys_for_path, generate_hd_key, generate_key_pair_strings}
 compat/bip32.rs		#[derive(Clone)]	pub struct ExtendedKey
 compat/bip32.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub enum Network
@@ -954,8 +954,8 @@ identity/mod.rs		#[cfg(any(test, feature = "internal-test-doors"))]	pub fn looku
 identity/reveal.rs			impl Serialize for InOrder<'_>
 identity/types.rs			impl Default for DisplayableIdentity
 identity/types.rs			impl fmt::Debug for Contact
-identity/types.rs			impl std::fmt::Debug for IdentityQuery
-identity/types.rs			impl std::fmt::Debug for RevealedCertificate
+identity/types.rs			impl fmt::Debug for IdentityQuery
+identity/types.rs			impl fmt::Debug for RevealedCertificate
 identity/types.rs			pub const DEFAULT_SOCIALCERT_CERTIFIER: &str
 identity/types.rs			pub type Base64String = String
 identity/types.rs			pub type CertificateFieldNameUnder50Bytes = String
@@ -1141,7 +1141,7 @@ kvstore/options.rs	struct KVStoreSetOptions		pub ttl: Option<std::time::Duration
 kvstore/token_validation.rs			impl std::fmt::Debug for AuthenticatedToken
 kvstore/types.rs			impl Default for KVStoreConfig
 kvstore/types.rs			impl fmt::Debug for KVStoreEntry
-kvstore/types.rs			impl std::fmt::Debug for TtlEnvelope
+kvstore/types.rs			impl fmt::Debug for TtlEnvelope
 kvstore/types.rs			pub use super::options::{KVStoreGetOptions, KVStoreRemoveOptions, KVStoreSetOptions}
 kvstore/types.rs		#[derive(Clone, Serialize, Deserialize)]	pub struct KVStoreEntry
 kvstore/types.rs		#[derive(Debug)]	pub struct KvProtocolFields
@@ -1321,8 +1321,8 @@ overlay/historian.rs	struct HistorianConfig<T, C>		pub debug: bool
 overlay/historian.rs	struct HistorianConfig<T, C>		pub history_cache: Option<SeededHashMap<String, Vec<T>>>
 overlay/historian.rs	struct HistorianConfig<T, C>		pub interpreter_version: Option<String>
 overlay/host_reputation_tracker.rs			impl Default for HostReputationTracker
+overlay/host_reputation_tracker.rs			impl fmt::Debug for HostReputationEntry
 overlay/host_reputation_tracker.rs			impl fmt::Debug for HostReputationTracker
-overlay/host_reputation_tracker.rs			impl std::fmt::Debug for HostReputationEntry
 overlay/host_reputation_tracker.rs			pub fn get_overlay_host_reputation_tracker() -> &'static HostReputationTracker
 overlay/host_reputation_tracker.rs			pub struct HostReputationTracker
 overlay/host_reputation_tracker.rs			pub trait ReputationStorage: Send + Sync
@@ -1451,7 +1451,7 @@ overlay/mod.rs			pub use rank_change_receiver::RankChangeReceiver
 overlay/mod.rs			pub use retry::{with_double_spend_retry, DEFAULT_MAX_RETRIES}
 overlay/mod.rs			pub use topic_broadcaster::{ validate_steak, RequireAck, SHIPBroadcaster, SHIPCast, TopicBroadcaster, TopicBroadcasterConfig}
 overlay/mod.rs			pub use types::{ AdmittanceInstructions, HostResponse, LookupAnswer, LookupAnswerType, LookupFormula, LookupQuestion, NetworkPreset, OutputListItem, Protocol, ServiceMetadata, Steak, TaggedBEEF, DEFAULT_HOSTS_CACHE_MAX_ENTRIES, DEFAULT_HOSTS_CACHE_TTL_MS, DEFAULT_TX_MEMO_MAX_ENTRIES, DEFAULT_TX_MEMO_TTL_MS, MAX_SHIP_QUERY_TIMEOUT_MS, MAX_TRACKER_WAIT_TIME_MS}
-overlay/mod.rs		#[cfg(all(feature = "http", any(test, feature = "internal-test-doors")))]	pub fn steak_answer_for_test(body: &[u8], sent: &[String]) -> crate::Result<crate::overlay::Steak>
+overlay/mod.rs		#[cfg(all(feature = "http", any(test, feature = "internal-test-doors")))]	pub fn steak_answer_for_test(body: &[u8], sent: &[String]) -> crate::Result<Steak>
 overlay/overlay_admin_token_template.rs			pub fn create_signed_overlay_admin_token(root_key: &PrivateKey, protocol: Protocol, domain: &str, topic_or_service: &str) -> LockingScript
 overlay/overlay_admin_token_template.rs			pub fn decode_and_verify_overlay_admin_token(script: &LockingScript, expected: Option<Protocol>) -> Result<OverlayAdminTokenData>
 overlay/overlay_admin_token_template.rs			pub fn decode_overlay_admin_token(script: &LockingScript) -> Result<OverlayAdminTokenData>
@@ -1526,12 +1526,12 @@ overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub resolver: Option
 overlay/topic_broadcaster/requirements.rs			impl fmt::Debug for TopicBroadcaster
 overlay/topic_broadcaster/requirements.rs			impl fmt::Debug for TopicBroadcasterConfig
 overlay/types.rs			impl TryFrom<AnswerWire> for LookupAnswer
+overlay/types.rs			impl fmt::Debug for HostResponse
+overlay/types.rs			impl fmt::Debug for LookupAnswer
+overlay/types.rs			impl fmt::Debug for LookupQuestion
+overlay/types.rs			impl fmt::Debug for OutputListItem
+overlay/types.rs			impl fmt::Debug for TaggedBEEF
 overlay/types.rs			impl fmt::Display for Protocol
-overlay/types.rs			impl std::fmt::Debug for HostResponse
-overlay/types.rs			impl std::fmt::Debug for LookupAnswer
-overlay/types.rs			impl std::fmt::Debug for LookupQuestion
-overlay/types.rs			impl std::fmt::Debug for OutputListItem
-overlay/types.rs			impl std::fmt::Debug for TaggedBEEF
 overlay/types.rs			pub const DEFAULT_HOSTS_CACHE_MAX_ENTRIES: usize
 overlay/types.rs			pub const DEFAULT_HOSTS_CACHE_TTL_MS: u64
 overlay/types.rs			pub const DEFAULT_TX_MEMO_MAX_ENTRIES: usize
@@ -1707,9 +1707,9 @@ primitives/bsv/sighash.rs			pub const SIGHASH_CHRONICLE: u32
 primitives/bsv/sighash.rs			pub const SIGHASH_FORKID: u32
 primitives/bsv/sighash.rs			pub const SIGHASH_NONE: u32
 primitives/bsv/sighash.rs			pub const SIGHASH_SINGLE: u32
-primitives/bsv/sighash.rs			pub fn build_sighash_preimage(params: &SighashParams) -> Vec<u8>
-primitives/bsv/sighash.rs			pub fn compute_sighash(params: &SighashParams) -> [u8; 32]
-primitives/bsv/sighash.rs			pub fn compute_sighash_for_signing(params: &SighashParams) -> [u8; 32]
+primitives/bsv/sighash.rs			pub fn build_sighash_preimage(params: &SighashParams<'_>) -> Vec<u8>
+primitives/bsv/sighash.rs			pub fn compute_sighash(params: &SighashParams<'_>) -> [u8; 32]
+primitives/bsv/sighash.rs			pub fn compute_sighash_for_signing(params: &SighashParams<'_>) -> [u8; 32]
 primitives/bsv/sighash.rs			pub fn compute_sighash_from_raw(raw_tx: &[u8], input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<[u8; 32]>
 primitives/bsv/sighash.rs			pub fn parse_transaction(raw: &[u8]) -> Result<RawTransaction>
 primitives/bsv/sighash.rs			pub use cache::SighashCache
@@ -1745,9 +1745,9 @@ primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn new(tx: &'t Ra
 primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn preimage(&mut self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<Vec<u8>>
 primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn sighash(&mut self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<[u8; 32]>
 primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn sighash_for_signing(&mut self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<[u8; 32]>
-primitives/bsv/sighash/dispatch.rs			pub fn build_sighash_preimage_original(params: &SighashParams) -> Vec<u8>
-primitives/bsv/sighash/dispatch.rs			pub fn compute_sighash_dispatched_for_signing(params: &SighashParams) -> [u8; 32]
-primitives/bsv/sighash/dispatch.rs			pub fn compute_sighash_original_for_signing(params: &SighashParams) -> [u8; 32]
+primitives/bsv/sighash/dispatch.rs			pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8>
+primitives/bsv/sighash/dispatch.rs			pub fn compute_sighash_dispatched_for_signing(params: &SighashParams<'_>) -> [u8; 32]
+primitives/bsv/sighash/dispatch.rs			pub fn compute_sighash_original_for_signing(params: &SighashParams<'_>) -> [u8; 32]
 primitives/bsv/sighash/dispatch.rs		#[derive(Debug, Clone)]	pub struct TxSighashCache
 primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn hash_outputs(&self, input_index: usize, scope: u32) -> [u8; 32]
 primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn hash_prevouts(&self, scope: u32) -> [u8; 32]
@@ -2837,8 +2837,8 @@ script/template.rs	enum SignOutputs		All
 script/template.rs	enum SignOutputs		None
 script/template.rs	enum SignOutputs		Single
 script/template.rs	impl ScriptTemplateUnlock		pub fn estimate_length(&self) -> usize
-script/template.rs	impl ScriptTemplateUnlock		pub fn new<S, E>(sign_fn: S, estimate_length_fn: E) -> Self where S: Fn(&SigningContext) -> Result<UnlockingScript> + Send + Sync + 'static, E: Fn() -> usize + Send + Sync + 'static,
-script/template.rs	impl ScriptTemplateUnlock		pub fn sign(&self, context: &SigningContext) -> Result<UnlockingScript>
+script/template.rs	impl ScriptTemplateUnlock		pub fn new<S, E>(sign_fn: S, estimate_length_fn: E) -> Self where S: Fn(&SigningContext<'_>) -> Result<UnlockingScript> + Send + Sync + 'static, E: Fn() -> usize + Send + Sync + 'static,
+script/template.rs	impl ScriptTemplateUnlock		pub fn sign(&self, context: &SigningContext<'_>) -> Result<UnlockingScript>
 script/template.rs	impl SignOutputs		pub fn to_sighash_flag(self) -> u32
 script/template.rs	impl<'a> SigningContext<'a>		pub fn compute_sighash(&self, scope: u32) -> Result<[u8; 32]>
 script/template.rs	impl<'a> SigningContext<'a>		pub fn new(raw_tx: &'a [u8], input_index: usize, source_satoshis: u64, locking_script: &'a Script) -> Self
@@ -3108,7 +3108,7 @@ transaction/beef/inherent.rs	impl Beef		pub fn clone_shallow(&self) -> Self
 transaction/beef/inherent.rs	impl Beef		pub fn find_bump(&self, txid: Txid) -> Option<&MerklePath>
 transaction/beef/inherent.rs	impl Beef		pub fn from_binary(bin: &[u8]) -> Result<Self>
 transaction/beef/inherent.rs	impl Beef		pub fn from_hex(hex: &str) -> Result<Self>
-transaction/beef/inherent.rs	impl Beef		pub fn from_reader(reader: &mut Reader) -> Result<Self>
+transaction/beef/inherent.rs	impl Beef		pub fn from_reader(reader: &mut Reader<'_>) -> Result<Self>
 transaction/beef/inherent.rs	impl Beef		pub fn is_atomic(&self) -> bool
 transaction/beef/inherent.rs	impl Beef		pub fn is_valid(&mut self, allow_txid_only: bool) -> bool
 transaction/beef/inherent.rs	impl Beef		pub fn last_entry_spend(&self) -> LastEntrySpend
@@ -3491,7 +3491,7 @@ transaction/beef_tx.rs	enum TxDataFormat		RawTx = 0
 transaction/beef_tx.rs	enum TxDataFormat		RawTxAndBumpIndex = 1
 transaction/beef_tx.rs	enum TxDataFormat		TxidOnly = 2
 transaction/beef_tx.rs	impl BeefTx		pub fn from_raw_tx(raw_tx: Vec<u8>, bump_index: Option<usize>) -> Result<Self>
-transaction/beef_tx.rs	impl BeefTx		pub fn from_reader(reader: &mut Reader, version: u32) -> Result<Self>
+transaction/beef_tx.rs	impl BeefTx		pub fn from_reader(reader: &mut Reader<'_>, version: u32) -> Result<Self>
 transaction/beef_tx.rs	impl BeefTx		pub fn from_tx(tx: Transaction, bump_index: Option<usize>) -> Self
 transaction/beef_tx.rs	impl BeefTx		pub fn from_txid(txid: Txid) -> Self
 transaction/beef_tx.rs	impl BeefTx		pub fn has_no_inputs(&self) -> bool
@@ -3795,7 +3795,7 @@ transaction/merkle_path.rs	impl MerklePath		pub fn contains_and_mark(&mut self, 
 transaction/merkle_path.rs	impl MerklePath		pub fn from_binary(bin: &[u8]) -> Result<Self>
 transaction/merkle_path.rs	impl MerklePath		pub fn from_coinbase_txid(txid: Txid, height: u32) -> Self
 transaction/merkle_path.rs	impl MerklePath		pub fn from_hex(hex: &str) -> Result<Self>
-transaction/merkle_path.rs	impl MerklePath		pub fn from_reader(reader: &mut Reader) -> Result<Self>
+transaction/merkle_path.rs	impl MerklePath		pub fn from_reader(reader: &mut Reader<'_>) -> Result<Self>
 transaction/merkle_path.rs	impl MerklePath		pub fn new(block_height: u32, path: Vec<Vec<MerklePathLeaf>>) -> Result<Self>
 transaction/merkle_path.rs	impl MerklePath		pub fn new_unchecked(block_height: u32, path: Vec<Vec<MerklePathLeaf>>) -> Result<Self>
 transaction/merkle_path.rs	impl MerklePath		pub fn to_binary(&self) -> Result<Vec<u8>>
@@ -3976,7 +3976,7 @@ transaction/transaction/reader.rs	impl Transaction		pub fn from_binary(bin: &[u8
 transaction/transaction/reader.rs	impl Transaction		pub fn from_ef(ef: &[u8]) -> Result<Self>
 transaction/transaction/reader.rs	impl Transaction		pub fn from_hex(hex: &str) -> Result<Self>
 transaction/transaction/reader.rs	impl Transaction		pub fn from_hex_ef(hex: &str) -> Result<Self>
-transaction/transaction/reader.rs	impl Transaction		pub fn from_reader(reader: &mut Reader) -> Result<Self>
+transaction/transaction/reader.rs	impl Transaction		pub fn from_reader(reader: &mut Reader<'_>) -> Result<Self>
 transaction/transaction/reader.rs	impl Transaction		pub fn parse_script_offsets(bin: &[u8]) -> Result<ScriptOffsets>
 transaction/transaction/sign_fee.rs	impl Transaction		pub async fn fee(&mut self, fee_sats: Option<u64>, change_distribution: ChangeDistribution) -> Result<()>
 transaction/transaction/sign_fee.rs	impl Transaction		pub async fn sign(&mut self) -> Result<()>
@@ -4071,8 +4071,8 @@ util/json.rs	impl<'de, D: Deserializer<'de>> Deserializer<'de> for Named<D>		typ
 util/json.rs	impl<'de, S: DeserializeSeed<'de>> DeserializeSeed<'de> for Seed<S>		type Value = S::Value
 util/json.rs	impl<'de, V: Visitor<'de>> Visitor<'de> for Fields<V>		type Value = V::Value
 util/json.rs	impl<'de, V: Visitor<'de>> Visitor<'de> for Wrap<V>		type Value = V::Value
-util/non_exhaustive.rs			macro_rules! assert_no_drop { ($name:ty, $path:path) => { const _: fn() = || { trait AmbiguousIfDrop<A> { fn some_item() {} } impl<T: ?::core::marker::Sized> AmbiguousIfDrop<()> for T {} #[allow(dead_code, reason = "the marker type is named in a bound alone")] struct ImplementsDrop; #[allow(drop_bounds, reason = "the bound on `Drop` is the check itself")] impl<T: ?::core::marker::Sized + ::core::ops::Drop> AmbiguousIfDrop<ImplementsDrop> for T {} let _ = <$name as AmbiguousIfDrop<_>>::some_item; }; const _: fn($name) -> $path = |value| value; }; }
-util/non_exhaustive.rs			macro_rules! non_exhaustive_enum { (path = $path:path; $(#[$meta:meta])* $vis:vis enum $name:ident { $($(#[$variant_meta:meta])* $variant:ident $({ $($named:tt)* })? $(($($unnamed:tt)*))? $(= $discriminant:expr)?),* $()? }) => { $(#[$meta])* #[doc = ""] #[doc = " A later variant is additive: a `match` outside this crate ends in a"] #[doc = " wildcard arm, and one naming every variant without it does not compile."] #[doc = " The block is written from the definition, so it names every variant:"] #[doc = ""] #[doc = $crate::util::non_exhaustive::non_exhaustive_fail_block!(path = $path; $($variant $({ $($named)* })? $(($($unnamed)*))?),*)] #[doc = ""] #[doc = " With the wildcard arm it compiles:"] #[doc = ""] #[doc = $crate::util::non_exhaustive::non_exhaustive_twin_block!(path = $path; $($variant $({ $($named)* })? $(($($unnamed)*))?),*)] $vis enum $name { $($(#[$variant_meta])* $variant $({ $($named)* })? $(($($unnamed)*))? $(= $discriminant)?),* } const _: fn($name) -> $path = |value| value; #[cfg(test)] #[allow(dead_code)] impl $name { pub(crate) const VARIANT_NAMES: &'static [&'static ::core::primitive::str] = &[$(::core::stringify!($variant)),*]; } }; }
+util/non_exhaustive.rs			macro_rules! assert_no_drop { ($name:ty, $path:path) => { const _: fn() = || { trait AmbiguousIfDrop<A> { fn some_item() {} } impl<T: ?::core::marker::Sized> AmbiguousIfDrop<()> for T {} #[allow(dead_code, reason = "the marker type is named in a bound alone")] struct ImplementsDrop; #[allow(drop_bounds, reason = "the bound on `Drop` is the check itself")] impl<T: ?::core::marker::Sized + ::core::ops::Drop> AmbiguousIfDrop<ImplementsDrop> for T {} let _ = <$name as AmbiguousIfDrop<_>>::some_item; }; #[expect(unused_qualifications, reason = "the pin's path is the public one, written whole")] const _: fn($name) -> $path = |value| value; }; }
+util/non_exhaustive.rs			macro_rules! non_exhaustive_enum { (path = $path:path; $(#[$meta:meta])* $vis:vis enum $name:ident { $($(#[$variant_meta:meta])* $variant:ident $({ $($named:tt)* })? $(($($unnamed:tt)*))? $(= $discriminant:expr)?),* $()? }) => { $(#[$meta])* #[doc = ""] #[doc = " A later variant is additive: a `match` outside this crate ends in a"] #[doc = " wildcard arm, and one naming every variant without it does not compile."] #[doc = " The block is written from the definition, so it names every variant:"] #[doc = ""] #[doc = $crate::util::non_exhaustive::non_exhaustive_fail_block!(path = $path; $($variant $({ $($named)* })? $(($($unnamed)*))?),*)] #[doc = ""] #[doc = " With the wildcard arm it compiles:"] #[doc = ""] #[doc = $crate::util::non_exhaustive::non_exhaustive_twin_block!(path = $path; $($variant $({ $($named)* })? $(($($unnamed)*))?),*)] $vis enum $name { $($(#[$variant_meta])* $variant $({ $($named)* })? $(($($unnamed)*))? $(= $discriminant)?),* } #[expect(unused_qualifications, reason = "the pin's path is the public one, written whole")] const _: fn($name) -> $path = |value| value; #[cfg(test)] #[allow(dead_code)] impl $name { pub(crate) const VARIANT_NAMES: &'static [&'static ::core::primitive::str] = &[$(::core::stringify!($variant)),*]; } }; }
 util/non_exhaustive.rs			macro_rules! non_exhaustive_fail_block { (path = $path:path; $($variant:ident $({ $($named:tt)* })? $(($($unnamed:tt)*))?),* $()?) => { ::core::concat!(" ```compile_fail,E0004\n", " fn every_variant(value: ", ::core::stringify!($path), ") {\n", " match value {\n", $(" ", ::core::stringify!($path), "::", ::core::stringify!($variant) $(, $crate::util::non_exhaustive::non_exhaustive_named!($($named)*))? $(, $crate::util::non_exhaustive::non_exhaustive_unnamed!($($unnamed)*))?, " => {}\n")* " }\n", " }\n", " ```") }; }
 util/non_exhaustive.rs			macro_rules! non_exhaustive_named { ($($fields:tt)*) => { " { .. }" }; }
 util/non_exhaustive.rs			macro_rules! non_exhaustive_twin_block { (path = $path:path; $($variant:ident $({ $($named:tt)* })? $(($($unnamed:tt)*))?),* $()?) => { ::core::concat!(" ```\n", " fn every_variant(value: ", ::core::stringify!($path), ") {\n", " match value {\n", " // every variant, as above, then:\n", $(" # ", ::core::stringify!($path), "::", ::core::stringify!($variant) $(, $crate::util::non_exhaustive::non_exhaustive_named!($($named)*))? $(, $crate::util::non_exhaustive::non_exhaustive_unnamed!($($unnamed)*))?, " => {}\n")* " _ => {}\n", " }\n", " }\n", " ```") }; }
@@ -4386,9 +4386,9 @@ wallet/substrates/result_values/wire.rs			impl WireResult for SignActionResult
 wallet/substrates/result_values/wire.rs			impl<'a> From<&'a WalletOutput> for Output<'a>
 wallet/substrates/result_values/wire.rs			impl<T: WireResult> WireResult for &T
 wallet/substrates/result_values/wire.rs			macro_rules! metadata_only { ($($ty:ty),+ $()?) => {$(impl WireResult for $ty { fn check(&self, call: &str, request: &Value, action: Option<&crate::wallet::CreateActionArgs>) -> Result<()> { check(call, self, request, Fields::default(), action) } })+}; }
-wallet/types.rs			impl serde::Serialize for Outpoint
+wallet/types.rs			impl Serialize for Outpoint
 wallet/types.rs			impl std::fmt::Display for Outpoint
-wallet/types.rs			impl<'de> serde::Deserialize<'de> for Outpoint
+wallet/types.rs			impl<'de> Deserialize<'de> for Outpoint
 wallet/types.rs			pub use action_args::{ AbortActionArgs, AbortActionResult, CreateActionArgs, ListActionsArgs, ListActionsResult, SignActionArgs, SignActionOptions, SignActionResult, SignActionSpend}
 wallet/types.rs			pub use actions::{ ActionStatus, CreateActionInput, CreateActionOptions, CreateActionOutput, CreateActionResult, ReviewActionResult, ReviewActionResultStatus, SendWithResult, SendWithResultStatus, SignableTransaction, TrustSelf, WalletAction, WalletActionInput, WalletActionOutput}
 wallet/types.rs			pub use basic::{Counterparty, Network, Protocol, SatoshiValue, SecurityLevel, MAX_SATOSHIS}

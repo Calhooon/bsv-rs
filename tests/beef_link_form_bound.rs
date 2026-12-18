@@ -588,7 +588,7 @@ fn a_shared_proof_form_is_refused_under_a_ceiling_below_it() {
     let unproven = figure(&Beef::from_binary(&plain_bytes).expect("parses"), &subject);
     // A leaf's charge is its struct: since #843 it owns no buffer (its hash
     // was a 64-character text on the heap until then).
-    let leaf = std::mem::size_of::<MerklePathLeaf>() as u64;
+    let leaf = size_of::<MerklePathLeaf>() as u64;
     assert!(
         f >= unproven + 8 * 8 * leaf,
         "each of the eight proven parents' form charge carries the eight-leaf shared BUMP: \

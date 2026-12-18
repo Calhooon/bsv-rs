@@ -46,7 +46,7 @@ impl Rng {
 /// `pattern` repeated.
 fn operand(len: usize, kind: u8, seed: u64, pattern: &[u8]) -> Vec<Limb> {
     let mut rng = Rng(seed | 1);
-    let bytes = std::mem::size_of::<Limb>();
+    let bytes = size_of::<Limb>();
     let mut out = Vec::new();
     for i in 0..len {
         let limb = match kind % 4 {
@@ -285,7 +285,7 @@ fn transform_32(
     };
     let product = super::ntt32::mag_mul_ntt(&words(&x.mag), &words(&y.mag), max_log)?;
     let bytes: Vec<u8> = product.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let width = std::mem::size_of::<Limb>();
+    let width = size_of::<Limb>();
     let mag = bytes
         .chunks(width)
         .map(|c| {

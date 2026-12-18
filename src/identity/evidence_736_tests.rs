@@ -86,7 +86,7 @@ fn each_736_shape_is_judged_as_the_reference_parse_evidence_judges_it_736() {
 /// Every transaction of the BEEF inside both bounds alone, so only the
 /// running sum crosses them: the sums over all of them.
 fn each_alone_within_bounds(beef: &[u8]) -> (usize, usize) {
-    let parsed = sdk::transaction::Beef::from_binary(beef).unwrap();
+    let parsed = Beef::from_binary(beef).unwrap();
     let (mut inputs, mut scripts) = (0, 0);
     for entry in parsed.txs() {
         let tx = entry.tx().unwrap();
@@ -131,7 +131,7 @@ fn a_proven_parent_s_scripts_count_toward_the_script_bytes_bound_736() {
         ("graph_script_bytes_at_bound", SCRIPT_BYTES),
     ] {
         let (beef, case) = rebuilt(name);
-        let parsed = sdk::transaction::Beef::from_binary(&beef).unwrap();
+        let parsed = Beef::from_binary(&beef).unwrap();
         let parent = parsed.txs().iter().find(|e| e.bump_index().is_some());
         assert!(parent.is_some(), "{name}: the parent proven");
         assert_eq!(each_alone_within_bounds(&beef).1, total, "{name}");
@@ -156,7 +156,7 @@ fn a_parent_written_twice_is_read_by_its_later_entry_736() {
         ("parent_txid_only_then_raw", true),
     ] {
         let (beef, case) = rebuilt(name);
-        let parsed = sdk::transaction::Beef::from_binary(&beef).unwrap();
+        let parsed = Beef::from_binary(&beef).unwrap();
         let held: Vec<bool> = parsed
             .txs()
             .iter()

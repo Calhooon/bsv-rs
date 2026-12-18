@@ -471,7 +471,7 @@ struct AuthMessageOut<'a> {
 }
 
 impl Serialize for AuthMessage {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         AuthMessageOut {
             version: &self.version,
             message_type: self.message_type,
@@ -517,7 +517,7 @@ struct AuthMessageIn {
 }
 
 impl<'de> Deserialize<'de> for AuthMessage {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let wire = AuthMessageIn::deserialize(deserializer)?;
         let certificates = match &wire.certificates {
             Some(text) => Some(

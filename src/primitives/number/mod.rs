@@ -99,9 +99,9 @@ enum Repr {
 // two words and a tag padded to a `u64`'s alignment (24 bytes on wasm32, 20 on
 // i686), the large form's 16 bytes inside it.
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<Int>() == 32);
+const _: () = assert!(size_of::<Int>() == 32);
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(std::mem::size_of::<Int>() == 16 + std::mem::align_of::<u64>());
+const _: () = assert!(size_of::<Int>() == 16 + align_of::<u64>());
 #[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
 compile_error!("the size of `Int` is pinned for 32- and 64-bit targets alone");
 

@@ -229,7 +229,7 @@ async fn lookup_bound(config: StorageDownloaderConfig) -> Vec<Option<u64>> {
         .await
         .expect("the ceiling")
         .expect("the empty answer resolves");
-    assert_eq!(hosts, <[std::string::String; 0]>::default());
+    assert_eq!(hosts, <[String; 0]>::default());
     let recorded = seen.lock().unwrap().clone();
     recorded
 }

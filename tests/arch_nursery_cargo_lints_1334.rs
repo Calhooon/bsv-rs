@@ -76,11 +76,17 @@ const ADOPTED: &[&str] = &[
 
 /// The lints rustc leaves off that `Cargo.toml`'s `[lints.rust]` denies by name (#1336), each
 /// added here in the change that leaves it no site in any target.
-const RUSTC_ADOPTED: &[&str] = &["let_underscore_drop", "redundant_imports", "trivial_casts"];
+const RUSTC_ADOPTED: &[&str] = &[
+    "elided_lifetimes_in_paths",
+    "let_underscore_drop",
+    "redundant_imports",
+    "trivial_casts",
+    "unused_qualifications",
+];
 
 /// The groups of rustc that hold an adopted lint, never named by the table or a source: an
 /// allowance of one lowers the lint as its own name does.
-const RUSTC_GROUPS: &[&str] = &["let_underscore"];
+const RUSTC_GROUPS: &[&str] = &["let_underscore", "rust_2018_idioms"];
 
 /// The allowances of a lint the table denies that a source keeps, each a file and the lint as
 /// its allowance names it (`clippy::<lint>`, or a rustc lint's bare name), written as an `expect`
@@ -92,6 +98,12 @@ const ALLOWED: &[(&str, &str)] = &[
     ("src/auth/certificates/master.rs", "clippy::future_not_send"),
     ("src/auth/certificates/master.rs", "clippy::future_not_send"),
     ("src/auth/certificates/master.rs", "clippy::future_not_send"),
+    // A pin of `src/util/non_exhaustive.rs`'s two macros names the public path, `bsv_rs::…`,
+    // whole, as the doc test outside the crate writes it; the one item of each macro that
+    // resolves it (`const _: fn($name) -> $path`) meets the type already in scope by its name.
+    // A `use` of the path cannot carry the type arguments three pins write.
+    ("src/util/non_exhaustive.rs", "unused_qualifications"),
+    ("src/util/non_exhaustive.rs", "unused_qualifications"),
 ];
 
 /// The Clippy toolchain the table's lints were read on, named by a comment of the table. It
@@ -367,18 +379,9 @@ redundant_feature_names = \"deny\"\nwildcard_dependencies = \"deny\"\n";
 
 #[test]
 fn the_table_reader_refuses_each_planted_fault_1334() {
-    assert_eq!(
-        declined_refusals(GOOD),
-        <[std::string::String; 0]>::default()
-    );
-    assert_eq!(
-        denied_refusals(GOOD, &[]),
-        <[std::string::String; 0]>::default()
-    );
-    assert_eq!(
-        form_refusals(GOOD, "1.100.1"),
-        <[std::string::String; 0]>::default()
-    );
+    assert_eq!(declined_refusals(GOOD), <[String; 0]>::default());
+    assert_eq!(denied_refusals(GOOD, &[]), <[String; 0]>::default());
+    assert_eq!(form_refusals(GOOD, "1.100.1"), <[String; 0]>::default());
 
     let no_reason = GOOD.replace("# c\n", "");
     assert_eq!(
@@ -410,10 +413,7 @@ fn the_table_reader_refuses_each_planted_fault_1334() {
         "negative_feature_names = \"deny\"",
         "negative_feature_names = { level = \"deny\", priority = 1 }",
     );
-    assert_eq!(
-        denied_refusals(&table_form, &[]),
-        <[std::string::String; 0]>::default()
-    );
+    assert_eq!(denied_refusals(&table_form, &[]), <[String; 0]>::default());
     assert_eq!(
         denied_refusals(GOOD, &["use_self"]),
         ["use_self is [] in the table, not one \"deny\""]
@@ -422,7 +422,7 @@ fn the_table_reader_refuses_each_planted_fault_1334() {
     assert_eq!(denied_refusals(&adopted_allowed, &["use_self"]).len(), 1);
     assert_eq!(
         denied_refusals(&format!("{GOOD}use_self = \"deny\"\n"), &["use_self"]),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     assert_eq!(
         denied_refusals(GOOD, &["suboptimal_flops"]).len(),
@@ -462,7 +462,7 @@ fn the_rustc_table_reader_refuses_each_planted_fault_1336() {
     let adopted = &["let_underscore_drop"];
     assert_eq!(
         rustc_refusals(RUSTC_GOOD, adopted),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let manifest = format!("[lints.rust]{RUSTC_GOOD}\n[lints.clippy]\nunwrap_used = \"deny\"\n");
     assert_eq!(

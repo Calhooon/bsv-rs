@@ -160,7 +160,7 @@ impl Script {
         &self,
         header_budget: usize,
     ) -> std::result::Result<Vec<ScriptChunk>, super::chunk_budget::WalkStop> {
-        let unit = core::mem::size_of::<ScriptChunk>();
+        let unit = size_of::<ScriptChunk>();
         let limit = |attempted: usize| ScriptResourceLimit {
             resource: ScriptResource::ElementSize,
             limit: header_budget as u64,

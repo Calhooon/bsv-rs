@@ -379,7 +379,7 @@ fn a_refused_text_is_refused_in_the_same_words_on_either_engine_514() {
     // The words `num-bigint`'s reader displays, which the decimal door writes
     // into its error: the number engine's reader keeps them.
     let refusal = |text: &str| match BigNumber::from_dec_str(text) {
-        Err(crate::Error::InvalidHex(words)) => words,
+        Err(Error::InvalidHex(words)) => words,
         other => panic!("from_dec_str({text:?}): {other:?}"),
     };
     for text in ["-", "+", " - "] {
@@ -402,7 +402,7 @@ fn a_refused_text_is_refused_in_the_same_words_on_either_engine_514() {
     ] {
         assert_eq!(
             BigNumber::from_hex(text),
-            Err(crate::Error::InvalidHex(format!(
+            Err(Error::InvalidHex(format!(
                 "Invalid hex string of {} characters",
                 digits.chars().count()
             )))

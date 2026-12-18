@@ -37,6 +37,7 @@
 //! ```
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use super::merkle_path_legal;
 use super::merkle_path_walk::{PairMemo, RootWalker};
 use super::Txid;
 use crate::primitives::{from_hex, to_hex, Reader, Writer};
@@ -118,7 +119,7 @@ impl MerklePath {
         legal_offsets_only: bool,
     ) -> Result<Self> {
         if path.is_empty() {
-            return Err(super::merkle_path_legal::no_levels());
+            return Err(merkle_path_legal::no_levels());
         }
 
         if path.len() > MAX_TREE_HEIGHT {
@@ -132,7 +133,7 @@ impl MerklePath {
         }
 
         // Compute legal offsets based on level 0 txid positions
-        let mut legal_offsets = super::merkle_path_legal::LegalOffsets::new(path.len());
+        let mut legal_offsets = merkle_path_legal::LegalOffsets::new(path.len());
 
         for (height, leaves) in path.iter().enumerate() {
             let mut offsets_at_height = SeededHashSet::default();
@@ -196,7 +197,7 @@ impl MerklePath {
             }
         }
 
-        super::merkle_path_legal::rooted(root, merkle_path)
+        merkle_path_legal::rooted(root, merkle_path)
     }
 
     /// Creates a `MerklePath` from binary data: the bytes are one BUMP, read
@@ -255,7 +256,7 @@ impl MerklePath {
     ///
     /// `Error::MerklePathError` (`invalid BUMP at byte N: ...`) for bytes that
     /// break any rule above; the reader does not move.
-    pub fn from_reader(reader: &mut Reader) -> Result<Self> {
+    pub fn from_reader(reader: &mut Reader<'_>) -> Result<Self> {
         let (path, used) = Self::read_bump(reader.clone().read_remaining(), false)?;
         reader.read_bytes(used)?;
         Ok(path)
@@ -617,7 +618,7 @@ impl MerklePath {
 mod unit_tests;
 
 #[cfg(test)]
-use super::{merkle_path_legal, merkle_path_walk};
+use super::merkle_path_walk;
 
 #[cfg(test)]
 #[path = "merkle_path_linear_tests.rs"]

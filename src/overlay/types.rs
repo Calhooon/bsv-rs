@@ -108,8 +108,8 @@ pub struct LookupQuestion {
     pub query: serde_json::Value,
 }
 
-impl std::fmt::Debug for LookupQuestion {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for LookupQuestion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LookupQuestion")
             .field("service", &self.service)
             .field("query", &crate::util::debug_redact::JsonBytes(&self.query))
@@ -195,8 +195,8 @@ pub struct OutputListItem {
 
 crate::util::non_exhaustive::assert_no_drop!(OutputListItem, bsv_rs::overlay::OutputListItem);
 
-impl std::fmt::Debug for OutputListItem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for OutputListItem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OutputListItem")
             .field("beef", &self.beef)
             .field("output_index", &self.output_index)
@@ -283,8 +283,8 @@ pub enum LookupAnswer {
 
 // Hand-written so a free-form answer, a host's own content, prints as the
 // length of its JSON text and nothing of itself.
-impl std::fmt::Debug for LookupAnswer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for LookupAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OutputList { outputs } => f
                 .debug_struct("OutputList")
@@ -393,8 +393,8 @@ pub struct TaggedBEEF {
     pub off_chain_values: Option<Vec<u8>>,
 }
 
-impl std::fmt::Debug for TaggedBEEF {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for TaggedBEEF {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TaggedBEEF")
             .field("beef", &self.beef)
             .field("topics", &self.topics)
@@ -496,8 +496,8 @@ crate::util::non_exhaustive::assert_no_drop!(HostResponse, bsv_rs::overlay::Host
 
 // Hand-written so the host URL prints with its user info, query and fragment
 // redacted.
-impl std::fmt::Debug for HostResponse {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for HostResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HostResponse")
             .field("host", &crate::util::debug_redact::Url(&self.host))
             .field("success", &self.success)

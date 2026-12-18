@@ -228,7 +228,7 @@ fn a_product_whose_step_passes_the_allocators_ceiling_is_declined() {
 fn mul_charge(a: usize, b: usize) -> u64 {
     let operands = (a + b) as u64;
     if cfg!(feature = "a8-numbers") {
-        let limb = std::mem::size_of::<usize>();
+        let limb = size_of::<usize>();
         let tables = if a.min(b) + limb > threshold_limbs() * limb {
             if limb == 8 {
                 1_572_864
@@ -248,7 +248,7 @@ fn mul_charge(a: usize, b: usize) -> u64 {
 /// unstable `a8-numbers`: 1,024 on 64-bit pointers, 512 on 32-bit ones; 512
 /// without the flag, the length this test has always run there.
 fn threshold_limbs() -> usize {
-    if cfg!(feature = "a8-numbers") && std::mem::size_of::<usize>() == 8 {
+    if cfg!(feature = "a8-numbers") && size_of::<usize>() == 8 {
         1024
     } else {
         512
@@ -264,7 +264,7 @@ fn threshold_limbs() -> usize {
 /// operand holds each step past the reservation floor.
 #[test]
 fn the_tables_are_charged_from_the_first_length_that_reaches_the_transform_514() {
-    let limb = std::mem::size_of::<usize>();
+    let limb = size_of::<usize>();
     let last_rung = (threshold_limbs() - 1) * limb;
     for shorter in [last_rung, last_rung + 1] {
         let operands = [widest(shorter), widest(9_000)];
@@ -768,7 +768,7 @@ mod divide_514;
 #[test]
 fn a_divide_that_can_reach_the_transform_is_charged_its_tables_514() {
     use crate::primitives::number::{DIV_NEWTON_THRESHOLD_BYTES, NTT_TABLE_BYTES};
-    let (t, limb) = (DIV_NEWTON_THRESHOLD_BYTES, std::mem::size_of::<usize>());
+    let (t, limb) = (DIV_NEWTON_THRESHOLD_BYTES, size_of::<usize>());
     let tables = NTT_TABLE_BYTES as u64;
     let charge = |opcode: u8, lens: &[usize]| {
         let operands: Vec<Vec<u8>> = lens.iter().map(|&len| widest(len)).collect();

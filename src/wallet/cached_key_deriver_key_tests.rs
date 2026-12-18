@@ -63,7 +63,7 @@ mod today {
         Ok(format!("{level}-{protocol_name}-{key_id}"))
     }
 
-    fn validate_key_id(key_id: &str) -> crate::Result<()> {
+    fn validate_key_id(key_id: &str) -> Result<()> {
         if key_id.is_empty() {
             return Err(crate::Error::ProtocolValidationError(
                 "key ID must be at least 1 character".to_string(),
@@ -77,7 +77,7 @@ mod today {
         Ok(())
     }
 
-    fn validate_protocol_name(name: &str) -> crate::Result<String> {
+    fn validate_protocol_name(name: &str) -> Result<String> {
         let protocol_name = name.trim().to_lowercase();
 
         // Determine max length based on protocol type
@@ -141,13 +141,13 @@ fn key_now(
     key_id: &str,
     counterparty: &Counterparty,
     for_self: Option<bool>,
-) -> crate::Result<String> {
+) -> Result<String> {
     CachedKeyDeriver::with_cache_key(method, protocol, key_id, counterparty, for_self, |key| {
         Ok(key.to_owned())
     })
 }
 
-fn raw_key_now(invoice_number: &str, counterparty: &Counterparty) -> crate::Result<String> {
+fn raw_key_now(invoice_number: &str, counterparty: &Counterparty) -> Result<String> {
     CachedKeyDeriver::with_raw_cache_key(invoice_number, counterparty, |key| Ok(key.to_owned()))
 }
 

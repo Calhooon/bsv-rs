@@ -80,7 +80,7 @@ const RESERVATION_FLOOR: u64 = 1 << 16;
 const READINGS: usize = 5;
 
 /// A limb's bytes on this target.
-const LIMB: usize = std::mem::size_of::<usize>();
+const LIMB: usize = size_of::<usize>();
 
 /// The recursive divide's threshold, in limbs of this target.
 const RECURSIVE: usize = 72 * 8 / LIMB;

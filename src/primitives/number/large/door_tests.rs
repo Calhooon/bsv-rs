@@ -19,7 +19,7 @@ fn limb_of(draw: u64) -> Limb {
 /// The first `n` limbs of `bytes` read little-endian at the build's limb
 /// width: a limb of 8 bytes on 64-bit pointers, of 4 on 32-bit ones.
 fn limbs_of_bytes(bytes: &[u8], n: usize) -> Vec<Limb> {
-    const WIDTH: usize = std::mem::size_of::<Limb>();
+    const WIDTH: usize = size_of::<Limb>();
     assert!(bytes.len() >= n * WIDTH, "too few bytes for {n} limbs");
     bytes
         .as_chunks::<WIDTH>()
@@ -232,7 +232,7 @@ fn each_part_of_the_divides_judgment_refuses_a_wrong_answer_514() {
 
 #[test]
 fn the_divide_forms_agree_at_the_divides_thresholds_514() {
-    let t = super::super::div::DIV_DC_THRESHOLD as u16;
+    let t = div::DIV_DC_THRESHOLD as u16;
     let n = DIV_NEWTON_THRESHOLD as u16;
     for (op, la, lb, kinds) in [
         // the recursion's threshold and a block past it, every sign pair
@@ -280,7 +280,7 @@ fn the_transforms_give_the_written_product_and_sign_514() {
     // a product of several words each way: the repacking keeps every byte
     let x = Large::from_parts(false, vec![0x0102_0304, 0x0506_0708, 0x090a_0b0c]);
     let y = Large::from_parts(false, vec![0x0d0e_0f10, 0x1112_1314]);
-    let want = super::super::mul(&x, &y).unwrap();
+    let want = mul(&x, &y).unwrap();
     let got = transform_32(&x, &y, super::super::ntt32::NTT_MAX_LOG).unwrap();
     assert_eq!(got.mag, want.mag);
 }

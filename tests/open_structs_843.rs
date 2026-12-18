@@ -175,7 +175,7 @@ fn the_transaction_records_are_built_by_their_doors_843() {
         ],
         [&ids(1), &ids(2), &ids(3), &ids(4), &ids(5)]
     );
-    assert_eq!(SortResult::new().valid, <[bsv_rs::Txid; 0]>::default());
+    assert_eq!(SortResult::new().valid, <[Txid; 0]>::default());
 
     let roots = HashMap::from([(9u32, "root".to_string())]);
     let verdict = BeefValidationResult::new(true, roots.clone());

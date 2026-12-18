@@ -207,7 +207,7 @@ impl Cursor {
     }
 
     /// The magic, as what it says of the layout: BSC3 or later, BSC4, BSC5 (metered), BSC6.
-    fn read_magic(r: &mut Reader) -> crate::Result<(bool, bool, bool, bool)> {
+    fn read_magic(r: &mut Reader<'_>) -> crate::Result<(bool, bool, bool, bool)> {
         let (bsc3, bsc4, metered, bsc6) = match r.read_bytes(4)? {
             magic if magic == CURSOR_MAGIC_BSC6 => (true, false, false, true),
             magic if magic == CURSOR_MAGIC_BSC5 => (true, true, true, false),
@@ -220,7 +220,9 @@ impl Cursor {
     }
 
     /// The mode byte, the caller's subject, the frame's subject and the decoder's frame.
-    fn read_frame(r: &mut Reader) -> crate::Result<(bool, Option<Hash32>, Option<Hash32>, Frame)> {
+    fn read_frame(
+        r: &mut Reader<'_>,
+    ) -> crate::Result<(bool, Option<Hash32>, Option<Hash32>, Frame)> {
         let check_spends = match r.read_u8()? {
             0 => false,
             1 => true,
@@ -252,7 +254,7 @@ impl Cursor {
     }
 
     /// The BUMP roots, the proven txids and the txids proven again.
-    fn read_index_proofs(r: &mut Reader, index: &mut BeefIndex) -> crate::Result<()> {
+    fn read_index_proofs(r: &mut Reader<'_>, index: &mut BeefIndex) -> crate::Result<()> {
         for _ in 0..r.read_var_int()? {
             let height = r.read_u64_le()?;
             index.bumps.push((height, hash(r)?));
@@ -270,7 +272,7 @@ impl Cursor {
 
     /// The transactions of the index. `bsc3` and `bsc6` say which flag bits the magic allows.
     fn read_index_txs(
-        r: &mut Reader,
+        r: &mut Reader<'_>,
         index: &mut BeefIndex,
         bsc3: bool,
         bsc6: bool,
@@ -314,7 +316,7 @@ impl Cursor {
     }
 
     /// A transaction's retained outputs, `n` of them: none retained when `n` is 0.
-    fn read_outputs(r: &mut Reader, n: u64) -> crate::Result<Option<Box<[Option<Retained>]>>> {
+    fn read_outputs(r: &mut Reader<'_>, n: u64) -> crate::Result<Option<Box<[Option<Retained>]>>> {
         let outputs = if n == 0 {
             None
         } else {
@@ -338,7 +340,11 @@ impl Cursor {
     }
 
     /// The inputs counted and the atomic walk's edges, which a BSC2 cursor does not carry.
-    fn read_index_edges(r: &mut Reader, index: &mut BeefIndex, bsc3: bool) -> crate::Result<()> {
+    fn read_index_edges(
+        r: &mut Reader<'_>,
+        index: &mut BeefIndex,
+        bsc3: bool,
+    ) -> crate::Result<()> {
         // A BSC2 cursor carries no edges: the walk from it reaches less and
         // refuses more, never accepts wrongly.
         if bsc3 {
@@ -369,7 +375,7 @@ impl Cursor {
     }
 
     /// The outputs wanted, behind their presence byte.
-    fn read_wanted(r: &mut Reader, index: &mut BeefIndex) -> crate::Result<()> {
+    fn read_wanted(r: &mut Reader<'_>, index: &mut BeefIndex) -> crate::Result<()> {
         index.wanted = match r.read_u8()? {
             0 => None,
             1 => {
@@ -391,7 +397,7 @@ impl Cursor {
         reason = "the cursor's facts its one caller read from the magic and the frame, passed as read"
     )]
     fn read_held_set(
-        r: &mut Reader,
+        r: &mut Reader<'_>,
         index: &mut BeefIndex,
         frame: &Frame,
         check_spends: bool,
@@ -422,7 +428,7 @@ impl Cursor {
 
     /// The current transaction's charged work, where the cursor carries it.
     fn read_metered_work(
-        r: &mut Reader,
+        r: &mut Reader<'_>,
         index: &mut BeefIndex,
         metered: bool,
         bsc6: bool,
@@ -454,7 +460,7 @@ impl Cursor {
 
     /// The pause inside a transaction, when bytes are left: the transaction and the input reached.
     fn read_pending(
-        r: &mut Reader,
+        r: &mut Reader<'_>,
         index: &BeefIndex,
         frame: &Frame,
     ) -> crate::Result<Option<Pending>> {
@@ -603,14 +609,14 @@ fn bad(what: &str) -> crate::Error {
 }
 
 /// A 32-byte hash.
-fn hash(r: &mut Reader) -> crate::Result<Hash32> {
+fn hash(r: &mut Reader<'_>) -> crate::Result<Hash32> {
     let mut h = [0u8; 32];
     h.copy_from_slice(r.read_bytes(32)?);
     Ok(h)
 }
 
 /// A hash present (`1` then its 32 bytes) or absent (`0`), as the cursor reads it.
-fn opt_hash(r: &mut Reader) -> crate::Result<Option<Hash32>> {
+fn opt_hash(r: &mut Reader<'_>) -> crate::Result<Option<Hash32>> {
     match r.read_u8()? {
         0 => Ok(None),
         1 => Ok(Some(hash(r)?)),

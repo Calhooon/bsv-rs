@@ -173,7 +173,7 @@ pub(crate) mod byte_array_option {
     impl<'de> Visitor<'de> for OptionalBytes {
         type Value = Option<Vec<u8>>;
 
-        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             f.write_str("an array of byte numbers, a hex text or null")
         }
 
@@ -197,7 +197,7 @@ pub(crate) mod byte_array_option {
     impl<'de> Visitor<'de> for Bytes {
         type Value = Vec<u8>;
 
-        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             f.write_str("an array of byte numbers or a hex text")
         }
 

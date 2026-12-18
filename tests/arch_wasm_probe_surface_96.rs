@@ -273,7 +273,7 @@ fn a_planted_path_the_surface_does_not_list_is_refused() {
     let control = "fn a() { CRATE::transaction::Transaction::from_binary(&[]); }";
     assert_eq!(
         missing(&control.replace("CRATE", crate_name), &surface),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     for (source, path) in [
         ("fn a() { CRATE::transaction::NoSuchDoor::new(); }", "transaction::NoSuchDoor::new"),

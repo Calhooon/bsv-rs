@@ -233,6 +233,7 @@ macro_rules! non_exhaustive_enum {
             ),*
         }
 
+        #[expect(unused_qualifications, reason = "the pin's path is the public one, written whole")]
         const _: fn($name) -> $path = |value| value;
 
         #[cfg(test)]
@@ -366,6 +367,7 @@ macro_rules! assert_no_drop {
             impl<T: ?::core::marker::Sized + ::core::ops::Drop> AmbiguousIfDrop<ImplementsDrop> for T {}
             let _ = <$name as AmbiguousIfDrop<_>>::some_item;
         };
+        #[expect(unused_qualifications, reason = "the pin's path is the public one, written whole")]
         const _: fn($name) -> $path = |value| value;
     };
 }

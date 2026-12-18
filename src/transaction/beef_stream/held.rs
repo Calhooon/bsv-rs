@@ -91,7 +91,7 @@ impl Held {
 
 /// The heap a table's slot of `n` entries of `T` occupies.
 fn slots_of<T>(n: usize) -> u64 {
-    (n as u64).saturating_mul(core::mem::size_of::<T>() as u64)
+    (n as u64).saturating_mul(size_of::<T>() as u64)
 }
 
 impl BeefIndex {
@@ -126,7 +126,7 @@ impl BeefIndex {
             self.held.edges.saturating_mul(32),
             self.held
                 .slots
-                .saturating_mul(core::mem::size_of::<Option<Retained>>() as u64),
+                .saturating_mul(size_of::<Option<Retained>>() as u64),
             self.held.script_bytes,
             slots_of::<(Hash32, u32)>(wanted),
             self.deferred.bytes,

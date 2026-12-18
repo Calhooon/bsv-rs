@@ -128,7 +128,7 @@ pub(crate) fn fields_admitted(definition_type: DefinitionType, fields: &[Vec<u8>
     let Ok(f) = fields
         .iter()
         .map(|field| std::str::from_utf8(field))
-        .collect::<std::result::Result<Vec<_>, _>>()
+        .collect::<Result<Vec<_>, _>>()
     else {
         return false;
     };

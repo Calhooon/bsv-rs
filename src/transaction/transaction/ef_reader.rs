@@ -54,7 +54,7 @@ impl Transaction {
 }
 
 /// One EF input, its one spent output held aside on the input.
-fn read_ef_input(reader: &mut Reader) -> Result<TransactionInput> {
+fn read_ef_input(reader: &mut Reader<'_>) -> Result<TransactionInput> {
     // The outpoint, unlocking script and sequence, as every reader reads them
     let mut input = read_input(reader)?;
 

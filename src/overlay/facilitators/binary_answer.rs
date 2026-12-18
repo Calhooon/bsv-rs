@@ -162,7 +162,7 @@ fn atomic_outputs_within(
 pub(super) fn parse_binary_lookup_response(
     data: &[u8],
     options: &LookupRequestOptions,
-    budget: &crate::transaction::BeefParseBudget,
+    budget: &BeefParseBudget,
 ) -> Result<LookupAnswer> {
     use crate::primitives::{bounded_capacity, Reader};
 

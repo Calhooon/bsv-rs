@@ -99,7 +99,7 @@ async fn spent_attempts_hand_back_the_payment_and_presenting_it_makes_no_new_act
         error.to_string(),
         format!("authentication error: {message}")
     );
-    assert_eq!(std::mem::size_of::<Error>(), 56);
+    assert_eq!(size_of::<Error>(), 56);
     let shown = format!("{error:?}");
     assert!(shown.contains("<redacted>"), "{shown}");
     let header: serde_json::Value = serde_json::from_str(&payment.header).unwrap();

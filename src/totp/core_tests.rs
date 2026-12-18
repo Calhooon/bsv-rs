@@ -634,7 +634,7 @@ fn a_period_of_zero_is_refused_1168() {
     };
     assert_eq!(
         Totp::generate(SHA1_SECRET, Some(options)),
-        Err(crate::Error::TotpError(
+        Err(Error::TotpError(
             "TOTP period must be an integer between 1 and 86400 seconds.".to_string()
         ))
     );
@@ -648,7 +648,7 @@ fn a_period_above_the_maximum_is_refused_1168() {
     };
     assert!(matches!(
         Totp::generate(SHA1_SECRET, Some(options)),
-        Err(crate::Error::TotpError(_))
+        Err(Error::TotpError(_))
     ));
 }
 
@@ -660,7 +660,7 @@ fn digits_of_zero_are_refused_1168() {
     };
     assert_eq!(
         Totp::generate(SHA1_SECRET, Some(options)),
-        Err(crate::Error::TotpError(
+        Err(Error::TotpError(
             "TOTP digits must be an integer between 1 and 10.".to_string()
         ))
     );
@@ -674,7 +674,7 @@ fn digits_above_ten_are_refused_1168() {
     };
     assert!(matches!(
         Totp::generate(SHA1_SECRET, Some(options)),
-        Err(crate::Error::TotpError(_))
+        Err(Error::TotpError(_))
     ));
 }
 
@@ -705,7 +705,7 @@ fn a_skew_above_the_maximum_is_refused_1168() {
     };
     assert_eq!(
         Totp::validate(SHA1_SECRET, "000000", Some(validate_options)),
-        Err(crate::Error::TotpError(
+        Err(Error::TotpError(
             "TOTP skew must be an integer between 0 and 100.".to_string()
         ))
     );
@@ -722,7 +722,7 @@ fn validate_refuses_a_zero_period_1168() {
     };
     assert!(matches!(
         Totp::validate(SHA1_SECRET, "000000", Some(validate_options)),
-        Err(crate::Error::TotpError(_))
+        Err(Error::TotpError(_))
     ));
 }
 
@@ -766,7 +766,7 @@ fn the_type_maxima_of_digits_and_period_are_refused_1168() {
                 ..Default::default()
             })
         ),
-        Err(crate::Error::TotpError(_))
+        Err(Error::TotpError(_))
     ));
     assert!(matches!(
         Totp::generate(
@@ -776,7 +776,7 @@ fn the_type_maxima_of_digits_and_period_are_refused_1168() {
                 ..Default::default()
             })
         ),
-        Err(crate::Error::TotpError(_))
+        Err(Error::TotpError(_))
     ));
 }
 
@@ -792,6 +792,6 @@ fn validate_refuses_an_out_of_range_digit_count_1168() {
     };
     assert!(matches!(
         Totp::validate(SHA1_SECRET, "000000", Some(validate_options)),
-        Err(crate::Error::TotpError(_))
+        Err(Error::TotpError(_))
     ));
 }

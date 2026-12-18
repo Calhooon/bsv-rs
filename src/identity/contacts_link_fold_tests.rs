@@ -119,11 +119,11 @@ async fn the_contacts_spend_door_reads_under_its_configured_budget_1390() {
         beef: Some(beef),
         outputs: vec![output.clone()],
     };
-    let signing = crate::wallet::Protocol::new(crate::wallet::SecurityLevel::App, "contact");
+    let signing = Protocol::new(crate::wallet::SecurityLevel::App, "contact");
 
     let bounded = ContactsManager::new(
         ProtoWallet::new(None),
-        crate::identity::ContactsManagerConfig::default().with_beef_parse_budget(
+        ContactsManagerConfig::default().with_beef_parse_budget(
             crate::transaction::BeefParseBudget::per_parse_bytes(Some(4 * 1024)),
         ),
     );
@@ -131,20 +131,20 @@ async fn the_contacts_spend_door_reads_under_its_configured_budget_1390() {
         .delete_listed(&existing, &output, "1".to_string(), signing.clone())
         .await;
     assert!(
-        matches!(declined, Err(crate::Error::BeefResourceLimit(_))),
+        matches!(declined, Err(Error::BeefResourceLimit(_))),
         "a budget below the overhead declines the listed source read: {declined:?}"
     );
 
     let open = ContactsManager::new(
         ProtoWallet::new(None),
-        crate::identity::ContactsManagerConfig::default()
+        ContactsManagerConfig::default()
             .with_beef_parse_budget(crate::transaction::BeefParseBudget::unbounded()),
     );
     let read = open
         .delete_listed(&existing, &output, "1".to_string(), signing)
         .await;
     assert!(
-        !matches!(read, Err(crate::Error::BeefResourceLimit(_))),
+        !matches!(read, Err(Error::BeefResourceLimit(_))),
         "an unbounded budget reads past the parse, never a resource decline: {read:?}"
     );
 }
@@ -174,7 +174,7 @@ async fn the_contacts_update_door_reads_under_its_configured_budget_1390() {
         beef: Some(beef),
         outputs: vec![output],
     };
-    let signing = crate::wallet::Protocol::new(crate::wallet::SecurityLevel::App, "contact");
+    let signing = Protocol::new(crate::wallet::SecurityLevel::App, "contact");
     let contact = Contact::new(
         "Alice",
         crate::primitives::PrivateKey::from_hex(&"07".repeat(32))
@@ -187,7 +187,7 @@ async fn the_contacts_update_door_reads_under_its_configured_budget_1390() {
         async move {
             ContactsManager::new(
                 ProtoWallet::new(None),
-                crate::identity::ContactsManagerConfig::default().with_beef_parse_budget(budget),
+                ContactsManagerConfig::default().with_beef_parse_budget(budget),
             )
             .update_contact_on_chain(
                 &existing,
@@ -202,12 +202,12 @@ async fn the_contacts_update_door_reads_under_its_configured_budget_1390() {
     };
     let declined = update(BeefParseBudget::per_parse_bytes(Some(4 * 1024))).await;
     assert!(
-        matches!(declined, Err(crate::Error::BeefResourceLimit(_))),
+        matches!(declined, Err(Error::BeefResourceLimit(_))),
         "a budget below the overhead declines the listed source read: {declined:?}"
     );
     let read = update(BeefParseBudget::unbounded()).await;
     assert!(
-        !matches!(read, Err(crate::Error::BeefResourceLimit(_))),
+        !matches!(read, Err(Error::BeefResourceLimit(_))),
         "an unbounded budget reads past the parse, never a resource decline: {read:?}"
     );
 }
@@ -233,10 +233,10 @@ async fn the_contacts_lookup_opens_under_its_configured_budget_1390() {
     let manager = |budget: BeefParseBudget| {
         ContactsManager::new(
             ProtoWallet::new(Some(holder.clone())),
-            crate::identity::ContactsManagerConfig::default().with_beef_parse_budget(budget),
+            ContactsManagerConfig::default().with_beef_parse_budget(budget),
         )
     };
-    let key_id = crate::primitives::to_base64(&[0x13; 32]);
+    let key_id = to_base64(&[0x13; 32]);
     let contact = Contact::new("Alice", identity_key.clone());
     let record = record::record_of(&contact).unwrap();
     let lock = manager(BeefParseBudget::unbounded())
@@ -279,7 +279,7 @@ async fn the_contacts_lookup_opens_under_its_configured_budget_1390() {
         .find_existing(&existing, &identity_key)
         .await;
     assert!(
-        matches!(refused, Err(crate::Error::BeefResourceLimit(_))),
+        matches!(refused, Err(Error::BeefResourceLimit(_))),
         "a budget below the BEEF's overhead is the decline, never an authentication refusal: {refused:?}"
     );
 }

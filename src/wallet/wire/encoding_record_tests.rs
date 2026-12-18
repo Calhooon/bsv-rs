@@ -33,7 +33,7 @@ mod tests {
             subject: pubkey.to_hex(),
             serial_number: crate::primitives::to_base64(&serial_bytes),
             certifier: certifier.to_hex(),
-            revocation_outpoint: format!("{}.0", crate::primitives::to_hex(&[0xcc; 32])),
+            revocation_outpoint: format!("{}.0", to_hex(&[0xcc; 32])),
             signature: "3006020101020101".to_string(),
             fields,
         }
@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn test_txid_hex_roundtrip() {
-        let txid = crate::primitives::to_hex(&[0xab; 32]);
+        let txid = to_hex(&[0xab; 32]);
         let mut writer = WireWriter::new();
         writer.write_txid_hex(&txid).unwrap();
         let mut reader = WireReader::new(writer.as_bytes());
@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn test_outpoint_string_roundtrip() {
-        let outpoint_str = format!("{}.42", crate::primitives::to_hex(&[0xee; 32]));
+        let outpoint_str = format!("{}.42", to_hex(&[0xee; 32]));
         let mut writer = WireWriter::new();
         writer.write_outpoint_string(&outpoint_str).unwrap();
         let mut reader = WireReader::new(writer.as_bytes());

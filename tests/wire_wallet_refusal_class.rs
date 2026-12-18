@@ -225,7 +225,7 @@ fn every_werr_class_of_the_toolbox_file_is_a_class() {
     names.sort_unstable();
     let mut ours: Vec<&str> = WalletRefusalClass::ALL
         .iter()
-        .map(bsv_rs::WalletRefusalClass::name)
+        .map(WalletRefusalClass::name)
         .filter(|name| name.starts_with("WERR_"))
         .collect();
     ours.sort_unstable();

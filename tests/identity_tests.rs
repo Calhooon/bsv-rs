@@ -277,7 +277,7 @@ fn test_contact_new_defaults() {
     assert!(contact.avatar_url.is_none());
     assert_eq!(contact.added_at, 0);
     assert!(contact.notes.is_none());
-    assert_eq!(contact.tags, <[std::string::String; 0]>::default());
+    assert_eq!(contact.tags, <[String; 0]>::default());
     assert!(contact.metadata.is_none());
 }
 
@@ -293,7 +293,7 @@ fn test_contact_from_identity() {
     assert!(contact.avatar_url.is_some());
     assert!(contact.added_at > 0); // Should have current timestamp
     assert!(contact.notes.is_none());
-    assert_eq!(contact.tags, <[std::string::String; 0]>::default());
+    assert_eq!(contact.tags, <[String; 0]>::default());
 }
 
 #[test]

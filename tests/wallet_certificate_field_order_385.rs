@@ -178,10 +178,7 @@ async fn reveal(
     fields: &[&str],
 ) -> bsv_rs::Result<bsv_rs::transaction::BroadcastResult> {
     let client = IdentityClient::new(wallet.clone(), IdentityClientConfig::default());
-    let fields = fields
-        .iter()
-        .map(std::string::ToString::to_string)
-        .collect();
+    let fields = fields.iter().map(ToString::to_string).collect();
     client.publicly_reveal_attributes(certificate, fields).await
 }
 
@@ -448,11 +445,9 @@ async fn a_prove_result_keyring_is_read_in_the_order_it_arrives() {
                     certifier: TWO_G.to_string(),
                     revocation_outpoint: format!("{}.0", "00".repeat(32)),
                     signature: "3006020101020101".to_string(),
-                    fields: pairs(&NAMES, std::string::ToString::to_string)
-                        .into_iter()
-                        .collect(),
+                    fields: pairs(&NAMES, ToString::to_string).into_iter().collect(),
                 },
-                fields_to_reveal: NAMES.iter().map(std::string::ToString::to_string).collect(),
+                fields_to_reveal: NAMES.iter().map(ToString::to_string).collect(),
                 verifier: G.to_string(),
                 privileged: None,
                 privileged_reason: None,

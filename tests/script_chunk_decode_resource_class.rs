@@ -16,7 +16,7 @@ fn a_pushdrop_decode_of_a_many_opcode_script_declines_in_the_resource_class() {
     // Twice the chunks the decoders' 32 MB default holds on this target, the budget
     // charging `size_of::<ScriptChunk>()` a chunk: 2,000,000 OP_NOPs where pointers
     // are 64 bits wide, 4,000,000 where they are 32.
-    let past = 32_000_000 / core::mem::size_of::<bsv_rs::script::ScriptChunk>() * 2;
+    let past = 32_000_000 / size_of::<bsv_rs::script::ScriptChunk>() * 2;
     let script = LockingScript::from_binary(&vec![0x61u8; past]).unwrap();
     match PushDrop::decode(&script) {
         Err(Error::ScriptResourceLimit(limit)) => {
@@ -53,7 +53,7 @@ fn few_opcodes() -> LockingScript {
 /// whole count from a cache the door left behind.
 #[cfg(any(feature = "overlay", feature = "registry"))]
 fn assert_not_read_whole(script: &LockingScript) {
-    let unit = core::mem::size_of::<bsv_rs::script::ScriptChunk>() as u64;
+    let unit = size_of::<bsv_rs::script::ScriptChunk>() as u64;
     let Err(Error::ScriptResourceLimit(limit)) =
         script.as_script().chunks_bounded(Some(32_000_000))
     else {

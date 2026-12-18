@@ -39,7 +39,7 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 const TRANSFORM: bool = cfg!(feature = "a8-numbers");
 
 /// The bytes of a limb: a pointer's.
-const LIMB_BYTES: usize = std::mem::size_of::<usize>();
+const LIMB_BYTES: usize = size_of::<usize>();
 
 /// `STEP_PEAK_MUL` of the build (`src/script/spend/arithmetic_room.rs`) as
 /// this file writes it; with `internal-test-doors` and `script` the test

@@ -1110,7 +1110,7 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
                 w,
                 coin,
                 w.flags(coin).names(),
-                ScriptFlags::from_bits(theirs).map(bsv_rs::script::ScriptFlags::names)
+                ScriptFlags::from_bits(theirs).map(ScriptFlags::names)
             );
             if coin == w.era() {
                 let same_era = match w.word() {

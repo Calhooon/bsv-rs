@@ -110,8 +110,8 @@ fn a_call_with_no_runtime_is_given_a_client_of_its_own_1388() {
 /// runtime and then another, keys on each in turn (#1388).
 #[test]
 fn the_runtime_is_read_where_the_call_runs_1388() {
-    let a = tokio::runtime::Runtime::new().expect("runtime a");
-    let b = tokio::runtime::Runtime::new().expect("runtime b");
+    let a = Runtime::new().expect("runtime a");
+    let b = Runtime::new().expect("runtime b");
     let id_a = a.handle().id();
     let id_b = b.handle().id();
     assert_ne!(id_a, id_b);

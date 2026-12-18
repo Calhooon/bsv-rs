@@ -157,7 +157,7 @@ enum Entry<'a> {
 
 /// An atomic BEEF V1 (V2 when it holds a txid-only entry) naming `subject`,
 /// with `entries` in the order given and no sort.
-fn write(subject: &Hash32, bumps: &[MerklePath], entries: &[Entry]) -> Vec<u8> {
+fn write(subject: &Hash32, bumps: &[MerklePath], entries: &[Entry<'_>]) -> Vec<u8> {
     let v2 = entries.iter().any(|e| matches!(e, Entry::TxidOnly(_)));
     let mut w = Writer::new();
     w.write_u32_le(ATOMIC_BEEF);
@@ -479,7 +479,7 @@ fn a_subject_the_beef_does_not_carry_raw_is_missing_in_every_order() {
     // A subject present only as a txid-only entry is no raw transaction of
     // the BEEF: missing too.
     let p = graph.node("P");
-    let order: Vec<Entry> = vec![
+    let order: Vec<Entry<'_>> = vec![
         Entry::Raw(graph.node("Z")),
         Entry::Raw(graph.node("A")),
         Entry::TxidOnly(p.txid.clone()),

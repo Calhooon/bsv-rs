@@ -171,7 +171,7 @@ fn key_unlock(
     let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
 
     ScriptTemplateUnlock::new(
-        move |context: &SigningContext| {
+        move |context: &SigningContext<'_>| {
             let sighash = context.compute_sighash(scope)?;
             sign_sighash(&key, &sighash, scope, &write)
         },

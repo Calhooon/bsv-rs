@@ -115,7 +115,7 @@ fn fields_bytes(tx: &Transaction) -> Vec<u8> {
         let script = input
             .unlocking_script
             .as_ref()
-            .map(bsv_rs::UnlockingScript::to_binary)
+            .map(UnlockingScript::to_binary)
             .unwrap_or_default();
         var_int(&mut out, script.len() as u64);
         out.extend_from_slice(&script);
@@ -816,7 +816,7 @@ fn step(
                 let funded: u64 = tx
                     .inputs()
                     .iter()
-                    .filter_map(bsv_rs::TransactionInput::source_satoshis)
+                    .filter_map(TransactionInput::source_satoshis)
                     .sum();
                 if funded < paid + 200 {
                     let vout = tx.inputs().len() as u32;
@@ -1038,11 +1038,7 @@ struct Counts {
 fn scripts(tx: &Transaction) -> Vec<Option<Vec<u8>>> {
     tx.inputs()
         .iter()
-        .map(|i| {
-            i.unlocking_script
-                .as_ref()
-                .map(bsv_rs::UnlockingScript::to_binary)
-        })
+        .map(|i| i.unlocking_script.as_ref().map(UnlockingScript::to_binary))
         .collect()
 }
 
@@ -1679,7 +1675,7 @@ fn into_parts_then_from_parts_keeps_the_merkle_path_and_the_metadata_869() {
     child
         .add_output(TransactionOutput::new(2_000, p2pkh_lock()))
         .unwrap();
-    let beef = bsv_rs::transaction::Beef::from_binary(&child.to_beef(false).unwrap()).unwrap();
+    let beef = Beef::from_binary(&child.to_beef(false).unwrap()).unwrap();
     assert_eq!(
         beef.bumps().len(),
         1,

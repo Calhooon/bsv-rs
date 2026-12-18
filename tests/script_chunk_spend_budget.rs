@@ -53,7 +53,7 @@ fn a_spend_with_no_budget_reads_a_many_opcode_script_as_the_default_mode_does() 
     // ceiling (DEFAULT_CHUNK_HEADER_LIMIT / size_of::<ScriptChunk>()) so a budget
     // of the default would have declined it (guards the `None` => uncapped arm in
     // src/script/spend/limits.rs).
-    let over_default = (BUDGET / core::mem::size_of::<ScriptChunk>()) + 100_000;
+    let over_default = (BUDGET / size_of::<ScriptChunk>()) + 100_000;
     let locking = many_opcode_script(over_default);
     let verdict = spend_of(&locking, None).validate();
     // A push-only unlocking (`OP_1`) then `OP_NOP` x N leaves a single truthy
@@ -82,7 +82,7 @@ fn the_chunk_budget_is_shared_across_both_scripts() {
     // The set budget is floored at the 32 MB default, `BUDGET / size_of::<ScriptChunk>()`
     // chunks on this target (1,000,000 where pointers are 64 bits wide, 2,000,000
     // where they are 32); each script alone holds 0.6 of that, together 1.2.
-    let per = BUDGET / core::mem::size_of::<ScriptChunk>() / 10 * 6;
+    let per = BUDGET / size_of::<ScriptChunk>() / 10 * 6;
     let unlocking = vec![0x51u8; per]; // OP_1 opcode chunks, under the budget alone
     let locking = vec![0x61u8; per]; // OP_NOP chunks, under the budget alone
     let mut spend = spend_with_unlocking(&unlocking, &locking, Some(BUDGET));

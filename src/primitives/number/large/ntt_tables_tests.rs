@@ -64,11 +64,11 @@ fn the_roots_and_scales_the_compiler_tabulates_are_the_computed_ones_514() {
             assert_eq!(roots(pr, log), [root, invmod(root, pr.p)], "{log}");
             let n = 1usize << log;
             let s = mulmod(invmod(n as u64, pr.p), pr.r, pr.p);
-            assert_eq!(field::scale_for(n, pr), [s, shoup(s, pr.p)], "{log}");
+            assert_eq!(scale_for(n, pr), [s, shoup(s, pr.p)], "{log}");
         }
         // a length that is not a power of two takes the division
         let s = mulmod(invmod(3, pr.p), pr.r, pr.p);
-        assert_eq!(field::scale_for(3, pr), [s, shoup(s, pr.p)]);
+        assert_eq!(scale_for(3, pr), [s, shoup(s, pr.p)]);
     }
 }
 

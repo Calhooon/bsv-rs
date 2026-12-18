@@ -115,7 +115,7 @@ compile_error!("the large form's limb is chosen for 32- and 64-bit targets alone
 /// A limb's bits.
 pub(super) const LIMB_BITS: u32 = Limb::BITS;
 /// A limb's bytes.
-pub(super) const LIMB_BYTES: usize = std::mem::size_of::<Limb>();
+pub(super) const LIMB_BYTES: usize = size_of::<Limb>();
 
 /// A value outside the small range, in the engine's own form (see the
 /// module's docs for the invariant).
@@ -130,9 +130,9 @@ pub(super) struct Large {
 // The size of the value, chosen per target at compile time: a vector and a
 // flag, the flag's spare values left for `Int`'s tag (`mod.rs` pins `Int`).
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<Large>() == 32);
+const _: () = assert!(size_of::<Large>() == 32);
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(std::mem::size_of::<Large>() == 16);
+const _: () = assert!(size_of::<Large>() == 16);
 
 // ----------------------------------------------------------------------------
 // Reservation: every buffer asked of the allocator first
@@ -184,7 +184,7 @@ pub(super) fn reserve<T>(v: &mut Vec<T>, additional: usize) -> Result<(), TryRes
         let bytes = v
             .len()
             .saturating_add(additional)
-            .saturating_mul(std::mem::size_of::<T>());
+            .saturating_mul(size_of::<T>());
         let granted = GRANTS.with(|g| {
             let left = g.get();
             g.set(left.saturating_sub(1));

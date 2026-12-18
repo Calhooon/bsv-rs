@@ -209,10 +209,7 @@ fn check(index: &BeefIndex, at: &str) -> Held {
 /// transactions held for a parent, and the length of each table.
 fn held_bytes_walked(index: &BeefIndex, walked: Held) -> u64 {
     let [_, script_bytes, slots, edges] = walked.counts();
-    let wanted = index
-        .wanted
-        .as_ref()
-        .map_or(0, crate::primitives::SeededHashSet::len);
+    let wanted = index.wanted.as_ref().map_or(0, SeededHashSet::len);
     let held_for_parents: u64 = index
         .deferred
         .held
@@ -358,17 +355,17 @@ fn held_bytes_counts_each_part_of_the_index_91() {
     let mut reader = open(&case, false);
     reader.step().unwrap(); // the BUMP
     let index = reader.index();
-    let bump = (index.bumps.len() * core::mem::size_of::<(u64, Hash32)>()) as u64;
-    let proven = (index.proven.len() * core::mem::size_of::<(Hash32, u64)>()) as u64;
+    let bump = (index.bumps.len() * size_of::<(u64, Hash32)>()) as u64;
+    let proven = (index.proven.len() * size_of::<(Hash32, u64)>()) as u64;
     assert_eq!(index.held_bytes(), bump + proven);
     reader.step().unwrap(); // a second BUMP or the funding transaction
     let index = reader.index();
     let (_, script_bytes) = index.retained_outputs();
     let [_, _, slots, edges] = index.held.counts();
-    let expected = (index.bumps.len() * core::mem::size_of::<(u64, Hash32)>()
-        + (index.proven.len() + index.proven_again.len()) * core::mem::size_of::<(Hash32, u64)>()
+    let expected = (index.bumps.len() * size_of::<(u64, Hash32)>()
+        + (index.proven.len() + index.proven_again.len()) * size_of::<(Hash32, u64)>()
         + index.txs.len() * INDEX_TX_ENTRY_HEAP) as u64
-        + slots * core::mem::size_of::<Option<Retained>>() as u64
+        + slots * size_of::<Option<Retained>>() as u64
         + script_bytes
         + edges * 32
         + index.deferred().1;

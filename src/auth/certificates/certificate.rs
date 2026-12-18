@@ -707,11 +707,7 @@ impl Certificate {
                 .as_ref()
                 .map(ToString::to_string)
                 .unwrap_or_default(),
-            signature: self
-                .signature
-                .as_deref()
-                .map(crate::primitives::to_hex)
-                .unwrap_or_default(),
+            signature: self.signature.as_deref().map(to_hex).unwrap_or_default(),
             fields: self.fields.clone(),
         }
     }

@@ -1327,7 +1327,7 @@ fn the_spend_parameters_print_a_script_by_its_length_and_parse_nothing_1336() {
         shown.contains(&format!("locking_script: <{LEN} bytes>")),
         "{shown}"
     );
-    let unit = std::mem::size_of::<ScriptChunk>();
+    let unit = size_of::<ScriptChunk>();
     match params.locking_script.as_script().chunks_bounded(Some(unit)) {
         Err(Error::ScriptResourceLimit(limit)) => assert!(
             limit.attempted <= 2 * unit as u64,

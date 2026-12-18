@@ -82,8 +82,8 @@ pub struct HostReputationEntry {
 
 // Hand-written so the host URL prints with its user info, query and fragment
 // redacted.
-impl std::fmt::Debug for HostReputationEntry {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for HostReputationEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HostReputationEntry")
             .field("host", &crate::util::debug_redact::Url(&self.host))
             .field("total_successes", &self.total_successes)

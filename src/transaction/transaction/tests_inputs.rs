@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn test_add_inputs_from_utxos_empty() {
-        let utxos: Vec<crate::transaction::input::Utxo> = vec![];
+        let utxos: Vec<input::Utxo> = vec![];
         let mut tx = Transaction::new();
         tx.add_inputs_from_utxos(&utxos).unwrap();
 

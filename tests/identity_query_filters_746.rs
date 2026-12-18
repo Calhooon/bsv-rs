@@ -250,11 +250,7 @@ async fn a_query_by_key_keeps_only_the_asked_subjects_certificates_746() {
             IdentityQuery::by_identity_key(&key)
         )
         .await,
-        <[(
-            std::string::String,
-            std::string::String,
-            std::string::String
-        ); 0]>::default()
+        <[(String, String, String); 0]>::default()
     );
 }
 

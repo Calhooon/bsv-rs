@@ -412,7 +412,7 @@ fn compute_hash_outputs(outputs: &[TxOutput], input_index: usize, scope: u32) ->
     reason = "#134: the documented `# Panics` contract; a Result here is a breaking change"
 )]
 #[must_use]
-pub fn build_sighash_preimage(params: &SighashParams) -> Vec<u8> {
+pub fn build_sighash_preimage(params: &SighashParams<'_>) -> Vec<u8> {
     let mut cache = SighashCache::from_parts(
         params.version,
         params.inputs,
@@ -464,7 +464,7 @@ pub fn build_sighash_preimage(params: &SighashParams) -> Vec<u8> {
 /// });
 /// ```
 #[must_use]
-pub fn compute_sighash(params: &SighashParams) -> [u8; 32] {
+pub fn compute_sighash(params: &SighashParams<'_>) -> [u8; 32] {
     let preimage = build_sighash_preimage(params);
     let mut hash = sha256d(&preimage);
     // Return in display order (reversed) to match TypeScript SDK behavior
@@ -485,7 +485,7 @@ pub fn compute_sighash(params: &SighashParams) -> [u8; 32] {
 ///
 /// The 32-byte sighash digest in internal order (for ECDSA signing)
 #[must_use]
-pub fn compute_sighash_for_signing(params: &SighashParams) -> [u8; 32] {
+pub fn compute_sighash_for_signing(params: &SighashParams<'_>) -> [u8; 32] {
     let preimage = build_sighash_preimage(params);
     sha256d(&preimage)
 }

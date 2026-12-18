@@ -159,8 +159,8 @@ fn test_auth_message_signing_data() {
 
     // InitialResponse signing data is yourNonce || initialNonce (initiator || responder)
     let mut msg = AuthMessage::new(MessageType::InitialResponse, key.clone());
-    msg.your_nonce = Some(bsv_rs::primitives::to_base64(&[1, 2, 3, 4])); // initiator's nonce
-    msg.initial_nonce = Some(bsv_rs::primitives::to_base64(&[5, 6, 7, 8])); // responder's nonce
+    msg.your_nonce = Some(to_base64(&[1, 2, 3, 4])); // initiator's nonce
+    msg.initial_nonce = Some(to_base64(&[5, 6, 7, 8])); // responder's nonce
 
     let signing_data = msg.signing_data();
     assert_eq!(signing_data, vec![1, 2, 3, 4, 5, 6, 7, 8]);
@@ -443,7 +443,7 @@ fn test_requested_certificate_set_matching() {
 
     // An empty set holds no certifier and no type (the reference's inline
     // allowlist test reads membership from the fields).
-    assert_eq!(req.certifiers, <[std::string::String; 0]>::default());
+    assert_eq!(req.certifiers, <[String; 0]>::default());
     assert!(req.get_fields_for_type("any-type").is_none());
 
     // Add specific certifier
@@ -454,7 +454,7 @@ fn test_requested_certificate_set_matching() {
     assert!(!req.certifiers.contains(&"wrong-certifier".to_string()));
 
     // Add specific type with fields
-    let type_id = bsv_rs::primitives::to_base64(&[1u8; 32]);
+    let type_id = to_base64(&[1u8; 32]);
     req.add_type(&type_id, vec!["name".to_string(), "email".to_string()]);
 
     assert!(req.get_fields_for_type(&type_id).is_some());
@@ -575,10 +575,7 @@ fn test_http_request_empty_values() {
 
     assert!(decoded.method.is_empty() || decoded.method == "GET");
     assert_eq!(decoded.url_postfix(), "");
-    assert_eq!(
-        decoded.headers,
-        <[(std::string::String, std::string::String); 0]>::default()
-    );
+    assert_eq!(decoded.headers, <[(String, String); 0]>::default());
     assert_eq!(decoded.body, <[u8; 0]>::default());
 }
 
@@ -959,7 +956,7 @@ async fn test_nonce_verify_invalid_format() {
     let wallet = ProtoWallet::new(Some(PrivateKey::random()));
 
     // Verify a too-short nonce should return an error
-    let short_nonce = bsv_rs::primitives::to_base64(&[0u8; 16]);
+    let short_nonce = to_base64(&[0u8; 16]);
     let result = verify_nonce(&short_nonce, &wallet, None, Some("test-app")).await;
     assert!(
         result.is_err(),
@@ -2157,8 +2154,8 @@ fn test_ts_style_initial_response_signing_data_uses_initial_nonce() {
     let initiator_bytes = [1u8, 2, 3, 4];
     let responder_bytes = [5u8, 6, 7, 8];
 
-    msg.your_nonce = Some(bsv_rs::primitives::to_base64(&initiator_bytes));
-    msg.initial_nonce = Some(bsv_rs::primitives::to_base64(&responder_bytes));
+    msg.your_nonce = Some(to_base64(&initiator_bytes));
+    msg.initial_nonce = Some(to_base64(&responder_bytes));
     // No nonce field - TS style
 
     let signing_data = msg.signing_data();
@@ -2274,7 +2271,7 @@ async fn test_ts_style_initial_response_through_mock_transport() {
     }
 
     // Craft a TS-style InitialResponse (no nonce field)
-    let server_nonce = bsv_rs::primitives::to_base64(&[0xBB; 48]);
+    let server_nonce = to_base64(&[0xBB; 48]);
     let mut ts_response = AuthMessage::new(MessageType::InitialResponse, server_key.public_key());
     ts_response.initial_nonce = Some(server_nonce.clone());
     ts_response.your_nonce = Some(our_nonce.clone());

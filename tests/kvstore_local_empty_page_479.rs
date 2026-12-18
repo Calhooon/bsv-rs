@@ -91,7 +91,7 @@ fn store(wallet: &Counting) -> LocalKVStore<PagedWallet> {
     LocalKVStore::new(PagedWallet(wallet), KVStoreConfig::default()).unwrap()
 }
 
-async fn remove(store: &LocalKVStore<PagedWallet>) -> bsv_rs::Result<Vec<bsv_rs::Txid>> {
+async fn remove(store: &LocalKVStore<PagedWallet>) -> bsv_rs::Result<Vec<Txid>> {
     tokio::time::timeout(Duration::from_secs(1), store.remove("alpha", None))
         .await
         .expect("RED #479: remove timed out after 1 s on an empty page with totalOutputs=7")
@@ -115,10 +115,7 @@ async fn remove_refuses_first_empty_page_with_positive_total_479() {
 
     // A refusal releases the per-key lock; the next operation can complete.
     *wallet.listed.lock().unwrap() = Some(empty_page(0));
-    assert_eq!(
-        remove(&store).await.unwrap(),
-        <[bsv_rs::Txid; 0]>::default()
-    );
+    assert_eq!(remove(&store).await.unwrap(), <[Txid; 0]>::default());
 }
 
 #[tokio::test]
@@ -211,7 +208,7 @@ async fn remove_consistent_empty_store_is_a_noop_479() {
     *wallet.listed.lock().unwrap() = Some(empty_page(0));
     assert_eq!(
         remove(&store(&wallet)).await.unwrap(),
-        <[bsv_rs::Txid; 0]>::default()
+        <[Txid; 0]>::default()
     );
     assert_eq!(wallet.list_args.lock().unwrap().len(), 1);
     assert!(wallet.creates.lock().unwrap().is_empty());

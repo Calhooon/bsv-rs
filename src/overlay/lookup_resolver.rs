@@ -102,7 +102,7 @@ fn preset_trackers(preset: NetworkPreset) -> Vec<String> {
     preset
         .slap_trackers()
         .iter()
-        .map(std::string::ToString::to_string)
+        .map(ToString::to_string)
         .collect()
 }
 
@@ -273,9 +273,7 @@ impl LookupResolver {
         // Check for in-flight request (request coalescing)
         let maybe_receiver = {
             let in_flight = self.in_flight_map();
-            in_flight
-                .get(service)
-                .map(tokio::sync::watch::Sender::subscribe)
+            in_flight.get(service).map(watch::Sender::subscribe)
         };
 
         if let Some(mut receiver) = maybe_receiver {
@@ -480,7 +478,7 @@ impl LookupResolver {
     /// This matches the TypeScript SDK's memoization strategy.
     fn beef_key(beef: &[u8]) -> String {
         beef.iter()
-            .map(std::string::ToString::to_string)
+            .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(",")
     }
@@ -650,7 +648,7 @@ mod tests {
 
     #[test]
     fn test_resolver_with_host_overrides() {
-        let mut overrides = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
+        let mut overrides = SeededHashMap::<String, Vec<String>>::default();
         overrides.insert(
             "ls_test".to_string(),
             vec!["https://override.host".to_string()],
@@ -666,7 +664,7 @@ mod tests {
 
     #[test]
     fn test_resolver_rejects_invalid_override_service() {
-        let mut overrides = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
+        let mut overrides = SeededHashMap::<String, Vec<String>>::default();
         overrides.insert(
             "invalid_service".to_string(),
             vec!["https://host".to_string()],
@@ -750,7 +748,7 @@ mod tests {
 
     #[test]
     fn test_add_additional_hosts() {
-        let mut additional = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
+        let mut additional = SeededHashMap::<String, Vec<String>>::default();
         additional.insert(
             "ls_test".to_string(),
             vec![

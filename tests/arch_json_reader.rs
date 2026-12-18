@@ -1073,10 +1073,7 @@ fn the_seq_reader_pin_refuses_one_that_appears_or_goes_1673() {
         .iter_mut()
         .find(|(p, _)| p == "src/wallet/types.rs")
         .expect("the outpoint's file");
-    *text = text.replace(
-        "impl<'de> serde::Deserialize<'de> for Outpoint",
-        "impl Outpoint",
-    );
+    *text = text.replace("impl<'de> Deserialize<'de> for Outpoint", "impl Outpoint");
     assert_eq!(
         seq_reader_errors(&sources),
         ["a row found nowhere: src/wallet/types.rs impl Outpoint"]

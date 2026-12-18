@@ -336,7 +336,7 @@ impl Transaction {
         ancestors: &mut Vec<Transaction>,
         proofs: &mut Vec<(Txid, MerklePath)>,
     ) -> Result<()> {
-        let mut stack: Vec<Frame> = Vec::new();
+        let mut stack: Vec<Frame<'_>> = Vec::new();
         let mut entering: Option<&Transaction> = Some(self);
         loop {
             if let Some(tx) = entering.take() {

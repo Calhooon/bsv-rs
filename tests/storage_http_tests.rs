@@ -110,7 +110,7 @@ async fn test_downloader_config_custom_timeout() {
     let downloader = StorageDownloader::new(config);
 
     // Verify the downloader was created (no public timeout getter, but creation succeeds)
-    assert!(std::mem::size_of_val(&downloader) > 0);
+    assert!(size_of_val(&downloader) > 0);
 }
 
 /// Test downloader configuration with no timeout.
@@ -121,7 +121,7 @@ async fn test_downloader_config_no_timeout() {
 
     // The downloader with no timeout should still be usable
     // (it will fall back to 30000ms internally in try_download)
-    assert!(std::mem::size_of_val(&downloader) > 0);
+    assert!(size_of_val(&downloader) > 0);
 }
 
 /// Test that UHRP URL parsing works correctly for download operations.

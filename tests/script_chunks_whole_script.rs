@@ -187,7 +187,7 @@ fn a_bounded_decline_leaves_no_partial_cache() {
 /// `OP_ENDIF`, a cut push), and an edit after it starts from them.
 #[test]
 fn a_bounded_first_read_fills_what_the_accessor_parses_843d1() {
-    let unit = core::mem::size_of::<ScriptChunk>();
+    let unit = size_of::<ScriptChunk>();
     for bytes in [
         vec![0x00, 0x6a, 0x02, 0x68, 0x69],
         vec![0x68, 0x6a, 0x51],

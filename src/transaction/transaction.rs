@@ -123,7 +123,7 @@ const TRAILING_DATA: &str = "Serialized transaction contains trailing data";
 const EF_TRAILING_DATA: &str = "Serialized EF transaction contains trailing data";
 
 /// Refuses a reader that has not reached its end, in `words`.
-fn refuse_trailing(reader: &Reader, words: &str) -> Result<()> {
+fn refuse_trailing(reader: &Reader<'_>, words: &str) -> Result<()> {
     if reader.is_empty() {
         Ok(())
     } else {

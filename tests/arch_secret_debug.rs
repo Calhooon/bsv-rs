@@ -779,11 +779,7 @@ fn the_widened_rule_catches_the_cold_reads_five_misses() {
     let unseen = "#[derive(Debug)]\npub struct Material(pub [u8; 32]);\n\n#[derive(Debug)]\npub struct Blob {\n    bytes: Vec<u8>,\n}\n";
     assert_eq!(
         findings(unseen),
-        <[(
-            usize,
-            std::string::String,
-            std::vec::Vec<std::string::String>
-        ); 0]>::default()
+        <[(usize, String, Vec<String>); 0]>::default()
     );
 }
 
@@ -826,11 +822,7 @@ fn the_rule_catches_a_derived_header_set_or_url() {
     let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub urlish: String,\n    pub header: String,\n}\n";
     assert_eq!(
         findings(unseen),
-        <[(
-            usize,
-            std::string::String,
-            std::vec::Vec<std::string::String>
-        ); 0]>::default()
+        <[(usize, String, Vec<String>); 0]>::default()
     );
 }
 
@@ -863,11 +855,7 @@ fn the_rule_catches_a_derived_content_or_host_field_1669() {
     let unseen = "#[derive(Debug)]\npub struct Plain {\n    pub host_count: u32,\n    pub data: Vec<u8>,\n}\n";
     assert_eq!(
         findings(unseen),
-        <[(
-            usize,
-            std::string::String,
-            std::vec::Vec<std::string::String>
-        ); 0]>::default()
+        <[(usize, String, Vec<String>); 0]>::default()
     );
 }
 
@@ -2624,7 +2612,7 @@ fn the_wrapper_name_rule_refuses_each_binding_it_does_not_read_1624() {
     );
     assert_eq!(
         unread_wrapper_names(&inner_use.tokens()),
-        <[(usize, std::string::String); 0]>::default()
+        <[(usize, String); 0]>::default()
     );
 }
 

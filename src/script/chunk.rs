@@ -86,10 +86,8 @@ impl ScriptChunk {
                 "OP_0".to_string()
             }
             Some(data) => to_hex(data),
-            None => opcode_to_name(self.op).map_or_else(
-                || format!("OP_UNKNOWN{}", self.op),
-                std::string::ToString::to_string,
-            ),
+            None => opcode_to_name(self.op)
+                .map_or_else(|| format!("OP_UNKNOWN{}", self.op), ToString::to_string),
         }
     }
 }
@@ -139,7 +137,7 @@ mod tests {
     fn test_new_push_large() {
         let data = vec![0u8; 300];
         let chunk = ScriptChunk::new_push(data.clone());
-        assert_eq!(chunk.op, super::super::op::OP_PUSHDATA2);
+        assert_eq!(chunk.op, OP_PUSHDATA2);
         assert_eq!(chunk.data, Some(data));
     }
 

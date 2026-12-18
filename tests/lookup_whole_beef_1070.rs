@@ -345,12 +345,7 @@ async fn a_custom_facilitator_receives_the_whole_beef_flag_1070() {
 /// passing.
 #[test]
 fn validate_steak_is_public_and_judges_as_the_broadcaster_does_1070() {
-    let topics = |names: &[&str]| {
-        names
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect::<Vec<_>>()
-    };
+    let topics = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
     let steak = |entries: Vec<(&str, AdmittanceInstructions)>| -> Steak {
         entries
             .into_iter()

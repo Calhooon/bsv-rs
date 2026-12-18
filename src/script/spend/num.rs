@@ -39,7 +39,7 @@ use num_traits::Zero;
 
 /// The interpreter's script number.
 #[cfg(not(feature = "a8-numbers"))]
-pub(crate) type Num = crate::primitives::BigNumber;
+pub(crate) type Num = BigNumber;
 
 /// The interpreter's script number.
 #[cfg(feature = "a8-numbers")]

@@ -2894,7 +2894,7 @@ fn security_page_refusals(page: &str) -> Vec<String> {
     let pinned: Vec<AdvisoryRow> = ADVISORIES_849
         .iter()
         .map(|(id, patch, ids)| {
-            let ids = ids.iter().map(std::string::ToString::to_string).collect();
+            let ids = ids.iter().map(ToString::to_string).collect();
             (id.to_string(), patch.to_string(), ids)
         })
         .collect();
@@ -3233,7 +3233,7 @@ fn the_security_policy_names_its_lines_by_version_never_by_branch() {
     assert_ne!(planted, page);
     assert_ne!(
         security_policy_names_a_branch(&planted),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let planted = page.replacen(
         "for every line that will carry the fix",
@@ -3880,13 +3880,13 @@ fn a_features_table_that_drifts_from_the_manifest_is_refused() {
     features.insert("a-new-feature".into());
     assert_ne!(
         feature_table_refusals(&readme, &features),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let features = manifest_features().unwrap();
     let planted = readme.replacen("| `tracing` |", "| `tracking` |", 1);
     assert_ne!(planted, readme);
     assert_ne!(
         feature_table_refusals(&planted, &features),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
 }

@@ -189,11 +189,7 @@ fn vector_files() -> Vec<(String, Value)> {
     let mut names: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|n| {
-            std::path::Path::new(n)
-                .extension()
-                .is_some_and(|ext| ext == "json")
-        })
+        .filter(|n| Path::new(n).extension().is_some_and(|ext| ext == "json"))
         .collect();
     names.sort();
     for name in names {
@@ -1338,16 +1334,11 @@ fn parser_corpora(base: &Path) {
     // The Socket.IO dispatch reader of relay frames (#1162): one Engine.IO
     // frame a line, as the target splits its input.
     let mut dispatch = Corpus::new(base, "fuzz_socketio_dispatch");
-    let key = bsv_rs::primitives::PrivateKey::from_hex(
-        "0000000000000000000000000000000000000000000000000000000000000001",
-    )
-    .unwrap()
-    .public_key();
-    let auth = serde_json::to_string(&bsv_rs::auth::AuthMessage::new(
-        bsv_rs::auth::MessageType::InitialRequest,
-        key,
-    ))
-    .unwrap();
+    let key =
+        PrivateKey::from_hex("0000000000000000000000000000000000000000000000000000000000000001")
+            .unwrap()
+            .public_key();
+    let auth = serde_json::to_string(&AuthMessage::new(MessageType::InitialRequest, key)).unwrap();
     dispatch.add("ping", b"2");
     dispatch.add("ping-probe", b"2probe");
     dispatch.add(

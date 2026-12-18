@@ -60,7 +60,7 @@ fn a_count_past_a_32_bit_index_is_refused_alike_on_every_target_1650() {
 /// class, and the same refusal wherever
 /// both widths can hold its figures (an underflow's `needed` above
 /// `u32::MAX` is the largest figure a 32-bit index holds).
-fn assert_alike<T: std::fmt::Debug>(site: &str, [wide, narrow]: [crate::Result<T>; 2]) {
+fn assert_alike<T: std::fmt::Debug>(site: &str, [wide, narrow]: [Result<T>; 2]) {
     use crate::Error::ReaderUnderflow;
     match (&wide, &narrow) {
         (Ok(w), Ok(n)) => assert_eq!(
@@ -275,7 +275,7 @@ fn a_script_length_past_a_32_bit_index_differs_only_in_the_needed_figure_1650() 
             .concat(),
         ];
         for (at, bytes) in sites.iter().enumerate() {
-            let pairs: [[crate::Result<()>; 2]; 5] = [
+            let pairs: [[Result<()>; 2]; 5] = [
                 at_both_widths(|| Transaction::parse_script_offsets(bytes).map(|_| ())),
                 at_both_widths(|| Transaction::from_binary(bytes).map(|_| ())),
                 at_both_widths(|| Transaction::from_reader(&mut Reader::new(bytes)).map(|_| ())),

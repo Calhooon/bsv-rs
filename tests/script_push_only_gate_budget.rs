@@ -26,7 +26,7 @@ const DEFAULT_CEILING: usize = 32_000_000;
 /// (`DEFAULT_CEILING / size_of::<ScriptChunk>()`), a script a gate with a
 /// default ceiling of its own would refuse; the whole script is push-only.
 fn push_only_past_the_ceiling() -> Vec<u8> {
-    let n = DEFAULT_CEILING / core::mem::size_of::<ScriptChunk>() + 50_000;
+    let n = DEFAULT_CEILING / size_of::<ScriptChunk>() + 50_000;
     vec![0x51; n] // OP_1, a push opcode (op <= OP_16)
 }
 

@@ -483,7 +483,7 @@ fn test_multisig_1_of_1() {
 #[test]
 fn test_multisig_3_of_3() {
     let keys: Vec<PrivateKey> = (0..3).map(|_| PrivateKey::random()).collect();
-    let pubkeys: Vec<_> = keys.iter().map(bsv_rs::PrivateKey::public_key).collect();
+    let pubkeys: Vec<_> = keys.iter().map(PrivateKey::public_key).collect();
 
     let template = Multisig::new(3);
     let locking = template.lock_from_keys(&pubkeys).unwrap();
@@ -589,7 +589,7 @@ fn test_multisig_estimate_length_scaling() {
 #[test]
 fn test_multisig_max_keys() {
     let keys: Vec<PrivateKey> = (0..16).map(|_| PrivateKey::random()).collect();
-    let pubkeys: Vec<_> = keys.iter().map(bsv_rs::PrivateKey::public_key).collect();
+    let pubkeys: Vec<_> = keys.iter().map(PrivateKey::public_key).collect();
 
     let template = Multisig::new(16);
     let locking = template.lock_from_keys(&pubkeys).unwrap();

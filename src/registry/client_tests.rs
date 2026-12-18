@@ -5,15 +5,15 @@ use crate::primitives::PrivateKey;
 use crate::wallet::{ProtoWallet, Protocol as WalletProtocol, SecurityLevel};
 
 /// A facilitator answering one host's lookup with a fixed answer (bsv-rs#1390).
-struct OneHost1390(crate::overlay::LookupAnswer);
+struct OneHost1390(LookupAnswer);
 #[async_trait::async_trait]
 impl crate::overlay::OverlayLookupFacilitator for OneHost1390 {
     async fn lookup(
         &self,
         _url: &str,
-        _q: &crate::overlay::LookupQuestion,
+        _q: &LookupQuestion,
         _t: Option<u64>,
-    ) -> Result<crate::overlay::LookupAnswer> {
+    ) -> Result<LookupAnswer> {
         Ok(self.0.clone())
     }
 }
@@ -21,7 +21,7 @@ impl crate::overlay::OverlayLookupFacilitator for OneHost1390 {
 /// A lookup answer whose subject carries a validly signed basket definition at
 /// output 0 and `extra` further empty outputs: `extra` large makes its
 /// per-element overhead disproportionate (bsv-rs#1390).
-async fn disproportionate_basket_answer_1390(extra: u32) -> crate::overlay::LookupAnswer {
+async fn disproportionate_basket_answer_1390(extra: u32) -> LookupAnswer {
     use crate::script::LockingScript;
     use crate::transaction::{Beef, TransactionInput, TransactionOutput};
     let operator = ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).unwrap()));
@@ -30,10 +30,9 @@ async fn disproportionate_basket_answer_1390(extra: u32) -> crate::overlay::Look
         .with_description("the parse-budget basket")
         .with_documentation_url("https://docs-1390.example")
         .to_pushdrop_fields(&operator.identity_key().to_hex());
-    let script =
-        crate::registry::token::lock_definition(&operator, DefinitionType::Basket, fields, None)
-            .await
-            .expect("a valid signed basket definition");
+    let script = token::lock_definition(&operator, DefinitionType::Basket, fields, None)
+        .await
+        .expect("a valid signed basket definition");
     let mut subject = Transaction::new();
     subject
         .add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
@@ -48,20 +47,14 @@ async fn disproportionate_basket_answer_1390(extra: u32) -> crate::overlay::Look
     }
     let mut beef = Beef::new();
     beef.merge_raw_tx(subject.to_binary(), None).unwrap();
-    crate::overlay::LookupAnswer::OutputList {
-        outputs: vec![crate::overlay::OutputListItem::new(
-            beef.to_binary().unwrap(),
-            0,
-        )],
+    LookupAnswer::OutputList {
+        outputs: vec![OutputListItem::new(beef.to_binary().unwrap(), 0)],
     }
 }
 
 /// Whether `resolve_basket` surfaces the answer's definition when the client's
 /// configured parse budget is `budget` and its resolver answers `answer`.
-async fn basket_resolve_found_1390(
-    answer: crate::overlay::LookupAnswer,
-    budget: crate::transaction::BeefParseBudget,
-) -> bool {
+async fn basket_resolve_found_1390(answer: LookupAnswer, budget: BeefParseBudget) -> bool {
     use crate::overlay::LookupResolverConfig;
     let service = DefinitionType::Basket.lookup_service().to_string();
     let overrides =
@@ -129,10 +122,9 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
         .with_description("the 749 fold3 basket")
         .with_documentation_url("https://docs-749.example");
     let fields = basket.to_pushdrop_fields(&operator_hex);
-    let script =
-        crate::registry::token::lock_definition(&operator, DefinitionType::Basket, fields, None)
-            .await
-            .expect("a valid signed basket definition");
+    let script = token::lock_definition(&operator, DefinitionType::Basket, fields, None)
+        .await
+        .expect("a valid signed basket definition");
 
     // A hostile amplifying BEEF: a shared parent of 120 x 2 KiB outputs spent
     // by 120 inputs re-materializes ~29 MiB past the 16 MiB default, so a
@@ -170,7 +162,7 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
     assert!(
         matches!(
             Transaction::from_beef(&beef, None),
-            Err(crate::Error::BeefResourceLimit(_))
+            Err(Error::BeefResourceLimit(_))
         ),
         "the fixture must trip the link bound so a linking reader would drop it"
     );
@@ -223,10 +215,9 @@ async fn read_definitions_reads_under_its_parse_budget_1390() {
             .with_description("the parse-budget basket")
             .with_documentation_url("https://docs-1390.example")
             .to_pushdrop_fields(operator_hex);
-        let script =
-            crate::registry::token::lock_definition(operator, DefinitionType::Basket, fields, None)
-                .await
-                .expect("a valid signed basket definition");
+        let script = token::lock_definition(operator, DefinitionType::Basket, fields, None)
+            .await
+            .expect("a valid signed basket definition");
         let mut subject = Transaction::new();
         subject
             .add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
@@ -533,7 +524,7 @@ mod broadcast_843 {
                 .collect();
                 let resolver = LookupResolver::new(
                     LookupResolverConfig::default()
-                        .with_facilitator(Some(Arc::new(super::OneHost1390(answer))))
+                        .with_facilitator(Some(Arc::new(OneHost1390(answer))))
                         .with_slap_trackers(Some(vec![]))
                         .with_host_overrides(Some(overrides)),
                 )
@@ -591,12 +582,12 @@ async fn disproportionate_answer_1390(
     definition_type: DefinitionType,
     fields: impl FnOnce(&str) -> Vec<Vec<u8>>,
     extra: u32,
-) -> crate::overlay::LookupAnswer {
+) -> LookupAnswer {
     use crate::script::LockingScript;
     use crate::transaction::{Beef, TransactionInput, TransactionOutput};
     let operator = ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).unwrap()));
     let fields = fields(&operator.identity_key().to_hex());
-    let script = crate::registry::token::lock_definition(&operator, definition_type, fields, None)
+    let script = token::lock_definition(&operator, definition_type, fields, None)
         .await
         .expect("a valid signed definition");
     let mut subject = Transaction::new();
@@ -613,11 +604,8 @@ async fn disproportionate_answer_1390(
     }
     let mut beef = Beef::new();
     beef.merge_raw_tx(subject.to_binary(), None).unwrap();
-    crate::overlay::LookupAnswer::OutputList {
-        outputs: vec![crate::overlay::OutputListItem::new(
-            beef.to_binary().unwrap(),
-            0,
-        )],
+    LookupAnswer::OutputList {
+        outputs: vec![OutputListItem::new(beef.to_binary().unwrap(), 0)],
     }
 }
 
@@ -625,8 +613,8 @@ async fn disproportionate_answer_1390(
 /// `answer`, under the configured parse budget `budget` (bsv-rs#1390).
 fn client_answering_1390(
     definition_type: DefinitionType,
-    answer: crate::overlay::LookupAnswer,
-    budget: crate::transaction::BeefParseBudget,
+    answer: LookupAnswer,
+    budget: BeefParseBudget,
 ) -> RegistryClient<ProtoWallet> {
     use crate::overlay::LookupResolverConfig;
     let service = definition_type.lookup_service().to_string();

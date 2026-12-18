@@ -62,7 +62,7 @@ const REFUSED: &str = "the outward request does not follow redirects";
 /// refused and the follow-up request is never sent.
 #[cfg(feature = "transaction")]
 pub(crate) fn no_redirect_policy() -> Policy {
-    Policy::custom(|attempt: Attempt| -> Action { attempt.error(REFUSED) })
+    Policy::custom(|attempt: Attempt<'_>| -> Action { attempt.error(REFUSED) })
 }
 
 /// A [`reqwest::ClientBuilder`] whose redirect policy is
@@ -123,7 +123,7 @@ mod public {
                 let addrs = tokio::task::spawn_blocking(move || {
                     (host.as_str(), 0u16)
                         .to_socket_addrs()
-                        .map(std::iter::Iterator::collect::<Vec<SocketAddr>>)
+                        .map(Iterator::collect::<Vec<SocketAddr>>)
                 })
                 .await
                 .map_err(|e| -> BoxError { Box::new(e) })?

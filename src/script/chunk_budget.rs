@@ -179,7 +179,7 @@ pub(crate) fn parse_chunks_within(
     fold: bool,
     header_budget: usize,
 ) -> (Vec<ScriptChunk>, Option<WalkStop>) {
-    let unit = core::mem::size_of::<ScriptChunk>();
+    let unit = size_of::<ScriptChunk>();
     let ceiling = walk_ceiling(bytes.len(), unit, header_budget);
     // The fold is chosen once, before the walk: each setting has a loop of its
     // own, so no instruction of a long script tests it (the no-data arm's loop
@@ -199,7 +199,7 @@ fn parse_walk<const FOLD: bool>(
     bytes: &[u8],
     header_budget: u64,
 ) -> (Vec<ScriptChunk>, Option<ScriptResourceLimit>) {
-    let unit = core::mem::size_of::<ScriptChunk>() as u64;
+    let unit = size_of::<ScriptChunk>() as u64;
     let mut chunks: Vec<ScriptChunk> = Vec::new();
     let mut header_mem: u64 = 0;
     let mut pos = 0;

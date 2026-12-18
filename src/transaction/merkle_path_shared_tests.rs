@@ -142,6 +142,6 @@ fn the_proofs_of_one_block_hash_each_node_once_93() {
 /// verification, with no heap: its size is fixed, whatever the input.
 #[test]
 fn what_a_verification_keeps_is_a_fixed_size_93() {
-    let size = std::mem::size_of::<super::merkle_path_verify::ProofRead>();
+    let size = size_of::<super::merkle_path_verify::ProofRead>();
     assert!(size <= 3_800, "{size} bytes");
 }

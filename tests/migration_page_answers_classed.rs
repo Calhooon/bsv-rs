@@ -122,7 +122,7 @@ fn classes(text: &str) -> Vec<Class> {
                 version: f[0].to_string(),
                 class: f[1].to_string(),
                 heading: plain(f[2]),
-                row: f.get(3).map(std::string::ToString::to_string),
+                row: f.get(3).map(ToString::to_string),
             }
         })
         .collect()
@@ -356,10 +356,7 @@ fn an_unclassed_entry_or_a_missing_row_is_named() {
                  0.9.0\tnone\tCI: a job (#3)\n\
                  0.9.0\tcompile\tChanged (breaking): a field is a method (#6)\t`Transaction`'s four fields\n\
                  0.9.0-beta.1\tsilent\tFixed: a word moves (#7)\tA word moves to another sentence\n";
-    assert_eq!(
-        judge(changelog, whole, page),
-        <[std::string::String; 0]>::default()
-    );
+    assert_eq!(judge(changelog, whole, page), <[String; 0]>::default());
 
     // an entry of a held section with no class is named; one of `[0.9.1]`
     // is outside the held sections and needs none
@@ -396,7 +393,7 @@ fn an_unclassed_entry_or_a_missing_row_is_named() {
     );
     assert_eq!(
         judge(changelog, &compile_reason, page),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
 
     // a row of table 5 that no `silent` line names

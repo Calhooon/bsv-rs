@@ -46,7 +46,7 @@ fn as_op_data(chunks: &[ScriptChunk]) -> Vec<OpData> {
 /// script's own chunk-header memory.
 #[track_caller]
 fn check(bytes: &[u8]) {
-    let unit = core::mem::size_of::<ScriptChunk>();
+    let unit = size_of::<ScriptChunk>();
     let (want, none) = oracle_parse(bytes, true, usize::MAX, unit);
     assert!(none.is_none());
 
@@ -187,9 +187,7 @@ fn the_parse_reads_the_script_vectors_as_before_601() {
     for entry in std::fs::read_dir(&dir).expect("tests/vectors") {
         let path = entry.expect("entry").path();
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        let script_file = std::path::Path::new(name)
-            .extension()
-            .is_some_and(|ext| ext == "json")
+        let script_file = Path::new(name).extension().is_some_and(|ext| ext == "json")
             && (name.starts_with("script_")
                 || name.starts_with("spend_")
                 || name.starts_with("sighash_scriptcode")

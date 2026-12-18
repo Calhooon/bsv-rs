@@ -336,12 +336,7 @@ async fn a_lone_lying_hint_is_kept_and_counted_never_refused_796() {
     // The stated cell: the reference drops it and answers nothing.
     assert_eq!(
         reference("lone_liar"),
-        <[(
-            std::string::String,
-            u32,
-            std::option::Option<std::string::String>,
-            std::option::Option<std::vec::Vec<u8>>
-        ); 0]>::default()
+        <[(String, u32, Option<String>, Option<Vec<u8>>); 0]>::default()
     );
 }
 
@@ -376,12 +371,7 @@ async fn two_lying_copies_keep_the_earliest_and_count_both_796() {
     assert_eq!(count, 2);
     assert_eq!(
         reference("liar_liar"),
-        <[(
-            std::string::String,
-            u32,
-            std::option::Option<std::string::String>,
-            std::option::Option<std::vec::Vec<u8>>
-        ); 0]>::default()
+        <[(String, u32, Option<String>, Option<Vec<u8>>); 0]>::default()
     );
 }
 

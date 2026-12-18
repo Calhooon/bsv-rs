@@ -129,10 +129,7 @@ fn every_after_form_the_page_names_is_a_test_that_exists_910() {
         let mut file: Option<String> = None;
         let mut named = 0;
         for span in spans(&cell) {
-            if std::path::Path::new(&span)
-                .extension()
-                .is_some_and(|ext| ext == "rs")
-            {
+            if Path::new(&span).extension().is_some_and(|ext| ext == "rs") {
                 let path = Path::new("tests").join(&span);
                 if !root().join(&path).is_file() {
                     failures.push(format!("{PAGE}:{line}: no file {}", path.display()));

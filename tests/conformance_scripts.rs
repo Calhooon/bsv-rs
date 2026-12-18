@@ -935,7 +935,7 @@ fn validate_tx_input(tx: &Transaction, vin: usize, prevout: &Value) -> Result<()
             script: inp
                 .unlocking_script
                 .as_ref()
-                .map(bsv_rs::UnlockingScript::to_binary)
+                .map(UnlockingScript::to_binary)
                 .unwrap_or_default(),
             sequence: inp.sequence,
         })

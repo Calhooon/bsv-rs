@@ -91,5 +91,5 @@ async fn every_wallet_fault_family_keeps_the_wallet_error_frame() {
 #[cfg(target_pointer_width = "64")]
 fn an_accepted_abort_does_not_grow_the_unified_error() {
     // Measured on 964adff0 before either #439 variant, with all features.
-    assert_eq!(std::mem::size_of::<Error>(), 56);
+    assert_eq!(size_of::<Error>(), 56);
 }

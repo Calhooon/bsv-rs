@@ -453,7 +453,7 @@ fn each_planted_breach_of_the_text_is_refused() {
     assert_ne!(release_with, release, "the plant found release.yml's call");
     assert_ne!(
         text_errors(&features, &release_with, &weekly, &ci),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
     let weekly_with = weekly.replacen(
         "gh workflow run features.yml",
@@ -463,7 +463,7 @@ fn each_planted_breach_of_the_text_is_refused() {
     assert_ne!(weekly_with, weekly, "the plant found weekly.yml's dispatch");
     assert_ne!(
         text_errors(&features, &release, &weekly_with, &ci),
-        <[std::string::String; 0]>::default()
+        <[String; 0]>::default()
     );
 }
 

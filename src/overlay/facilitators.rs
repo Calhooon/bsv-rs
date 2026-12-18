@@ -335,7 +335,7 @@ fn lookup_request(
     // `Value` sorts its keys); the query's own keys as built (#394).
     #[derive(serde::Serialize)]
     struct LookupBody<'a> {
-        query: Box<serde_json::value::RawValue>,
+        query: Box<RawValue>,
         service: &'a str,
     }
     // Validate URL scheme
@@ -614,7 +614,7 @@ const MAX_LOOKUP_CONTEXT_BYTES: usize = 1024 * 1024;
 /// The reference's facilitator's refusal of what its normalizer cannot read
 /// (`LookupResolver.ts:865-866`), the member named after the colon.
 #[cfg(feature = "http")]
-fn malformed(what: std::fmt::Arguments<'_>) -> Error {
+fn malformed(what: fmt::Arguments<'_>) -> Error {
     Error::OverlayError(format!("Malformed lookup response: {what}"))
 }
 

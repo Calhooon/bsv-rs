@@ -81,10 +81,7 @@ where
 
 /// Type alias for general message callbacks.
 pub type GeneralMessageCallback = Box<
-    dyn Fn(
-            PublicKey,
-            Vec<u8>,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>
+    dyn Fn(PublicKey, Vec<u8>) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>>
         + Send
         + Sync,
 >;
@@ -94,7 +91,7 @@ pub type CertificateCallback = Box<
     dyn Fn(
             PublicKey,
             Vec<VerifiableCertificate>,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>
+        ) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>>
         + Send
         + Sync,
 >;
@@ -104,7 +101,7 @@ pub type CertificateRequestCallback = Box<
     dyn Fn(
             PublicKey,
             RequestedCertificateSet,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>
+        ) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>>
         + Send
         + Sync,
 >;

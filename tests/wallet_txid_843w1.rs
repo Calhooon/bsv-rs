@@ -49,8 +49,8 @@ fn reversed(text: &str) -> String {
 fn the_wallets_txid_is_the_crates_one_type_843w1() {
     fn same<T>(_: &T, _: &T) {}
     let tx = transaction(1);
-    let wallet: bsv_rs::wallet::Txid = tx.txid();
-    let root: bsv_rs::Txid = tx.txid();
+    let wallet: Txid = tx.txid();
+    let root: Txid = tx.txid();
     same(&wallet, &root);
     same(&wallet, &Outpoint::new(tx.txid(), 0).txid);
     assert_eq!(wallet, root);

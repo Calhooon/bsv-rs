@@ -271,7 +271,7 @@ fn count(len: usize, bits: u32) -> usize {
 /// The lowest coefficients of the product of `a` and `b` modulo `f`'s prime,
 /// as many as `out` holds (at most [`NTT_PEEL_LIMIT`]): coefficient `t` the
 /// sum of `a_i b_(t-i)`.
-fn peel(out: &mut [Word], a: Coefficients, b: Coefficients, f: &Field) {
+fn peel(out: &mut [Word], a: Coefficients<'_>, b: Coefficients<'_>, f: &Field) {
     let mut xs = [0; NTT_PEEL_LIMIT];
     let mut ys = [0; NTT_PEEL_LIMIT];
     a.load(&mut xs, 0, out.len(), f);

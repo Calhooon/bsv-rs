@@ -248,7 +248,7 @@ impl RPuzzle {
         let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
 
         ScriptTemplateUnlock::new(
-            move |context: &SigningContext| {
+            move |context: &SigningContext<'_>| {
                 // Compute the sighash
                 let sighash = context.compute_sighash(scope)?;
 

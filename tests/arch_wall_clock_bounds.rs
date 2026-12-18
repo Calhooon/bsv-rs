@@ -229,7 +229,7 @@ fn walk(root: &Path, dir: &str, files: &mut BTreeMap<String, String>) {
             .replace('\\', "/");
         if path.is_dir() {
             walk(root, &relative, files);
-        } else if std::path::Path::new(&relative)
+        } else if Path::new(&relative)
             .extension()
             .is_some_and(|ext| ext == "rs")
         {

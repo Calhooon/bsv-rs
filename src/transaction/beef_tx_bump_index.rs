@@ -12,7 +12,7 @@ use crate::{Error, Result};
 
 /// An entry's BUMP index, read at the varint's full width and kept by
 /// [`kept_bump_index`].
-pub(super) fn read_bump_index(reader: &mut Reader) -> Result<usize> {
+pub(super) fn read_bump_index(reader: &mut Reader<'_>) -> Result<usize> {
     kept_bump_index(reader.read_var_int()?)
 }
 
