@@ -4014,6 +4014,82 @@ class ProbeReachesEveryFile1187(unittest.TestCase):
         self.assertEqual(planned["selection"]["src/error.rs"], ["error_kinds"])
         self.assertEqual(planned["surface_tests"]["rest"], ["error_kinds"])
 
+    def outward_module(self, declared):
+        # A lone crate-root source the broadcaster calls, declared in `src/lib.rs` as `declared`.
+        (self.repo / "src/lib.rs").write_text(
+            self.fixture.FILES["src/lib.rs"] + f"{declared} outward;\n")
+        (self.repo / "src/outward.rs").write_text("pub(crate) fn client() {}\n")
+        (self.repo / "src/transaction/broadcaster.rs").write_text(
+            "fn broadcast() { crate::outward::client() }\n")
+        (self.repo / "tests/rows/unrelated_tests.md").write_text(
+            "| `unrelated_tests.rs` | 1 | default | `src/transaction/broadcaster.rs`, "
+            "through `src/outward.rs` |\n")
+        self.fixture.git("add", "-A")
+        self.fixture.git("commit", "-q", "-m", "an outward module")
+
+    def test_a_crate_private_root_source_takes_its_callers_binaries_1752(self):
+        # No test can name `outward` (`mod outward;`): its set is the binaries of the module
+        # calling it, `transaction`, and its stage one the row naming the file.
+        self.outward_module("mod")
+        self.commit(("src/outward.rs", "pub(crate) fn builder() {}\n"))
+        skip, _ = self.pin_step()
+        self.assertEqual(skip, "skip=false\n")
+        planned = self.diff.plan("beta")
+        self.assertEqual(planned["files"], {"rest": ["src/outward.rs"]})
+        self.assertEqual(planned["selection"]["src/outward.rs"],
+                         ["transaction_tests", "unrelated_tests"])
+        self.assertEqual(planned["stage_one"]["src/outward.rs"], ["unrelated_tests"])
+        # `pub(crate)` is the same reading as no `pub`.
+        self.fixture.git("checkout", "-q", "beta")
+        self.fixture.git("branch", "-q", "-D", "change")
+        self.outward_module("pub(crate) mod")
+        self.commit(("src/outward.rs", "pub(crate) fn builder() {}\n"))
+        self.assertEqual(self.diff.plan("beta")["selection"]["src/outward.rs"],
+                         ["transaction_tests", "unrelated_tests"])
+
+    def test_a_crate_private_root_source_no_module_calls_is_refused_by_name_1752(self):
+        (self.repo / "src/lib.rs").write_text(self.fixture.FILES["src/lib.rs"] + "mod witness;\n")
+        (self.repo / "src/witness.rs").write_text("fn witness() {}\n")
+        self.fixture.git("add", "-A")
+        self.fixture.git("commit", "-q", "-m", "a witness module")
+        self.commit(("src/witness.rs", "pub(crate) fn more() {}\n"))
+        words = "src/witness.rs: no test in its set"
+        with self.assertRaisesRegex(SystemExit, re.escape(words)):
+            self.diff.plan("beta")
+        with self.assertRaisesRegex(SystemExit, re.escape(words)):
+            self.pin_step()
+
+    def test_a_crate_private_directory_takes_its_callers_binaries_1752(self):
+        # `pub(crate) mod outward;` over `src/outward/`: a directory of `src/`, so a module the
+        # tests' graph keys by, but no test can name it and no row names it: its set is the
+        # binaries of the module calling it, `transaction` (the fixture's two binaries using
+        # it), never its empty direct set.
+        (self.repo / "src/lib.rs").write_text(
+            self.fixture.FILES["src/lib.rs"] + "pub(crate) mod outward;\n")
+        (self.repo / "src/outward").mkdir()
+        (self.repo / "src/outward/mod.rs").write_text("pub(crate) fn client() {}\n")
+        (self.repo / "src/transaction/broadcaster.rs").write_text(
+            "fn broadcast() { crate::outward::client() }\n")
+        self.fixture.git("add", "-A")
+        self.fixture.git("commit", "-q", "-m", "an outward directory")
+        self.commit(("src/outward/mod.rs", "pub(crate) fn builder() {}\n"))
+        planned = self.diff.plan("beta")
+        self.assertEqual(planned["files"], {"rest": ["src/outward/mod.rs"]})
+        self.assertEqual(planned["selection"]["src/outward/mod.rs"],
+                         ["transaction_tests", "unrelated_tests"])
+
+    def test_a_public_root_module_keeps_its_direct_set_1752(self):
+        # `pub mod outward;`: a test can name it, so its set is the binaries naming it, never
+        # its callers' (`transaction_tests` uses `transaction` alone).
+        (self.repo / "tests/outward_words.rs").write_text("use bsv_rs::outward::client;\n")
+        self.outward_module("pub mod")
+        self.commit(("src/outward.rs", "pub fn builder() {}\n"))
+        planned = self.diff.plan("beta")
+        self.assertEqual(planned["files"], {"rest": ["src/outward.rs"]})
+        self.assertEqual(planned["stage_one"]["src/outward.rs"],
+                         ["outward_words", "unrelated_tests"])
+        self.assertEqual(planned["surface_tests"]["rest"], ["outward_words", "unrelated_tests"])
+
     def test_the_rest_shard_refuses_to_run_without_a_probe_s_plan_1187(self):
         out = self.repo / "rest-out"
         with self.assertRaisesRegex(SystemExit, re.escape("from a probe's plan alone")):
@@ -4094,6 +4170,67 @@ class ProbeReachesEveryFile1187(unittest.TestCase):
         planned = self.diff.plan(None, mode="complete")
         self.assertNotIn("rest", planned["files"])
         self.assertNotIn("rest", {m["surface"] for m in planned["matrix"]})
+
+
+class EveryCrateRootSourceOnTheTree1752(unittest.TestCase):
+    """#1752 on the tree: each lone crate-root source of `src/` (`src/*.rs`) with the set a
+    probe of a diff gives it. A source added there fails until it is listed here."""
+
+    READINGS = {
+        # public, with `src/error/`: its module's direct set
+        "src/error.rs": "direct",
+        # no module: every binary, read by stage one
+        "src/lib.rs": "every",
+        # crate-private: the binaries of the modules calling it
+        "src/outward_client.rs": ("overlay", "storage", "transaction"),
+        "src/public_address.rs": ("overlay", "storage"),
+        # crate-private, called by no module (compile-time witnesses): refused by name
+        "src/send_rule.rs": (),
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        import affected_tests
+        cls.tree = affected_tests.Tree(Path("."))
+        cls.apart = affected_tests.APART | nightly.COST_CHECKS
+
+    def test_1752_every_lone_crate_root_source_is_read(self):
+        self.assertEqual(sorted(str(p) for p in Path("src").glob("*.rs")), sorted(self.READINGS))
+
+    def test_1752_each_lone_crate_root_source_takes_its_reading(self):
+        files = sorted(self.READINGS)
+        sets, stage = nightly.rest_refusal(Path("."), [f for f in files if f != "src/send_rule.rs"],
+                                           tree=self.tree)
+        for file, reading in self.READINGS.items():
+            module = nightly.module_of(file)
+            with self.subTest(file=file):
+                if reading == "direct":
+                    self.assertNotIn(module, nightly.crate_private(self.tree))
+                    self.assertEqual(sets[file], sorted(self.tree.direct(module) - self.apart))
+                elif reading == "every":
+                    self.assertEqual(sets[file], stage[file])
+                elif not reading:
+                    with self.assertRaisesRegex(SystemExit, re.escape(f"{file}: no test in its set")):
+                        nightly.rest_refusal(Path("."), [file], tree=self.tree)
+                else:
+                    self.assertEqual(tuple(sorted(self.tree.callers(module))), reading)
+                    self.assertEqual(sets[file],
+                                     sorted(self.tree.users(module)[1] - self.apart))
+                    self.assertNotEqual(sets[file], [])
+
+    def test_1752_a_crate_private_directory_takes_its_callers_binaries(self):
+        # `pub(crate) mod util;`: a directory no test can name, refused before #1752.
+        self.assertIn("util", nightly.crate_private(self.tree))
+        self.assertIn("util", self.tree.modules)
+        sets, _ = nightly.rest_refusal(Path("."), ["src/util/time.rs"], tree=self.tree)
+        self.assertEqual(sets["src/util/time.rs"],
+                         sorted(self.tree.users("util")[1] - self.apart))
+        self.assertNotEqual(sets["src/util/time.rs"], [])
+
+    def test_1752_the_outward_client_s_stage_one_is_the_row_naming_it(self):
+        chosen = nightly.selection(["src/outward_client.rs"], tree=self.tree)
+        self.assertEqual(nightly.stage_one(chosen, tree=self.tree)["src/outward_client.rs"],
+                         ["outward_request_timeout_1162"])
 
 
 class ProbeOfADiffShard705(unittest.TestCase):

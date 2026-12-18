@@ -117,7 +117,8 @@ OUTSIDE_SETS = {
 # own shard, `rest`, which no complete run, night or record holds: SURFACES and their
 # figures (COMPLETE_SHARDS, the rates, the floors) are the six surfaces' alone, so the
 # complete run's matrix and cost are what they were. A `rest` file whose whole set holds no
-# binary (no test names its module, its row or one of its items) is refused by name, never
+# binary (no test names its module, its row or one of its items, and for a module the crate
+# does not make public no test uses a module calling it) is refused by name, never
 # measured against `--lib` alone; one whose stage one alone is empty runs `--lib` and then
 # its set in stage two, as a surface's file does.
 PROBE_REST = "rest"
@@ -352,8 +353,9 @@ def surface_features(surface):
 
 
 def selection(files, root=Path("."), tree=None):
-    """Each measured file to the integration targets naming its module (#685, the direct
-    reading: no callers' level)."""
+    """Each measured file to its integration targets: those naming its module (#685, the
+    direct reading), or, for a top module the crate does not make public, those of the
+    modules calling it (#1752, the callers' level)."""
     import affected_tests  # here, not at the top: it imports this module
     tree = tree or affected_tests.Tree(root)
     by_module = {}
@@ -365,9 +367,24 @@ def selection(files, root=Path("."), tree=None):
             continue
         module = module_of(file)
         if module not in by_module:
-            by_module[module] = sorted(tree.direct(module) - affected_tests.APART - COST_CHECKS)
+            # A top module the crate does not make public no test can name, so its direct
+            # set is its row's alone: its set is the binaries of the modules calling it,
+            # the callers' level (`Tree.users`), whose doors are the only way a test reaches it.
+            reached = (tree.users(module)[1] if module in crate_private(tree)
+                       else tree.direct(module))
+            by_module[module] = sorted(reached - affected_tests.APART - COST_CHECKS)
     return {file: chosen[file] if file in chosen else by_module[module_of(file)]
             for file in sorted(files)}
+
+
+PRIVATE_MOD = re.compile(r"^[ \t]*(?:pub[ \t]*\([^)]*\)[ \t]*)?mod[ \t]+([a-z0-9_]+)[ \t]*;",
+                         re.MULTILINE)
+
+
+def crate_private(tree):
+    """The top modules `src/lib.rs` declares without `pub` (`mod m;`, `pub(crate) mod m;`), by
+    the tree's reading of it: no test can name one, a `bsv_rs::<m>` path or a re-export of it."""
+    return set(PRIVATE_MOD.findall(tree.library.get("src/lib.rs", "")))
 
 
 def module_of(file):
@@ -2781,7 +2798,8 @@ def no_test_set(files, sets):
     if unreached:
         raise SystemExit("a probe measures no file against --lib alone (#1187): "
                          + "; ".join(f"{f}: no test in its set (no binary names its module, "
-                                     f"its row or one of its items)" for f in unreached))
+                                     f"its row or one of its items, nor, for a crate-private "
+                                     f"module, one calling it)" for f in unreached))
 
 
 def tested_by(path, measured, root=Path(".")):
@@ -4228,10 +4246,12 @@ def rest_refusal(repo, files, tree=None):
         return {}, {}
     tree = tree or affected_tests.Tree(repo)
     # A file of a module directory, or a crate-root file a directory of `src/` shares its
-    # name with: its module's direct set (#685). Any other crate-root file is no module the
-    # tests' graph keys by: its set is the binaries naming it, its row or one of its items,
-    # read by stage one over every binary.
-    nested = [f for f in rest if module_of(f) in tree.modules]
+    # name with: its module's direct set (#685). A crate-private top module's file: the
+    # binaries of the modules calling it (`selection`). Any other crate-root file is no
+    # module the tests' graph keys by: its set is the binaries naming it, its row or one of
+    # its items, read by stage one over every binary.
+    private = crate_private(tree)
+    nested = [f for f in rest if module_of(f) in tree.modules or module_of(f) in private]
     every = sorted(set(tree.texts) - affected_tests.APART - COST_CHECKS)
     chosen = {**selection(nested, repo, tree), **{f: every for f in rest if f not in nested}}
     stage_sets = stage_one(chosen, repo, tree, {f: PROBE_REST for f in rest})
