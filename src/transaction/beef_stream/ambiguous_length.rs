@@ -51,7 +51,10 @@ impl<R: Read> BeefStream<R> {
     /// `StreamError::Io` when the source fails, or answers a count larger
     /// than the buffer it was handed (`InvalidData`); `StreamError::Refused`
     /// for invalid bytes; `StreamError::ReaderDeclined` past a bound the caller
-    /// set ([`with_stream_memory_budget`](Self::with_stream_memory_budget)).
+    /// set ([`with_stream_memory_budget`](Self::with_stream_memory_budget)),
+    /// answered again at every later call, never `Ok(None)`: a stream that
+    /// declined did not reach its end. A refusal is answered once and the
+    /// stream then reads as ended.
     pub fn next_element(&mut self) -> Result<Option<Element>, StreamError> {
         self.next_element_inner(true)
     }
@@ -63,6 +66,8 @@ impl<R: Read> BeefStream<R> {
     }
 
     fn next_element_inner(&mut self, through_rule: bool) -> Result<Option<Element>, StreamError> {
+        // A stream that declined answers its decline at every later call (#91).
+        self.decoder.still_declined()?;
         if self.ended {
             return Ok(None);
         }

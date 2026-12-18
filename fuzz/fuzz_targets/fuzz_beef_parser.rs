@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use bsv_rs::transaction::beef_stream::{BeefIndex, Stop};
 use bsv_rs::transaction::{
-    verify_stream, verify_stream_structure, Beef, BeefStream, BeefTx, Element, Headers, Kind,
-    MerkleHash, MerklePath, MerklePathLeaf, Progress, StreamVerifier, Transaction, Txid, Verdict,
-    BEEF_V1, BEEF_V2,
+    verify_stream, verify_stream_structure, Beef, BeefStream, BeefTx, Cursor, Element, Headers,
+    Kind, MerkleHash, MerklePath, MerklePathLeaf, Progress, StreamVerifier, Transaction, Txid,
+    Verdict, BEEF_V1, BEEF_V2,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -18,6 +18,12 @@ mod parse_budget_law;
 mod rows_law;
 #[path = "support/stream_budget_law.rs"]
 mod stream_budget_law;
+
+/// A reader resumed from `cursor` over the bytes of `data` after it.
+fn resumed_over(data: &[u8], cursor: Cursor) -> Option<StreamVerifier<&[u8], EveryRoot>> {
+    let rest = data.get(usize::try_from(cursor.offset()).ok()?..)?;
+    Some(StreamVerifier::resume(cursor, rest, EveryRoot))
+}
 
 /// Headers that carry every root, so a BUMP's root is never the refusal and
 /// the reader walks on to the doors after it (the Lean's `Reason`s).
@@ -476,6 +482,21 @@ fuzz_target!(|data: &[u8]| {
         .expect("a slice reads");
     stream_budget_law::holds(&spends, &bounded, &budget);
     stream_budget_law::holds_for_the_elements(data, &budget);
+    // The same budget set mid-reading, and the cursor a decline leaves resumed.
+    stream_budget_law::holds_at_every_moment(
+        data,
+        &spends,
+        &budget,
+        || StreamVerifier::new(data, EveryRoot, None),
+        |cursor| resumed_over(data, cursor),
+    );
+    stream_budget_law::holds_at_every_moment(
+        data,
+        &structure,
+        &budget,
+        || StreamVerifier::structure_only(data, EveryRoot, None),
+        |cursor| resumed_over(data, cursor),
+    );
 
     // Fuzz the BEEF parse and every walk over it - none may panic
     let Ok(mut beef) = Beef::from_binary(data) else {

@@ -270,8 +270,12 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    /// The reading ended without a refusal. `false` for a decline: a reading
-    /// that stopped at a local bound did not reach its end.
+    /// The reading ended without a refusal. `false` is not "invalid": a
+    /// decline ([`is_decline`](Self::is_decline)) is `false` too, a reading
+    /// that stopped at a local bound or without its context before it reached
+    /// a verdict on the bytes. A caller that sets a budget
+    /// ([`StreamMemoryBudget`](super::StreamMemoryBudget)) asks `is_decline`
+    /// first; [`Verdict::Invalid`] is the one verdict on the bytes' fault.
     #[must_use]
     pub fn is_valid(&self) -> bool {
         matches!(self, Verdict::Valid { .. })
@@ -286,6 +290,12 @@ impl Verdict {
     /// larger budget. [`Verdict::Valid`], [`Verdict::Invalid`] and a spend
     /// refused on its merits answer `false`. One match names every arm, so an
     /// arm added here does not compile until it is classed.
+    ///
+    /// The two declines of a local resource differ in where they are carried:
+    /// a script's resource limit belongs to one input, so it rides inside a
+    /// spend's refusal ([`SpendRefusal::Resource`]); the reader's memory bound
+    /// belongs to no spend, so it is an arm of its own
+    /// ([`Verdict::ReaderDeclined`]). Both answer `true` here.
     ///
     /// ```
     /// use bsv_rs::transaction::beef_stream::{HeadersFn, StreamMemoryBudget};

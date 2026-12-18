@@ -7,7 +7,7 @@
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
-use super::held::Held;
+use super::held::{settle, settle_set, settled_heap, table_heap, tree_heap, Held};
 use super::*;
 use crate::primitives::Writer;
 use crate::script::{LockingScript, UnlockingScript};
@@ -184,6 +184,11 @@ fn check(index: &BeefIndex, at: &str) -> Held {
         assert_eq!(held, others, "{at}: the counts with an entry removed");
     }
     assert_eq!(
+        index.deferred.heap(),
+        index.deferred.heap_walked(),
+        "{at}: the held set against a walk"
+    );
+    assert_eq!(
         index.held_bytes(),
         held_bytes_walked(index, walked),
         "{at}: held_bytes against a walk"
@@ -206,27 +211,28 @@ fn check(index: &BeefIndex, at: &str) -> Held {
 }
 
 /// The bytes `held_bytes` answers, from a walk of the entries and of the
-/// transactions held for a parent, and the length of each table.
+/// transactions held for a parent, and the capacity each table reports.
 fn held_bytes_walked(index: &BeefIndex, walked: Held) -> u64 {
     let [_, script_bytes, slots, edges] = walked.counts();
-    let wanted = index.wanted.as_ref().map_or(0, SeededHashSet::len);
-    let held_for_parents: u64 = index
-        .deferred
-        .held
-        .values()
-        .map(deferred::HeldTx::held_bytes)
-        .sum();
-    (index.bumps.len() * size_of::<(u64, Hash32)>()
-        + (index.proven.len() + index.proven_again.len()) * size_of::<(Hash32, u64)>()
-        + index.txs.len() * INDEX_TX_ENTRY_HEAP
-        + wanted * size_of::<(Hash32, u32)>()) as u64
+    let wanted = index
+        .wanted
+        .as_ref()
+        .map_or(0, |wanted| table_heap::<(Hash32, u32)>(wanted.capacity()));
+    (bumps_room(index) * size_of::<(u64, Hash32)>()) as u64
+        + table_heap::<(Hash32, u64)>(index.proven.capacity())
+        + table_heap::<(Hash32, u64)>(index.proven_again.capacity())
+        + table_heap::<(Hash32, TxEntry)>(index.txs.capacity())
+        + wanted
         + slots * size_of::<Option<Retained>>() as u64
         + script_bytes
         + edges * 32
-        + held_for_parents
+        + index.deferred.heap_walked()
 }
 
-/// The cursor's bytes read back count what the cursor's index counts.
+/// The cursor's bytes read back count the entries the cursor's index counts.
+/// The heap of each is its own tables' (`held_bytes` against a walk, in
+/// `check`): an index read back built its tables afresh, so their room may
+/// differ from the room of the tables it was written from.
 fn check_cursor(cursor: &Cursor, at: &str) {
     check(&cursor.index, at);
     let again = Cursor::from_binary(&cursor.to_binary()).unwrap();
@@ -236,9 +242,9 @@ fn check_cursor(cursor: &Cursor, at: &str) {
         "{at}: through the cursor's bytes"
     );
     assert_eq!(
-        again.index.held_bytes(),
-        cursor.index.held_bytes(),
-        "{at}: held_bytes"
+        again.index.deferred(),
+        cursor.index.deferred(),
+        "{at}: the held set"
     );
 }
 
@@ -350,24 +356,125 @@ fn the_held_counts_equal_a_walk_of_the_index_at_every_step_91() {
 #[test]
 fn held_bytes_counts_each_part_of_the_index_91() {
     // One proven funding transaction of two outputs, read with spends checked:
-    // its slot, its BUMP's two slots and the two outputs' slots and scripts.
+    // its BUMP's vector and table, then the transaction's table and its two
+    // outputs' slots and scripts, each table at the capacity it reports.
     let case = case(7);
     let mut reader = open(&case, false);
     reader.step().unwrap(); // the BUMP
     let index = reader.index();
-    let bump = (index.bumps.len() * size_of::<(u64, Hash32)>()) as u64;
-    let proven = (index.proven.len() * size_of::<(Hash32, u64)>()) as u64;
+    let bump = (bumps_room(index) * size_of::<(u64, Hash32)>()) as u64;
+    let proven = table_heap::<(Hash32, u64)>(index.proven.capacity());
+    assert!(bump > 0 && proven > 0);
     assert_eq!(index.held_bytes(), bump + proven);
     reader.step().unwrap(); // a second BUMP or the funding transaction
     let index = reader.index();
     let (_, script_bytes) = index.retained_outputs();
     let [_, _, slots, edges] = index.held.counts();
-    let expected = (index.bumps.len() * size_of::<(u64, Hash32)>()
-        + (index.proven.len() + index.proven_again.len()) * size_of::<(Hash32, u64)>()
-        + index.txs.len() * INDEX_TX_ENTRY_HEAP) as u64
+    let expected = (bumps_room(index) * size_of::<(u64, Hash32)>()) as u64
+        + table_heap::<(Hash32, u64)>(index.proven.capacity())
+        + table_heap::<(Hash32, u64)>(index.proven_again.capacity())
+        + table_heap::<(Hash32, TxEntry)>(index.txs.capacity())
         + slots * size_of::<Option<Retained>>() as u64
         + script_bytes
         + edges * 32
-        + index.deferred().1;
+        + index.deferred.heap();
     assert_eq!(index.held_bytes(), expected);
+}
+
+/// The room of the vector of BUMP roots: 4, then doubled, as pushes grow it.
+fn bumps_room(index: &BeefIndex) -> usize {
+    let len = index.bumps.len();
+    let grown = if len == 0 {
+        0
+    } else {
+        len.next_power_of_two().max(4)
+    };
+    grown.max(index.bumps.capacity())
+}
+
+/// A hash table's heap from the capacity it reports: four buckets at a
+/// capacity of 3, eight at 7, sixteen at 14, each a `T` and a control byte,
+/// and one group of 16 control bytes more; nothing for a table never grown.
+#[test]
+fn a_table_is_counted_by_its_buckets_91() {
+    assert_eq!(table_heap::<[u8; 40]>(0), 0);
+    assert_eq!(table_heap::<[u8; 40]>(3), 4 * 40 + 4 + 16);
+    assert_eq!(table_heap::<[u8; 40]>(7), 8 * 40 + 8 + 16);
+    assert_eq!(table_heap::<[u8; 40]>(14), 16 * 40 + 16 + 16);
+    assert_eq!(table_heap::<[u8; 40]>(28), 32 * 40 + 32 + 16);
+    // A capacity tombstones lowered still names the buckets it lies in.
+    assert_eq!(table_heap::<[u8; 40]>(20), 32 * 40 + 32 + 16);
+    // The data rounds up to the control bytes' 16-byte alignment.
+    assert_eq!(table_heap::<[u8; 12]>(3), 48 + 4 + 16);
+    assert_eq!(table_heap::<[u8; 12]>(usize::MAX), u64::MAX);
+    let mut map: SeededHashMap<u64, u64> = SeededHashMap::default();
+    for i in 0..1000 {
+        map.insert(i, i);
+        let buckets = (map.capacity() * 8).div_ceil(7).next_power_of_two().max(4);
+        assert!(buckets >= map.len(), "{i}");
+    }
+}
+
+/// The buckets a table holds, read where the marks of removals cannot lower
+/// them: a cleared copy reports the whole room of its buckets.
+fn buckets_heap<T: Clone + Eq + std::hash::Hash>(table: &SeededHashSet<T>) -> u64 {
+    let mut probe = table.clone();
+    probe.clear();
+    table_heap::<T>(probe.capacity())
+}
+
+/// A table grown by inserts and settled after each removal holds the fewest
+/// buckets for its entries at every length (#91), so its heap is
+/// `settled_heap` of its length, through a fill and a drain in an order that
+/// leaves the marks of removals, and through a drain in the order of the fill.
+#[test]
+fn a_settled_table_holds_the_fewest_buckets_at_every_length_91() {
+    for order in [0u64, 1] {
+        let mut table: SeededHashSet<u64> = SeededHashSet::default();
+        for n in 0..2_000u64 {
+            table.insert(n.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            assert_eq!(buckets_heap(&table), settled_heap::<u64>(table.len()));
+        }
+        for n in 0..2_000u64 {
+            let key = if order == 0 { n } else { 1_999 - n };
+            let before = table.len();
+            assert!(table.remove(&key.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+            settle_set(&mut table, before);
+            assert_eq!(
+                buckets_heap(&table),
+                settled_heap::<u64>(table.len()),
+                "after {n} removals"
+            );
+        }
+        assert_eq!(table.capacity(), 0, "an emptied table lets its buckets go");
+    }
+    let mut map: SeededHashMap<u64, usize> = SeededHashMap::default();
+    for n in 0..300u64 {
+        map.insert(n, 1);
+    }
+    for n in 0..300u64 {
+        let before = map.len();
+        map.remove(&n);
+        settle(&mut map, before);
+        let mut probe = map.clone();
+        probe.clear();
+        assert_eq!(
+            table_heap::<(u64, usize)>(probe.capacity()),
+            settled_heap::<(u64, usize)>(map.len())
+        );
+    }
+}
+
+/// An ordered table is counted at one internal node per five entries past
+/// the root, the most its nodes may take: nothing empty, one node to five
+/// entries, two to ten.
+#[test]
+fn an_ordered_table_is_counted_at_its_most_nodes_91() {
+    let word = size_of::<usize>();
+    let node = ((word + 11 * 8 + 11 * 8 + 4).next_multiple_of(8) + 12 * word) as u64;
+    assert_eq!(tree_heap::<u64, u64>(0), 0);
+    assert_eq!(tree_heap::<u64, u64>(1), node);
+    assert_eq!(tree_heap::<u64, u64>(5), node);
+    assert_eq!(tree_heap::<u64, u64>(6), 2 * node);
+    assert_eq!(tree_heap::<u64, u64>(usize::MAX), u64::MAX);
 }

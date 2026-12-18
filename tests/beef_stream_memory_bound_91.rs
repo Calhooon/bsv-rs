@@ -29,7 +29,7 @@ use bsv_rs::transaction::beef_stream::{
 };
 use bsv_rs::transaction::{
     AsyncStreamVerifier, Beef, BeefStream, Cursor, Element, MerklePath, MockChainTracker, Progress,
-    ReaderDecline, StreamMemoryBound, StreamMemoryBudget, StreamVerifier, Transaction,
+    ReaderDecline, StreamMemoryBound, StreamMemoryBudget, StreamVerifier, Timed, Transaction,
     TransactionInput, TransactionOutput, Verdict,
 };
 
@@ -116,7 +116,8 @@ fn need(element: &Element) -> u64 {
     let n = match element {
         Element::Bump(bump) => {
             let leaves: usize = bump.levels.iter().map(Vec::len).sum();
-            leaves * (size_of::<Leaf>() + size_of::<(u8, u64)>())
+            bump.levels.len() * size_of::<Vec<Leaf>>()
+                + leaves * (size_of::<Leaf>() + size_of::<(u8, u64)>())
         }
         Element::Tx { body, .. } => {
             body.raw.len()
@@ -367,13 +368,18 @@ fn a_bump_past_the_element_bound_is_declined_at_its_leaf_91() {
     let Element::Bump(bump) = &elements(&f.beef)[0] else {
         panic!("the BUMP leads");
     };
-    let verdict = read(&f, element_budget(leaf - 1));
+    // Its table of levels, one slot a level of the tree, is held first.
+    let levels = (bump.levels.len() * size_of::<Vec<Leaf>>()) as u64;
+    let verdict = read(&f, element_budget(levels + leaf - 1));
     let decline = declined(&verdict);
     assert_eq!(
         (decline.offset, decline.element, decline.bound),
         (bump.offset, 0, StreamMemoryBound::Element)
     );
-    assert_eq!((decline.limit, decline.needed), (leaf - 1, leaf));
+    assert_eq!(
+        (decline.limit, decline.needed),
+        (levels + leaf - 1, levels + leaf)
+    );
 }
 
 // Rule 4: the index bound is judged by the reader's own count, at the entry
@@ -405,7 +411,8 @@ fn the_index_bound_declines_at_the_entry_that_passes_it_91() {
 // at the last element read.
 #[test]
 fn a_held_entry_and_a_released_one_are_named_at_their_own_offsets_91() {
-    let straight = chain(40, &[300, 20, 700, 5]);
+    // Long enough that a release grows the table of transactions.
+    let straight = chain(40, &[300, 20, 700, 5, 9, 9, 9, 9, 9, 9]);
     let f = Fixture {
         beef: reversed(&straight.beef),
         headers: straight.headers.clone(),
@@ -425,15 +432,21 @@ fn a_held_entry_and_a_released_one_are_named_at_their_own_offsets_91() {
         let entry_of = |step: usize| all.get(step).unwrap_or_else(|| released[step - all.len()]);
         let mut at_a_release = 0;
         for step in 0..held.len() {
-            if held[..step].iter().any(|before| *before >= held[step]) {
+            // A step that holds more than the one before: the bound set just
+            // below it before that step (a bound set between steps is judged
+            // at the next, #91) declines at the entry the step folds.
+            if step > 0 && held[step] <= held[step - 1] {
                 continue;
             }
             let limit = held[step] - 1;
-            let reader = if structure {
+            let mut reader = if structure {
                 StreamVerifier::structure_only(f.beef.as_slice(), &f.headers, Some(f.subject))
             } else {
                 StreamVerifier::new(f.beef.as_slice(), &f.headers, None)
             };
+            for _ in 0..step {
+                assert_eq!(reader.step().unwrap(), Progress::Stepped);
+            }
             let verdict = reader
                 .with_stream_memory_budget(index_budget(limit))
                 .run()
@@ -592,5 +605,458 @@ fn a_cursor_carries_no_budget_and_a_decline_resumes_under_a_larger_one_91() {
                 StreamVerifier::resume(cursor, rest, &f.headers).with_stream_memory_budget(ample);
             assert_eq!(resumed.run().unwrap(), whole, "after {verdict:?}");
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The bound at every moment (#91): a budget set or tightened
+// on a reader that holds something is judged by what it holds now, and a
+// decline is never read as an end.
+// ---------------------------------------------------------------------------
+
+/// The BEEF of a proven parent of `n` outputs and one child that spends them
+/// all, so a reading can pause between the child's inputs.
+fn fan(n: usize) -> Fixture {
+    let mut parent = Transaction::new();
+    let mut phantom = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
+    phantom.set_unlocking_script(UnlockingScript::new());
+    parent.add_input(phantom).unwrap();
+    for _ in 0..n {
+        parent
+            .add_output(TransactionOutput::new(10_000, lock(0)))
+            .unwrap();
+    }
+    parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), HEIGHT));
+    let root = parent.hash();
+    let mut child = Transaction::new();
+    for vout in 0..n {
+        let mut unlock = Script::new();
+        unlock.write_bin(&[0x5a; 8]);
+        let mut input = TransactionInput::with_source_transaction(parent.clone(), vout as u32);
+        input.set_unlocking_script(UnlockingScript::from_binary(&unlock.to_binary()).unwrap());
+        child.add_input(input).unwrap();
+    }
+    child
+        .add_output(TransactionOutput::new(1_000, lock(0)))
+        .unwrap();
+    Fixture {
+        subject: child.hash(),
+        beef: child.to_beef(false).unwrap(),
+        headers: HashMap::from([(u64::from(HEIGHT), root)]),
+    }
+}
+
+/// The reading of `f` from `cursor` under `budget`, synchronous.
+fn resumed(f: &Fixture, cursor: &Cursor, budget: StreamMemoryBudget) -> (Verdict, Cursor) {
+    let rest = &f.beef[cursor.offset() as usize..];
+    let mut reader =
+        StreamVerifier::resume(cursor.clone(), rest, &f.headers).with_stream_memory_budget(budget);
+    let verdict = loop {
+        if let Progress::Verdict(verdict) = reader.step().unwrap() {
+            break verdict;
+        }
+    };
+    (verdict, reader.cursor())
+}
+
+/// The same, asynchronous, the rest in chunks of five bytes.
+async fn resumed_async(f: &Fixture, cursor: &Cursor, budget: StreamMemoryBudget) -> Verdict {
+    let rest = &f.beef[cursor.offset() as usize..];
+    let mut reader = AsyncStreamVerifier::resume(cursor.clone()).with_stream_memory_budget(budget);
+    reader
+        .run(&mut Chunks::of(rest, 5), &tracker(f))
+        .await
+        .unwrap()
+}
+
+// The cursor a decline left, resumed under the same
+// budget or a tighter one, declines again; it never reads to `Valid`. Resumed
+// with no budget it reads on (the caller chose no bound).
+#[tokio::test]
+async fn a_decline_resumed_under_the_same_budget_declines_again_91() {
+    let straight = chain(40, &[300, 20, 700, 5]);
+    let back = Fixture {
+        beef: reversed(&straight.beef),
+        headers: straight.headers.clone(),
+        subject: straight.subject,
+    };
+    for f in [&straight, &back] {
+        let whole = read(f, StreamMemoryBudget::new());
+        let largest = elements(&f.beef).iter().map(need).max().unwrap();
+        let held = held_after_each_step(f, false);
+        let mut budgets: Vec<StreamMemoryBudget> =
+            held.iter().map(|h| index_budget(h - 1)).collect();
+        budgets.push(element_budget(largest - 1));
+        let mut index_declines = 0;
+        for budget in budgets {
+            let mut reader = StreamVerifier::new(f.beef.as_slice(), &f.headers, None)
+                .with_stream_memory_budget(budget.clone());
+            let verdict = loop {
+                if let Progress::Verdict(verdict) = reader.step().unwrap() {
+                    break verdict;
+                }
+            };
+            if verdict.is_valid() {
+                continue;
+            }
+            let decline = declined(&verdict).clone();
+            index_declines += usize::from(decline.bound == StreamMemoryBound::Index);
+            let cursor = Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
+            let tighter = match decline.bound {
+                StreamMemoryBound::Element => element_budget(0),
+                _ => index_budget(0),
+            };
+            for again in [budget.clone(), tighter] {
+                let (verdict, after) = resumed(f, &cursor, again.clone());
+                assert!(
+                    matches!(verdict, Verdict::ReaderDeclined(_)),
+                    "{again:?} after {decline:?} from {}: {verdict:?}",
+                    cursor.offset()
+                );
+                let second = declined(&verdict);
+                assert_eq!(second.bound, decline.bound, "{again:?} after {decline:?}");
+                // And the cursor this second decline leaves, once more.
+                let (verdict, _) = resumed(f, &after, again.clone());
+                declined(&verdict);
+                let verdict = resumed_async(f, &cursor, again.clone()).await;
+                assert_eq!(declined(&verdict).bound, decline.bound, "{again:?}");
+            }
+            let (verdict, _) = resumed(f, &cursor, StreamMemoryBudget::new());
+            assert_eq!(verdict, whole, "no budget after {decline:?}");
+        }
+        assert!(index_declines > 0);
+    }
+}
+
+// Inside a transaction: a cursor paused between the inputs of a
+// transaction, resumed under an index bound below what its index holds,
+// declines at its first step, never reading on to `Valid`; its own cursor
+// then declines again under the same budget.
+#[tokio::test]
+async fn a_cursor_paused_inside_a_transaction_is_judged_at_its_first_step_91() {
+    let f = fan(4);
+    let mut reader = StreamVerifier::new(f.beef.as_slice(), &f.headers, None);
+    let paused = loop {
+        match reader.step_until(&mut || true).unwrap() {
+            Timed::Paused => break Cursor::from_binary(&reader.cursor().to_binary()).unwrap(),
+            Timed::Progress(Progress::Stepped) => {}
+            Timed::Progress(Progress::Verdict(verdict)) => panic!("no pause: {verdict:?}"),
+        }
+    };
+    let rest = &f.beef[paused.offset() as usize..];
+    let holds = StreamVerifier::resume(paused.clone(), rest, &f.headers)
+        .index()
+        .held_bytes();
+    let budget = index_budget(holds - 1);
+    let mut resumed_reader = StreamVerifier::resume(paused.clone(), rest, &f.headers)
+        .with_stream_memory_budget(budget.clone());
+    let first = resumed_reader.step_until(&mut || false).unwrap();
+    let Timed::Progress(Progress::Verdict(verdict)) = first else {
+        panic!("the first step reads on: {first:?}");
+    };
+    let decline = declined(&verdict);
+    assert_eq!(
+        (decline.bound, decline.limit, decline.needed),
+        (StreamMemoryBound::Index, holds - 1, holds)
+    );
+    let after = resumed_reader.cursor();
+    let (verdict, _) = resumed(&f, &after, budget.clone());
+    assert_eq!(declined(&verdict).needed, holds);
+    let verdict = resumed_async(&f, &paused, budget.clone()).await;
+    assert_eq!(declined(&verdict).needed, holds);
+    // With no budget the pause reads on to the verdict of the whole.
+    let (verdict, _) = resumed(&f, &paused, StreamMemoryBudget::new());
+    assert!(verdict.is_valid(), "{verdict:?}");
+}
+
+// A bound set or tightened between two steps is
+// judged by what the reader holds at the next step: the index as it stands,
+// and an element the reader holds unfolded (a pause inside it).
+#[test]
+fn a_budget_tightened_between_steps_declines_at_the_next_step_91() {
+    let straight = chain(40, &[300, 20, 700, 5]);
+    let back = Fixture {
+        beef: reversed(&straight.beef),
+        headers: straight.headers.clone(),
+        subject: straight.subject,
+    };
+    for f in [&straight, &back] {
+        let held = held_after_each_step(f, false);
+        for (k, holds) in held.iter().enumerate() {
+            let mut reader = StreamVerifier::new(f.beef.as_slice(), &f.headers, None);
+            for _ in 0..=k {
+                assert_eq!(reader.step().unwrap(), Progress::Stepped);
+            }
+            assert_eq!(reader.index().held_bytes(), *holds);
+            let mut reader = reader.with_stream_memory_budget(index_budget(holds - 1));
+            let Progress::Verdict(verdict) = reader.step().unwrap() else {
+                panic!("step {k} read on past a bound below what it holds");
+            };
+            let decline = declined(&verdict);
+            assert_eq!(
+                (decline.bound, decline.needed),
+                (StreamMemoryBound::Index, *holds),
+                "step {k}"
+            );
+            assert_eq!(decline.offset, reader.cursor().offset(), "step {k}");
+        }
+    }
+    // An element the reader paused inside: tightened to below it, the next
+    // step declines it and does not fold it.
+    let f = fan(4);
+    let child = elements(&f.beef).pop().unwrap();
+    let mut reader = StreamVerifier::new(f.beef.as_slice(), &f.headers, None);
+    while reader.step_until(&mut || true).unwrap() != Timed::Paused {}
+    let before = reader.cursor();
+    let mut reader = reader.with_stream_memory_budget(element_budget(need(&child) - 1));
+    let Progress::Verdict(verdict) = reader.step().unwrap() else {
+        panic!("the paused element was folded past the bound");
+    };
+    let decline = declined(&verdict);
+    assert_eq!(
+        (decline.bound, decline.offset, decline.needed),
+        (StreamMemoryBound::Element, child.offset(), need(&child))
+    );
+    assert_eq!(reader.cursor(), before, "the element stays unfolded");
+}
+
+/// A source of `chunks` that fails once, retryably, before chunk `fail_at`.
+struct Flaky {
+    chunks: Vec<Vec<u8>>,
+    fail_at: Option<usize>,
+    served: usize,
+}
+impl AsyncByteSource for Flaky {
+    fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        let answer = if self.fail_at == Some(self.served) {
+            self.fail_at = None;
+            Err(std::io::Error::other("the source failed once"))
+        } else {
+            let chunk = self.chunks.get(self.served).cloned();
+            self.served += 1;
+            Ok(chunk)
+        };
+        std::future::ready(answer)
+    }
+}
+
+// The asynchronous reader: a drive the source broke off inside an
+// element, driven again under a bound below what the element holds, declines
+// before it reads another byte; one broken off between elements, driven again
+// under an index bound below the index, declines the same way.
+#[tokio::test]
+async fn a_budget_tightened_between_drives_declines_at_the_next_drive_91() {
+    let f = chain(40, &[300, 20, 700, 5]);
+    let tracker = tracker(&f);
+    let all = elements(&f.beef);
+    let chunks: Vec<Vec<u8>> = f.beef.chunks(7).map(<[u8]>::to_vec).collect();
+    // The chunk that ends inside the third element.
+    let third = &all[2];
+    let inside = (third.offset() as usize + 30) / 7;
+    let mut source = Flaky {
+        chunks: chunks.clone(),
+        fail_at: Some(inside),
+        served: 0,
+    };
+    let mut reader = AsyncStreamVerifier::new(None);
+    assert!(reader.run(&mut source, &tracker).await.is_err());
+    let served = source.served;
+    let mut reader = reader.with_stream_memory_budget(element_budget(2));
+    let verdict = reader.run(&mut source, &tracker).await.unwrap();
+    let decline = declined(&verdict);
+    assert_eq!(
+        (decline.bound, decline.offset),
+        (StreamMemoryBound::Element, third.offset())
+    );
+    assert!(decline.needed > 2);
+    assert_eq!(source.served, served, "no byte read past the bound");
+    // Between elements: the index as it stands.
+    let mut source = Flaky {
+        chunks,
+        fail_at: Some(inside),
+        served: 0,
+    };
+    let mut reader = AsyncStreamVerifier::new(None);
+    assert!(reader.run(&mut source, &tracker).await.is_err());
+    let holds = reader.cursor().index().held_bytes();
+    let mut reader = reader.with_stream_memory_budget(index_budget(holds - 1));
+    let verdict = reader.run(&mut source, &tracker).await.unwrap();
+    let decline = declined(&verdict);
+    assert_eq!(
+        (decline.bound, decline.needed),
+        (StreamMemoryBound::Index, holds)
+    );
+    assert_eq!(reader.run(&mut source, &tracker).await.unwrap(), verdict);
+}
+
+/// A source that serves one byte a read and fails once, retryably, at byte
+/// `fail_at`.
+struct FlakyBytes<'a> {
+    bytes: &'a [u8],
+    served: usize,
+    fail_at: Option<usize>,
+}
+impl Read for FlakyBytes<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.fail_at == Some(self.served) {
+            self.fail_at = None;
+            return Err(std::io::Error::other("the source failed once"));
+        }
+        match (self.bytes.get(self.served), buf.first_mut()) {
+            (Some(byte), Some(slot)) => {
+                *slot = *byte;
+                self.served += 1;
+                Ok(1)
+            }
+            _ => Ok(0),
+        }
+    }
+}
+
+// At every door a decline is answered again
+// at every later call, never as an end. `BeefStream::next_element` answers it
+// at each call; as an iterator the stream yields it once and then ends, as it
+// does on a refusal (a fused iterator). A stream broken off inside a script
+// and tightened below what it holds declines without reading another byte.
+#[test]
+fn a_stream_that_declined_answers_its_decline_at_every_call_91() {
+    let f = chain(70_000, &[]);
+    let mut stream =
+        BeefStream::new(f.beef.as_slice()).with_stream_memory_budget(element_budget(1_000));
+    let first = loop {
+        match stream.next_element() {
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("the stream ended under the bound"),
+            Err(error) => break error,
+        }
+    };
+    let StreamError::ReaderDeclined(decline) = &first else {
+        panic!("{first:?}");
+    };
+    for _ in 0..3 {
+        match stream.next_element() {
+            Err(StreamError::ReaderDeclined(again)) => assert_eq!(&again, decline),
+            other => panic!("a declined stream answered {other:?}"),
+        }
+    }
+    assert!(stream.next().is_none(), "the iterator ends after a decline");
+    assert!(matches!(
+        stream.next_element(),
+        Err(StreamError::ReaderDeclined(_))
+    ));
+    // Broken off inside the parent's 70,000-byte script, then bounded below it.
+    let tx = elements(&f.beef)
+        .into_iter()
+        .find(|e| matches!(e, Element::Tx { .. }))
+        .unwrap();
+    let inside = tx.offset() as usize + 2_000;
+    let mut stream = BeefStream::new(FlakyBytes {
+        bytes: &f.beef,
+        served: 0,
+        fail_at: Some(inside),
+    });
+    let broken = loop {
+        match stream.next_element() {
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("the source's failure was not met"),
+            Err(error) => break error,
+        }
+    };
+    assert!(matches!(broken, StreamError::Io(_)), "{broken:?}");
+    let mut stream = stream.with_stream_memory_budget(element_budget(1_000));
+    let Err(StreamError::ReaderDeclined(decline)) = stream.next_element() else {
+        panic!("read on past the bound");
+    };
+    assert_eq!(decline.offset, tx.offset());
+    assert!(decline.needed > 70_000, "the script's length was admitted");
+    assert_eq!(
+        stream.offset(),
+        inside as u64,
+        "no byte read past the bound"
+    );
+}
+
+// A bound of `u64::MAX` bounds nothing
+// that can exist, so a length of `u64::MAX` reads as it reads with no budget;
+// one less is passed by no sum that overflowed.
+#[test]
+fn an_element_bound_of_u64_max_bounds_nothing_and_one_less_declines_91() {
+    let mut bytes = vec![0x02, 0x00, 0xBE, 0xEF, 0x00, 0x01, 0x00];
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.push(0x01);
+    bytes.extend_from_slice(&[0x11; 32]);
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes.push(0xFF);
+    bytes.extend_from_slice(&u64::MAX.to_le_bytes());
+    assert_eq!(bytes.len(), 57);
+    let headers: HashMap<u64, Hash32> = HashMap::new();
+    let run = |budget: Option<StreamMemoryBudget>| {
+        let reader = StreamVerifier::new(bytes.as_slice(), &headers, None);
+        match budget {
+            Some(budget) => reader.with_stream_memory_budget(budget),
+            None => reader,
+        }
+        .run()
+        .unwrap()
+    };
+    let plain = run(None);
+    assert!(matches!(plain, Verdict::Invalid { .. }), "{plain:?}");
+    assert_eq!(run(Some(StreamMemoryBudget::new())), plain);
+    assert_eq!(run(Some(element_budget(u64::MAX))), plain);
+    assert_eq!(
+        run(Some(
+            index_budget(u64::MAX).with_element_bytes(Some(u64::MAX))
+        )),
+        plain
+    );
+    let verdict = run(Some(element_budget(u64::MAX - 1)));
+    let decline = declined(&verdict);
+    assert_eq!(
+        (decline.offset, decline.limit, decline.needed),
+        (7, u64::MAX - 1, u64::MAX)
+    );
+}
+
+// An input script's length promises the sequence
+// after it and the reference the input is kept by, so the decline falls at the
+// length, before the script or the reference is kept, never past the bound.
+#[test]
+fn an_input_script_length_promises_its_sequence_and_its_reference_91() {
+    let f = chain(40, &[300]);
+    let all = elements(&f.beef);
+    // The first transaction on the wire, the proven parent.
+    let Some(Element::Tx { offset, body, .. }) = all.get(1) else {
+        panic!("the parent follows the BUMP");
+    };
+    let input = &body.inputs[0];
+    // The bytes up to the input's script, the script, the sequence and the
+    // input's reference.
+    let through = (input.script.end + 4 + size_of::<InputRef>()) as u64;
+    let verdict = read(&f, element_budget(through - 1));
+    let decline = declined(&verdict);
+    assert_eq!(
+        (decline.offset, decline.limit, decline.needed),
+        (*offset, through - 1, through)
+    );
+    let largest = all.iter().map(need).max().unwrap();
+    assert!(read(&f, element_budget(largest)).is_valid());
+}
+
+// A BUMP's table of levels is judged at its tree height,
+// before it is allocated: under a bound below it nothing of the BUMP is kept.
+#[test]
+fn a_bump_table_of_levels_is_judged_at_its_tree_height_91() {
+    let f = chain(0, &[10]);
+    let Element::Bump(bump) = &elements(&f.beef)[0] else {
+        panic!("the BUMP leads");
+    };
+    let levels = (bump.levels.len() * size_of::<Vec<Leaf>>()) as u64;
+    for limit in [0, levels - 1] {
+        let verdict = read(&f, element_budget(limit));
+        let decline = declined(&verdict);
+        assert_eq!(
+            (decline.offset, decline.limit, decline.needed),
+            (bump.offset, limit, levels)
+        );
     }
 }

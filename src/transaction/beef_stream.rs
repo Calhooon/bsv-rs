@@ -718,8 +718,6 @@ struct Judge {
     subject_checked: bool,
     /// A resumed reading's transaction paused inside, until it is read.
     resume_at: Option<Pending>,
-    /// The caller's bound on the index ([`StreamMemoryBudget::index_bytes`]).
-    index_limit: Option<u64>,
 }
 
 /// The reader over a [`Read`](std::io::Read): one step per element, a cursor between any

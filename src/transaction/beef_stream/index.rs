@@ -12,7 +12,7 @@ use super::content::is_coinbase;
 use super::cursor_tip::{RawEntry, RawProof};
 use super::deferred::{scripts_lie_inside, Deferred, TxFields};
 use super::evaluation::Evaluation;
-use super::held::Held;
+use super::held::{settle_set, Held};
 use super::{
     atomic_unreached, bump_root, check_transaction, live_of, BeefIndex, Bump, ChainTip, Element,
     Folded, Hash32, Headers, MiningCheck, Reason, Referenced, Refusal, Retained, SpendRefusal,
@@ -124,11 +124,13 @@ impl BeefIndex {
     }
 
     /// The transactions held for a parent not read yet (bsv-rs#240), and
-    /// the bytes their index entries hold: none for a BEEF in BRC-62's order
+    /// the heap their entries own: none for a BEEF in BRC-62's order
     /// (parents before children); for one written children first, at most
-    /// every unproven transaction read, by its entry (56 bytes, 48 per
-    /// input, and with spends checked 8, the unlocking scripts and 16 per
-    /// output with its script), until its parents are in.
+    /// every unproven transaction read, by its entry (48 bytes per input, and
+    /// with spends checked the box of spends, a fat pointer and the bytes of
+    /// each unlocking script, and each output with its script), until its
+    /// parents are in. The tables that place them are counted by
+    /// [`held_bytes`](Self::held_bytes) beside this.
     pub fn deferred(&self) -> (u64, u64) {
         (self.deferred.held.len() as u64, self.deferred.bytes)
     }
@@ -278,7 +280,9 @@ impl BeefIndex {
                 // never is).
                 match bump_index {
                     Some(_index) => {}
-                    None if self.held_for_a_parent(*offset, txid, body) => return Ok(Folded::Held),
+                    None if self.held_for_a_parent(*offset, txid, body, evaluation.index)? => {
+                        return Ok(Folded::Held)
+                    }
                     None => {}
                 }
                 let coinbase = is_coinbase(&body.inputs);
@@ -398,6 +402,8 @@ impl BeefIndex {
         // bytes.
         let seen = self.txs.get(txid).is_some_and(|e| e.raw);
         let n_inputs = body.input_count();
+        // The caller's index bound, before anything of the entry is built (#91).
+        self.admits_fold(evaluation.index, offset, txid, body, seen)?;
         if self.check_spends && !seen {
             if bump_index.is_none() {
                 refuse_p2sh_output(txid, body, evaluation, tip)?;
@@ -449,10 +455,7 @@ impl BeefIndex {
         body: &T,
         seen: bool,
     ) -> Result<(RetainedOutputs, Option<u64>), Stop> {
-        let keep = |vout: usize| match &self.wanted {
-            Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
-            None => true,
-        };
+        let keep = |vout: usize| self.keeps(txid, vout);
         let outputs = (self.check_spends && !seen)
             .then(|| {
                 (0..body.output_count())
@@ -641,7 +644,10 @@ impl BeefIndex {
     /// when it was the last.
     fn spend_output(&mut self, prev: &Hash32, vout: u32) {
         if let Some(wanted) = self.wanted.as_mut() {
-            wanted.remove(&(*prev, vout));
+            let before = wanted.len();
+            if wanted.remove(&(*prev, vout)) {
+                settle_set(wanted, before);
+            }
         }
         let Some(parent) = self.txs.get_mut(prev) else {
             return;

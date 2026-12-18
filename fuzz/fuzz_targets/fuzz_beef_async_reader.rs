@@ -196,6 +196,7 @@ impl AsyncByteSource for Chunks<'_> {
 }
 
 /// What the mode byte chose for both readers.
+#[derive(Clone)]
 struct Mode {
     structure_only: bool,
     budgets: bool,
@@ -335,7 +336,61 @@ fuzz_target!(|data: &[u8]| {
     mode.memory = stream_budget_law::drawn_from(beef);
     let bounded = the_readers_agree(beef, &tracker, &mode, chunking);
     stream_budget_law::holds(&plain, &bounded, &mode.memory);
+    the_bound_holds_at_every_moment(beef, &tracker, &mode, chunking, &plain);
 });
+
+/// The law at every moment (#91): over a `Read`, the budget
+/// set after a few steps, and the cursor a decline leaves resumed; on the
+/// asynchronous reader, the cursor its decline leaves, resumed under the same
+/// budget, declines again and never reads to `Valid`.
+fn the_bound_holds_at_every_moment(
+    beef: &[u8],
+    tracker: &Scripted,
+    mode: &Mode,
+    chunking: Chunking,
+    plain: &Verdict,
+) {
+    let unbounded = Mode {
+        memory: StreamMemoryBudget::new(),
+        ..mode.clone()
+    };
+    stream_budget_law::holds_at_every_moment(
+        beef,
+        plain,
+        &mode.memory,
+        || over_a_read(beef, tracker, &unbounded),
+        |cursor| {
+            let rest = beef.get(usize::try_from(cursor.offset()).ok()?..)?;
+            Some(StreamVerifier::resume(cursor, rest, tracker))
+        },
+    );
+    let reader = if mode.structure_only {
+        AsyncStreamVerifier::structure_only(mode.subject)
+    } else {
+        AsyncStreamVerifier::new(mode.subject)
+    };
+    let mut reader = settings(reader, mode);
+    let verdict =
+        futures::executor::block_on(reader.run(&mut Chunks::new(beef, chunking), tracker))
+            .expect("neither the source nor the tracker fails");
+    if !matches!(verdict, Verdict::ReaderDeclined(_)) {
+        return;
+    }
+    let cursor = reader.cursor();
+    let Some(rest) = usize::try_from(cursor.offset())
+        .ok()
+        .and_then(|at| beef.get(at..))
+    else {
+        return;
+    };
+    let mut again = settings(AsyncStreamVerifier::resume(cursor), mode);
+    let verdict = futures::executor::block_on(again.run(&mut Chunks::new(rest, chunking), tracker))
+        .expect("neither the source nor the tracker fails");
+    assert!(
+        matches!(verdict, Verdict::ReaderDeclined(_)),
+        "an asynchronous decline resumed under the same budget answered {verdict:?}"
+    );
+}
 
 /// The assertion of the module's head under one mode: the verdict the readers
 /// agree on.

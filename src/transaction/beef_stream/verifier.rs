@@ -9,7 +9,8 @@ use crate::primitives::SeededHashSet;
 use super::evaluation::{self, Evaluation};
 use super::{
     BeefDecoder, BeefIndex, BeefStream, Cursor, Element, Frame, Hash32, Headers, Judge,
-    LastEntrySpend, Pending, Reason, Referenced, Refusal, StreamError, StreamVerifier, Verdict,
+    LastEntrySpend, Pending, Reason, Referenced, Refusal, Stop, StreamError, StreamVerifier,
+    Verdict,
 };
 
 // ---------------------------------------------------------------------------
@@ -27,7 +28,6 @@ impl Judge {
             subject,
             subject_checked: false,
             resume_at: None,
-            index_limit: None,
         }
     }
 
@@ -284,13 +284,26 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         if let Some(verdict) = &self.verdict {
             return Ok(Timed::Progress(Progress::Verdict(verdict.clone())));
         }
+        // The caller's bounds, judged by what the reader holds now, before
+        // anything more is read or folded: a budget set or tightened between
+        // two steps declines here (#91).
+        let kept = self.held.as_ref().map(|(element, _)| element);
+        if let Some(verdict) =
+            self.judge
+                .judge_held(&mut self.source.decoder, kept, self.evaluation.index)
+        {
+            return Ok(self.latch(verdict));
+        }
         // A held transaction an earlier step released (bsv-rs#240): one per
         // step, under the caller's budget, ahead of the next element.
         if self.held.is_none() && self.judge.index.deferred.has_ready() {
             let tip = self.headers.mining_tip();
             let read = self.source.decoder.elements_read().saturating_sub(1);
             return Ok(
-                match self.judge.release_next(spent, &self.evaluation, tip, read) {
+                match self
+                    .judge
+                    .release_next(spent, &mut self.evaluation, tip, read)
+                {
                     Some(Ok(true)) => Timed::Paused,
                     Some(Err(stop)) => self.latch(stop.into()),
                     Some(Ok(false)) | None => Timed::Progress(Progress::Stepped),
@@ -340,6 +353,7 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         if let Some(candidate) = self.judge.index.candidate_for(&element) {
             self.last_spend = Some(candidate);
         }
+        self.evaluation.index.reading(&self.source.decoder);
         let folded = match &element {
             Element::Bump(_) => self
                 .judge
@@ -354,13 +368,14 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                 self.headers.mining_tip(),
             ),
         };
+        let from_folded = matches!(folded, Err(Stop::ReaderDeclined(_)));
         // The entry is in: the caller's index bound is judged by what the index
         // holds now (#91), the element named at its own offset.
-        let read = self.source.decoder.elements_read().saturating_sub(1);
         let folded = match folded {
             Ok(None) => self
                 .judge
-                .within_index(element.offset(), read)
+                .index
+                .within_index(self.evaluation.index, element.offset())
                 .map(|()| None),
             other => other,
         };
@@ -372,6 +387,12 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             Ok(Some(next)) => {
                 self.held = Some((element, next));
                 Timed::Paused
+            }
+            // Declined before the fold changed the index: the element stays in
+            // hand, so a cursor stands before it, at the input reached.
+            Err(stop @ Stop::ReaderDeclined(_)) if from_folded => {
+                self.held = Some((element, from));
+                self.latch(stop.into())
             }
             Err(stop) => self.latch(stop.into()),
         }

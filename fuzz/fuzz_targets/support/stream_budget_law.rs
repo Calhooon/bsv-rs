@@ -6,8 +6,14 @@
 //! never read as invalid bytes and never as a valid BEEF.
 #![allow(dead_code)] // each target uses the doors it needs
 
-use bsv_rs::transaction::beef_stream::StreamError;
-use bsv_rs::transaction::{BeefStream, StreamMemoryBudget, Verdict};
+use bsv_rs::transaction::beef_stream::{Headers, StreamError};
+use bsv_rs::transaction::{
+    BeefStream, Cursor, Progress, StreamMemoryBound, StreamMemoryBudget, StreamVerifier, Verdict,
+};
+
+/// The steps a reading is given before the law stops looking (each step reads
+/// a byte or releases a held transaction, so a short input ends well inside).
+const STEPS: usize = 1 << 16;
 
 /// A budget drawn from the bytes, with no byte of the input's layout taken: a
 /// fold of them chooses each bound, absent one time in four, else a figure a
@@ -58,9 +64,17 @@ pub fn holds_for_the_elements(data: &[u8], budget: &StreamMemoryBudget) {
             (_, Err(StreamError::ReaderDeclined(decline))) => {
                 assert_eq!(budget.element_bytes, Some(decline.limit));
                 assert!(decline.needed > decline.limit);
+                // A declined stream answers its decline at every later call and
+                // never reads as one that ended; as an iterator it then ends.
+                for _ in 0..2 {
+                    match bounded.next_element() {
+                        Err(StreamError::ReaderDeclined(again)) => assert_eq!(again, decline),
+                        other => panic!("a declined stream answered {other:?}"),
+                    }
+                }
                 assert!(
-                    matches!(bounded.next_element(), Ok(None)),
-                    "a declined stream has ended"
+                    bounded.next().is_none(),
+                    "the iterator ends after a decline"
                 );
                 return;
             }
@@ -70,5 +84,81 @@ pub fn holds_for_the_elements(data: &[u8], budget: &StreamMemoryBudget) {
             }
             (a, b) => panic!("the two streams part: {a:?} and {b:?}"),
         }
+    }
+}
+
+/// The fold of the bytes the draws read.
+fn fold(data: &[u8]) -> u32 {
+    data.iter().fold(0x85EB_CA6Bu32, |acc, byte| {
+        acc.rotate_left(7) ^ u32::from(*byte)
+    })
+}
+
+/// A reading stepped to its verdict, when it comes within the steps.
+fn verdict_of<H: Headers>(reader: &mut StreamVerifier<&[u8], H>) -> Option<Verdict> {
+    for _ in 0..STEPS {
+        match reader.step().expect("a slice never fails to read") {
+            Progress::Stepped => {}
+            Progress::Verdict(verdict) => return Some(verdict),
+        }
+    }
+    None
+}
+
+/// The law at every moment (#91): `open` a reader, `resume`
+/// one from a cursor over the bytes after it (`None` when the cursor stands
+/// past them); the budget set after a number of steps drawn from `data` is judged by what the reader holds at
+/// the next step, and the reading answers what it answers with none or the
+/// reader's decline; the cursor a decline leaves, resumed under the same
+/// budget or one with the declined bound at 0, declines again (never `Valid`,
+/// never invalid bytes), and resumed with no budget it reads on, never to a
+/// decline.
+pub fn holds_at_every_moment<'a, H: Headers>(
+    data: &'a [u8],
+    plain: &Verdict,
+    budget: &StreamMemoryBudget,
+    open: impl Fn() -> StreamVerifier<&'a [u8], H>,
+    resume: impl Fn(Cursor) -> Option<StreamVerifier<&'a [u8], H>>,
+) {
+    let mut reader = open();
+    for _ in 0..fold(data) % 8 {
+        match reader.step().expect("a slice never fails to read") {
+            Progress::Stepped => {}
+            Progress::Verdict(_) => return,
+        }
+    }
+    let mut reader = reader.with_stream_memory_budget(budget.clone());
+    let Some(bounded) = verdict_of(&mut reader) else {
+        return;
+    };
+    holds(plain, &bounded, budget);
+    let Verdict::ReaderDeclined(decline) = &bounded else {
+        return;
+    };
+    let cursor = reader.cursor();
+    let tighter = match decline.bound {
+        StreamMemoryBound::Element => budget.clone().with_element_bytes(Some(0)),
+        _ => budget.clone().with_index_bytes(Some(0)),
+    };
+    for again in [budget.clone(), tighter] {
+        let Some(resumed) = resume(cursor.clone()) else {
+            return;
+        };
+        let mut resumed = resumed.with_stream_memory_budget(again);
+        if let Some(verdict) = verdict_of(&mut resumed) {
+            assert!(
+                matches!(verdict, Verdict::ReaderDeclined(_)),
+                "a decline resumed under the same or a tighter budget answered {verdict:?}"
+            );
+        }
+    }
+    let Some(mut unbounded) = resume(cursor) else {
+        return;
+    };
+    if let Some(verdict) = verdict_of(&mut unbounded) {
+        assert!(
+            !matches!(verdict, Verdict::ReaderDeclined(_)),
+            "a reading with no budget declined"
+        );
     }
 }

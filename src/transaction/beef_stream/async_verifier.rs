@@ -166,9 +166,10 @@ impl AsyncStreamVerifier {
         source: &mut S,
         tracker: &dyn ChainTracker,
     ) -> Result<Verdict, AsyncVerifyError> {
-        // Terminal: a re-drive re-answers the verdict and reads nothing.
-        if let Some(verdict) = &self.verdict {
-            return Ok(verdict.clone());
+        // Terminal: a re-drive re-answers the verdict and reads nothing; past
+        // the caller's bounds by what it holds now, it declines (#91).
+        if let Some(verdict) = self.answered() {
+            return Ok(verdict);
         }
         // A release a pause left (the inner release below, or a cursor taken
         // between a release and its fold). A held element a fold pause left is
@@ -297,7 +298,7 @@ impl AsyncStreamVerifier {
                 self.judge.start_of(other)
             }
         };
-        self.unfolded = Some((element, from));
+        self.take_in_hand(element, from);
         Next::Fold
     }
 
@@ -315,6 +316,11 @@ impl AsyncStreamVerifier {
             // The element and the chunk offset are already held in `self`.
             Err(e) => return Some(Err(e)),
         };
+        // Declined before the fold changed the index: the element stays in
+        // hand, so a cursor stands before it (#91).
+        if let Some(verdict @ Verdict::ReaderDeclined(_)) = folded {
+            return Some(Ok(self.latch(verdict)));
+        }
         // The fold completed: drain the held element.
         let folded_at = self.unfolded.take().map(|(element, _)| element.offset());
         if let Some(verdict) = folded {
@@ -322,8 +328,9 @@ impl AsyncStreamVerifier {
         }
         // The entry is in: the caller's index bound, as the synchronous reader
         // judges it (#91).
-        let read = self.decoder.elements_read().saturating_sub(1);
-        if let Some(Err(stop)) = folded_at.map(|at| self.judge.within_index(at, read)) {
+        if let Some(Err(stop)) =
+            folded_at.map(|at| self.judge.index.within_index(self.evaluation.index, at))
+        {
             return Some(Ok(self.latch(stop.into())));
         }
         // The element folded: the decoder now stands at the boundary
@@ -355,7 +362,7 @@ impl AsyncStreamVerifier {
 
     /// Keeps `verdict` as the terminal state and answers it, so a later `run`
     /// never reads past a verdict.
-    fn latch(&mut self, verdict: Verdict) -> Verdict {
+    pub(super) fn latch(&mut self, verdict: Verdict) -> Verdict {
         self.verdict = Some(verdict.clone());
         verdict
     }

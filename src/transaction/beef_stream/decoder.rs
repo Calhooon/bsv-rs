@@ -298,7 +298,11 @@ impl Parts<'_> {
     ) -> Result<Read, Refusal> {
         match *field {
             BumpField::Fixed(kind) => {
-                if !self.fixed(input, kind.width()) {
+                if !self.fixed(input, kind.width())
+                    || !self
+                        .bound
+                        .admits_height(self.frame.k, bump, kind, self.scratch[0])
+                {
                     return Ok(Read::NeedMore);
                 }
                 self.bump_fixed(field, kind, bump).map(Read::Field)
@@ -329,7 +333,7 @@ impl Parts<'_> {
                 if !self.fixed(input, n) {
                     return Ok(Read::NeedMore);
                 }
-                if kind.in_raw_tx() && !self.absorb(tx, n, 0) {
+                if kind.in_raw_tx() && !self.absorb(tx, n, kind.promises()) {
                     return Ok(Read::NeedMore);
                 }
                 self.tx_fixed(field, kind, tx).map(Read::Field)
@@ -401,13 +405,8 @@ impl Parts<'_> {
     /// The `n` bytes of a raw transaction's field go to its hash and its body: `false`, and
     /// nothing kept, when they and the `ahead` bytes the field promises pass the caller's bound.
     fn absorb(&mut self, tx: &mut TxBuilder, n: usize, ahead: u64) -> bool {
-        let admitted = self.bound.admits_field(self.frame.k, tx, n, ahead);
-        if admitted {
-            let field = self.scratch.get(..n).unwrap_or_default();
-            tx.hasher.update(field);
-            tx.raw.extend_from_slice(field);
-        }
-        admitted
+        let field = self.scratch.get(..n).unwrap_or_default();
+        self.bound.absorb(self.frame.k, tx, field, ahead)
     }
 
     /// Passes the bytes of the script in hand from `input` into its

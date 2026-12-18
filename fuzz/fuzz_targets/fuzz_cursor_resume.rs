@@ -15,7 +15,9 @@
 //! resumed reading is also run to its verdict with no memory budget on the
 //! reader and under a small one drawn from the input
 //! (`support/stream_budget_law.rs`, #91): the budget moves no verdict but to
-//! `Verdict::ReaderDeclined`, and the cursor taken at a decline round trips.
+//! `Verdict::ReaderDeclined`, and the cursor taken at a decline round trips;
+//! the same budget set after a few steps declines or answers the same, and the
+//! cursor a decline leaves never reads to `Valid` under it again.
 use bsv_rs::transaction::beef_stream::{Hash32, HeadersFn};
 use bsv_rs::transaction::{Cursor, Progress, StreamMemoryBudget, StreamVerifier, Timed, Verdict};
 use libfuzzer_sys::fuzz_target;
@@ -36,14 +38,23 @@ fn round_trips(cursor: &Cursor) {
     assert_eq!(again.subject(), cursor.subject());
 }
 
+/// Headers that carry every root.
+type EveryRoot = HeadersFn<fn(u64, &Hash32) -> bool>;
+
+/// A reading resumed from `cursor` over `rest`, the work and script memory
+/// limits of the target set.
+fn opened<'a>(cursor: Cursor, rest: &'a [u8]) -> StreamVerifier<&'a [u8], EveryRoot> {
+    let every: fn(u64, &Hash32) -> bool = |_, _| true;
+    let mut reader = StreamVerifier::resume(cursor, rest, HeadersFn(every));
+    reader.set_work_limit(Some(1_000_000));
+    reader.set_memory_limit(Some(1 << 20));
+    reader
+}
+
 /// The verdict of a reading resumed from `cursor` under `budget`, the work and
 /// script memory limits of the target set, when it comes within the steps.
 fn resumed(cursor: &Cursor, rest: &[u8], budget: StreamMemoryBudget) -> Option<Verdict> {
-    let headers = HeadersFn(|_: u64, _: &Hash32| true);
-    let mut reader =
-        StreamVerifier::resume(cursor.clone(), rest, headers).with_stream_memory_budget(budget);
-    reader.set_work_limit(Some(1_000_000));
-    reader.set_memory_limit(Some(1 << 20));
+    let mut reader = opened(cursor.clone(), rest).with_stream_memory_budget(budget);
     for _ in 0..STEPS {
         match reader.step().expect("a slice never fails to read") {
             Progress::Stepped => {}
@@ -80,6 +91,22 @@ fuzz_target!(|data: &[u8]| {
         resumed(&cursor, rest, budget.clone()),
     ) {
         stream_budget_law::holds(&plain, &bounded, &budget);
+        // The budget set mid-reading, and the cursor a decline leaves resumed:
+        // its offset is the stream's, the rest starts at the stored cursor's.
+        let start = cursor.offset();
+        stream_budget_law::holds_at_every_moment(
+            data,
+            &plain,
+            &budget,
+            || opened(cursor.clone(), rest),
+            |taken| {
+                // A stored cursor whose offsets would pass `u64::MAX` saturates
+                // there, so a cursor taken later names no place in `rest`.
+                start.checked_add(u64::try_from(rest.len()).ok()?)?;
+                let at = usize::try_from(taken.offset().checked_sub(start)?).ok()?;
+                Some(opened(taken, rest.get(at..)?))
+            },
+        );
     }
     let headers = HeadersFn(|_: u64, _: &Hash32| true);
     let mut reader = StreamVerifier::resume(cursor, rest, headers);

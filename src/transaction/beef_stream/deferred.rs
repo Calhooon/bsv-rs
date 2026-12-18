@@ -30,6 +30,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::primitives::{bounded_capacity, Reader, Writer};
 use crate::transaction::chain_tracker::ChainTracker;
 
+use super::held::{grown, settle, settled_heap, tree_heap};
+use super::memory_budget::{exact_sum, exact_total, slots, IndexBound};
 use super::{
     AsyncStreamVerifier, AsyncVerifyError, BeefIndex, ChainTip, Evaluation, Folded, Hash32,
     InputRef, Judge, Pending, RawProof, Stop, TxBody, Verdict, MAX_MONEY,
@@ -44,9 +46,6 @@ pub(super) struct HeldInput {
     pub(super) vout: u32,
     pub(super) sequence: u32,
 }
-
-/// The bytes a [`HeldInput`] holds.
-const INPUT_BYTES: u64 = 48;
 
 /// An output of a held transaction, as the index retains one, and the
 /// offset of its value field (the P2SH refusal names it).
@@ -122,23 +121,37 @@ impl HeldTx {
         }
     }
 
-    /// The bytes it holds: 56 for its offset, txid, wire length and the held
-    /// set's key, 48 per
-    /// input, and with spends 8 for the version and lock time, each
-    /// unlocking script, 16 per output and each locking script.
+    /// The bytes it holds on the heap beside its place in the held set
+    /// ([`heap_of`]).
     pub(super) fn held_bytes(&self) -> u64 {
-        let mut bytes = 56 + INPUT_BYTES * self.inputs.len() as u64;
-        if let Some(spends) = &self.spends {
-            bytes += 8;
-            bytes += spends.unlocking.iter().map(|s| s.len() as u64).sum::<u64>();
-            bytes += spends
-                .outputs
-                .iter()
-                .map(|o| 16 + o.script.len() as u64)
-                .sum::<u64>();
-        }
-        bytes
+        heap_of(self, self.spends.is_some())
     }
+}
+
+/// The heap the held entry of `body` owns (#91): its inputs, 48 bytes each
+/// ([`HeldInput`]), and with `spends` its box of spends, a fat pointer and
+/// the bytes of each unlocking script, and each output at its size
+/// ([`HeldOutput`]) with its locking script. Read from the transaction's own
+/// sizes, so the index bound is judged before the entry is built.
+pub(super) fn heap_of<T: TxFields>(body: &T, spends: bool) -> u64 {
+    let n_inputs = body.input_count();
+    let inputs = slots::<HeldInput>(n_inputs);
+    if !spends {
+        return inputs;
+    }
+    let unlocking = (0..n_inputs).map(|i| body.unlocking(i).len() as u64);
+    let locking = (0..body.output_count()).map(|i| body.output(i).2.len() as u64);
+    exact_total(
+        [
+            inputs,
+            slots::<HeldSpends>(1),
+            slots::<Box<[u8]>>(n_inputs),
+            slots::<HeldOutput>(body.output_count()),
+        ]
+        .into_iter()
+        .chain(unlocking)
+        .chain(locking),
+    )
 }
 
 /// Whether every script range of `body` lies inside its raw bytes: the
@@ -272,8 +285,12 @@ pub(super) struct Deferred {
     waiting: SeededHashMap<Hash32, Vec<u64>>,
     /// The held transactions that wait on nothing, by offset.
     ready: BTreeSet<u64>,
-    /// The bytes held ([`HeldTx::held_bytes`]).
+    /// The bytes the transactions held own ([`HeldTx::held_bytes`]), one taken
+    /// out to be folded no longer counted.
     pub(super) bytes: u64,
+    /// The slots of the lists of `waiting`, each at the room its pushes grew
+    /// ([`grown`]).
+    waiting_slots: u64,
 }
 
 impl Deferred {
@@ -285,7 +302,9 @@ impl Deferred {
             self.ready.insert(at);
         } else {
             for txid in missing {
-                self.waiting.entry(*txid).or_default().push(at);
+                let waiters = self.waiting.entry(*txid).or_default();
+                waiters.push(at);
+                self.waiting_slots += (grown(waiters.len()) - grown(waiters.len() - 1)) as u64;
             }
             self.missing.insert(at, missing.len());
         }
@@ -296,9 +315,11 @@ impl Deferred {
     /// `txid` is in the index: each transaction it was the last wait of is
     /// ready.
     pub(super) fn wake(&mut self, txid: &Hash32) {
+        let before = (self.waiting.len(), self.missing.len());
         let Some(waiters) = self.waiting.remove(txid) else {
             return;
         };
+        self.waiting_slots -= grown(waiters.len()) as u64;
         for at in waiters {
             if let Some(left) = self.missing.get_mut(&at) {
                 *left -= 1;
@@ -308,6 +329,37 @@ impl Deferred {
                 }
             }
         }
+        // A drain leaves no more buckets than the entries left need.
+        settle(&mut self.waiting, before.0);
+        settle(&mut self.missing, before.1);
+    }
+
+    /// [`heap`](Self::heap) by a walk of every table, for the tests.
+    #[cfg(test)]
+    pub(super) fn heap_walked(&self) -> u64 {
+        let own: u64 = self.held.values().map(HeldTx::held_bytes).sum();
+        let lists: usize = self.waiting.values().map(|list| grown(list.len())).sum();
+        tree_heap::<u64, HeldTx>(self.held.len())
+            + own
+            + super::held::table_heap::<(u64, usize)>(self.missing.capacity())
+            + super::held::table_heap::<(Hash32, Vec<u64>)>(self.waiting.capacity())
+            + 8 * lists as u64
+            + tree_heap::<u64, ()>(self.ready.len())
+    }
+
+    /// The heap the held set holds (#91): each transaction's own parts, the
+    /// two hash tables at their buckets ([`settle`]), the lists of waiting offsets
+    /// at the room their pushes grew, and the two ordered tables at the most their nodes
+    /// may take ([`tree_heap`]).
+    pub(super) fn heap(&self) -> u64 {
+        exact_sum(&[
+            tree_heap::<u64, HeldTx>(self.held.len()),
+            self.bytes,
+            settled_heap::<(u64, usize)>(self.missing.len()),
+            settled_heap::<(Hash32, Vec<u64>)>(self.waiting.len()),
+            self.waiting_slots.saturating_mul(8),
+            tree_heap::<u64, ()>(self.ready.len()),
+        ])
     }
 
     /// A held transaction waits on nothing.
@@ -331,12 +383,15 @@ impl Deferred {
         if !self.ready.contains(&at) {
             return None;
         }
-        self.held.remove(&at)
+        let tx = self.held.remove(&at)?;
+        self.bytes -= tx.held_bytes();
+        Some(tx)
     }
 
     /// A transaction taken out and not folded (a pause, a refusal): held
     /// again, still ready.
     pub(super) fn put_back(&mut self, tx: HeldTx) {
+        self.bytes += tx.held_bytes();
         self.held.insert(tx.offset, tx);
     }
 
@@ -350,9 +405,8 @@ impl Deferred {
     }
 
     /// The transaction taken out at `at` was folded in.
-    pub(super) fn folded(&mut self, at: u64, tx: &HeldTx) {
+    pub(super) fn folded(&mut self, at: u64) {
         self.ready.remove(&at);
-        self.bytes -= tx.held_bytes();
     }
 
     /// The earliest held transaction in wire order whose inputs name `parent`
@@ -372,16 +426,29 @@ impl Deferred {
 impl BeefIndex {
     /// Holds an unproven transaction an input of which names a txid the
     /// index does not hold yet, by its entry: true when it is held.
-    pub(super) fn held_for_a_parent(&mut self, offset: u64, txid: &Hash32, body: &TxBody) -> bool {
+    pub(super) fn held_for_a_parent(
+        &mut self,
+        offset: u64,
+        txid: &Hash32,
+        body: &TxBody,
+        bound: IndexBound,
+    ) -> Result<bool, Stop> {
+        if body
+            .inputs
+            .iter()
+            .all(|input| self.txs.contains_key(&input.prev))
+        {
+            return Ok(false);
+        }
+        // Held: the caller's index bound, judged from the entry's own sizes
+        // before anything of it is built (#91).
+        self.admits_entry(bound, offset, 0, heap_of(body, self.check_spends))?;
         let missing: SeededHashSet<Hash32> = body
             .inputs
             .iter()
             .map(|input| input.prev)
             .filter(|prev| !self.txs.contains_key(prev))
             .collect();
-        if missing.is_empty() {
-            return false;
-        }
         // A held transaction is unproven (it has no bump index and waits on a
         // parent), so the verifier's fold decision for it is "no proof
         // vouches".
@@ -393,7 +460,7 @@ impl BeefIndex {
         );
         let held = HeldTx::of(offset, *txid, body, self.check_spends);
         self.deferred.hold(held, &missing);
-        true
+        Ok(true)
     }
 
     /// The earliest ready transaction of the held set folded in, its scripts
@@ -430,7 +497,7 @@ impl BeefIndex {
                 Ok(Some(Folded::Paused(input)))
             }
             Ok(folded) => {
-                self.deferred.folded(at, &held);
+                self.deferred.folded(at);
                 if let Folded::In { txid, new: true } = folded {
                     self.deferred.wake(&txid);
                 }
@@ -454,11 +521,12 @@ impl Judge {
     pub(super) fn release_next(
         &mut self,
         spent: &mut dyn FnMut() -> bool,
-        evaluation: &Evaluation,
+        evaluation: &mut Evaluation,
         tip: Option<ChainTip>,
         read: u64,
     ) -> Option<Result<bool, Stop>> {
         let (at, txid) = self.index.deferred.next_ready()?;
+        evaluation.index.element = read;
         let from = match self.resume_at {
             Some(p) if p.offset == at && p.txid == txid => {
                 self.resume_at = None;
@@ -477,7 +545,22 @@ impl Judge {
             }
             // Folded in: the caller's index bound, the released transaction
             // named at its own offset (#91).
-            Ok(_) => self.within_index(at, read).map(|()| false),
+            Ok(_) => self
+                .index
+                .within_index(evaluation.index, at)
+                .map(|()| false),
+            // Declined before its fold: it stays held, and a cursor resumes it
+            // from the input a pause reached.
+            Err(stop @ Stop::ReaderDeclined(_)) => {
+                if from > 0 {
+                    self.resume_at = Some(Pending {
+                        offset: at,
+                        txid,
+                        input: from,
+                    });
+                }
+                Err(stop)
+            }
             Err(stop) => Err(stop),
         })
     }
@@ -506,7 +589,7 @@ impl AsyncStreamVerifier {
         let read = self.decoder.elements_read().saturating_sub(1);
         while let Some(released) =
             self.judge
-                .release_next(&mut || false, &self.evaluation, tip, read)
+                .release_next(&mut || false, &mut self.evaluation, tip, read)
         {
             if let Err(stop) = released {
                 return Ok(Some(stop.into()));

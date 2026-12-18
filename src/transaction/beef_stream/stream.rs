@@ -74,16 +74,22 @@ impl<R: Read> Iterator for BeefStream<R> {
     type Item = Result<Element, StreamError>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        // Fused: the refusal or the decline was yielded once; the iterator then
+        // ends, where `next_element` keeps answering a decline (#91).
+        if self.ended {
+            return None;
+        }
         self.next_element().transpose()
     }
 }
 
-/// Terminal once it refuses: a [`BeefStream`] returns `None` after it yields a
-/// refusal or a decline or reaches the source's end, and once it has returned `None` it
-/// returns `None` to every later call, so a loop that does not break on
-/// `Some(Err(StreamError::Refused(..)))` cannot re-drive the decoder. A
-/// transport [`Io`](StreamError::Io) error is not terminal; the read may be
-/// retried.
+/// Terminal once it refuses: as an iterator a [`BeefStream`] returns `None`
+/// after it yields a refusal or a decline or reaches the source's end, and once
+/// it has returned `None` it returns `None` to every later call, so a loop that
+/// does not break on `Some(Err(..))` cannot re-drive the decoder. The decline
+/// is yielded once here; [`BeefStream::next_element`] answers it at every
+/// call. A transport [`Io`](StreamError::Io) error is not terminal; the read
+/// may be retried.
 impl<R: Read> std::iter::FusedIterator for BeefStream<R> {}
 
 impl Default for BeefDecoder {

@@ -93,19 +93,18 @@ fn paused_in_the_child() -> (Cursor, Transaction, Vec<u8>, SeededHashMap<u64, Ha
     (paused, child, rest, headers)
 }
 
-/// `BeefIndex::deferred` answers the bytes a held entry holds, as the module
-/// counts them (`HeldTx::held_bytes`): 56 for the entry, 48 an input, and
-/// with spends checked 8 for the version and lock time, each unlocking
-/// script, 16 an output and its locking script. Two inputs unlocked by one
-/// byte each and outputs locked by 1 and 2 bytes: 152 without spends, 197
-/// with. Read back from the cursor's bytes, the same.
-///
-/// Kills: `held_bytes` 129:28, 129:42 (both), 129:9, 131:19 (both), 132:19,
-/// 133:19 (both), 136:29.
+/// `BeefIndex::deferred` answers the heap a held entry owns, as the module
+/// counts it (`deferred::heap_of`): 48 an input, and with spends checked the
+/// box of spends, a fat pointer and the bytes of each unlocking script, and
+/// each output at its size with its locking script. Two inputs unlocked by
+/// one byte each and outputs locked by 1 and 2 bytes. Read back from the
+/// cursor's bytes, the same.
 #[test]
 fn the_bytes_held_are_the_entry_fields_counted_817() {
     let (parent, child) = family(2);
-    for (spends, bytes) in [(false, 56 + 2 * 48), (true, 56 + 2 * 48 + 8 + 2 + 17 + 18)] {
+    let inputs = 2 * 48;
+    let with_spends = inputs + 40 + 2 * 16 + 2 + 2 * 32 + 1 + 2;
+    for (spends, bytes) in [(false, inputs), (true, with_spends)] {
         let cursor = holding(&parent, &child, spends);
         assert_eq!(cursor.index().deferred(), (1, bytes), "spends {spends}");
         let read = reread(&cursor).unwrap();

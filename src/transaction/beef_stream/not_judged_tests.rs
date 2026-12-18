@@ -131,3 +131,93 @@ fn work_exhaustion_returns_a_not_judged_spend_refusal_378() {
         "input 0 not judged: exceeded work budget 0 units after 0 units of work.",
     );
 }
+
+/// The arm of `Verdict` a verdict is, by a match with no wildcard: an arm
+/// added to the enum does not compile here until it is named, and the test
+/// below then wants a sample of it.
+#[cfg(test)]
+fn arm_of(verdict: &Verdict) -> usize {
+    match verdict {
+        Verdict::Valid { .. } => 0,
+        Verdict::Invalid { .. } => 1,
+        Verdict::SpendRefused { .. } => 2,
+        Verdict::Unverifiable { .. } => 3,
+        Verdict::NotJudged { .. } => 4,
+        Verdict::ReaderDeclined(_) => 5,
+    }
+}
+
+/// The number of arms `arm_of` names.
+#[cfg(test)]
+const ARMS: usize = 6;
+
+/// `Verdict::is_decline` (#91) classes every arm of `Verdict`: a decline is a
+/// reading that stopped short of a verdict on the bytes, never `is_valid()`.
+/// A plant that flips any arm's answer turns this red.
+#[test]
+fn verdict_is_decline_classes_every_arm_91() {
+    let txid = [7u8; 32];
+    let cause = NotJudgedCause::TipHeightOverflow { tip: u32::MAX };
+    let samples: [(Verdict, bool); 7] = [
+        (
+            Verdict::Valid {
+                subject: None,
+                roots: Vec::new(),
+            },
+            false,
+        ),
+        (
+            Refusal::new(1, Reason::Truncated { needed: 1 }).into(),
+            false,
+        ),
+        (
+            Verdict::SpendRefused {
+                offset: 1,
+                txid,
+                input: Some(0),
+                why: SpendRefusal::CreatesValue,
+            },
+            false,
+        ),
+        (
+            Verdict::SpendRefused {
+                offset: 1,
+                txid,
+                input: Some(0),
+                why: SpendRefusal::NotJudged { input: 0, cause },
+            },
+            true,
+        ),
+        (
+            Verdict::Unverifiable {
+                offset: 1,
+                txid,
+                input: Some(0),
+                check: MiningCheck::Finality,
+            },
+            true,
+        ),
+        (
+            Verdict::NotJudged {
+                offset: 1,
+                txid,
+                input: 0,
+                cause,
+            },
+            true,
+        ),
+        (
+            Verdict::ReaderDeclined(ReaderDecline::new(1, 0, StreamMemoryBound::Element, 1, 2)),
+            true,
+        ),
+    ];
+    let mut seen = [false; ARMS];
+    for (verdict, decline) in &samples {
+        seen[arm_of(verdict)] = true;
+        assert_eq!(verdict.is_decline(), *decline, "{verdict:?}");
+        if *decline {
+            assert!(!verdict.is_valid(), "{verdict:?}");
+        }
+    }
+    assert_eq!(seen, [true; ARMS], "a sample of every arm");
+}
