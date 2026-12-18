@@ -145,10 +145,13 @@ impl CacheConfig {
     }
 }
 
-/// Entry in the LRU cache with a timestamp for LRU eviction.
-#[derive(Clone)]
+/// Entry in the LRU cache with a timestamp for LRU eviction. The value lies
+/// in an allocation of its own for its whole life in the cache, so a table
+/// that grows or rehashes moves the pointer and never the value: a private
+/// or symmetric key is wiped by its own drop where it lies, never left
+/// behind by a move (#92).
 struct CacheEntry<T: Clone> {
-    value: T,
+    value: Box<T>,
     access_order: u64,
 }
 
@@ -173,7 +176,7 @@ impl<T: Clone> LruCache<T> {
             // Update access order for LRU
             self.access_counter += 1;
             entry.access_order = self.access_counter;
-            Some(entry.value.clone())
+            Some(T::clone(&entry.value))
         } else {
             None
         }
@@ -189,7 +192,7 @@ impl<T: Clone> LruCache<T> {
         self.entries.insert(
             key,
             CacheEntry {
-                value,
+                value: Box::new(value),
                 access_order: self.access_counter,
             },
         );
@@ -235,6 +238,8 @@ impl<T: Clone> LruCache<T> {
             .min_by_key(|(_, entry)| entry.access_order)
             .map(|(k, _)| k.clone());
 
+        // the value is dropped in its own allocation, so its own wipe on
+        // drop (a private key's, a symmetric key's) clears it where it lies
         if let Some(key) = lru_key {
             self.entries.remove(&key);
         }
@@ -244,13 +249,29 @@ impl<T: Clone> LruCache<T> {
     fn len(&self) -> usize {
         self.entries.len()
     }
+
+    /// The address of the value filed under `key`, so a test shows a value
+    /// never moves while it is filed.
+    #[cfg(test)]
+    fn place_of(&self, key: &str) -> Option<usize> {
+        Some(std::ptr::from_ref::<T>(&self.entries.get(key)?.value).addr())
+    }
 }
 
 /// Cached wrapper around `KeyDeriver` using LRU caching.
 ///
 /// This implementation caches derived keys to improve performance when the
 /// same keys are requested multiple times. It maintains separate LRU caches
-/// for public keys, private keys, and symmetric keys.
+/// for public keys, private keys, and symmetric keys; every cached key lies
+/// in an allocation of its own while it is held, so no growth of a cache's
+/// table leaves a copy behind. A cached private or symmetric key is wiped
+/// there by its own drop, on eviction and with the deriver; a public key is
+/// no secret and is not wiped. What is not wiped here: a key a caller is
+/// handed is the caller's; the temporaries the hash and curve crates make
+/// inside their own functions are theirs; a derivation's own temporaries (the
+/// shared secret, the HMAC and its scalar, the new scalar and its bytes, the
+/// x bytes a symmetric key is made from) are not wiped; and the bytes a key
+/// leaves on the stack when it is moved into its allocation as it is filed.
 ///
 /// The cache is thread-safe using interior mutability with `Mutex`.
 pub struct CachedKeyDeriver {
@@ -555,3 +576,7 @@ impl std::fmt::Debug for CachedKeyDeriver {
 #[cfg(test)]
 #[path = "cached_key_deriver_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cached_key_deriver_secret_tests.rs"]
+mod secret_tests;
