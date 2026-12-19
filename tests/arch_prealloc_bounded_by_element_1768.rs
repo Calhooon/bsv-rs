@@ -12,6 +12,28 @@
 //! save the enumerated allowlist, whose one entry reserves from a count already
 //! bounded to the bytes left when it was read. The list only shrinks. Read from
 //! the source, lexically (`arch_support`).
+//!
+//! A reader can also bypass `bounded_capacity` entirely and reserve a
+//! collection straight from a declared count (`with_capacity(count)`,
+//! `with_capacity_and_hasher(count, ..)`). The second rule forbids that under
+//! `src/wallet/wire/`: every such call in a reader there sizes its reservation
+//! through `bounded_capacity` or grows from `Vec::new()`, so a declared count
+//! can never reserve room past what the bytes left can hold. The writer
+//! (`writer.rs`) builds an output buffer from a caller's own size hint, not
+//! from a frame's declared count, and is excluded; a `fn with_capacity`
+//! definition is not a call.
+//!
+//! The second rule scans the wallet-wire module alone. Readers reserve a
+//! collection by a declared frame count across the crate (the wallet-wire,
+//! sighash, transaction, BEEF-stream, overlay-lookup and auth-payload and
+//! auth-certificate readers), and every one of them outside this module
+//! already routes that reservation through `bounded_capacity`, so the opening
+//! rule holds its element size there. The wire module is where a reader
+//! instead reserved straight from a declared count, so the second rule holds
+//! this module total. Every other `with_capacity` under `src/` reserves from
+//! the length of an already-parsed collection, a fixed size, a caller's own
+//! element count, or an output buffer's size hint, never a declared frame
+//! count.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -118,6 +140,85 @@ fn every_prealloc_is_bounded_by_the_element_size_not_the_byte_count_1768() {
         "a pre-allocation is bounded by the bytes left, not the element's minimum size; pass the \
          element's minimum encoded size to `bounded_capacity`, or grow the collection from \
          `Vec::new()` where that minimum is one byte, or add the file to ALLOWED with its reason:\n{}",
+        findings.join("\n")
+    );
+}
+
+/// Files under this prefix read a wallet-wire frame; their collection
+/// reservations must route a declared count through `bounded_capacity`.
+const WIRE_READERS: &str = "src/wallet/wire/";
+
+/// The one wire-module file that is a writer, not a reader: its `with_capacity`
+/// takes a caller's own size hint for an output buffer, not a frame's declared
+/// count, so it is excluded from the second rule.
+const WIRE_WRITER: &str = "src/wallet/wire/writer.rs";
+
+/// `file:line` of every `with_capacity`/`with_capacity_and_hasher` CALL in
+/// `source` whose opening argument is not a `bounded_capacity(..)` call, and the
+/// number of calls that are routed through it (the positive control). A `fn`
+/// definition is not a call and is skipped.
+fn wire_bare_count_prealloc(source: &arch_support::Source) -> (Vec<String>, usize) {
+    let tokens = source.tokens();
+    let mut hits = Vec::new();
+    let mut routed = 0usize;
+    for i in 0..tokens.len() {
+        if !matches!(tokens[i].text, "with_capacity" | "with_capacity_and_hasher") {
+            continue;
+        }
+        if i > 0 && tokens[i - 1].text == "fn" {
+            continue; // a definition, not a call
+        }
+        if tokens.get(i + 1).is_none_or(|t| t.text != "(") {
+            continue; // not a call
+        }
+        if first_argument_is_bounded_capacity(&tokens, i + 1) {
+            routed += 1;
+        } else {
+            hits.push(format!("{}:{}", source.path, tokens[i].line));
+        }
+    }
+    (hits, routed)
+}
+
+/// Whether the call whose `(` is at `open` begins its argument list with a
+/// `bounded_capacity(` call.
+fn first_argument_is_bounded_capacity(tokens: &[arch_support::Token<'_>], open: usize) -> bool {
+    tokens
+        .get(open + 1)
+        .is_some_and(|t| t.text == "bounded_capacity")
+        && tokens.get(open + 2).is_some_and(|t| t.text == "(")
+}
+
+#[test]
+fn every_wire_reader_reservation_routes_through_the_element_size_helper_1793() {
+    let sources = arch_support::sources();
+
+    let mut findings = Vec::new();
+    let mut routed = 0usize;
+    for source in &sources {
+        if !source.path.starts_with(WIRE_READERS)
+            || source.path == WIRE_WRITER
+            || source.path.ends_with("_tests.rs")
+        {
+            continue;
+        }
+        let (hits, seen) = wire_bare_count_prealloc(source);
+        findings.extend(hits);
+        routed += seen;
+    }
+
+    // The matcher works: it sees the calls that are routed through the helper,
+    // so an empty finding list is a real result, not an empty scan.
+    assert!(
+        routed > 0,
+        "the scan found no `with_capacity` routed through `bounded_capacity` in the wire readers; \
+         the matcher is broken"
+    );
+    assert!(
+        findings.is_empty(),
+        "a wire reader reserves a collection by a bare declared count; size it through \
+         `bounded_capacity(count, self.remaining(), min_elem_bytes)`, or grow it from \
+         `Vec::new()` where one element's least wire size is a single byte:\n{}",
         findings.join("\n")
     );
 }
