@@ -382,22 +382,39 @@ impl PrivateKey {
     /// assert_eq!(bob_child.public_key().to_compressed(), alice_derived_pub.to_compressed());
     /// ```
     pub fn derive_child(&self, other_pubkey: &PublicKey, invoice_number: &str) -> Result<Self> {
-        // 1. Compute shared secret
-        let shared_secret = self.derive_shared_secret(other_pubkey)?;
+        // 1. the shared secret's bytes, written where they are held (wiped on
+        // drop), then the arithmetic
+        let mut shared_secret = Zeroizing::new([0u8; 33]);
+        other_pubkey.write_shared_secret(self, &mut shared_secret)?;
+        self.derive_child_from_secret(&shared_secret, invoice_number)
+    }
 
-        // 2. HMAC-SHA256 with key=compressed_shared_secret, data=invoice_number
-        // This matches the Go SDK: crypto.Sha256HMAC(invoiceNumberBin, sharedSecret.Compressed())
-        // where Go's Sha256HMAC(data, key) has data first, key second
-        let hmac = sha256_hmac(&shared_secret.to_compressed(), invoice_number.as_bytes());
+    /// Steps 2 and 3 of [`derive_child`](Self::derive_child), over the 33
+    /// compressed bytes of a shared secret already derived with this key:
+    /// the one place of the derivation's arithmetic, so a deriver that keeps
+    /// a counterparty's secret derives a new key ID with no second ECDH
+    /// (#92). The HMAC, its scalar, the sum and its bytes are each held in a
+    /// wrapper that wipes it when dropped.
+    ///
+    /// # Errors
+    ///
+    /// `Error::CryptoError` (`Derived key would be zero`), as
+    /// [`derive_child`](Self::derive_child).
+    pub(crate) fn derive_child_from_secret(
+        &self,
+        shared_secret: &[u8; 33],
+        invoice_number: &str,
+    ) -> Result<Self> {
+        // 2. HMAC-SHA256 with key=compressed_shared_secret, data=invoice_number,
+        // reduced modulo n (`brc42_offset`)
+        let hmac_scalar = brc42_offset(shared_secret, invoice_number);
 
         // 3. new_key = (self + hmac) mod n, on the curve library's scalar
         // field (constant-time modular reduction). `self`'s scalar is lent
-        // through `secret_scalar` (wiped on drop) and the HMAC is reduced into
-        // the field modulo n, as `(self + hmac) mod n` reduces it.
+        // through `secret_scalar` (wiped on drop).
         let self_scalar = self.secret_scalar();
-        let hmac_scalar = <Scalar as Reduce<FieldBytes>>::reduce(&FieldBytes::from(hmac));
 
-        let new_scalar = **self_scalar + hmac_scalar;
+        let new_scalar = Zeroizing::new(**self_scalar + *hmac_scalar);
 
         // Refuse a zero result (`self + hmac == n`): a valid caller reaches it
         // only by chance and never through a chosen input at the public door, so
@@ -406,9 +423,23 @@ impl PrivateKey {
             return Err(Error::CryptoError("Derived key would be zero".to_string()));
         }
 
-        let new_bytes = new_scalar.to_bytes();
+        let new_bytes = Zeroizing::new(new_scalar.to_bytes());
         Self::from_bytes(new_bytes.as_slice())
     }
+}
+
+/// A BRC-42 child's offset: HMAC-SHA256 keyed by the shared secret's 33
+/// compressed bytes over the invoice number, reduced modulo n into the curve
+/// library's scalar field (constant time), as `hmac mod n` reduces it. This
+/// matches the Go SDK: `crypto.Sha256HMAC(invoiceNumberBin,
+/// sharedSecret.Compressed())`, where Go's `Sha256HMAC(data, key)` has data
+/// first. The HMAC's answer, its bytes and the scalar are each wiped when
+/// dropped; the HMAC's own state inside `sha256_hmac` is the hash crate's,
+/// which this function does not reach.
+pub(crate) fn brc42_offset(shared_secret: &[u8; 33], invoice_number: &str) -> Zeroizing<Scalar> {
+    let hmac = Zeroizing::new(sha256_hmac(shared_secret, invoice_number.as_bytes()));
+    let hmac_bytes = Zeroizing::new(FieldBytes::from(*hmac));
+    Zeroizing::new(<Scalar as Reduce<FieldBytes>>::reduce(&hmac_bytes))
 }
 
 impl Drop for PrivateKey {

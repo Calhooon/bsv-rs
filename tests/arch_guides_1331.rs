@@ -93,7 +93,9 @@ const LARGER: &[(&str, usize, &str)] = &[(
     // + 2,560: the row stating that no word of this crate judges a signature
     // without SIGHASH_FORKID, where the reference's and go-sdk's flag sets can,
     // and what the #417 and #654 rows say of the default's refusal.
-    428_512 + 8_192 + 2_560,
+    // + 512: what the `derive_child` row says of the cached deriver's kept
+    // shared secret (#92).
+    428_512 + 8_192 + 2_560 + 512,
     "the list of every stated cross-SDK divergence, one row a matter",
 )];
 
