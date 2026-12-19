@@ -78,8 +78,8 @@ impl BeefIndex {
 
     /// [`fold_bump_decoded`](Self::fold_bump_decoded) under the caller's index
     /// bound, its tables grown through the door after the BUMP's own checks
-    /// (#91): a decline gives back what the BUMP put in, so the index stands
-    /// as it was.
+    /// (#91): what its root and its txids cost is judged as one before any
+    /// table changes, so a decline leaves the index as it was.
     pub(super) fn fold_bump_bounded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
         if !carried {
             return Err(Refusal::new(
@@ -93,6 +93,24 @@ impl BeefIndex {
         }
         bump_root(bump.offset, &bump.levels, true)?; // a proven txid's own-path step (BRC-240 3.2)
         let position = self.bumps.len() as u64;
+        if self.ledger.limited() {
+            // Each txid the BUMP carries is new to the proven table or a
+            // pair new to the table of repeats (a txid it carries twice is
+            // counted twice: the cost is the most it can take).
+            let (mut first, mut again) = (0, 0);
+            for txid in bump.proven() {
+                match self.proven.get(txid) {
+                    None => first += 1,
+                    Some(_) => again += 1,
+                }
+            }
+            let txids = self
+                .proven
+                .cost(first)
+                .beside(self.proven_again.cost(again));
+            let cost = self.bumps.cost(1).then(txids);
+            (self.ledger.judge_cost(cost)).map_err(|over| declined(bump.offset, over))?;
+        }
         self.bumps
             .put(&mut self.ledger, (bump.block_height, bump.root))
             .map_err(|over| declined(bump.offset, over))?;
@@ -107,30 +125,13 @@ impl BeefIndex {
                     .map(drop),
                 Some(_) => Ok(()),
             };
-            if let Err(over) = put {
-                self.unfold_bump(bump, position);
-                return Err(declined(bump.offset, over));
-            }
+            // Judged above as one: nothing past it is asked.
+            put.map_err(|over| declined(bump.offset, over))?;
         }
         let leaves: u64 = bump.levels.iter().map(|l| l.len() as u64).sum();
         let walk = 2 * leaves + 6 * bump.levels.len() as u64 * hashed;
         self.count_fold(bump.wire_len.saturating_add(walk + 1 + 2 * hashed));
         Ok(())
-    }
-}
-
-impl BeefIndex {
-    /// What the BUMP at `position` put in taken out again: its root, each
-    /// txid it was the first to carry and each pair it carried again. Every
-    /// entry under `position` is the BUMP's own, as none stood there before.
-    fn unfold_bump(&mut self, bump: &Bump, position: u64) {
-        for txid in bump.proven() {
-            if self.proven.get(txid) == Some(&position) {
-                self.proven.remove(txid);
-            }
-            self.proven_again.remove(&(*txid, position));
-        }
-        self.bumps.pop();
     }
 }
 

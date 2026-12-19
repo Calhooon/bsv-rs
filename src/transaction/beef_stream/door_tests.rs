@@ -96,13 +96,6 @@ mod walked {
     use super::super::*;
     use super::Walked;
 
-    impl Ledger {
-        /// Of the bytes held, the roots copied out for a kept verdict.
-        pub(crate) fn answered(&self) -> u64 {
-            self.answered
-        }
-    }
-
     impl<T: Owns> Walked for List<T> {
         fn walked(&self) -> u64 {
             self.owned()
@@ -139,16 +132,13 @@ mod walked {
                 .map
                 .iter()
                 .map(|(k, v)| k.owned().saturating_add(v.owned()));
-            own.fold(
-                tree_bytes::<K, V>(self.map.len(), self.rooted),
-                u64::saturating_add,
-            )
+            own.fold(tree_bytes::<K, V>(self.map.len()), u64::saturating_add)
         }
     }
 
     impl<K> Walked for OrderedSet<K> {
         fn walked(&self) -> u64 {
-            tree_bytes::<K, ()>(self.set.len(), self.rooted)
+            tree_bytes::<K, ()>(self.set.len())
         }
     }
 

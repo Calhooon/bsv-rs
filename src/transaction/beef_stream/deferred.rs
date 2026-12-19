@@ -29,7 +29,7 @@
 
 use crate::transaction::chain_tracker::ChainTracker;
 
-use super::door::{Boxed, Ledger, One, Ordered, OrderedSet, Over, Owns, Set, Table};
+use super::door::{Boxed, Cost, Ledger, One, Ordered, OrderedSet, Over, Owns, Set, Taken};
 use super::held::Waiters;
 use super::index_bound::{declined, naming, IndexBound};
 use super::{
@@ -314,15 +314,17 @@ impl TxFields for HeldTx {
 /// The unproven transactions read ahead of a parent (bsv-rs#240): each
 /// held by its entry ([`HeldTx`]) until every txid its inputs name is in the
 /// index, then ready, and folded in one per step, in wire order. A BEEF in
-/// BRC-62's order (parents before children) holds none; under an index bound
-/// the table of waits gives its room back ([`give_room_back`](Self::give_room_back), #91).
+/// BRC-62's order (parents before children) holds none. Each of its three
+/// collections is ordered, so what it holds is counted from its lengths
+/// alone (#91): a set read back from a cursor's bytes counts what the set it
+/// was written from counted.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct Deferred {
     /// The transactions held, by stream offset, each with the count of the
     /// txids it still waits on.
     pub(super) held: Ordered<u64, HeldTx>,
     /// For each txid waited on, the offsets of the transactions waiting.
-    waiting: Table<Hash32, Waiters>,
+    waiting: Ordered<Hash32, Waiters>,
     /// The held transactions that wait on nothing, by offset.
     ready: OrderedSet<u64>,
     /// The bytes the held entries hold by their fields, one taken out to be
@@ -332,9 +334,9 @@ pub(super) struct Deferred {
 
 impl Deferred {
     /// Holds `tx` until each txid of `missing` is in the index (ready at
-    /// once when there is none), each table asked of the door (#91): past
-    /// the limit, every wait it put is taken out again and `tx` is handed
-    /// back, so nothing is held.
+    /// once when there is none): what its waits, its place and its place in
+    /// the ready set cost is judged as a whole before any is made (#91), so
+    /// past the limit nothing changes and `tx` is handed back.
     pub(super) fn hold(
         &mut self,
         ledger: &mut Ledger,
@@ -342,108 +344,101 @@ impl Deferred {
         missing: &Set<Hash32>,
     ) -> Result<(), (Over, HeldTx)> {
         let at = tx.offset;
-        let waits = self.wait_on(ledger, at, missing);
-        let put = waits.and_then(|()| {
+        if ledger.limited() {
+            // In the order they are made: each wait, then its place in the
+            // ready set and its own place.
+            let (mut new, mut cost) = (0, Cost::default());
+            for txid in missing {
+                let wait = if let Some(list) = self.waiting.get(txid) {
+                    list.cost(1)
+                } else {
+                    new += 1;
+                    let place = self.waiting.cost_after(new - 1, 1);
+                    Waiters::new().cost(1).then(place)
+                };
+                cost = cost.then(wait);
+            }
+            if missing.is_empty() {
+                cost = cost.then(self.ready.cost(1));
+            }
+            if let Err(over) = ledger.judge_cost(cost.then(self.held.cost(1))) {
+                return Err((over, tx));
+            }
+        }
+        // Judged above: nothing past it is asked.
+        let made = self.wait_on(ledger, at, missing).and_then(|()| {
             if missing.is_empty() {
                 self.ready.put(ledger, at).map(drop)
             } else {
                 Ok(())
             }
         });
-        if let Err(over) = put {
-            self.unwait(ledger, at, missing);
+        if let Err(over) = made {
             return Err((over, tx));
         }
         tx.missing = missing.len();
         let owned = tx.held_bytes();
-        if let Err((over, tx)) = self.held.insert_or_back(ledger, at, tx) {
-            self.unwait(ledger, at, missing);
-            if missing.is_empty() {
-                self.ready.remove(ledger, &at);
-            }
-            return Err((over, tx));
-        }
+        self.held.insert_or_back(ledger, at, tx)?;
         self.bytes += owned;
         Ok(())
     }
 
-    /// `at` put on the list of waits of each txid of `missing`, the table's
-    /// room for the txids new to it asked for first.
+    /// `at` put on the list of waits of each txid of `missing`.
     fn wait_on(&mut self, ledger: &mut Ledger, at: u64, missing: &Set<Hash32>) -> Result<(), Over> {
-        let new = missing
-            .iter()
-            .filter(|t| !self.waiting.contains_key(*t))
-            .count();
-        self.waiting.reserve(ledger, new)?;
         for txid in missing {
             if let Some(list) = self.waiting.get_mut(txid) {
                 list.put(ledger, at)?;
             } else {
                 let mut list = Waiters::new();
                 list.put(ledger, at)?;
-                self.waiting.put(ledger, *txid, list)?;
+                if let Err((over, list)) = self.waiting.insert_or_back(ledger, *txid, list) {
+                    ledger.release(list);
+                    return Err(over);
+                }
             }
         }
         Ok(())
     }
 
-    /// The waits [`wait_on`](Self::wait_on) put for `at` taken out: each list
-    /// whose last offset is `at` gives it back, and a list left empty goes.
-    fn unwait(&mut self, ledger: &mut Ledger, at: u64, missing: &Set<Hash32>) {
-        for txid in missing {
-            let Some(list) = self.waiting.get_mut(txid) else {
-                continue;
-            };
-            if list.last() == Some(&at) {
-                list.pop();
-            }
-            if list.is_empty() {
-                ledger.release(self.waiting.remove(txid));
-            }
+    /// What the wake of the transactions held on `txid` costs: a place in
+    /// the ready set for each it is the last wait of, judged with the fold
+    /// that wakes them before it changes anything. None where nothing is
+    /// held.
+    pub(super) fn wake_cost(&self, txid: &Hash32) -> Cost {
+        if self.waiting.is_empty() {
+            return Cost::default();
         }
-    }
-
-    /// What the wake of the transactions held on `txid` may add: a place in
-    /// the ready set for each, judged with the fold that wakes them.
-    pub(super) fn wake_cost(&self, txid: &Hash32) -> u64 {
-        let woken = self.waiting.get(txid).map_or(0, |list| list.len());
-        self.ready.room_for(woken)
+        let Some(list) = self.waiting.get(txid) else {
+            return Cost::default();
+        };
+        let readied = |at: &&u64| self.held.get(at).is_some_and(|tx| tx.missing == 1);
+        self.ready.cost(list.iter().filter(readied).count())
     }
 
     /// `txid` is in the index: each transaction it was the last wait of is
-    /// ready, its place judged with the fold ([`wake_cost`](Self::wake_cost)).
-    pub(super) fn wake(&mut self, ledger: &mut Ledger, txid: &Hash32) {
-        let Some(waiters) = self.waiting.remove(txid) else {
-            return;
+    /// ready, each place asked of the door, which the fold that wakes them
+    /// judged with its own ([`wake_cost`](Self::wake_cost)).
+    pub(super) fn wake(&mut self, ledger: &mut Ledger, txid: &Hash32) -> Result<(), Over> {
+        if self.waiting.is_empty() {
+            return Ok(());
+        }
+        let Some(waiters) = self.waiting.get(txid) else {
+            return Ok(());
         };
+        // The places in the ready set made first, then the waits let go:
+        // the order its cost was judged in.
+        let mut woke = Ok(());
         for at in waiters.iter() {
             if let Some(tx) = self.held.get_mut(at) {
                 tx.missing -= 1;
-                if tx.missing == 0 {
-                    self.ready.admit(ledger, *at);
+                if tx.missing == 0 && woke.is_ok() {
+                    woke = self.ready.put(ledger, *at).map(drop);
                 }
             }
         }
+        let waiters = self.waiting.remove(ledger, txid);
         ledger.release(waiters);
-    }
-
-    /// `txid` is in the index: its waiters woken, the room given back under
-    /// `limit`.
-    pub(super) fn woken(&mut self, ledger: &mut Ledger, txid: &Hash32, limit: Option<u64>) {
-        self.wake(ledger, txid);
-        if limit.is_some() {
-            self.give_room_back(ledger);
-        }
-    }
-
-    /// Under an index bound alone (#91), the table of waits keeps room for
-    /// twice its length: it shrinks only when that fits in half its buckets
-    /// (a length at most a quarter of its room), and to half, so holds and
-    /// wakes in turn stay linear; a shrink whose old and new rooms together do
-    /// not fit is not made. Reads the length alone; none at 0.
-    pub(super) fn give_room_back(&mut self, ledger: &mut Ledger) {
-        self.waiting
-            .shrink_to(ledger, self.waiting.len().saturating_mul(2));
+        woke
     }
 
     /// What the held entries hold by their fields, and the bytes of the three collections
@@ -482,10 +477,10 @@ impl Deferred {
         table.len() == waits.len() && table.iter().all(|wait| waits.contains(wait))
     }
 
-    /// The room of the table of waits and its length, for the tests.
+    /// The txids waited on, for the tests.
     #[cfg(test)]
-    pub(super) fn waits_room(&self) -> (usize, usize) {
-        (self.waiting.capacity(), self.waiting.len())
+    pub(super) fn waits_len(&self) -> usize {
+        self.waiting.len()
     }
 
     /// A held transaction waits on nothing.
@@ -504,21 +499,30 @@ impl Deferred {
         self.held.get(&at).map(|tx| (at, tx.txid))
     }
 
-    /// The ready transaction at `at`, taken out to be folded.
-    pub(super) fn take_ready(&mut self, ledger: &mut Ledger, at: u64) -> Option<HeldTx> {
+    /// The ready transaction at `at`, taken out to be folded, its place
+    /// still counted and itself still ready.
+    pub(super) fn take_ready(&mut self, at: u64) -> Option<Taken<u64, HeldTx>> {
         if !self.ready.contains(&at) {
             return None;
         }
-        let tx = self.held.remove(ledger, &at)?;
-        self.bytes -= tx.held_bytes();
-        Some(tx)
+        let taken = self.held.take(&at)?;
+        self.bytes -= taken.value.held_bytes();
+        Some(taken)
     }
 
-    /// A transaction taken out and not folded (a pause, a refusal): held
-    /// again, still ready, in the place it left.
-    pub(super) fn put_back(&mut self, ledger: &mut Ledger, tx: HeldTx) {
-        self.bytes += tx.held_bytes();
-        self.held.restore(ledger, tx.offset, tx);
+    /// A transaction taken out and not folded (a pause, a refusal, a
+    /// decline): held again, still ready, in the place it left, which was
+    /// counted all along.
+    pub(super) fn put_back(&mut self, taken: Taken<u64, HeldTx>) {
+        self.bytes += taken.value.held_bytes();
+        self.held.put_back(taken);
+    }
+
+    /// The transaction taken out at `at` was folded in: its place and its
+    /// place in the ready set given back.
+    pub(super) fn folded(&mut self, ledger: &mut Ledger, taken: Taken<u64, HeldTx>) -> HeldTx {
+        self.ready.remove(ledger, &taken.value.offset);
+        self.held.settle(ledger, taken)
     }
 
     /// The earliest held transaction on the wire and its earliest input that
@@ -528,11 +532,6 @@ impl Deferred {
         let held = self.held.values().next()?;
         let input = held.inputs.iter().find(|input| !known(&input.prev));
         Some(input.map_or((held.offset, [0u8; 32]), |i| (i.at, i.prev)))
-    }
-
-    /// The transaction taken out at `at` was folded in.
-    pub(super) fn folded(&mut self, ledger: &mut Ledger, at: u64) {
-        self.ready.remove(ledger, &at);
     }
 
     /// The earliest held transaction in wire order whose inputs name `parent`
@@ -618,15 +617,16 @@ impl BeefIndex {
         let Some((at, _)) = self.deferred.next_ready() else {
             return Ok(None);
         };
-        let Some(held) = self.deferred.take_ready(&mut self.ledger, at) else {
+        let Some(taken) = self.deferred.take_ready(at) else {
             return Ok(None);
         };
+        let held = &taken.value;
         let folded = self.fold_tx(
             held.offset,
             &held.txid,
             None,
             false,
-            &held,
+            held,
             from,
             spent,
             evaluation,
@@ -634,20 +634,16 @@ impl BeefIndex {
         );
         match folded {
             Ok(Folded::Paused(input)) => {
-                self.deferred.put_back(&mut self.ledger, held);
+                self.deferred.put_back(taken);
                 Ok(Some(Folded::Paused(input)))
             }
             Ok(folded) => {
-                self.deferred.folded(&mut self.ledger, at);
+                let held = self.deferred.folded(&mut self.ledger, taken);
                 self.ledger.release(held);
-                if let Folded::In { txid, new: true } = folded {
-                    let limit = evaluation.index.limit;
-                    self.deferred.woken(&mut self.ledger, &txid, limit);
-                }
                 Ok(Some(folded))
             }
             Err(stop) => {
-                self.deferred.put_back(&mut self.ledger, held);
+                self.deferred.put_back(taken);
                 Err(stop)
             }
         }

@@ -3285,7 +3285,7 @@ transaction/beef_stream/door.rs			impl<T: Owns> Owns for Option<T>
 transaction/beef_stream/door.rs			impl<T> Deref for Boxed<T>
 transaction/beef_stream/door.rs			impl<T> Deref for List<T>
 transaction/beef_stream/door.rs			impl<T> Deref for One<T>
-transaction/beef_stream/door.rs			macro_rules! shell { ($name:ident<$($p:ident),+>, $field:ident: $inner:ty, $mark:ident: $empty:expr) => { impl<$($p),+> Default for $name<$($p),+> { fn default() -> Self { Self { $field: <$inner>::default(), $mark: $empty } } } impl<$($p),+> PartialEq for $name<$($p),+> where $inner: PartialEq { fn eq(&self, other: &Self) -> bool { self.$field == other.$field } } impl<$($p),+> Eq for $name<$($p),+> where $inner: Eq {} impl<$($p),+> Deref for $name<$($p),+> { type Target = $inner; fn deref(&self) -> &Self::Target { &self.$field } } }; }
+transaction/beef_stream/door.rs			macro_rules! shell { ($name:ident<$($p:ident),+>, $field:ident: $inner:ty $(, $mark:ident: $empty:expr)?) => { impl<$($p),+> Default for $name<$($p),+> { fn default() -> Self { Self { $field: <$inner>::default() $(, $mark: $empty)? } } } impl<$($p),+> PartialEq for $name<$($p),+> where $inner: PartialEq { fn eq(&self, other: &Self) -> bool { self.$field == other.$field } } impl<$($p),+> Eq for $name<$($p),+> where $inner: Eq {} impl<$($p),+> Deref for $name<$($p),+> { type Target = $inner; fn deref(&self) -> &Self::Target { &self.$field } } }; }
 transaction/beef_stream/door.rs	impl<'a, K> IntoIterator for &'a Set<K>		type IntoIter = std::collections::hash_set::Iter<'a, K>
 transaction/beef_stream/door.rs	impl<'a, K> IntoIterator for &'a Set<K>		type Item = &'a K
 transaction/beef_stream/door.rs	impl<T> Deref for Boxed<T>		type Target = [T]

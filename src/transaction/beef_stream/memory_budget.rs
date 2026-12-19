@@ -42,17 +42,20 @@ use super::{
 /// after a decline resumed with no budget reads on, since its caller chose no
 /// bound; under the same budget it declines again at the same offset with the
 /// same kind and figure, and under a tighter one it may decline sooner, with
-/// the figure held at that moment. A cursor read back from its bytes
-/// rebuilds its tables at the room their entries take, which may be less
-/// than the reader's: under the same budget it declines again at the same
-/// offset, or reads on as far as what it holds fits.
+/// the figure held at that moment. Under a bound every table of the index
+/// ends a step at the least room that holds it, and a fold is judged as a
+/// whole before any table changes, so a cursor read back from its bytes holds
+/// the figure of the reader it was written from: resumed under the same
+/// budget it decides exactly as that reader, and as a fresh one, decides.
 ///
 /// The index's figure ([`BeefIndex::held_bytes`](super::BeefIndex::held_bytes))
 /// is the bytes its collections have asked for and still hold, read from each
 /// one's room by the size of what it stores in this build: every growth,
 /// shrink, rebuild and copy is judged with its old and new room together
-/// before it is made, so with `index_bytes` at `L` the index never asks past
-/// `L`, and the heap it holds, live and at its peak inside a step, is at most
+/// before it is made, each fold's growths judged as one before any is made
+/// (a wake of what waits on an entry, the copy its scripts are judged on and
+/// the roots a verdict answers among them), so with `index_bytes` at `L` the
+/// index never asks past `L`, and the heap it holds, live and at its peak inside a step, is at most
 /// 1.25 times `L` and 24 KiB. The element in hand, and the work its fold does
 /// (a BUMP's root, a script's run), is the element's, which `element_bytes`
 /// bounds: set the two together for a ceiling on what the reader holds. A
@@ -109,8 +112,7 @@ pub struct StreamMemoryBudget {
     /// parts, a transaction held for a parent and its waits, the walk at the
     /// end), so a decline folds nothing of the entry it names and no reading
     /// that fits is declined. Set between two steps, it is judged at the
-    /// next, which first gives back the room the held set's waits no longer
-    /// need; setting it allocates nothing. A [`BeefStream`] keeps no index,
+    /// next; setting it allocates nothing. A [`BeefStream`] keeps no index,
     /// so this bounds nothing there.
     pub index_bytes: Option<u64>,
 }
@@ -631,8 +633,8 @@ impl<R, H> StreamVerifier<R, H> {
     /// held for a parent and declined at its release stays held); and before
     /// the element inside which a budget first seen there declined. Resumed
     /// under the same budget it declines again at the same offset with the
-    /// same kind and figure (read back from its bytes, its tables may take
-    /// less room, and it may read on as far as that fits); under a tighter
+    /// same kind and figure (read back from its bytes too: its tables take
+    /// the room the reader's took); under a tighter
     /// one it may decline sooner, with the figure held at that moment; under
     /// a larger one it reads to the answer a fresh reader gives. Setting a
     /// budget allocates nothing: the next step judges it.
@@ -650,8 +652,8 @@ impl AsyncStreamVerifier {
     /// element it took and has not folded among it, so a budget set or
     /// tightened between two drives declines here (#91).
     pub(super) fn answered(&mut self) -> Option<Verdict> {
-        if let Some(verdict) = &self.verdict {
-            return Some(verdict.clone());
+        if let Some(kept) = &self.verdict {
+            return Some(self.judge.answer(kept));
         }
         let kept = self.unfolded.as_ref().map(|(element, _)| element);
         let declined = self.judge.judge_held(

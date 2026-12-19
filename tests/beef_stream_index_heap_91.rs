@@ -10,8 +10,8 @@
 //!
 //! The shapes are the ones an earlier count at fixed rates missed: each
 //! grow-only table just past a doubling (its old and new buckets alive
-//! together), a held set filled then drained (the table of waits giving its
-//! room back on the way), a hold and a release in turn at the edge of the
+//! together), a held set filled then drained (the table of waits, ordered,
+//! counted from its length on the way), a hold and a release in turn at the edge of the
 //! waits' growth and at the edge of their shrink, a set of outpoints handed
 //! in at twice its room, many held and a few woken among them, scripts of no
 //! bytes, a table of waits emptied and then the table of transactions past a
@@ -222,8 +222,8 @@ fn bounded(shape: &Shape, limit: Option<u64>) -> StreamVerifier<&[u8], &Headers>
     open(shape).with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(limit))
 }
 
-/// A bound no shape reaches: the index's table of waits gives its room back,
-/// and nothing declines.
+/// A bound no shape reaches: every fold is judged as one, every table
+/// settles its room, and nothing declines.
 const GENEROUS: Option<u64> = Some(u64::MAX - 1);
 
 /// A chain of `n` links from a proven parent, parents first: the table of
@@ -479,9 +479,8 @@ fn shapes() -> Vec<Shape> {
         mode: Mode::Spends,
         steps: Some(7_168),
     });
-    // A hold and a release in turn at the edge of the waits' shrink: a table
-    // grown for 7,168 waits drained to 1,792, a quarter of its room, where it
-    // gives half of it back, then the waits at 1,792 and 1,793 in turn.
+    // A hold and a release in turn where a hashed table of waits once shrank:
+    // 7,168 waits drained to 1,792, then the waits at 1,792 and 1,793 in turn.
     let (bytes, headers) = alternation_at(7_168, 1_792, 7_168);
     shapes.push(Shape {
         name: "7,168 held, drained to 1,792, then a hold and a release in turn 7,168 times".into(),
@@ -601,7 +600,7 @@ fn rise_inside_each_step(shape: &Shape, steps: usize, plan: &Plan) -> Vec<(u64, 
 }
 
 /// Reads `shape` under `plan`, a bound it never reaches or one first set or
-/// tightened on the way, so the table of waits gives its room back: the live
+/// tightened on the way: the live
 /// heap judged after every step against the figure, and the heap inside
 /// every step at its peak (the live heap before it and its rise) against the
 /// most the index held at once in it, past `element`, the most a bare
@@ -733,8 +732,9 @@ fn the_index_holds_at_most_slack_times_its_figure_and_a_constant_91() {
         worst = worst.max(read.live_k).max(read.step_k);
     }
     // A budget first set, and one tightened, on a reader that drained most of
-    // a large hold: the figure then is the bound, the heap within it, and the
-    // reading ends valid.
+    // a large hold: the bound then is the most the rest of the reading holds
+    // at its peak (the copy each spend check is judged on among it), the heap
+    // within the figure, and the reading ends valid.
     let (bytes, headers) = reversed_chain(2_000);
     let shape = Shape {
         name: "2,000 held".into(),
@@ -744,6 +744,17 @@ fn the_index_holds_at_most_slack_times_its_figure_and_a_constant_91() {
         steps: None,
     };
     let all = steps_to_end(&shape);
+    let rest = {
+        let mut reader = open(&shape);
+        for _ in 0..all - 100 {
+            reader.step().unwrap();
+        }
+        let mut most = reader.index().held_bytes();
+        while reader.step().unwrap() == Progress::Stepped {
+            most = most.max(reader.index().held_peak_bytes());
+        }
+        most.max(reader.index().held_peak_bytes())
+    };
     for first in [None, Some(u64::MAX - 1)] {
         let _profiler = dhat::Profiler::builder().testing().build();
         let mut reader = open(&shape)
@@ -759,7 +770,7 @@ fn the_index_holds_at_most_slack_times_its_figure_and_a_constant_91() {
         );
         worst = worst.max(live.saturating_sub(C) as f64 / limit as f64);
         let reader = reader
-            .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(limit)));
+            .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(rest)));
         assert!(
             matches!(reader.run().unwrap(), Verdict::Valid { .. }),
             "{first:?}"
@@ -898,8 +909,7 @@ fn wide_hold(children: usize, per: usize, parents: usize) -> (Vec<u8>, Headers) 
 // What the table of waits holds for a held input at its worst is asked of
 // the door before it is made: 145 children of 198 inputs each (the last of 161) held on 28,673
 // distinct parents, one bucket and one list of one offset each, then drained
-// to 14,336, where the table gives half its room back, as the table of
-// transactions doubles; read under a bound from the start, and with a bound
+// to 14,336, as the table of transactions doubles; read under a bound from the start, and with a bound
 // first set there, every step judged, inside it and after it.
 #[test]
 fn the_waits_of_a_held_input_at_their_worst_are_asked_for_first_91() {

@@ -13,9 +13,7 @@ use super::*;
 use crate::primitives::SeededHashMap;
 use crate::primitives::Writer;
 use crate::script::{LockingScript, UnlockingScript};
-use crate::transaction::{
-    MerklePath, MockChainTracker, Transaction, TransactionInput, TransactionOutput,
-};
+use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput};
 
 const HEIGHT: u64 = 1_000;
 const CASES: u64 = 120;
@@ -230,7 +228,6 @@ fn held_bytes_walked(index: &BeefIndex) -> u64 {
         + index.txs.walked()
         + index.wanted.walked()
         + index.deferred.bytes_walked().1
-        + index.ledger.answered()
 }
 
 /// The cursor's bytes read back count the entries the cursor's index counts;
@@ -423,107 +420,31 @@ fn child_before_its_parents(k: u32) -> (Vec<u8>, SeededHashMap<u64, Hash32>) {
     (w.into_bytes(), headers)
 }
 
-/// Under an index bound the table of waits gives its room back as it drains
-/// (#91), at the fold that wakes a txid: after every step its room is under
-/// four times its length and a few, and none once the last parent has
-/// folded, before the child it released is (a table of one group of
-/// buckets, 14 slots, is not shrunk further); with no bound the table keeps
-/// its room, as it always has. Both readings end valid.
+/// A cursor's bytes read back hold the figure of the reader they were
+/// written from, after every step, under a bound (#91): each table of the
+/// index ends a step at the least room that holds it and the held set is
+/// counted from its lengths, so a resumed reader judges what the reader it
+/// came from judged. The table of waits drains to nothing.
 #[test]
-fn under_a_bound_the_table_of_waits_follows_its_length_at_every_step_91() {
+fn a_cursor_read_back_holds_the_figure_of_its_reader_at_every_step_91() {
     let k = 1_000;
     let (bytes, headers) = child_before_its_parents(k);
-    let drained = 3 + k as usize; // the BUMP, the child, the funding, the parents
-    for limit in [Some(u64::MAX), None] {
-        let mut reader = StreamVerifier::structure_only(bytes.as_slice(), &headers, None)
-            .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(limit));
-        let mut steps = 0;
-        let verdict = loop {
-            match reader.step().unwrap() {
-                Progress::Stepped => steps += 1,
-                Progress::Verdict(verdict) => break verdict,
-            }
-            let (room, len) = reader.judge.index.deferred.waits_room();
-            if steps == drained {
-                assert_eq!(len, 0, "the last parent folded");
-                assert_eq!(
-                    room == 0,
-                    limit.is_some(),
-                    "{limit:?}: {room} after the drain"
-                );
-            }
-            if limit.is_some() {
-                assert!(
-                    room <= (4 * len + 3).max(14),
-                    "step {steps}: room {room}, length {len}"
-                );
-            }
-        };
-        assert!(verdict.is_valid(), "{limit:?}: {verdict:?}");
-        assert_eq!(steps, drained + 1, "the child released");
-    }
-}
-
-/// A source of one chunk, for the asynchronous reader.
-struct Whole(Option<Vec<u8>>);
-
-impl AsyncByteSource for Whole {
-    fn next_chunk(
-        &mut self,
-    ) -> impl std::future::Future<Output = std::io::Result<Option<Vec<u8>>>> {
-        core::future::ready(Ok(self.0.take()))
-    }
-}
-
-/// A bound set between two steps records the limit alone (#91): the table
-/// of waits, drained with no bound, keeps its room through the setter on
-/// both readers, and the sync reader's next step gives it back before it
-/// reads; a budget with no index bound leaves it as it is.
-#[test]
-fn a_bound_set_between_steps_gives_the_waits_back_at_the_next_step_91() {
-    let k = 1_000;
-    let (bytes, headers) = child_before_its_parents(k);
-    let drained = 3 + k as usize;
-    let bound = |limit| StreamMemoryBudget::new().with_index_bytes(limit);
-    for limit in [None, Some(u64::MAX)] {
-        let mut sync = StreamVerifier::structure_only(bytes.as_slice(), &headers, None);
-        for _ in 0..drained {
-            assert!(matches!(sync.step().unwrap(), Progress::Stepped));
+    let mut reader = StreamVerifier::new(bytes.as_slice(), &headers, None)
+        .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(u64::MAX)));
+    let mut steps = 0;
+    let verdict = loop {
+        match reader.step().unwrap() {
+            Progress::Stepped => steps += 1,
+            Progress::Verdict(verdict) => break verdict,
         }
-        let (room, len) = sync.judge.index.deferred.waits_room();
-        assert!(room >= 1_000 && len == 0, "drained, the room kept: {room}");
-        let held = sync.index().held_bytes();
-        let mut sync = sync.with_stream_memory_budget(bound(limit));
+        let back = Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
         assert_eq!(
-            sync.judge.index.deferred.waits_room(),
-            (room, 0),
-            "the setter"
+            back.index.held_bytes(),
+            reader.index().held_bytes(),
+            "step {steps}"
         );
-        assert_eq!(sync.index().held_bytes(), held, "the setter");
-        assert!(
-            matches!(sync.step().unwrap(), Progress::Stepped),
-            "the child"
-        );
-        let after = sync.judge.index.deferred.waits_room().0;
-        assert_eq!(
-            after == 0,
-            limit.is_some(),
-            "{limit:?}: {after} after the step"
-        );
-    }
-
-    let funding = headers.get(&HEIGHT).unwrap();
-    let mut tracker = MockChainTracker::new(HEIGHT as u32 + 200);
-    tracker.add_root(HEIGHT as u32, display_hex(funding));
-    let mut not_sync = AsyncStreamVerifier::new(None);
-    let verdict = futures::executor::block_on(not_sync.run(&mut Whole(Some(bytes)), &tracker));
-    assert!(verdict.unwrap().is_valid());
-    let (room, len) = not_sync.judge.index.deferred.waits_room();
-    assert!(room >= 1_000 && len == 0, "drained, the room kept: {room}");
-    let not_sync = not_sync.with_stream_memory_budget(bound(Some(1 << 20)));
-    assert_eq!(
-        not_sync.judge.index.deferred.waits_room(),
-        (room, 0),
-        "the setter"
-    );
+    };
+    assert!(verdict.is_valid(), "{verdict:?}");
+    assert_eq!(reader.judge.index.deferred.waits_len(), 0, "drained");
+    assert_eq!(steps, 4 + k as usize, "the child released");
 }

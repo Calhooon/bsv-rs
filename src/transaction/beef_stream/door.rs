@@ -37,8 +37,6 @@ pub(super) struct Ledger {
     asked: u64,
     peak: u64,
     limit: Option<u64>,
-    /// Of `asked`, the copy of the roots a verdict the reader keeps holds.
-    answered: u64,
 }
 
 /// Derived from the collections: two indexes of the same entries are equal
@@ -107,19 +105,36 @@ impl Ledger {
         self.give(value.owned());
     }
 
-    /// A copy of `items` for the verdict the reader keeps, judged as the
-    /// index's and counted while the reader keeps it.
-    pub(super) fn copy_out<T: Copy>(&mut self, items: &[T]) -> Result<Vec<T>, Over> {
-        self.ask(slots::<T>(items.len()))?;
-        self.answered = self.answered.saturating_add(slots::<T>(items.len()));
-        Ok(items.to_vec())
+    /// A copy of `items` handed to the caller with a verdict: judged beside
+    /// what the index holds before it is made, held in the call's peak, and
+    /// given back as it leaves, the caller's value. The reader keeps no copy:
+    /// a verdict answered again is copied again, from the index's own list.
+    pub(super) fn answer<T: Copy>(&mut self, items: &[T]) -> Result<Vec<T>, Over> {
+        let bytes = slots::<T>(items.len());
+        self.ask(bytes)?;
+        let copy = items.to_vec();
+        self.give(bytes);
+        Ok(copy)
+    }
+
+    /// `bytes` of a value the step makes outside the collections (a copy it
+    /// works from and lets go before the step ends), judged first and held
+    /// until [`Charge::give_back`].
+    pub(super) fn charge(&mut self, bytes: u64) -> Result<Charge, Over> {
+        self.ask(bytes)?;
+        Ok(Charge(bytes))
+    }
+
+    /// Whether the whole of a step's `cost` fits beside what is held: read
+    /// before the step changes any collection, so a step that does not fit
+    /// declines with the index as it stood (#91).
+    pub(super) fn judge_cost(&self, cost: Cost) -> Result<(), Over> {
+        self.judge(cost.peak)
     }
 
     /// The ledger of a clone of the index, the caller's value: what the
-    /// clone holds, without the reader's verdict or its limit.
+    /// clone holds, without the reader's limit.
     pub(super) fn for_clone(&mut self) {
-        self.give(self.answered);
-        self.answered = 0;
         self.limit = None;
         self.peak = self.asked;
     }
@@ -131,13 +146,6 @@ impl Ledger {
         Ok(Vec::with_capacity(n))
     }
 
-    /// A work list of room `n` for a caller with no bound: counted, never
-    /// refused.
-    pub(super) fn lease_kept<T>(&mut self, n: usize) -> Vec<T> {
-        self.took(slots::<T>(n));
-        Vec::with_capacity(n)
-    }
-
     /// A work list of [`lease`](Self::lease) given back.
     pub(super) fn end_lease<T>(&mut self, list: Vec<T>) {
         let room = list.capacity();
@@ -147,8 +155,74 @@ impl Ledger {
 }
 
 /// `n` values of `T`, in bytes.
-fn slots<T>(n: usize) -> u64 {
+pub(super) fn slots<T>(n: usize) -> u64 {
     (n as u64).saturating_mul(size_of::<T>() as u64)
+}
+
+/// The bytes a [`Ledger::charge`] holds, given back by
+/// [`give_back`](Self::give_back).
+#[must_use]
+#[derive(Debug)]
+pub(super) struct Charge(u64);
+
+impl Charge {
+    /// The value it charged for let go.
+    pub(super) fn give_back(self, ledger: &mut Ledger) {
+        ledger.give(self.0);
+    }
+}
+
+/// What a step's growths add to the bytes held: `settled` once they are
+/// made, `peak` at the most while they are made (a table's old room held
+/// beside its new). Each collection answers the cost of its own growth,
+/// read from its room and its length alone, so two indexes of the same
+/// entries answer the same cost.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Cost {
+    settled: u64,
+    peak: u64,
+}
+
+impl Cost {
+    /// `n` bytes made and kept.
+    pub(super) const fn bytes(n: u64) -> Self {
+        Self {
+            settled: n,
+            peak: n,
+        }
+    }
+
+    /// `n` bytes made and let go within the step.
+    pub(super) const fn transient(n: u64) -> Self {
+        Self {
+            settled: 0,
+            peak: n,
+        }
+    }
+
+    /// This cost and `other`, of one step, in either order or interleaved:
+    /// what each keeps, and at the most the larger of the two passings above
+    /// it.
+    #[must_use]
+    pub(super) fn beside(self, other: Self) -> Self {
+        let settled = self.settled.saturating_add(other.settled);
+        let over = (self.peak - self.settled).max(other.peak - other.settled);
+        Self {
+            settled,
+            peak: settled.saturating_add(over),
+        }
+    }
+
+    /// This cost, then `later` once it is made: what both keep, and at the
+    /// most this one's passing or the later one's above what this one keeps.
+    #[must_use]
+    pub(super) fn then(self, later: Self) -> Self {
+        let settled = self.settled.saturating_add(later.settled);
+        Self {
+            settled,
+            peak: self.peak.max(self.settled.saturating_add(later.peak)),
+        }
+    }
 }
 
 /// The heap a value owns through this door's types, its own bytes aside.
@@ -203,9 +277,21 @@ impl<T> List<T> {
         Ok(())
     }
 
-    /// The last value taken out; the room kept.
-    pub(super) fn pop(&mut self) -> Option<T> {
-        self.0.pop()
+    /// What [`put`](Self::put) of `more` values one at a time costs.
+    pub(super) fn cost(&self, more: usize) -> Cost {
+        let start = self.bytes();
+        let want = self.0.len().saturating_add(more);
+        let (mut cap, mut peak) = (self.0.capacity(), 0);
+        while cap < want {
+            let room = cap.saturating_mul(2).max(4);
+            peak = peak.max(slots::<T>(cap) - start + slots::<T>(room));
+            cap = room;
+        }
+        let settled = slots::<T>(cap) - start;
+        Cost {
+            settled,
+            peak: peak.max(settled),
+        }
     }
 }
 
@@ -382,6 +468,48 @@ fn buckets_for(n: usize) -> usize {
     }
 }
 
+/// The values a table of `buckets` buckets holds before it grows.
+fn capacity_of(buckets: usize) -> usize {
+    match buckets {
+        0..=7 => buckets.saturating_sub(1),
+        _ => buckets / 8 * 7,
+    }
+}
+
+/// The buckets a table of `n` values takes when it was grown to them one at
+/// a time, and when it is rebuilt at them: the least room that holds `n`.
+/// A table of the index keeps this room at every step's end under a bound,
+/// so a table read back from a cursor's bytes takes the room of the one it
+/// was written from.
+fn least_buckets(n: usize) -> usize {
+    match n {
+        0 => 0,
+        1..=3 => 4,
+        4..=7 => 8,
+        _ => n.saturating_mul(8).div_euclid(7).next_power_of_two(),
+    }
+}
+
+/// What a hashed table of `T` at `room` buckets holding `len` costs to take
+/// `more` values one at a time: each growth asks for twice the room (sixteen
+/// buckets at the least) with the old room held, then holds the room it took.
+fn hashed_cost<T>(room: usize, len: usize, more: usize) -> Cost {
+    let start = table_bytes::<T>(room);
+    let want = len.saturating_add(more);
+    let (mut buckets, mut peak) = (room, 0);
+    while capacity_of(buckets) < want {
+        let at = capacity_of(buckets);
+        let ask = table_bytes::<T>(buckets_for(at + 1).max(buckets.saturating_mul(2)));
+        peak = peak.max(table_bytes::<T>(buckets) - start + ask);
+        buckets = buckets.saturating_mul(2).max(4);
+    }
+    let settled = table_bytes::<T>(buckets) - start;
+    Cost {
+        settled,
+        peak: peak.max(settled),
+    }
+}
+
 /// A hashed table's room, tracked: read from its capacity after a change
 /// that leaves no slot deleted (a growth, a shrink, a build), kept as it is
 /// through a removal, which never moves the buckets.
@@ -454,15 +582,6 @@ impl<K: Eq + Hash, V> Table<K, V> {
         Ok(self.map.insert(key, value))
     }
 
-    /// The entry of `key` taken out (the caller releases it); the room kept.
-    pub(super) fn remove<Q>(&mut self, key: &Q) -> Option<V>
-    where
-        K: Borrow<Q>,
-        Q: Hash + Eq + ?Sized,
-    {
-        self.map.remove(key)
-    }
-
     pub(super) fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V>
     where
         K: Borrow<Q>,
@@ -475,31 +594,9 @@ impl<K: Eq + Hash, V> Table<K, V> {
         self.map.iter_mut()
     }
 
-    /// The room given back down to `min` entries (the length at the least)
-    /// where the table would take fewer buckets, judged with the old room
-    /// beside the new: not made when it does not fit.
-    pub(super) fn shrink_to(&mut self, ledger: &mut Ledger, min: usize) {
-        let want = self.map.len().max(min);
-        if want == 0 {
-            if self.room.0 > 0 {
-                ledger.give(self.bytes());
-                self.map = SeededHashMap::default();
-                self.room = Room(0);
-            }
-            return;
-        }
-        let buckets = buckets_for(want);
-        if buckets >= self.room.0 {
-            return;
-        }
-        let old = self.bytes();
-        let ask = table_bytes::<(K, V)>(buckets);
-        if ledger.ask(ask).is_err() {
-            return;
-        }
-        self.map.shrink_to(want);
-        self.room = Room::of(self.map.capacity());
-        ledger.rebuilt(ask, old, self.bytes());
+    /// What `more` new entries put one at a time cost.
+    pub(super) fn cost(&self, more: usize) -> Cost {
+        hashed_cost::<(K, V)>(self.room.0, self.map.len(), more)
     }
 }
 
@@ -523,9 +620,11 @@ impl<K: Eq + Hash> Set<K> {
         table_bytes::<K>(self.room.0)
     }
 
-    /// A set the caller built, taken whole as a reader is made: its room
-    /// counted.
-    pub(super) fn adopt(ledger: &mut Ledger, set: SeededHashSet<K>) -> Self {
+    /// A set the caller built, taken whole as a reader is made, before any
+    /// limit is set: rebuilt at the least room that holds it (where it holds
+    /// more), as a set read back from a cursor's bytes takes, and counted.
+    pub(super) fn adopt(ledger: &mut Ledger, mut set: SeededHashSet<K>) -> Self {
+        set.shrink_to(0);
         let room = Room::of(set.capacity());
         ledger.took(table_bytes::<K>(room.0));
         Self { set, room }
@@ -568,13 +667,53 @@ impl<K: Eq + Hash> Set<K> {
         Ok(())
     }
 
-    /// `value` taken out; the room kept.
+    /// `value` taken out; the room kept until [`settle`](Self::settle).
     pub(super) fn remove<Q>(&mut self, value: &Q) -> bool
     where
         K: Borrow<Q>,
         Q: Hash + Eq + ?Sized,
     {
         self.set.remove(value)
+    }
+
+    /// What `more` new values put one at a time cost.
+    pub(super) fn cost(&self, more: usize) -> Cost {
+        hashed_cost::<K>(self.room.0, self.set.len(), more)
+    }
+
+    /// What [`settle`](Self::settle) costs once `removed` values more are
+    /// taken out: the least room for what is left, made while the old room
+    /// is held.
+    pub(super) fn settle_cost(&self, removed: usize) -> Cost {
+        let buckets = least_buckets(self.set.len().saturating_sub(removed));
+        if buckets == 0 || buckets >= self.room.0 {
+            return Cost::default();
+        }
+        Cost::transient(table_bytes::<K>(buckets))
+    }
+
+    /// The room given back down to the least that holds the set, judged with
+    /// the old room beside the new ([`settle_cost`](Self::settle_cost)): a
+    /// set whose values were taken out ends the step at the room a set read
+    /// back from a cursor's bytes takes.
+    pub(super) fn settle(&mut self, ledger: &mut Ledger) -> Result<(), Over> {
+        let buckets = least_buckets(self.set.len());
+        if buckets >= self.room.0 {
+            return Ok(());
+        }
+        if buckets == 0 {
+            ledger.give(self.bytes());
+            self.set = SeededHashSet::default();
+            self.room = Room(0);
+            return Ok(());
+        }
+        let old = self.bytes();
+        let ask = table_bytes::<K>(buckets);
+        ledger.ask(ask)?;
+        self.set.shrink_to(0);
+        self.room = Room::of(self.set.capacity());
+        ledger.rebuilt(ask, old, self.bytes());
+        Ok(())
     }
 }
 
@@ -586,10 +725,10 @@ impl<K: Eq + Hash> Owns for Set<K> {
 
 /// The most bytes an ordered map of `n` entries of `K` and `V` takes: a node
 /// for each five entries and one more, each at the size of an inner node
-/// (eleven keys and values, twelve edges and its header); a map emptied
-/// after it held an entry keeps its root node.
-fn tree_bytes<K, V>(n: usize, rooted: bool) -> u64 {
-    if n == 0 && !rooted {
+/// (eleven keys and values, twelve edges and its header); none for none, as
+/// a map emptied lets its root go.
+fn tree_bytes<K, V>(n: usize) -> u64 {
+    if n == 0 {
         return 0;
     }
     let node = 11 * (size_of::<K>() + size_of::<V>()) + 12 * size_of::<usize>() + 32;
@@ -597,21 +736,28 @@ fn tree_bytes<K, V>(n: usize, rooted: bool) -> u64 {
 }
 
 /// What one entry more adds to an ordered map of `n`, at the most.
-fn tree_step<K, V>(n: usize, rooted: bool) -> u64 {
-    tree_bytes::<K, V>(n + 1, true) - tree_bytes::<K, V>(n, rooted)
+fn tree_step<K, V>(n: usize) -> u64 {
+    tree_bytes::<K, V>(n + 1) - tree_bytes::<K, V>(n)
 }
 
 /// What one entry less gives back from an ordered map of `n` (at least 1).
 fn tree_less<K, V>(n: usize) -> u64 {
-    tree_bytes::<K, V>(n, true) - tree_bytes::<K, V>(n - 1, true)
+    tree_bytes::<K, V>(n) - tree_bytes::<K, V>(n - 1)
+}
+
+/// An entry taken out of an [`Ordered`] map to be worked on, its place still
+/// counted: put back as it was ([`Ordered::put_back`]) or let go
+/// ([`Ordered::settle`]), so a step that ends short changes nothing.
+#[derive(Debug)]
+pub(super) struct Taken<K, V> {
+    place: K,
+    pub(super) value: V,
 }
 
 /// An ordered map of the index, counted at the most its length can take.
 #[derive(Debug, Clone)]
 pub(super) struct Ordered<K, V> {
     map: BTreeMap<K, V>,
-    /// It has held an entry: its root node stays.
-    rooted: bool,
 }
 
 impl<K: Ord, V> Ordered<K, V> {
@@ -623,32 +769,59 @@ impl<K: Ord, V> Ordered<K, V> {
         key: K,
         value: V,
     ) -> Result<(), (Over, V)> {
-        let step = tree_step::<K, V>(self.map.len(), self.rooted);
+        let step = tree_step::<K, V>(self.map.len());
         if let Err(over) = ledger.ask(step) {
             return Err((over, value));
         }
-        self.rooted = true;
         if self.map.insert(key, value).is_some() {
             ledger.give(step);
         }
         Ok(())
     }
 
-    /// `value` put back where it was taken from: not judged, what it held
-    /// held again.
-    pub(super) fn restore(&mut self, ledger: &mut Ledger, key: K, value: V) {
-        let step = tree_step::<K, V>(self.map.len(), self.rooted);
-        self.rooted = true;
-        if self.map.insert(key, value).is_none() {
-            ledger.took(step);
-        }
+    /// What `more` new entries cost, once `before` others are put in.
+    pub(super) fn cost_after(&self, before: usize, more: usize) -> Cost {
+        let n = self.map.len().saturating_add(before);
+        Cost::bytes(tree_bytes::<K, V>(n.saturating_add(more)) - tree_bytes::<K, V>(n))
     }
 
-    /// The entry of `key` taken out (the caller releases its value).
+    /// What `more` new entries cost.
+    pub(super) fn cost(&self, more: usize) -> Cost {
+        self.cost_after(0, more)
+    }
+
+    /// The entry of `key` taken out (the caller releases its value); a map
+    /// left empty lets its root go.
     pub(super) fn remove(&mut self, ledger: &mut Ledger, key: &K) -> Option<V> {
         let value = self.map.remove(key)?;
-        ledger.give(tree_less::<K, V>(self.map.len() + 1));
+        self.let_go(ledger);
         Some(value)
+    }
+
+    /// The entry of `key` taken out to be worked on, its place still counted.
+    pub(super) fn take(&mut self, key: &K) -> Option<Taken<K, V>> {
+        let (place, value) = self.map.remove_entry(key)?;
+        Some(Taken { place, value })
+    }
+
+    /// A taken entry put back where it was: its place was counted all along.
+    pub(super) fn put_back(&mut self, taken: Taken<K, V>) {
+        self.map.insert(taken.place, taken.value);
+    }
+
+    /// A taken entry let go: its place given back (the caller releases the
+    /// value).
+    pub(super) fn settle(&mut self, ledger: &mut Ledger, taken: Taken<K, V>) -> V {
+        self.let_go(ledger);
+        taken.value
+    }
+
+    /// The place of one entry gone given back, and the root with the last.
+    fn let_go(&mut self, ledger: &mut Ledger) {
+        ledger.give(tree_less::<K, V>(self.map.len() + 1));
+        if self.map.is_empty() {
+            self.map = BTreeMap::new();
+        }
     }
 
     pub(super) fn get_mut(&mut self, key: &K) -> Option<&mut V> {
@@ -660,15 +833,13 @@ impl<K: Ord, V> Ordered<K, V> {
 #[derive(Debug, Clone)]
 pub(super) struct OrderedSet<K> {
     set: BTreeSet<K>,
-    rooted: bool,
 }
 
 impl<K: Ord> OrderedSet<K> {
     /// `value` put in, judged first.
     pub(super) fn put(&mut self, ledger: &mut Ledger, value: K) -> Result<bool, Over> {
-        let step = tree_step::<K, ()>(self.set.len(), self.rooted);
+        let step = tree_step::<K, ()>(self.set.len());
         ledger.ask(step)?;
-        self.rooted = true;
         let new = self.set.insert(value);
         if !new {
             ledger.give(step);
@@ -676,31 +847,21 @@ impl<K: Ord> OrderedSet<K> {
         Ok(new)
     }
 
-    /// The most `more` values put in may add.
-    pub(super) fn room_for(&self, more: usize) -> u64 {
+    /// What `more` new values cost.
+    pub(super) fn cost(&self, more: usize) -> Cost {
         let n = self.set.len();
-        if more == 0 {
-            return 0;
-        }
-        tree_bytes::<K, ()>(n + more, true) - tree_bytes::<K, ()>(n, self.rooted)
+        Cost::bytes(tree_bytes::<K, ()>(n.saturating_add(more)) - tree_bytes::<K, ()>(n))
     }
 
-    /// `value` put in where the fold that puts it judged its room
-    /// ([`room_for`](Self::room_for)): not judged again.
-    pub(super) fn admit(&mut self, ledger: &mut Ledger, value: K) {
-        let step = tree_step::<K, ()>(self.set.len(), self.rooted);
-        self.rooted = true;
-        if self.set.insert(value) {
-            ledger.took(step);
-        }
-    }
-
-    /// `value` taken out.
+    /// `value` taken out; a set left empty lets its root go.
     pub(super) fn remove(&mut self, ledger: &mut Ledger, value: &K) -> bool {
         if !self.set.remove(value) {
             return false;
         }
         ledger.give(tree_less::<K, ()>(self.set.len() + 1));
+        if self.set.is_empty() {
+            self.set = BTreeSet::new();
+        }
         true
     }
 }
@@ -708,10 +869,10 @@ impl<K: Ord> OrderedSet<K> {
 /// The four collections' shared shell: empty by default, equal by their
 /// contents alone (never their room), and read through to the collection.
 macro_rules! shell {
-    ($name:ident<$($p:ident),+>, $field:ident: $inner:ty, $mark:ident: $empty:expr) => {
+    ($name:ident<$($p:ident),+>, $field:ident: $inner:ty $(, $mark:ident: $empty:expr)?) => {
         impl<$($p),+> Default for $name<$($p),+> {
             fn default() -> Self {
-                Self { $field: <$inner>::default(), $mark: $empty }
+                Self { $field: <$inner>::default() $(, $mark: $empty)? }
             }
         }
         impl<$($p),+> PartialEq for $name<$($p),+> where $inner: PartialEq {
@@ -731,8 +892,8 @@ macro_rules! shell {
 
 shell!(Table<K, V>, map: SeededHashMap<K, V>, room: Room(0));
 shell!(Set<K>, set: SeededHashSet<K>, room: Room(0));
-shell!(Ordered<K, V>, map: BTreeMap<K, V>, rooted: false);
-shell!(OrderedSet<K>, set: BTreeSet<K>, rooted: false);
+shell!(Ordered<K, V>, map: BTreeMap<K, V>);
+shell!(OrderedSet<K>, set: BTreeSet<K>);
 
 #[cfg(test)]
 #[path = "door_tests.rs"]

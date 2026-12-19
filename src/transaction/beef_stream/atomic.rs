@@ -152,7 +152,13 @@ impl BeefIndex {
     /// at the offset of the earliest entry, by the trie order, the walk from
     /// the subject does not reach.
     pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal> {
-        let mut stack = self.ledger.lease_kept(self.walk_room(subject));
+        // A call of its own with no bound: the work list is judged as every
+        // ask is, and with no limit it is never refused.
+        self.ledger.begin(None);
+        let mut stack = self
+            .ledger
+            .lease(self.walk_room(subject))
+            .unwrap_or_default();
         let finished = self.finish_with(subject, subject_at, &mut stack);
         self.ledger.end_lease(stack);
         finished

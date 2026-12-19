@@ -11,11 +11,11 @@ use super::budget::WorkSpent;
 use super::content::is_coinbase;
 use super::cursor_tip::{RawEntry, RawProof};
 use super::deferred::{scripts_lie_inside, Deferred, TxFields};
-use super::door::{Boxed, Ledger, List, Over, Owns, Set, Table};
+use super::door::{Boxed, Cost, Ledger, List, Over, Owns, Set, Table};
 use super::evaluation::Evaluation;
 use super::held::Held;
 use super::index_bound::{declined, IndexBound};
-use super::spends::{refuse_non_final, refuse_p2sh_output};
+use super::spends::{refuse_non_final, refuse_p2sh_output, sighash_bytes};
 use super::{
     check_transaction, live_of, BeefIndex, ChainTip, Element, Folded, Hash32, Headers, Reason,
     Referenced, Refusal, Retained, Stop, TxEntry,
@@ -146,13 +146,16 @@ impl BeefIndex {
     /// scripts it keeps, the transactions it holds for a parent and the
     /// tables of their waits among them; what
     /// [`StreamMemoryBudget::index_bytes`](super::StreamMemoryBudget::index_bytes)
-    /// is judged against. A table grows, shrinks or is rebuilt only once its
-    /// old and new rooms together are judged to fit, so under that bound this
-    /// figure never passes it, at rest or inside a step. The heap the index
-    /// holds is at most 1.25 times this figure and 24 KiB. Read from a count
-    /// kept at each change, never walked; a clone counts what it clones, the
-    /// room of each table among it, which a cursor read back from its bytes
-    /// may rebuild smaller.
+    /// is judged against. What a fold makes (its tables' growths with their
+    /// old rooms beside the new, the wake of what waits on its entry, the copy
+    /// its scripts are judged on, the roots a verdict answers) is judged as a
+    /// whole before any of it is made, so under that bound this figure never
+    /// passes it, at rest or inside a step, and a decline changes nothing.
+    /// The heap the index holds is at most 1.25 times this figure and 24 KiB.
+    /// Read from a count kept at each change, never walked; a clone counts
+    /// what it clones. Under a bound each table ends a step at the least room
+    /// that holds it, so a cursor read back from its bytes counts what the
+    /// reader it was written from counted.
     pub fn held_bytes(&self) -> u64 {
         self.ledger.held()
     }
@@ -227,13 +230,9 @@ impl BeefIndex {
         tip: Option<ChainTip>,
     ) -> Result<Option<u32>, Stop> {
         match self.fold_one(element, from, spent, evaluation, tip)? {
-            Folded::Paused(input) => return Ok(Some(input)),
-            Folded::In { txid, new: true } => {
-                (self.deferred).woken(&mut self.ledger, &txid, evaluation.index.limit);
-            }
-            Folded::Held | Folded::In { new: false, .. } => {}
+            Folded::Paused(input) => Ok(Some(input)),
+            Folded::Held | Folded::In => Ok(None),
         }
-        Ok(None)
     }
 
     /// One element folded in, or held ([`Folded`]).
@@ -363,6 +362,12 @@ impl BeefIndex {
         let _ = bound;
         let new = !self.txs.contains_key(txid);
         if new {
+            // Its place and the wake of what waits on it, judged as one
+            // before either is made (#91). Read under a limit alone.
+            if self.ledger.limited() {
+                let cost = self.txs.cost(1).then(self.deferred.wake_cost(txid));
+                (self.ledger.judge_cost(cost)).map_err(|over| declined(offset, over))?;
+            }
             let entry = TxEntry {
                 at: offset,
                 prevs: Boxed::empty(),
@@ -373,12 +378,13 @@ impl BeefIndex {
                 live: 0,
                 proof_set_aside: false,
             };
-            // The table's room asked for first (#91): a decline makes nothing.
+            // Judged above: nothing past it is asked.
             self.put_new(*txid, entry)
                 .map_err(|over| declined(offset, over))?;
+            (self.deferred.wake(&mut self.ledger, txid)).map_err(|over| declined(offset, over))?;
         }
         self.count_fold(32 + 3);
-        Ok(Folded::In { txid: *txid, new })
+        Ok(Folded::In)
     }
 
     /// An unproven transaction whose inputs resolve, or a proven one, folded
@@ -406,11 +412,19 @@ impl BeefIndex {
         let (seen, new) = (entry.is_some_and(|e| e.raw), entry.is_none());
         let n_inputs = body.input_count();
         // What the entry holds, built first, each part asked of the door
-        // (#91), with what its fold wakes: a decline leaves the index as it
-        // was, and a refusal or a pause gives the parts back.
+        // (#91); then the rest of the step judged as one beside them, before
+        // any table changes: a decline leaves the index as it was, and a
+        // refusal or a pause gives the parts back.
         let built = self
-            .build_entry(txid, body, seen, new)
+            .build_entry(txid, body, seen)
             .map_err(|over| declined(offset, over))?;
+        if self.ledger.limited() {
+            let cost = self.rest_of_fold(txid, body, bump_index, seen, new);
+            if let Err(over) = self.ledger.judge_cost(cost) {
+                self.ledger.release(built);
+                return Err(declined(offset, over));
+            }
+        }
         let (prevs, outputs) = match self.judge_spends(
             offset, txid, bump_index, body, from, spent, evaluation, tip, seen,
         ) {
@@ -420,18 +434,33 @@ impl BeefIndex {
                 return other.map(|next| Folded::Paused(next.unwrap_or(0)));
             }
         };
+        self.inputs = self.inputs.saturating_add(n_inputs as u64);
+        let coinbase_height = self.coinbase_height(offset, bump_index, coinbase)?;
+        let (set_aside, new) = self.marks_of(offset, txid, bump_index, body);
+        // Judged above, in the order made here: nothing past it is asked.
+        self.write_entry(offset, txid, prevs, coinbase_height, outputs, set_aside)
+            .map_err(|over| declined(offset, over))?;
+        if new {
+            (self.deferred.wake(&mut self.ledger, txid)).map_err(|over| declined(offset, over))?;
+        }
         if self.check_spends && !seen {
+            // The outpoints it spends are no longer wanted; under a bound the
+            // set keeps the least room that holds the rest, as a cursor read
+            // back holds them. Then the outputs it spends are let go.
+            if let Some(wanted) = self.wanted.as_mut() {
+                for i in 0..n_inputs {
+                    let input = body.input(i);
+                    wanted.remove(&(input.prev, input.vout));
+                }
+                if self.ledger.limited() {
+                    (wanted.settle(&mut self.ledger)).map_err(|over| declined(offset, over))?;
+                }
+            }
             for i in 0..n_inputs {
                 let input = body.input(i);
                 self.spend_output(&input.prev, input.vout);
             }
         }
-        self.inputs = self.inputs.saturating_add(n_inputs as u64);
-        let coinbase_height = self.coinbase_height(offset, bump_index, coinbase)?;
-        let (set_aside, new) = self.marks_of(offset, txid, bump_index, body);
-        // The room was asked for with the parts: nothing past it is asked.
-        self.write_entry(offset, txid, prevs, coinbase_height, outputs, set_aside)
-            .map_err(|over| declined(offset, over))?;
         self.note_raw(
             txid,
             offset,
@@ -439,7 +468,7 @@ impl BeefIndex {
             RawProof::Recorded(bump_index),
         );
         self.count_fold(body.wire_len().saturating_add(5 + 2 * n_inputs as u64));
-        Ok(Folded::In { txid: *txid, new })
+        Ok(Folded::In)
     }
 
     /// The spend checks of an unproven transaction not read before: its
@@ -469,27 +498,50 @@ impl BeefIndex {
         self.check_spends_of(offset, txid, body, from, spent, evaluation, tip)
     }
 
+    /// What the rest of a fold of `body` costs once its parts are built
+    /// (#91): the place of a txid new to the table of transactions and the
+    /// wake of what waits on it, the copy its scripts are judged on while they
+    /// run, and the room the outputs still wanted settle at once its inputs
+    /// spend them. Read under a limit alone.
+    fn rest_of_fold<T: TxFields>(
+        &self,
+        txid: &Hash32,
+        body: &T,
+        bump_index: Option<u64>,
+        seen: bool,
+        new: bool,
+    ) -> Cost {
+        // In the order the fold makes them.
+        let mut cost = Cost::default();
+        let spends = self.check_spends && !seen;
+        if spends && bump_index.is_none() {
+            cost = cost.then(Cost::transient(sighash_bytes(body)));
+        }
+        if new {
+            cost = cost
+                .then(self.txs.cost(1))
+                .then(self.deferred.wake_cost(txid));
+        }
+        if let (Some(wanted), true) = (&self.wanted, spends) {
+            let spent = (0..body.input_count())
+                .map(|i| body.input(i))
+                .filter(|input| wanted.contains(&(input.prev, input.vout)))
+                .count();
+            cost = cost.then(wanted.settle_cost(spent));
+        }
+        cost
+    }
+
     /// What the entry of `body` holds, built through the door (#91) before
     /// the index changes: the edges kept for the atomic rule, and the outputs
     /// kept for later spends when spends are checked, the transaction was not
-    /// read before and an output is kept (no table is made for none); the
-    /// room of the table of transactions for a txid new to it, and what the
-    /// fold's wake of the transactions held on it takes, asked or judged
-    /// first.
+    /// read before and an output is kept (no table is made for none).
     fn build_entry<T: TxFields>(
         &mut self,
         txid: &Hash32,
         body: &T,
         seen: bool,
-        new: bool,
     ) -> Result<(Boxed<Hash32>, RetainedOutputs), Over> {
-        if new {
-            self.txs.reserve(&mut self.ledger, 1)?;
-            // Read under a limit alone: with none it is never judged.
-            if self.ledger.limited() {
-                self.ledger.judge(self.deferred.wake_cost(txid))?;
-            }
-        }
         let prevs = if self.atomic && !seen {
             let n = body.input_count();
             Boxed::build(&mut self.ledger, n, (0..n).map(|i| body.input(i).prev))?
@@ -672,14 +724,9 @@ impl BeefIndex {
         index
     }
 
-    /// A reader's call begins under `limit` (#91): recorded, and under a
-    /// bound the table of waits gives its room back, judged with its old
-    /// room beside the new ([`Deferred::give_room_back`](super::deferred::Deferred::give_room_back)).
+    /// A reader's call begins under `limit` (#91): recorded for the door.
     pub(super) fn begin(&mut self, limit: Option<u64>) {
         self.ledger.begin(limit);
-        if limit.is_some() {
-            self.deferred.give_room_back(&mut self.ledger);
-        }
     }
 
     /// The [`LastEntrySpend`](super::LastEntrySpend) answer from this index
@@ -722,9 +769,6 @@ impl BeefIndex {
     /// The output an input names is spent: dropped, and its table with it
     /// when it was the last.
     fn spend_output(&mut self, prev: &Hash32, vout: u32) {
-        if let Some(wanted) = self.wanted.as_mut() {
-            wanted.remove(&(*prev, vout));
-        }
         let Some(parent) = self.txs.get_mut(prev) else {
             return;
         };

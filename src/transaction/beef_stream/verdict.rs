@@ -146,8 +146,8 @@ pub(super) enum Folded {
     Paused(u32),
     /// Held until a parent is in ([`Deferred`](super::deferred::Deferred)).
     Held,
-    /// Folded in; `new` when its txid was not in the index before.
-    In { txid: Hash32, new: bool },
+    /// Folded in, and what waited on it woken.
+    In,
 }
 
 /// What stops a step: invalid bytes, or a spend the interpreter refused.

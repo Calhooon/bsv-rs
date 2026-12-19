@@ -1205,9 +1205,7 @@ fn the_index_bound_is_exact_before_every_fold_and_folds_nothing_it_declines_91()
         assert_eq!(fits.run().unwrap(), whole, "{mode}: the most it needs");
         for step in 0..held.len() {
             // The least bound set just before the step that it reads on
-            // under (a bound gives the waits' spare room back first, a shrink
-            // that does not fit is skipped, never a decline): found by
-            // halving, since a step that reads on under a bound reads on
+            // under: found by halving, since a step that reads on under a bound reads on
             // under every larger one.
             let under = |limit: u64| {
                 let mut reader = open(&f, mode);
@@ -1236,6 +1234,12 @@ fn the_index_bound_is_exact_before_every_fold_and_folds_nothing_it_declines_91()
             };
             let decline = declined(&verdict).clone();
             assert_eq!(decline.needed, need, "{mode}, step {step}");
+            let (_, fits, _) = under(need);
+            assert!(
+                fits.index().held_peak_bytes() <= need,
+                "{mode}, step {step}: the step that reads on under {need} held {}",
+                fits.index().held_peak_bytes()
+            );
             assert_eq!(reader.index(), &before, "{mode}, step {step}: a fold");
             declined_at.push(decline.offset);
             if mode == 2 {
@@ -1281,28 +1285,35 @@ fn the_index_bound_is_exact_before_every_fold_and_folds_nothing_it_declines_91()
 
 // A reader resumed from a two-pass cursor's bytes counts the set of
 // outpoints it reads back (#91): the outpoints not yet spent, never more than
-// the reader the cursor was taken from holds, and less once some are spent.
+// the reader the cursor was taken from holds; under a bound exactly what it
+// holds, as the outpoints still wanted keep the least room that holds them.
 #[test]
 fn a_resumed_two_pass_reader_counts_the_outpoints_its_cursor_carries_91() {
     let f = every_fold();
-    let mut reader = open(&f, 2);
-    let named = reader.index().wanted_outpoints().unwrap();
-    let mut spent_some = false;
-    while reader.step().unwrap() == Progress::Stepped {
-        let left = reader.index().wanted_outpoints().unwrap();
-        let cursor = Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
-        let rest = &f.beef[cursor.offset() as usize..];
-        let resumed = StreamVerifier::resume(cursor, rest, &f.headers);
-        assert_eq!(resumed.index().wanted_outpoints(), Some(left));
-        let (now, again) = (reader.index().held_bytes(), resumed.index().held_bytes());
-        assert!(again <= now, "{again} read back, {now} held");
-        assert!(
-            left == named || again < now,
-            "{again} read back, {now} held"
-        );
-        spent_some |= left < named;
+    for bound in [None, Some(u64::MAX)] {
+        let mut reader = open(&f, 2).with_stream_memory_budget(index_budget_of(bound));
+        let named = reader.index().wanted_outpoints().unwrap();
+        let mut spent_some = false;
+        while reader.step().unwrap() == Progress::Stepped {
+            let left = reader.index().wanted_outpoints().unwrap();
+            let cursor = Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
+            let rest = &f.beef[cursor.offset() as usize..];
+            let resumed = StreamVerifier::resume(cursor, rest, &f.headers);
+            assert_eq!(resumed.index().wanted_outpoints(), Some(left));
+            let (now, again) = (reader.index().held_bytes(), resumed.index().held_bytes());
+            assert!(again <= now, "{again} read back, {now} held");
+            if bound.is_some() {
+                assert_eq!(again, now, "under a bound, read back");
+            }
+            spent_some |= left < named;
+        }
+        assert!(spent_some);
     }
-    assert!(spent_some);
+}
+
+/// A budget of `index` bytes for the index alone.
+fn index_budget_of(index: Option<u64>) -> StreamMemoryBudget {
+    StreamMemoryBudget::new().with_index_bytes(index)
 }
 
 // A budget first seen inside an element, after the source failed there, is

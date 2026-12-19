@@ -10,6 +10,8 @@ use crate::transaction::spending::{judge_input, InputRefusal, InputRules, InputV
 
 use super::budget::WorkSpent;
 use super::deferred::HeldInput;
+use super::door::slots;
+use super::index_bound::declined;
 use super::{
     BeefIndex, ChainTip, Evaluation, Hash32, MiningCheck, Retained, SpendRefusal, Stop, TxFields,
     MAX_MONEY,
@@ -43,9 +45,14 @@ impl BeefIndex {
             evaluation,
             tip,
         };
+        // The copy the scripts are judged on (`shared_sighash`), its scripts
+        // the transaction's: charged before it is made and given back when
+        // the check ends (#91).
+        let charge = (self.ledger.charge(sighash_bytes(body))).map_err(|o| declined(offset, o))?;
         let mut work = self.script_work;
         let result = check.check(self, offset, from, spent, &mut work);
         self.script_work = work;
+        charge.give_back(&mut self.ledger);
         result
     }
 }
@@ -271,6 +278,19 @@ impl<T: TxFields> InputCheck<'_, T> {
             (_, None) => refuse(SpendRefusal::Script(e.message)),
         })
     }
+}
+
+/// The bytes [`shared_sighash`] makes for `body`: its shared box, a slot per
+/// input and per output, and a copy of every locking script.
+pub(super) fn sighash_bytes(body: &impl TxFields) -> u64 {
+    let scripts: u64 = (0..body.output_count())
+        .map(|vout| body.output(vout).2.len() as u64)
+        .sum();
+    let shared = 2 * size_of::<usize>() + size_of::<TxSighashCache>();
+    (shared as u64)
+        .saturating_add(slots::<TxInput>(body.input_count()))
+        .saturating_add(slots::<TxOutput>(body.output_count()))
+        .saturating_add(scripts)
 }
 
 fn shared_sighash(body: &impl TxFields) -> Arc<TxSighashCache> {

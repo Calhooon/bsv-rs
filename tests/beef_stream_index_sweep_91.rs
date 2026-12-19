@@ -24,7 +24,7 @@ use bsv_rs::script::{LockingScript, Script, UnlockingScript};
 use bsv_rs::transaction::beef_stream::{AsyncByteSource, Hash32, HeadersFn, Referenced};
 use bsv_rs::transaction::{
     referenced_outpoints, AsyncStreamVerifier, BeefIndex, BeefStream, ChainTracker,
-    ChainTrackerError, Cursor, MerklePath, Progress, StreamMemoryBudget, StreamVerifier,
+    ChainTrackerError, Cursor, MerklePath, Progress, StreamMemoryBudget, StreamVerifier, Timed,
     Transaction, TransactionInput, TransactionOutput, Txid, BEEF_V2,
 };
 
@@ -67,11 +67,29 @@ impl ChainTracker for EveryRoot {
     }
 }
 
+/// A tracker that carries every root and fails, retryably, at every third
+/// question: the reading is driven again from where it paused.
+struct Flaky(std::sync::atomic::AtomicU64);
+
+#[async_trait::async_trait]
+impl ChainTracker for Flaky {
+    async fn is_valid_root_for_height(&self, _: &str, _: u32) -> Result<bool, ChainTrackerError> {
+        if self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 3 == 2 {
+            return Err(ChainTrackerError::NetworkError("a pause".into()));
+        }
+        Ok(true)
+    }
+    async fn current_height(&self) -> Result<u32, ChainTrackerError> {
+        Ok(900_000)
+    }
+}
+
 // --- The fixtures -----------------------------------------------------------
 
 enum Entry {
     Proven(Transaction, u64),
     Unproven(Transaction),
+    TxidOnly(Hash32),
 }
 
 fn beef(bumps: &[Vec<u8>], entries: &[Entry]) -> Vec<u8> {
@@ -92,6 +110,10 @@ fn beef(bumps: &[Vec<u8>], entries: &[Entry]) -> Vec<u8> {
             Entry::Unproven(tx) => {
                 w.write_u8(0);
                 w.write_bytes(&tx.to_binary());
+            }
+            Entry::TxidOnly(txid) => {
+                w.write_u8(2);
+                w.write_bytes(txid);
             }
         }
     }
@@ -221,7 +243,11 @@ fn generated(seed: u64) -> (Vec<u8>, Option<Hash32>) {
         bumps.push(bump);
     }
     let mut unproven = Vec::new();
-    for _ in 0..rng.below(40) {
+    // One seed in eight is wide enough that the tables of transactions, of
+    // waits and of the ready set double past their least rooms, and the set
+    // of wanted outpoints settles as it drains.
+    let most = if seed % 8 == 7 { 120 } else { 40 };
+    for _ in 0..rng.below(most) {
         if unspent.is_empty() {
             break;
         }
@@ -306,6 +332,7 @@ fn named() -> Vec<(String, Vec<u8>, Option<Hash32>, Mode)> {
         true,
     );
     let subject = wide.hash();
+    named_by_the_door_reads(&mut shapes);
     shapes.push((
         "a subject of 60,000 inputs".into(),
         beef(&[bump], &[Entry::Proven(parent, 0), Entry::Unproven(wide)]),
@@ -313,6 +340,110 @@ fn named() -> Vec<(String, Vec<u8>, Option<Hash32>, Mode)> {
         Mode::Structure,
     ));
     shapes
+}
+
+/// A BUMP at `height` whose level 0 carries every txid of `txids`, a whole
+/// block of a power of two: no level above it is stored.
+fn block_bump(height: u32, txids: &[Hash32]) -> Vec<u8> {
+    let levels = txids.len().trailing_zeros() as usize;
+    let mut path = vec![txids
+        .iter()
+        .enumerate()
+        .map(|(o, t)| {
+            bsv_rs::transaction::MerklePathLeaf::new_txid(o as u64, Txid::from_wire_bytes(*t))
+        })
+        .collect::<Vec<_>>()];
+    path.extend((1..levels).map(|_| Vec::new()));
+    MerklePath {
+        block_height: height,
+        path,
+    }
+    .to_binary()
+    .unwrap()
+}
+
+/// The shapes the readings of the door found passing it (#91), each at a
+/// scale the sweep reads in every plan: the roots a verdict answers over
+/// many BUMPs, a two-pass release of a child of a wide script, a wake of
+/// many held children by a txid-only entry and by a raw parent read after
+/// them, and a decline among three BUMPs with repeats.
+fn named_by_the_door_reads(shapes: &mut Vec<(String, Vec<u8>, Option<Hash32>, Mode)>) {
+    let bumps: Vec<Vec<u8>> = (0..256u64)
+        .map(|i| {
+            let txid = phantom(0x01, if i < 224 { i } else { i - 224 });
+            MerklePath::from_coinbase_txid(Txid::from_wire_bytes(txid), 800_000 + i as u32)
+                .to_binary()
+                .unwrap()
+        })
+        .collect();
+    shapes.push((
+        "256 one-leaf BUMPs, 32 a txid again".into(),
+        beef(&bumps, &[]),
+        None,
+        Mode::Structure,
+    ));
+    let (parent, bump) = proven(1, 800_000, false);
+    let mut child = tx(vec![input(parent.hash(), 0, false)], 0, 1, false);
+    let wide = LockingScript::from_binary(&vec![0x51; 50_000]).unwrap();
+    child
+        .add_output(TransactionOutput::new(1_000, wide))
+        .unwrap();
+    shapes.push((
+        "a child of a 50,000-byte script before its parent".into(),
+        beef(&[bump], &[Entry::Unproven(child), Entry::Proven(parent, 0)]),
+        None,
+        Mode::TwoPass,
+    ));
+    for txid_only in [true, false] {
+        let (anchor, first) = proven(1, 800_000, false);
+        let (parent, second) = proven(64, 800_001, false);
+        let p = parent.hash();
+        let mut entries = vec![Entry::Proven(anchor, 0)];
+        entries
+            .extend((0..64u32).map(|v| Entry::Unproven(tx(vec![input(p, v, false)], 1, 1, false))));
+        entries.push(if txid_only {
+            Entry::TxidOnly(p)
+        } else {
+            Entry::Proven(parent, 1)
+        });
+        shapes.push((
+            format!(
+                "64 children woken by a {}",
+                if txid_only {
+                    "txid-only entry"
+                } else {
+                    "raw parent"
+                }
+            ),
+            beef(&[first, second], &entries),
+            None,
+            if txid_only {
+                Mode::Structure
+            } else {
+                Mode::Spends
+            },
+        ));
+    }
+    let first: Vec<Hash32> = (0..16).map(|i| phantom(0x03, i)).collect();
+    let mut second: Vec<Hash32> = (100..112).map(|i| phantom(0x03, i)).collect();
+    second.extend(first.iter().take(4));
+    let mut third: Vec<Hash32> = (200..228).map(|i| phantom(0x03, i)).collect();
+    third.extend(first.iter().chain(&second[..12]).take(36));
+    third.extend((0..8).map(|i| phantom(0x03, 300 + i)));
+    third.truncate(64);
+    shapes.push((
+        "three BUMPs, repeats among them".into(),
+        beef(
+            &[
+                block_bump(800_000, &first),
+                block_bump(800_001, &second),
+                block_bump(800_002, &third),
+            ],
+            &[],
+        ),
+        None,
+        Mode::Structure,
+    ));
 }
 
 fn corpus() -> Vec<(String, Vec<u8>)> {
@@ -353,6 +484,11 @@ fn open(case: &Case) -> Option<Sync<'_>> {
 
 fn budget(limit: Option<u64>) -> StreamMemoryBudget {
     StreamMemoryBudget::new().with_index_bytes(limit)
+}
+
+/// A budget that bounds the element in hand too, by a figure no element reaches.
+fn both(limit: Option<u64>) -> StreamMemoryBudget {
+    budget(limit).with_element_bytes(Some(GENEROUS))
 }
 
 /// One public call of a reading and what was measured at it.
@@ -443,7 +579,7 @@ fn drive_sync<'a>(
     if first.is_some() {
         around(Call::Set, &mut || {
             let r = reader.take().unwrap();
-            let r = r.with_stream_memory_budget(budget(first));
+            let r = r.with_stream_memory_budget(both(first));
             let m = Measured {
                 read: read(&r),
                 ..measure_of(Call::Set, r.index())
@@ -452,8 +588,19 @@ fn drive_sync<'a>(
             Some(m)
         });
     }
-    for step in 0..steps {
-        if step == half {
+    // Under a bound set from the start the steps are taken by `step_until`,
+    // its clock spent at every 2,048th input, so a long transaction pauses
+    // and is read on from the input it reached.
+    let paused = matches!(case.plan, Plan::Set);
+    let mut asked = 0u64;
+    let mut clock = move || {
+        asked += 1;
+        asked.is_multiple_of(2_048)
+    };
+    let mut step = 0;
+    while step < steps || (paused && !ended && step < 2 * steps + 64) {
+        step += 1;
+        if step - 1 == half {
             match case.plan {
                 Plan::Tightened => around(Call::Set, &mut || {
                     let r = reader.take().unwrap();
@@ -493,9 +640,20 @@ fn drive_sync<'a>(
         }
         around(Call::Step, &mut || {
             let r = reader.as_mut().unwrap();
-            if !matches!(r.step(), Ok(Progress::Stepped)) {
+            let progress = if paused {
+                match r.step_until(&mut clock) {
+                    Ok(Timed::Paused) => Ok(Progress::Stepped),
+                    Ok(Timed::Progress(progress)) => Ok(progress),
+                    Err(e) => Err(e),
+                }
+            } else {
+                r.step()
+            };
+            if !matches!(progress, Ok(Progress::Stepped)) {
                 ended = true;
             }
+            // The verdict is the caller's value: let go before the heap is read.
+            drop(progress);
             let m = measure_of(Call::Step, r.index());
             Some(Measured { read: read(r), ..m })
         });
@@ -712,6 +870,14 @@ impl AsyncByteSource for Chunked<'_> {
     }
 }
 
+/// The BUMPs of `bytes`, each a question the tracker may fail.
+fn count_bumps(bytes: &[u8]) -> usize {
+    BeefStream::new(bytes)
+        .take_while(Result::is_ok)
+        .filter(|e| matches!(e, Ok(bsv_rs::transaction::beef_stream::Element::Bump(_))))
+        .count()
+}
+
 fn open_async(case: &Case) -> Option<AsyncStreamVerifier> {
     Some(match case.mode {
         Mode::Spends => AsyncStreamVerifier::new(case.subject),
@@ -750,7 +916,14 @@ fn drive_async(
         size: chunk,
         fail: false,
     };
-    let runs = case.bytes.len() / chunk + 2;
+    // Under a bound tightened on the way the tracker fails now and then too.
+    let flaky = Flaky(std::sync::atomic::AtomicU64::new(0));
+    let tracker: &dyn ChainTracker = if matches!(case.plan, Plan::Tightened) {
+        &flaky
+    } else {
+        &EveryRoot
+    };
+    let runs = 2 * (case.bytes.len() / chunk + 2) + count_bumps(&case.bytes);
     for run in 0..runs {
         if run == runs / 2 && matches!(case.plan, Plan::Tightened) {
             around(&mut || {
@@ -765,8 +938,10 @@ fn drive_async(
         let mut done = false;
         around(&mut || {
             let r = reader.as_mut().unwrap();
-            let answer = futures::executor::block_on(r.run(&mut source, &EveryRoot));
+            let answer = futures::executor::block_on(r.run(&mut source, tracker));
             done = answer.is_ok();
+            // The verdict is the caller's value: let go before the heap is read.
+            drop(answer);
             Some(measure_of(Call::Step, r.index()))
         });
         around(&mut || {
@@ -790,7 +965,8 @@ fn sweep_async(case: &Case, failures: &mut Vec<String>, worst: &mut f64) -> usiz
         return 0;
     }
     let chunk = (case.bytes.len() / 64).max(256);
-    let steps = case.bytes.len() / chunk + 8;
+    // Every run a step and a cursor, a run more for each tracker failure.
+    let steps = 2 * (case.bytes.len() / chunk + 2) + count_bumps(&case.bytes) + 8;
     let (_, element) = element_rises(&case.bytes);
     let mut after = Vec::with_capacity(4 * steps + 16);
     {

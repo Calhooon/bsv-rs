@@ -372,7 +372,7 @@ impl AsyncStreamVerifier {
     /// Keeps `verdict` as the terminal state and answers it, so a later `run`
     /// never reads past a verdict.
     pub(super) fn latch(&mut self, verdict: Verdict) -> Verdict {
-        self.verdict = Some(verdict.clone());
+        self.verdict = Some(Judge::kept(&verdict));
         verdict
     }
 

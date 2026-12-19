@@ -127,9 +127,39 @@ impl Judge {
         if let Err(r) = finished {
             return r.into();
         }
-        match self.index.ledger.copy_out(&self.index.bumps) {
+        match self.index.ledger.answer(&self.index.bumps) {
             Ok(roots) => Verdict::Valid { subject, roots },
             Err(o) => over(o),
+        }
+    }
+
+    /// What a reader keeps of the verdict it reached (#91): a valid one
+    /// keeps no copy of its roots, which the index's own list holds, so the
+    /// copy the caller is handed is the only one ([`answer`](Self::answer)).
+    pub(super) fn kept(verdict: &Verdict) -> Verdict {
+        match verdict {
+            Verdict::Valid { subject, .. } => Verdict::Valid {
+                subject: *subject,
+                roots: Vec::new(),
+            },
+            other => other.clone(),
+        }
+    }
+
+    /// A kept verdict answered again: a valid one with a copy of the index's
+    /// roots, judged before it is made. Nothing changes the index or its
+    /// limit once a verdict is kept, so the copy fits as the first did; were
+    /// it not to, the answer is the decline, never a verdict without its roots.
+    pub(super) fn answer(&mut self, kept: &Verdict) -> Verdict {
+        match kept {
+            Verdict::Valid { subject, .. } => match self.index.ledger.answer(&self.index.bumps) {
+                Ok(roots) => Verdict::Valid {
+                    subject: *subject,
+                    roots,
+                },
+                Err(over) => Verdict::from(declined(0, over)),
+            },
+            other => other.clone(),
         }
     }
 }
@@ -299,8 +329,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// a refused spend and a decline (the caller's memory bound among them,
     /// [`Verdict::ReaderDeclined`]) are a [`Verdict`], not an `Err`.
     pub fn step_until(&mut self, spent: &mut dyn FnMut() -> bool) -> std::io::Result<Timed> {
-        if let Some(verdict) = &self.verdict {
-            return Ok(Timed::Progress(Progress::Verdict(verdict.clone())));
+        if let Some(kept) = &self.verdict {
+            let verdict = self.judge.answer(kept);
+            return Ok(Timed::Progress(Progress::Verdict(verdict)));
         }
         // The caller's bounds, judged by what the reader holds now, before
         // anything more is read or folded: a budget set or tightened between
@@ -407,7 +438,7 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     }
 
     fn latch(&mut self, verdict: Verdict) -> Timed {
-        self.verdict = Some(verdict.clone());
+        self.verdict = Some(Judge::kept(&verdict));
         Timed::Progress(Progress::Verdict(verdict))
     }
 
