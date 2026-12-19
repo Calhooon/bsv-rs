@@ -138,6 +138,20 @@ impl WireWriter {
         self.write_var_int(val.unwrap_or(u64::MAX))
     }
 
+    /// Bytes behind their varint length: the content of encrypt, decrypt,
+    /// the two HMAC calls and verifySignature, and internalizeAction's `tx`.
+    pub(crate) fn write_sized_bytes(&mut self, data: &[u8]) -> &mut Self {
+        self.write_var_int(data.len() as u64);
+        self.write_bytes(data)
+    }
+
+    /// A page's `limit` then `offset`, each an optional varint: the request
+    /// tail of listActions, listCertificates and the two discovery calls.
+    pub(crate) fn write_page(&mut self, limit: Option<u32>, offset: Option<u32>) -> &mut Self {
+        self.write_optional_var_int(limit.map(u64::from));
+        self.write_optional_var_int(offset.map(u64::from))
+    }
+
     // =========================================================================
     // Wire protocol types
     // =========================================================================

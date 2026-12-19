@@ -4,10 +4,20 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{integer_refusal, refused, WireReader};
+use crate::primitives::bounded_capacity;
 use crate::wallet::{ListActionsResult, ListOutputsResult};
 use crate::Error;
 
 impl WireReader<'_> {
+    /// A certificate page's head (`WalletWireTransceiver.ts:1501-1550`,
+    /// `:1652-1764`; bsv-rs#190): the total of every page, and the list its
+    /// entries go into, its capacity bounded by the bytes left.
+    pub(super) fn read_page_total<T>(&mut self, label: &str) -> Result<(u32, Vec<T>), Error> {
+        let total = self.read_var_int_u32(label)?;
+        let entries = Vec::with_capacity(bounded_capacity(total as usize, self.remaining(), 1));
+        Ok((total, entries))
+    }
+
     pub(super) fn read_height_result(&mut self) -> Result<u64, Error> {
         // Transceiver:1882-1888: unsigned strict read, trailing data, then range.
         let height = self.read_var_int_num_strict_u64()?;

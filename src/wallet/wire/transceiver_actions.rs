@@ -199,8 +199,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_optional_bool(args.include_output_locking_scripts);
 
         // Limit and offset
-        writer.write_optional_var_int(args.limit.map(u64::from));
-        writer.write_optional_var_int(args.offset.map(u64::from));
+        writer.write_page(args.limit, args.offset);
 
         // Seek permission
         writer.write_optional_bool(args.seek_permission);
@@ -231,8 +230,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         crate::wallet::validation::validate_internalize_action_args(&args)?;
         let mut writer = WireWriter::new();
         // Transaction
-        writer.write_var_int(args.tx.len() as u64);
-        writer.write_bytes(&args.tx);
+        writer.write_sized_bytes(&args.tx);
 
         // Outputs
         writer.write_var_int(args.outputs.len() as u64);

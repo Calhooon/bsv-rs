@@ -96,9 +96,7 @@ fn requested_hex(value: Option<&Value>, call: &str, field: &str) -> Result<Strin
     let text = value
         .and_then(Value::as_str)
         .ok_or_else(|| invalid(call, field, "a string"))?;
-    if text.len() % 2 != 0 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid(call, field, "an even-length hex string"));
-    }
+    scalars::even_hex(text, call, field)?;
     Ok(text.to_ascii_lowercase())
 }
 
@@ -442,10 +440,7 @@ pub(super) fn sign(tx: &beef::Transaction, call: &str, request: &Value) -> Resul
         for index in super::request_keys(request, "spends") {
             let spend = &spends[index];
             let field = format!("request.spends.{index}");
-            if index.is_empty()
-                || (index.len() > 1 && index.starts_with('0'))
-                || !index.bytes().all(|b| b.is_ascii_digit())
-            {
+            if !scalars::canonical_index(index) {
                 return Err(invalid(call, &field, "a canonical input index"));
             }
             let input = index
