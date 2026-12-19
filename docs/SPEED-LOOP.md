@@ -153,9 +153,16 @@ counted has no verdict.
    generator `fuzz/corpus-gen/`, which no target's build reads, runs none:
    `NO_TARGET_UNDER` of `speed_guards.py`, with the compiler's proof),
    ten minutes each on B,
-   twenty at a time (the first red target cancels the others); and the
+   twenty at a time (a red target leaves the others running); and the
    nightly's probe of the diff from A to B, dispatched and waited for, a red
-   probe cancelling the run's jobs still running. Its artifact `guards` holds
+   probe cancelling the run's jobs still running. Each guard's cell names the
+   run's attempt, and the verdict reads the newest attempt's cell of each
+   guard, side and target, so a re-run of the failed jobs is judged by its
+   own cells. A cell of an earlier attempt counts only where its guard's job
+   ended `success` in the verdict's attempt: a job that ran in it and did not
+   succeed may have left no cell (its upload failed, its runner was lost), so
+   its earlier cell is red, a side of it not re-run as well (a re-run of all
+   jobs judges such a pair whole). Its artifact `guards` holds
    `guards.json`, every guard with its verdict (B's; A's outcome beside it),
    and the run is red when a guard is, naming it. The plan reads the fuzz
    targets from B's tree, and a guard run on both commits is red when A's and

@@ -728,11 +728,39 @@ jobs:
           cache-on-failure: "true"
           save-if: ${{ (github.event_name == 'pull_request' && steps.plan.outputs.whole == 'true') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') }}
 
-      - name: Install cargo-nextest
+      # cargo-nextest 0.9.150 kept in the cache under its version, the runner's OS and arch: a hit
+      # fetches nothing from the release host (whose 403 took this job red on run 50445003047);
+      # a miss fetches it as before and the cache saves the copy the install step makes, which
+      # puts the kept copy on the path and checks its version whichever way it came.
+      - name: Restore cargo-nextest
+        id: nextest
         if: steps.plan.outputs.build == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/nextest
+          key: nextest-0.9.150-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Fetch cargo-nextest on a cache miss
+        if: steps.plan.outputs.build == 'true' && steps.nextest.outputs.cache-hit != 'true'
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: nextest@0.9.150
+
+      - name: Install cargo-nextest
+        if: steps.plan.outputs.build == 'true'
+        shell: bash
+        env:
+          HIT: ${{ steps.nextest.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/nextest"
+          if [ "$HIT" != true ]; then
+            mkdir -p "$tools"
+            installed="$(command -v cargo-nextest)"
+            if [ -f "$installed.exe" ]; then cp "$installed.exe" "$tools/"; else cp "$installed" "$tools/"; fi
+          fi
+          echo "$tools" >> "$GITHUB_PATH"
+          "$tools/cargo-nextest" nextest --version | grep -F 'cargo-nextest 0.9.150'
 
       # The reached set beside the whole: `cargo metadata` lists every integration target
       # without building one (`cargo nextest list` would build all of them, the cost the
@@ -983,11 +1011,37 @@ jobs:
           cache-bin: "false"
           save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && matrix.shard == 1 }}
 
-      - name: Install cargo-nextest
+      # cargo-nextest from the cache the Test Suite keeps, installed on a miss (the Test Suite's
+      # steps say why)
+      - name: Restore cargo-nextest
+        id: nextest
         if: steps.reach.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/nextest
+          key: nextest-0.9.150-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Fetch cargo-nextest on a cache miss
+        if: steps.reach.outputs.run == 'true' && steps.nextest.outputs.cache-hit != 'true'
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: nextest@0.9.150
+
+      - name: Install cargo-nextest
+        if: steps.reach.outputs.run == 'true'
+        shell: bash
+        env:
+          HIT: ${{ steps.nextest.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/nextest"
+          if [ "$HIT" != true ]; then
+            mkdir -p "$tools"
+            installed="$(command -v cargo-nextest)"
+            if [ -f "$installed.exe" ]; then cp "$installed.exe" "$tools/"; else cp "$installed" "$tools/"; fi
+          fi
+          echo "$tools" >> "$GITHUB_PATH"
+          "$tools/cargo-nextest" nextest --version | grep -F 'cargo-nextest 0.9.150'
 
       - name: The target's pointers are 32 bits wide
         if: steps.reach.outputs.run == 'true'

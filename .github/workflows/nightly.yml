@@ -687,7 +687,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-${{ matrix.label }}
+          name: mutants-${{ matrix.label }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mutation-artifact/
           if-no-files-found: error
           retention-days: 30
@@ -700,8 +700,8 @@ jobs:
   # `max_parallel_tail` (twenty; six until 2026-12-02), never the window's forty
   # into the day or another repository's window.
   # The same steps as `mutants` (tests/arch_nightly_cap.rs pins them byte for
-  # byte), the same artifact names, so the score reads one `mutants-<label>` per
-  # shard whichever job ran it. `!cancelled()`, not `always()` (the cap rule of
+  # byte), the same artifact names, so the score reads one
+  # `mutants-<label>-attempt-<n>` per shard and attempt whichever job ran it. `!cancelled()`, not `always()` (the cap rule of
   # #709): a red shard in the window still runs the tail; a cancelled run does not.
   mutants-tail:
     name: Mutants tail (${{ matrix.surface }}, ${{ matrix.shard }})
@@ -907,7 +907,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-${{ matrix.label }}
+          name: mutants-${{ matrix.label }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mutation-artifact/
           if-no-files-found: error
           retention-days: 30
@@ -949,12 +949,15 @@ jobs:
           name: mutation-plan
           path: ${{ runner.temp }}/plan
 
+      # Each shard's artifact names the run's attempt and is downloaded into a folder of its
+      # own: `report` reads of each shard its highest attempt's alone (`shard_manifests`), so a
+      # re-run of a shard is judged by its own record and a shard not re-run keeps its first.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ needs.source.outputs.shards != '0' }}
         with:
           pattern: mutants-*
           path: ${{ runner.temp }}/mutation-results
-          merge-multiple: true
+          merge-multiple: false
 
       # A commit older than the record's split into docs/ratchets/ holds the floors in
       # docs/ratchets.json, which the step reads in its place. A probe of a diff judges no

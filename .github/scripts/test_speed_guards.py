@@ -482,6 +482,33 @@ class TheCompilersLists(unittest.TestCase):
         guards = speed_guards.job_text(GUARDS_YML, "guards")
         self.assertIn("if: ${{ always() && needs.plan.result == 'success' }}", guards)
 
+    def test_each_attempts_cells_are_kept_apart_and_a_red_target_cancels_none(self) -> None:
+        guards = speed_guards.job_text(GUARDS_YML, "guards")
+        self.assertIn("          pattern: guard-*\n          path: ${{ runner.temp }}/cells\n          merge-multiple: false\n", guards)
+        self.assertNotIn("merge-multiple: true", GUARDS_YML)
+        fuzz = speed_guards.job_text(GUARDS_YML, "fuzz")
+        self.assertIn("\n      fail-fast: false\n", fuzz)
+        self.assertNotIn("fail-fast: true", GUARDS_YML)
+        for guard in speed_guards.GUARDS:
+            job = speed_guards.job_text(GUARDS_YML, guard)
+            # one cell call and one upload a job, each with the run's attempt and no other
+            self.assertEqual(job.count("speed_guards.py cell "), 1, guard)
+            self.assertIn("          ATTEMPT: ${{ github.run_attempt }}\n", job, guard)
+            self.assertIn(f"speed_guards.py cell --guard {guard} ", job, guard)
+            self.assertIn('--attempt "$ATTEMPT"', job, guard)
+            self.assertEqual(job.count("--attempt "), 1, guard)
+            names = re.findall(r"\n          name: (guard-[^\n]*)\n", job)
+            self.assertEqual(len(names), 1, guard)
+            self.assertTrue(names[0].endswith("-attempt-${{ github.run_attempt }}"), (guard, names[0]))
+        # the verdict is run in its own attempt with each guard's job's result in it
+        self.assertIn("          ATTEMPT: ${{ github.run_attempt }}\n", guards)
+        self.assertIn('--attempt "$ATTEMPT"', guards)
+        for guard, env in (("conformance", "CONFORMANCE"), ("node-oracle", "NODE_ORACLE"), ("fuzz", "FUZZ"),
+                           ("mutation-probe", "PROBE")):
+            self.assertIn(f"          {env}: ${{{{ needs.{guard}.result }}}}\n", guards, guard)
+            self.assertIn(f'--result "{guard}=${env}"', guards, guard)
+        self.assertEqual(guards.count("--result "), len(speed_guards.GUARDS))
+
     def test_the_verdict_names_each_target_left_out(self) -> None:
         the_plan = plan(["fuzz_script_numbers"])
         the_plan["fuzz_left_out"] = [{"target": "fuzz_base58", "sanitizer": "address", "features": "shipped",
@@ -842,18 +869,30 @@ def plan(targets: list[str]) -> dict:
     }
 
 
-def green_cells(targets: list[str]) -> list[dict]:
+def green_cells(targets: list[str], attempt: int = 1) -> list[dict]:
     cells = []
     for guard in speed_guards.BOTH_SIDES:
         for side, sha in (("base", A), ("head", B)):
-            cells.append({"guard": guard, "side": side, "sha": sha, "outcome": "success"})
+            cells.append({"guard": guard, "side": side, "sha": sha, "outcome": "success", "attempt": attempt})
     for target in targets:
-        cells.append({"guard": "fuzz", "side": "head", "sha": B, "outcome": "success", "target": target})
-    cells.append({"guard": "mutation-probe", "side": "head", "sha": B, "outcome": "success", "run": "1", "url": "u"})
+        cells.append({"guard": "fuzz", "side": "head", "sha": B, "outcome": "success", "target": target, "attempt": attempt})
+    cells.append({"guard": "mutation-probe", "side": "head", "sha": B, "outcome": "success", "run": "1", "url": "u",
+                  "attempt": attempt})
     return cells
 
 
-def run_verdict(the_plan: dict, cells: list, rows: str = "") -> tuple[int, dict, str]:
+def head_cell(cells: list[dict], guard: str) -> dict:
+    """The one cell of `guard` on B in `cells`."""
+    return next(c for c in cells if c["guard"] == guard and c["side"] == "head")
+
+
+def run_verdict(the_plan: dict, cells: list, rows: str = "", attempt: int | None = None,
+                results: dict | None = None) -> tuple[int, dict, str]:
+    """The verdict over `cells`, run in `attempt` (by default the highest the cells name) with
+    each guard's job's result `success` but those `results` names."""
+    if attempt is None:
+        attempt = max([c["attempt"] for c in cells if isinstance(c, dict) and type(c.get("attempt")) is int] + [1])
+    ended = dict.fromkeys(speed_guards.GUARDS, "success") | (results or {})
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         (root / "cells").mkdir()
@@ -864,7 +903,9 @@ def run_verdict(the_plan: dict, cells: list, rows: str = "") -> tuple[int, dict,
         with redirect_stdout(stdout):
             code = speed_guards.main(
                 ["verdict", "--cells", str(root / "cells"), "--plan", str(root / "plan.json"),
-                 "--rows", rows, "--output", str(root / "guards.json")]
+                 "--rows", rows, "--attempt", str(attempt),
+                 *[arg for guard, result in ended.items() for arg in ("--result", f"{guard}={result}")],
+                 "--output", str(root / "guards.json")]
             )
         return code, json.loads((root / "guards.json").read_text(encoding="utf-8")), stdout.getvalue()
 
@@ -1297,23 +1338,141 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual((code, result["verdict"]), (0, "pass"))
 
 
+class TheVerdictReadsTheNewestAttempt(unittest.TestCase):
+    """A re-run of a run's failed jobs uploads its cells beside the earlier attempt's (run
+    50395344295: 69 artifacts under 58 names); the verdict reads, for each guard, side and target,
+    the cell of the highest attempt, whichever the folder lists first."""
+
+    def stale_and_rerun(self, guard: str, old: str, new: str) -> tuple[dict, list[dict]]:
+        """`guard`'s cell on B written by attempt 1 as `old`, and every cell of attempt 2, `guard`'s on B `new`."""
+        rerun = green_cells(["fuzz_base58"], attempt=2)
+        head_cell(rerun, guard)["outcome"] = new
+        stale = dict(head_cell(rerun, guard), outcome=old, attempt=1)
+        return stale, rerun
+
+    def test_a_cancelled_cell_re_run_green_is_read_green_listed_first_or_last(self) -> None:
+        for guard in speed_guards.GUARDS:
+            stale, rerun = self.stale_and_rerun(guard, "cancelled", "success")
+            for cells in ([stale] + rerun, rerun + [stale]):
+                code, result, _ = run_verdict(plan(["fuzz_base58"]), cells)
+                self.assertEqual((code, result["red"]), (0, []), guard)
+
+    def test_a_green_cell_re_run_red_is_read_red_listed_first_or_last(self) -> None:
+        for guard in speed_guards.GUARDS:
+            stale, rerun = self.stale_and_rerun(guard, "success", "failure")
+            for cells in ([stale] + rerun, rerun + [stale]):
+                code, result, _ = run_verdict(plan(["fuzz_base58"]), cells)
+                self.assertEqual((code, result["red"]), (1, [guard]), guard)
+
+    def test_a_cell_not_re_run_keeps_its_first_attempt_and_counts(self) -> None:
+        # attempt 2 re-ran the fuzz target alone; every other cell is attempt 1's
+        first = green_cells(["fuzz_base58"])
+        stale = dict(head_cell(first, "fuzz"), outcome="cancelled")
+        cells = [stale] + [c for c in first if c["guard"] != "fuzz"] + [dict(stale, outcome="success", attempt=2)]
+        code, result, _ = run_verdict(plan(["fuzz_base58"]), cells)
+        self.assertEqual((code, result["red"]), (0, []))
+        # and a cell of the first attempt alone, red, is still red
+        code, result, _ = run_verdict(plan(["fuzz_base58"]), [stale] + [c for c in first if c["guard"] != "fuzz"])
+        self.assertEqual((code, result["red"]), (1, ["fuzz"]))
+
+    def test_two_cells_of_the_highest_attempt_one_red_are_read_red_listed_first_or_last(self) -> None:
+        for guard in speed_guards.GUARDS:
+            cells = green_cells(["fuzz_base58"], attempt=2)
+            red = dict(head_cell(cells, guard), outcome="failure")
+            for listed in ([red] + cells, cells + [red]):
+                code, result, _ = run_verdict(plan(["fuzz_base58"]), listed)
+                self.assertEqual((code, result["red"]), (1, [guard]), guard)
+
+    def test_a_cell_naming_no_attempt_is_red_beside_a_green_one(self) -> None:
+        for guard in speed_guards.GUARDS:
+            for bad in (None, 0, "2", True):
+                cells = green_cells(["fuzz_base58"])
+                unread = dict(head_cell(cells, guard))
+                if bad is None:
+                    del unread["attempt"]
+                else:
+                    unread["attempt"] = bad
+                code, result, _ = run_verdict(plan(["fuzz_base58"]), cells + [unread])
+                self.assertEqual((code, result["red"]), (1, [guard]), (guard, bad))
+
+
+    def test_a_cell_of_an_earlier_attempt_counts_only_where_its_job_succeeded_in_this_one(self) -> None:
+        # attempt 2 re-ran `guard`'s job and it ended with no cell of `guard` on B (its upload
+        # failed, its runner was lost); attempt 1's cell reads success
+        for guard in speed_guards.GUARDS:
+            rerun = green_cells(["fuzz_base58"], attempt=2)
+            first = dict(head_cell(rerun, guard), attempt=1)
+            cells = [c for c in rerun if c is not head_cell(rerun, guard)] + [first]
+            for ended in ("failure", "cancelled"):
+                code, result, out = run_verdict(plan(["fuzz_base58"]), cells, results={guard: ended})
+                self.assertEqual((code, result["red"]), (1, [guard]), (guard, ended))
+                self.assertIn(f"no cell of attempt 2, where its job ended {ended} (attempt 1's cell: success)", out)
+            # its job not re-run (or re-run green, with every cell uploaded): the earlier cell counts
+            code, result, _ = run_verdict(plan(["fuzz_base58"]), cells)
+            self.assertEqual((code, result["red"]), (0, []), guard)
+
+    def test_a_cell_of_an_attempt_after_the_verdicts_is_red(self) -> None:
+        for guard in speed_guards.GUARDS:
+            cells = green_cells(["fuzz_base58"], attempt=2)
+            head_cell(cells, guard)["attempt"] = 3
+            code, result, _ = run_verdict(plan(["fuzz_base58"]), cells, attempt=2)
+            self.assertEqual((code, result["red"]), (1, [guard]), guard)
+
+
+class TheVerdictsArguments(unittest.TestCase):
+    def run_with(self, *extra: str) -> int:
+        with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            root = Path(folder)
+            (root / "cells").mkdir()
+            (root / "plan.json").write_text(json.dumps(plan([])), encoding="utf-8")
+            for i, cell in enumerate(green_cells([])):
+                (root / "cells" / f"{i}.json").write_text(json.dumps(cell), encoding="utf-8")
+            try:
+                return speed_guards.main(["verdict", "--cells", str(root / "cells"), "--plan", str(root / "plan.json"),
+                                          "--output", str(root / "guards.json"), *extra])
+            except SystemExit as exit_:
+                return exit_.code if isinstance(exit_.code, int) else -1
+
+    def test_an_attempt_and_one_result_a_guard_are_read_and_anything_else_refused(self) -> None:
+        every = [arg for guard in speed_guards.GUARDS for arg in ("--result", f"{guard}=success")]
+        self.assertEqual(self.run_with("--attempt", "1", *every), 0)
+        for extra in (every, ["--attempt", "0", *every], ["--attempt", "1", *every[2:]],
+                      ["--attempt", "1", *every, "--result", "fuzz=failure"], ["--attempt", "1", *every[2:], "--result", "bench=success"],
+                      ["--attempt", "1", *every[2:], "--result", "conformance="], ["--attempt", "1", *every[2:], "--result", "conformance"]):
+            self.assertEqual(self.run_with(*extra), 2, extra)
+
+
 class TheCell(unittest.TestCase):
     def test_a_cell_is_written_with_its_details(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "c" / "fuzz.json"
             code = speed_guards.main(
                 ["cell", "--guard", "fuzz", "--side", "head", "--sha", B, "--outcome", "success",
-                 "--detail", "target=fuzz_base58", "--output", str(path)]
+                 "--detail", "target=fuzz_base58", "--attempt", "2", "--output", str(path)]
             )
             self.assertEqual(code, 0)
             cell = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(cell, {"guard": "fuzz", "side": "head", "sha": B, "outcome": "success", "target": "fuzz_base58"})
+            self.assertEqual(cell, {"guard": "fuzz", "side": "head", "sha": B, "outcome": "success", "attempt": 2,
+                                    "target": "fuzz_base58"})
+
+    def test_a_cell_with_no_attempt_or_attempt_zero_is_refused(self) -> None:
+        for extra, code_wanted in (([], 2), (["--attempt", "0"], 2)):
+            with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()):
+                try:
+                    code = speed_guards.main(
+                        ["cell", "--guard", "fuzz", "--side", "head", "--sha", B, "--outcome", "success",
+                         "--output", str(Path(folder) / "c.json"), *extra]
+                    )
+                except SystemExit as exit_:
+                    code = exit_.code if isinstance(exit_.code, int) else -1
+                self.assertEqual(code, code_wanted, extra)
+                self.assertFalse((Path(folder) / "c.json").exists(), extra)
 
     def test_a_guard_of_another_name_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()):
             code = speed_guards.main(
                 ["cell", "--guard", "bench", "--side", "head", "--sha", B, "--outcome", "success",
-                 "--output", str(Path(folder) / "c.json")]
+                 "--attempt", "1", "--output", str(Path(folder) / "c.json")]
             )
             self.assertEqual(code, 2)
 
