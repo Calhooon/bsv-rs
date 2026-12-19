@@ -752,3 +752,49 @@ fn a_magnitude_of_two_words_holds_exactly_its_limbs_at_every_width_514() {
         }
     }
 }
+
+/// A small value's magnitude, below `2^127`, is lent in the limbs of 128
+/// bits: two limbs of 64 bits, four of 32. The figure is the target's, and
+/// every value of the small range is lent whole in it (#514).
+#[test]
+fn a_small_values_magnitude_is_lent_in_128_bits_of_limbs_514() {
+    #[cfg(target_pointer_width = "64")]
+    let limbs = 2;
+    #[cfg(target_pointer_width = "32")]
+    let limbs = 4;
+    assert_eq!(SMALL_LIMBS, limbs);
+    for value in [i128::MAX, -i128::MAX, 1 << 126, (1 << 64) + 3, 1, -1] {
+        let mut stack = [0; SMALL_LIMBS];
+        let lent = Operand::Small(value).lent(&mut stack);
+        let held = Large::from_parts(lent.negative, lent.mag.to_vec());
+        assert_eq!(to_i128(&held), Some(value), "{value}");
+    }
+}
+
+/// A small operand of zero is lent as no limbs and never negative, the one
+/// form of zero the engine holds; a value of either sign is lent with its
+/// sign. No answer shows the sign of a lent zero, so it is held here, at
+/// the lending: a sum with a zero returns the other operand unread
+/// (`add`'s early return), sets the sign only beside a magnitude
+/// (`sum_of`'s `!long.is_empty()`) or takes the larger's (a zero is never
+/// the larger), a product with a zero returns zero before it reads a sign
+/// (`mul_on`), every result passes `Large::from_parts`, which clears the
+/// sign of an empty magnitude, and a division of a small zero is answered
+/// in the small form, never reaching the engine (#514).
+#[test]
+fn a_small_zero_is_lent_as_no_limbs_and_never_negative_514() {
+    for (value, negative, limbs) in [
+        (0, false, 0),
+        (1, false, 1),
+        (-1, true, 1),
+        (i128::MIN + 1, true, SMALL_LIMBS),
+    ] {
+        let mut stack = [0; SMALL_LIMBS];
+        let lent = Operand::Small(value).lent(&mut stack);
+        assert_eq!(
+            (lent.negative, lent.mag.len()),
+            (negative, limbs),
+            "{value}"
+        );
+    }
+}
