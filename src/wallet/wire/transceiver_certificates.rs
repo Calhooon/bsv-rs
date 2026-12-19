@@ -6,7 +6,6 @@ use super::{
     result_validation::Binding,
     WalletCall, WalletWire, WalletWireTransceiver,
 };
-use crate::primitives::bounded_capacity;
 use crate::primitives::{from_base64, from_hex, to_hex};
 use crate::wallet::{
     AcquireCertificateArgs, AcquisitionProtocol, GetHeaderArgs, GetHeaderResult, KeyringRevealer,
@@ -115,11 +114,10 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         // The total of every page, then this page's entries to the end of
         // the frame (`WalletWireTransceiver.ts:1501-1550`; bsv-rs#190)
         let total_certificates = reader.read_var_int_u32("listCertificates totalCertificates")?;
-        let mut certificates = Vec::with_capacity(bounded_capacity(
-            total_certificates as usize,
-            reader.remaining(),
-            1,
-        ));
+        // Grow from the entries read, as the sibling page readers do
+        // (`read_actions_page`, `read_outputs_page`): the declared total is the
+        // wallet's, bounded only by `assert_page_count` after the page is read.
+        let mut certificates = Vec::new();
 
         while !reader.is_empty() {
             super::require_page_capacity(certificates.len(), args.limit, "listCertificates")?;

@@ -171,11 +171,9 @@ impl WireReader<'_> {
             return Ok(Vec::new());
         }
 
-        let mut strings = Vec::with_capacity(bounded_capacity(
-            crate::primitives::saturating_usize(count),
-            self.remaining(),
-            1,
-        ));
+        // One entry is a single length-prefixed string of one byte at least,
+        // so grow from the entries read rather than reserve by the bytes left.
+        let mut strings = Vec::new();
         for _ in 0..count {
             strings.push(self.read_string()?);
         }
@@ -462,10 +460,11 @@ impl WireReader<'_> {
             return Ok(None);
         }
 
+        // A SendWithResult is a 32-byte txid and a one-byte status: 33 bytes.
         let mut results = Vec::with_capacity(bounded_capacity(
             crate::primitives::saturating_usize(count),
             self.remaining(),
-            1,
+            33,
         ));
         for _ in 0..count {
             results.push(self.read_send_with_result()?);
@@ -507,10 +506,12 @@ impl WireReader<'_> {
     )]
     pub fn read_sign_action_spends(&mut self) -> Result<HashMap<u32, SignActionSpend>, Error> {
         let count = self.read_request_count("signAction spends")?;
+        // Each entry is an index varint, a script length varint and a sequence
+        // varint at least: three bytes.
         let mut spends = HashMap::with_capacity(bounded_capacity(
             crate::primitives::saturating_usize(count),
             self.remaining(),
-            1,
+            3,
         ));
         for _ in 0..count {
             let index = self.read_var_int_u32("sign action spend input index")?;

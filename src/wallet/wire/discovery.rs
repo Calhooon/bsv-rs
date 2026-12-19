@@ -4,7 +4,7 @@
 
 use super::result_validation::Binding;
 use super::{WalletCall, WalletWire, WalletWireTransceiver, WireReader, WireWriter};
-use crate::primitives::{bounded_capacity, from_hex};
+use crate::primitives::from_hex;
 use crate::wallet::{
     DiscoverByAttributesArgs, DiscoverByIdentityKeyArgs, DiscoverCertificatesResult,
 };
@@ -103,11 +103,10 @@ fn parse_discovery_result(
     let mut reader = WireReader::new(data);
 
     let total_certificates = reader.read_var_int_u32("discovery totalCertificates")?;
-    let mut certificates = Vec::with_capacity(bounded_capacity(
-        total_certificates as usize,
-        reader.remaining(),
-        1,
-    ));
+    // Grow from the entries read, as the sibling page readers do
+    // (`read_actions_page`, `read_outputs_page`): the declared total is the
+    // wallet's, bounded only by `assert_page_count` after the page is read.
+    let mut certificates = Vec::new();
 
     while !reader.is_empty() {
         super::require_page_capacity(certificates.len(), requested_limit, "discover")?;
