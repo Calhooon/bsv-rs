@@ -90,12 +90,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "resolves the lockfile both commits are built with and builds nothing",
     ),
     (
-        "speed-guards.yml",
-        "fuzz",
-        "cargo-fuzz builds under the flags of its sanitizer, as the nightly's fuzz job; the lints \
-         are the lint job's",
-    ),
-    (
         "release-checks.yml",
         "package",
         "cargo package without verification and a bill of materials build no code",

@@ -8859,6 +8859,8 @@ class OneReaderOfAPassSRecord1639(unittest.TestCase):
         "probe_measure_rows": (2, "a probe's measure in the tree"),
         "probe_entries": (1, "the tool's listing, from its standard output"),
         "probe_diff_step": (2, "the step's output and summary files, written"),
+        "fuzz_alone": (3, "the dispatch's inputs as JSON, read; the step's output and summary files, written"),
+        "fuzz_verdict_step": (2, "a fuzz run's filtered stat lines, read; the summary, written"),
         "plan": (3, "the base's record; the step's output file, written"),
         "newest_record": (1, "a record's file from the host's answer"),
         "latest_record": (1, "the host's answer"),
@@ -8886,7 +8888,7 @@ class OneReaderOfAPassSRecord1639(unittest.TestCase):
         found = self.readers(self.SOURCE.read_text())
         self.assertEqual(found.pop("pass_record"), 2)  # the file's text, and its JSON
         self.assertEqual(found, {name: count for name, (count, _) in self.READERS.items()})
-        self.assertEqual(len(self.READERS), 33)
+        self.assertEqual(len(self.READERS), 35)
         self.assertTrue(all(why for _, why in self.READERS.values()))
 
     def test_a_reader_that_passes_by_the_one_function_is_found_1639(self):
@@ -9011,6 +9013,294 @@ class OneReaderOfAPassSRecord1639(unittest.TestCase):
                         + ": a pass its shard's stop reached, its minutes are not read\n")
                     self.assertEqual((row["ended"], row["stage_one_mutants"],
                                       row["stage_one_minutes"]), ("cancelled", 0, 0.0))
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def fuzz_bins(manifest: str) -> list[str]:
+    """Every `[[bin]]`'s name in the fuzz crate's manifest."""
+    import tomllib
+    return sorted(entry["name"] for entry in tomllib.loads(manifest).get("bin", []))
+
+
+def job_blocks(workflow: str) -> dict[str, str]:
+    """Each job of a workflow by its name, its lines from `  <name>:` to the next job."""
+    jobs = workflow.split("\njobs:\n", 1)[1]
+    names = re.findall(r"^  ([A-Za-z0-9_-]+):$", jobs, flags=re.MULTILINE)
+    starts = [jobs.index(f"\n  {name}:\n") if i else jobs.index(f"  {name}:\n") for i, name in enumerate(names)]
+    return {name: jobs[start:end] for name, start, end in zip(names, starts, [*starts[1:], len(jobs)])}
+
+
+# The steps of the pin job after the run's own step that read a probe's input, each by its name
+# and the input its `if:` reads; a run of the fuzz alone refuses that input set, so they skip
+# with no `!inputs.fuzz_only` of their own.
+PROBE_INPUT_STEPS = {
+    "Check out the probe's head under the dispatched scripts": "probe_head",
+    "Drop root before the probe's head is built": "probe_head",
+    "Read the probe's diff": "probe_base",
+}
+
+# The one line the fuzz step prints its log through (`tests/arch_fuzz_no_published_input.rs`'s
+# `LOG_FILTER`), and the step's last command: the target's verdict.
+FUZZ_LOG_FILTER = (r"""{ grep -E '^(#[0-9]+|INFO: |Done [0-9])' "$RUNNER_TEMP/fuzz.log" || true; }"""
+                   r""" | sed 's/ MS: .*//' | tail -n 40""")
+FUZZ_VERDICT_LINES = (
+    'python3 -B .github/scripts/nightly_mutants.py fuzz-verdict --target "$TARGET" --status "$status" \\',
+    '--artifacts "$RUNNER_TEMP/artifacts" --stats "$RUNNER_TEMP/fuzz-stats.log"',
+)
+
+
+def fuzz_alone_refusals(workflow: str, manifest: str) -> list[str]:
+    """What keeps a run of the fuzz alone (`fuzz_only`) from running every fuzz target and
+    nothing else of the workflow, each named: an input missing or on by default, a fuzz job that
+    leaves out a target `fuzz/Cargo.toml` builds or that the input skips, a job beside the fuzz
+    job and the pin job that it does not skip, a step of the pin job after the run's own step
+    that it does not skip (a step that reads a probe's input exempt by its name alone), the fuzz
+    stage's slots not read for it, or a fuzz step that does not print its log through the filter
+    or does not end on the target's verdict."""
+    import speed_guards
+    out = []
+    if "\n      fuzz_only:\n        description: " not in workflow or \
+            "\n        type: boolean\n        default: false\n      weekly:" not in workflow:
+        out.append("nightly.yml: no `fuzz_only` input off by default")
+    jobs = job_blocks(workflow)
+    try:
+        targets = sorted(speed_guards.fuzz_settings(workflow)["targets"])
+    except SystemExit as refusal:
+        targets = []
+        out.append(f"nightly.yml: the fuzz job's targets unread ({refusal})")
+    missing = sorted(set(fuzz_bins(manifest)) - set(targets))
+    if missing:
+        out.append(f"nightly.yml fuzz: leaves out {', '.join(missing)}")
+    condition = re.search(r"^    if: (.*)$", jobs.get("fuzz", ""), flags=re.MULTILINE)
+    if condition is None or "fuzz_only" in condition.group(1):
+        out.append("nightly.yml fuzz: its `if:` does not run it under fuzz_only")
+    for name, block in jobs.items():
+        if name in ("source", "fuzz"):
+            continue
+        condition = re.search(r"^    if: (.*)$", block, flags=re.MULTILINE)
+        if condition is None or "!inputs.fuzz_only" not in condition.group(1):
+            out.append(f"nightly.yml {name}: runs beside the fuzz alone")
+    source = jobs.get("source", "")
+    steps = re.split(r"\n      - ", source)
+    alone = [i for i, step in enumerate(steps) if step.startswith("name: A run of the fuzz alone\n")]
+    if len(alone) != 1 or "        if: ${{ inputs.fuzz_only }}\n" not in steps[alone[0]] \
+            or "nightly_mutants.py fuzz-alone " not in steps[alone[0]]:
+        out.append("nightly.yml source: no step of the fuzz alone")
+    else:
+        for step in steps[alone[0] + 1:]:
+            when = re.search(r"^        if: (.*)$", step, flags=re.MULTILINE)
+            # a step that reads a probe's input is skipped by that input being empty, which the
+            # run's own step holds (it refuses a probe's input set): it is exempt by its name and
+            # that one condition alone
+            probe = PROBE_INPUT_STEPS.get(step.splitlines()[0].removeprefix("name: "))
+            if when is None or ("!inputs.fuzz_only" not in when.group(1)
+                                and (probe is None or when.group(1) != f"${{{{ inputs.{probe} != '' }}}}")):
+                out.append(f"nightly.yml source: `{step.splitlines()[0]}` runs beside the fuzz alone")
+    if "max_parallel_fuzz: ${{ steps.plan.outputs.max_parallel_fuzz || steps.alone.outputs.max_parallel_fuzz }}" not in source:
+        out.append("nightly.yml source: the fuzz stage's slots are not read for the fuzz alone")
+    fuzz = [step for step in re.split(r"\n      - ", jobs.get("fuzz", "")) if "\n        id: fuzz\n" in step]
+    # the step's script, to its first blank line (the next step's comments follow it)
+    script = fuzz[0].split("\n        run: |\n", 1)[-1].split("\n\n", 1)[0] if len(fuzz) == 1 else ""
+    lines = [line.strip() for line in script.splitlines()]
+    if FUZZ_LOG_FILTER not in lines:
+        out.append("nightly.yml fuzz: its fuzz step does not print its log through the filter")
+    if lines[-2:] != list(FUZZ_VERDICT_LINES):
+        out.append("nightly.yml fuzz: its fuzz step does not end on the verdict (`nightly_mutants.py fuzz-verdict`)")
+    return out
+
+
+class TheFuzzAlone(unittest.TestCase):
+    """The timed fuzz left the speed guards on 2026-12-19: a run of its own,
+    `fuzz_only`, runs every target of the fuzz job and nothing else of the workflow."""
+
+    WORKFLOW = (ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
+    MANIFEST = (ROOT / "fuzz" / "Cargo.toml").read_text(encoding="utf-8")
+
+    # the inputs of a dispatch of the fuzz alone as `toJSON(inputs)` writes them, the booleans
+    # as booleans
+    INPUTS = {"commit": "", "mode": "incremental", "fuzz_only": True, "allow_complete_on_branch": False,
+              "weekly": False, "heavy_max_parallel": "", "surface": "", "probe_file": "", "probe_base": "",
+              "probe_runner_hours": "", "probe_shards": "", "probe_head": ""}
+
+    def run_alone(self, at=OUTSIDE, **given):
+        args = SimpleNamespace(commit="c" * 40, at=at, inputs=json.dumps(self.INPUTS | given))
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+                os.environ, {"GITHUB_OUTPUT": f"{folder}/out", "GITHUB_STEP_SUMMARY": f"{folder}/sum"}), \
+                patch("sys.stdout", io.StringIO()):
+            code = nightly.fuzz_alone(args)
+            return code, Path(f"{folder}/out").read_text(), Path(f"{folder}/sum").read_text()
+
+    def test_the_inputs_are_every_input_of_the_workflow(self):
+        declared = re.findall(r"^      ([a-z_]+):\n        (?:description|type)", self.WORKFLOW.split("\npermissions:")[0],
+                              flags=re.MULTILINE)
+        self.assertEqual(sorted(declared), sorted(self.INPUTS))
+
+    def test_every_target_fuzz_cargo_toml_builds_runs_and_nothing_else(self):
+        self.assertEqual(fuzz_alone_refusals(self.WORKFLOW, self.MANIFEST), [])
+        self.assertGreater(len(fuzz_bins(self.MANIFEST)), 40)
+
+    def test_a_target_left_out_or_a_job_beside_it_is_refused(self):
+        added = self.MANIFEST + '\n[[bin]]\nname = "fuzz_planted_later"\npath = "fuzz_targets/x.rs"\n'
+        self.assertEqual(fuzz_alone_refusals(self.WORKFLOW, added), ["nightly.yml fuzz: leaves out fuzz_planted_later"])
+        beside = self.WORKFLOW.replace("    if: ${{ !cancelled() && !inputs.fuzz_only && inputs.weekly",
+                                       "    if: ${{ !cancelled() && inputs.weekly", 1)
+        self.assertNotEqual(beside, self.WORKFLOW)
+        self.assertEqual(fuzz_alone_refusals(beside, self.MANIFEST), ["nightly.yml bench: runs beside the fuzz alone"])
+        step = self.WORKFLOW.replace("    if: ${{ steps.diff.outputs.skip != 'true' && !inputs.fuzz_only }}\n        uses: dtolnay",
+                                     "    if: ${{ steps.diff.outputs.skip != 'true' }}\n        uses: dtolnay", 1)
+        self.assertNotEqual(step, self.WORKFLOW)
+        self.assertEqual(fuzz_alone_refusals(step, self.MANIFEST),
+                         ["nightly.yml source: `name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned "
+                          "action that installs Rust, its toolchain input read by the tests` runs beside the fuzz alone"])
+        skipped = self.WORKFLOW.replace("inputs.probe_base == '' && inputs.surface == '' }}\n    timeout-minutes: 45",
+                                        "inputs.probe_base == '' && inputs.surface == '' && !inputs.fuzz_only }}\n    timeout-minutes: 45", 1)
+        self.assertNotEqual(skipped, self.WORKFLOW)
+        self.assertEqual(fuzz_alone_refusals(skipped, self.MANIFEST), ["nightly.yml fuzz: its `if:` does not run it under fuzz_only"])
+
+    def test_every_step_of_the_pin_job_that_must_skip_is_refused_without_it(self):
+        """Each step after the run's own step that is no probe-input step, its `!inputs.fuzz_only`
+        dropped, is refused by its name; a probe-input step is exempt by its name and its one
+        condition, and refused when it holds any other (the probe exemption reads no condition
+        that merely mentions a probe's input)."""
+        steps = re.split(r"\n      - ", job_blocks(self.WORKFLOW)["source"])
+        alone = next(i for i, step in enumerate(steps) if step.startswith("name: A run of the fuzz alone\n"))
+        planted = 0
+        for step in steps[alone + 1:]:
+            name = step.splitlines()[0]
+            if name.removeprefix("name: ") in PROBE_INPUT_STEPS:
+                continue
+            when = re.search(r"^        if: (.*)$", step, flags=re.MULTILINE).group(1)
+            dropped = when.replace(" && !inputs.fuzz_only }}", " }}") if " && " in when else "${{ true }}"
+            self.assertNotEqual(dropped, when, name)
+            record = self.WORKFLOW.replace(step, step.replace(f"        if: {when}\n", f"        if: {dropped}\n", 1), 1)
+            self.assertNotEqual(record, self.WORKFLOW, name)
+            self.assertEqual(fuzz_alone_refusals(record, self.MANIFEST),
+                             [f"nightly.yml source: `{name}` runs beside the fuzz alone"], name)
+            planted += 1
+        self.assertEqual(planted, 7)
+        # the read's own plant: the record step's skip dropped, a condition that names a probe's input
+        record = self.WORKFLOW.replace("steps.diff.outputs.skip != 'true' && !inputs.fuzz_only }}\n        env:\n          GH_TOKEN",
+                                       "steps.diff.outputs.skip != 'true' }}\n        env:\n          GH_TOKEN", 1)
+        self.assertNotEqual(record, self.WORKFLOW)
+        self.assertEqual(fuzz_alone_refusals(record, self.MANIFEST),
+                         ["nightly.yml source: `name: Find the record the night carries from` runs beside the fuzz alone"])
+        widened = self.WORKFLOW.replace("        if: ${{ inputs.probe_base != '' }}\n",
+                                        "        if: ${{ inputs.probe_base != '' || inputs.weekly }}\n", 1)
+        self.assertNotEqual(widened, self.WORKFLOW)
+        self.assertEqual(fuzz_alone_refusals(widened, self.MANIFEST),
+                         ["nightly.yml source: `name: Read the probe's diff` runs beside the fuzz alone"])
+
+    def test_the_fuzz_step_ends_on_the_verdict_and_keeps_its_filter(self):
+        last = self.WORKFLOW.replace('            --artifacts "$RUNNER_TEMP/artifacts" --stats "$RUNNER_TEMP/fuzz-stats.log"\n',
+                                     '            --artifacts "$RUNNER_TEMP/artifacts" --stats "$RUNNER_TEMP/fuzz-stats.log" || true\n', 1)
+        self.assertNotEqual(last, self.WORKFLOW)
+        self.assertEqual(fuzz_alone_refusals(last, self.MANIFEST),
+                         ["nightly.yml fuzz: its fuzz step does not end on the verdict (`nightly_mutants.py fuzz-verdict`)"])
+        wider = self.WORKFLOW.replace("| sed 's/ MS: .*//' | tail -n 40\n", "| tail -n 40\n", 1)
+        self.assertNotEqual(wider, self.WORKFLOW)
+        self.assertEqual(fuzz_alone_refusals(wider, self.MANIFEST),
+                         ["nightly.yml fuzz: its fuzz step does not print its log through the filter"])
+
+    def test_the_run_writes_the_fuzz_stages_slots_by_the_window_or_the_input(self):
+        for at, given, slots in ((INSIDE, "", nightly.WINDOW_PARALLEL), (OUTSIDE, "", nightly.SHARED_PARALLEL),
+                                 (INSIDE, "7", 7)):
+            code, out, summary = self.run_alone(at=at, heavy_max_parallel=given)
+            self.assertEqual((code, out), (0, f"max_parallel_fuzz={slots}\n"))
+            self.assertIn(f"every fuzz target, its budget each, {slots} at once", summary)
+            self.assertIn("no mutant, no bench and no full set runs", summary)
+
+    def test_an_input_of_another_runs_work_is_refused(self):
+        for name, value in (("mode", "complete"), ("weekly", True), ("weekly", "true"), ("surface", "script"),
+                            ("probe_file", "src/a.rs"), ("probe_base", "origin/main"), ("probe_head", "x"),
+                            ("probe_runner_hours", "20"), ("probe_shards", "script-1-2"),
+                            ("allow_complete_on_branch", True), ("an_input_added_later", "on")):
+            with self.assertRaises(SystemExit) as refused:
+                self.run_alone(**{name: value})
+            self.assertIn(f"dispatch it without {name}", str(refused.exception))
+        # the inputs it reads are no refusal
+        self.assertEqual(self.run_alone(commit="d" * 40, heavy_max_parallel="12")[0], 0)
+        with self.assertRaises(SystemExit):
+            nightly.fuzz_alone(SimpleNamespace(commit="c", at=OUTSIDE, inputs="[]"))
+
+class TheFuzzVerdict(unittest.TestCase):
+    """A fuzz target's verdict, the speed guards' fuzz rule carried whole into the nightly's fuzz
+    job: red on a libFuzzer status not 0, with a failing input written or without one, its
+    summary line saying which; a failing input is a file of one of the four kinds the guards'
+    step counted, and a file of another kind is named and fails nothing; the input's bytes are
+    never read into the log or the summary."""
+
+    INPUT_BYTES = b"an input's bytes, never printed"
+
+    def verdict(self, status, inputs=0, stats="#1\tINITED\n#4096\tpulse\n#81920\tDONE\n", files=()):
+        with tempfile.TemporaryDirectory() as folder:
+            artifacts = Path(folder) / "artifacts"
+            artifacts.mkdir()
+            for name in [f"crash-{i:040x}" for i in range(inputs)] + list(files):
+                (artifacts / name).write_bytes(self.INPUT_BYTES)
+            (Path(folder) / "stats.log").write_text(stats)
+            args = SimpleNamespace(target="fuzz_x", status=status, artifacts=str(artifacts),
+                                   stats=str(Path(folder) / "stats.log"))
+            printed = io.StringIO()
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": f"{folder}/sum"}), patch("sys.stdout", printed):
+                code = nightly.fuzz_verdict_step(args)
+            summary = Path(f"{folder}/sum").read_text()
+        self.assertNotIn(self.INPUT_BYTES.decode(), printed.getvalue() + summary)
+        return code, summary
+
+    def test_status_0_and_no_input_ends_clean(self):
+        self.assertEqual(self.verdict(0), (0, "fuzz_x: 81920 runs, ended clean\n"))
+
+    def test_a_status_not_0_with_an_input_is_red(self):
+        self.assertEqual(self.verdict(1, inputs=1),
+                         (1, "fuzz_x: 81920 runs, did not end clean: libFuzzer exited 1 and wrote 1 failing input\n"))
+        self.assertEqual(self.verdict(77, inputs=3)[1],
+                         "fuzz_x: 81920 runs, did not end clean: libFuzzer exited 77 and wrote 3 failing inputs\n")
+
+    def test_a_status_not_0_with_no_input_is_red(self):
+        self.assertEqual(self.verdict(1),
+                         (1, "fuzz_x: 81920 runs, did not end clean: libFuzzer exited 1 and wrote no failing "
+                             "input, so the target did not run its budget\n"))
+        self.assertEqual(self.verdict(-9, stats="")[0], 1)
+
+    def test_an_input_written_under_status_0_is_red(self):
+        self.assertEqual(self.verdict(0, inputs=1)[0], 1)
+
+    def test_each_of_the_four_failing_kinds_is_red_under_status_0(self):
+        # the kinds the speed guards' fuzz step counted, by its own `find`: no more and no fewer
+        self.assertEqual(nightly.FUZZ_FAILING_KINDS, ("crash-", "oom-", "timeout-", "leak-"))
+        for kind in ("crash", "oom", "timeout", "leak"):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.verdict(0, files=[f"{kind}-{'ab' * 20}"]),
+                                 (1, "fuzz_x: 81920 runs, did not end clean: libFuzzer exited 0 and wrote "
+                                     "1 failing input\n"))
+
+    def test_a_file_of_another_kind_under_status_0_ends_clean_and_is_named(self):
+        slow = f"slow-unit-{'cd' * 20}"
+        self.assertEqual(self.verdict(0, files=[slow]),
+                         (0, f"fuzz_x: 81920 runs, ended clean; 1 file of another kind, no failing input: `{slow}`\n"))
+        # a kind's name inside another name is no failing input: the name's head decides
+        self.assertEqual(self.verdict(0, files=["not-a-crash-01"])[0], 0)
+        # past the bound the rest are counted, not named
+        five = [f"slow-unit-{i:040x}" for i in range(5)]
+        self.assertEqual(self.verdict(0, files=five)[1],
+                         "fuzz_x: 81920 runs, ended clean; 5 files of another kind, no failing input: "
+                         + ", ".join(f"`{name}`" for name in five[:3]) + " and 2 more\n")
+
+    def test_a_file_of_another_kind_does_not_stand_for_a_failing_input(self):
+        slow = f"slow-unit-{'cd' * 20}"
+        # beside a status other than 0 it is no input written: the target did not run its budget
+        self.assertEqual(self.verdict(1, files=[slow]),
+                         (1, "fuzz_x: 81920 runs, did not end clean: libFuzzer exited 1 and wrote no failing "
+                             f"input, so the target did not run its budget; 1 file of another kind, no failing input: `{slow}`\n"))
+        # beside a failing input the count is the failing input's alone
+        self.assertEqual(self.verdict(0, files=[slow, f"oom-{'ef' * 20}"]),
+                         (1, "fuzz_x: 81920 runs, did not end clean: libFuzzer exited 0 and wrote 1 failing "
+                             f"input; 1 file of another kind, no failing input: `{slow}`\n"))
+
+    def test_no_stat_line_says_no_runs(self):
+        self.assertEqual(self.verdict(0, stats="INFO: Seed: 1\n")[1], "fuzz_x: no runs, ended clean\n")
 
 
 if __name__ == "__main__":

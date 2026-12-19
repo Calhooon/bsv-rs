@@ -12,18 +12,16 @@ run-name: speed-guards ${{ inputs.base }} to ${{ inputs.head }}
 #   node's fixtures at the commits that ci.yml checks out), on A and on B;
 # - node-oracle: the node oracle's harness over its nine corpora at each commit's own pin,
 #   judged against that commit's column (the `sibling` job of ci.yml), on A and on B;
-# - fuzz: the fuzz targets whose library the compiler builds differently on A and on B (the
-#   plan asks it for the files it reads for each sanitizer and feature set, on both trees)
-#   and that a changed path can reach by the code they run (the reach rule, read on both
-#   trees), ten minutes each on B, as the nightly's fuzz job builds them; a target left out is
-#   named in the plan's log and the verdict with its reason and the rule that left it out;
 # - mutation-probe: the nightly's probe of the diff from A to B (`probe_base` A, `probe_head`
 #   B), dispatched and waited for: the one job holding `actions: write`. A red probe cancels
-#   the run's jobs still running (the fuzz above all): the guards' verdict is red from then,
-#   and the last job, which runs however the others end, still writes it.
+#   the run's jobs still running: the guards' verdict is red from then, and the last job,
+#   which runs however the others end, still writes it.
 #
-# The plan reads the fuzz targets, their sanitizer and features, and the toolchain from B's tree,
-# and each commit's pins from its own tree: a guard run on both commits is red when A's and B's
+# No timed fuzz runs here: what it judges is the line, not the change, so it runs on its own
+# (nightly.yml's `fuzz_only`, docs/NIGHTLY.md), and the required replay of the stored corpus
+# (ci.yml's `fuzz corpus replay`) judges the change before it lands.
+#
+# The plan reads each commit's pins from its own tree: a guard run on both commits is red when A's and B's
 # pins differ (the corpus and fixture commits, the fixture list and the `vectors` step of ci.yml,
 # the files under tests/vectors/ and tests/conformance_* and every test file either commit's
 # vectors step runs; the node oracle's PIN and column), so B
@@ -35,7 +33,7 @@ run-name: speed-guards ${{ inputs.base }} to ${{ inputs.head }}
 # `guards`, one file, guards.json, with every guard and its verdict; the run is red when a
 # guard is, and the last job names each red guard. Each guard job writes its cell (a small
 # JSON, with the run's attempt in it) as an artifact kept one day, named with that attempt; the
-# last job reads every attempt's cells and, for each guard, side and target, the newest attempt's,
+# last job reads every attempt's cells and, for each guard and side, the newest attempt's,
 # so a re-run of the run's failed jobs is judged by its own cells and a cell not re-run keeps
 # its earlier attempt's, where its guard's job ended success in the newest attempt (a job that
 # ran in it and did not succeed may have left no cell; its earlier cell is then red). Each checkout is tried three times, the third failing its job.
@@ -82,10 +80,6 @@ jobs:
     outputs:
       base: ${{ steps.commits.outputs.base }}
       head: ${{ steps.commits.outputs.head }}
-      fuzz_matrix: ${{ steps.plan.outputs.fuzz_matrix }}
-      fuzz_count: ${{ steps.plan.outputs.fuzz_count }}
-      fuzz_toolchain: ${{ steps.plan.outputs.fuzz_toolchain }}
-      cargo_fuzz: ${{ steps.plan.outputs.cargo_fuzz }}
     steps:
       - name: Check out the repository
         id: checkout-1-try-1
@@ -130,14 +124,8 @@ jobs:
           echo "A: $base; B: $head"
           printf '%s\n' "base=$base" "head=$head" >> "$GITHUB_OUTPUT"
 
-      # the fuzz targets, their sanitizer and features, and the toolchain read from B's tree, the
-      # pins from each commit's own tree, by the dispatched commit's script; the compiler's list
-      # of the library's files for each sanitizer and feature set made on both trees with the
-      # fuzz toolchain, and every target run when a list cannot be made; a target the lists select
-      # runs when the reach rule, read from both trees, selects it too. Each target is printed
-      # with why it runs or is left out, and by which rule.
-      - name: Open the two trees
-        id: trees
+      # the pins read from each commit's own tree by the dispatched commit's script
+      - name: Plan the guards
         env:
           BASE: ${{ steps.commits.outputs.base }}
           HEAD: ${{ steps.commits.outputs.head }}
@@ -145,23 +133,8 @@ jobs:
           set -euo pipefail
           git worktree add --detach "$RUNNER_TEMP/a" "$BASE"
           git worktree add --detach "$RUNNER_TEMP/b" "$HEAD"
-          echo "toolchain=$(python3 -I -B .github/scripts/speed_guards.py toolchain --root "$RUNNER_TEMP/b")" >> "$GITHUB_OUTPUT"
-
-      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: ${{ steps.trees.outputs.toolchain }}
-
-      - name: Plan the guards
-        id: plan
-        env:
-          BASE: ${{ steps.commits.outputs.base }}
-          HEAD: ${{ steps.commits.outputs.head }}
-        run: |
-          set -euo pipefail
           python3 -I -B .github/scripts/speed_guards.py plan --base "$BASE" --head "$HEAD" \
-            --root "$RUNNER_TEMP/b" --base-tree "$RUNNER_TEMP/a" --target-dir "$RUNNER_TEMP/lists-target" \
-            --output "$RUNNER_TEMP/plan" | tee -a "$GITHUB_OUTPUT"
+            --root "$RUNNER_TEMP/b" --base-tree "$RUNNER_TEMP/a" --output "$RUNNER_TEMP/plan"
 
       - name: Upload the plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -549,165 +522,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # the targets the plan chose by the compiler's lists and the reach rule, ten minutes each on B from the checked-in
-  # corpus, built as the nightly's fuzz job builds them (its toolchain, cargo-fuzz's version and
-  # each target's sanitizer and features, read from B's nightly.yml by the plan); a crash, an
-  # out-of-memory, a timeout or a leak input, or a run that does not end cleanly, is red
-  # (a failure's input is not published by a public run: no artifact of them, and the log
-  # printed through the filter that keeps libFuzzer's stat and INFO lines alone). cargo-fuzz's
-  # binary and the targets' build are restored from the caches that ci.yml's corpus replay saves
-  # on main (the same keys: B's nightly.yml, the target's replay shard, the same CARGO*/RUST*
-  # environment), never saved here, so no build of this run is written for another to read;
-  # cargo rebuilds B's library from B's sources over what it restores.
-  fuzz:
-    name: fuzz (${{ matrix.target }})
-    needs: plan
-    if: needs.plan.outputs.fuzz_count != '0'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    strategy:
-      # a target that fails is red alone: the others run on. fail-fast cannot tell a crash
-      # found from a checkout or a tool install that failed (both fail the job), and it cancelled
-      # targets that were fuzzing on a checkout's timeout (run 50395344295). A red target still
-      # makes the guard red; what a crash costs is the other targets' ten minutes each.
-      fail-fast: false
-      # twenty, the figure a heavy run takes outside its own window, so twenty of the account's
-      # sixty slots are still left to pull requests; fifty-one targets of about thirteen
-      # minutes each end in three waves where six at a time took nine (#1183;
-      # tests/arch_nightly_cap.rs holds the figure)
-      max-parallel: 20
-      matrix: ${{ fromJSON(needs.plan.outputs.fuzz_matrix) }}
-    env:
-      SHA: ${{ needs.plan.outputs.head }}
-      FUZZ_TOOLCHAIN: ${{ needs.plan.outputs.fuzz_toolchain }}
-      FUZZ_TOOL_VERSION: ${{ needs.plan.outputs.cargo_fuzz }}
-      FUZZ_SANITIZER: ${{ matrix.sanitizer }}
-      FUZZ_FEATURES: ${{ matrix.features }}
-      TARGET: ${{ matrix.target }}
-      # the CARGO*/RUST* environment of ci.yml's corpus replay, which the build cache's key reads
-      CARGO_TERM_COLOR: always
-      RUSTFLAGS: ""
-    steps:
-      # B at the workspace's root, where ci.yml's replay builds, so the cached paths are the same
-      - name: Check out B
-        id: checkout-1-try-1
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.SHA }}
-          persist-credentials: false
-
-      - name: Check out B, try 2 of 3
-        id: checkout-1-try-2
-        if: steps.checkout-1-try-1.outcome == 'failure'
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.SHA }}
-          persist-credentials: false
-
-      - name: Check out B, try 3 of 3
-        if: steps.checkout-1-try-2.outcome == 'failure'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.SHA }}
-          persist-credentials: false
-
-      - name: Check out the dispatched scripts
-        id: checkout-2-try-1
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: guards
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
-      - name: Check out the dispatched scripts, try 2 of 3
-        id: checkout-2-try-2
-        if: steps.checkout-2-try-1.outcome == 'failure'
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: guards
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
-      - name: Check out the dispatched scripts, try 3 of 3
-        if: steps.checkout-2-try-2.outcome == 'failure'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: guards
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
-      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: ${{ env.FUZZ_TOOLCHAIN }}
-
-      - name: Restore cargo-fuzz
-        id: cargo-fuzz
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/tools
-          key: cargo-fuzz-${{ hashFiles('.github/workflows/nightly.yml') }}-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Install cargo-fuzz
-        if: steps.cargo-fuzz.outputs.cache-hit != 'true'
-        run: cargo install cargo-fuzz --version "$FUZZ_TOOL_VERSION" --locked --root "$RUNNER_TEMP/tools"
-
-      - name: Resolve the fuzz crate's dependencies when no lock is committed
-        run: test -f fuzz/Cargo.lock || cargo generate-lockfile --manifest-path fuzz/Cargo.toml
-
-      - name: Restore the fuzz targets' build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          prefix-key: v1-rust
-          shared-key: fuzz-corpus-${{ hashFiles('.github/workflows/nightly.yml') }}-shard-${{ matrix.shard }}
-          workspaces: fuzz -> target
-          cache-bin: "false"
-          save-if: false
-
-      - name: fuzz
-        id: guard
-        run: |
-          set -euo pipefail
-          export PATH="$RUNNER_TEMP/tools/bin:$PATH"
-          cargo fuzz build -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "$TARGET"
-          mkdir -p "$RUNNER_TEMP/new" "$RUNNER_TEMP/artifacts" "fuzz/corpus/$TARGET"
-          status=0
-          cargo fuzz run -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "$TARGET" "$RUNNER_TEMP/new" "fuzz/corpus/$TARGET" -- \
-            -fork=2 -ignore_crashes=1 -max_total_time=600 \
-            -artifact_prefix="$RUNNER_TEMP/artifacts/" > "$RUNNER_TEMP/fuzz.log" 2>&1 || status=$?
-          { grep -E '^(#[0-9]+|INFO: |Done [0-9])' "$RUNNER_TEMP/fuzz.log" || true; } | sed 's/ MS: .*//' | tail -n 40
-          found="$(find "$RUNNER_TEMP/artifacts" -type f \( -name 'crash-*' -o -name 'oom-*' -o -name 'timeout-*' -o -name 'leak-*' \) | wc -l)"
-          echo "libFuzzer exited $status; inputs that crashed, ran out of memory, timed out or leaked: $found"
-          [ "$status" -eq 0 ] && [ "$found" -eq 0 ]
-
-      - name: Write the cell
-        if: always()
-        env:
-          ATTEMPT: ${{ github.run_attempt }}
-          OUTCOME: ${{ steps.guard.outcome }}
-        run: |
-          python3 -I -B guards/.github/scripts/speed_guards.py cell --guard fuzz --side head \
-            --sha "$SHA" --outcome "${OUTCOME:-missing}" --attempt "$ATTEMPT" --detail "target=$TARGET" \
-            --output "$RUNNER_TEMP/cell/fuzz-$TARGET.json"
-
-      - name: Upload the cell
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: guard-fuzz-${{ matrix.target }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/cell/
-          if-no-files-found: error
-          retention-days: 1
-
   # the nightly's probe of the diff from A to B, dispatched on this run's ref and waited for:
   # its run is the bot's, listed after the dispatch (as the nightly's own waits read theirs);
   # the wait gives up at 230 minutes, inside the job's 240, and a run still in progress then
@@ -832,7 +646,7 @@ jobs:
           retention-days: 1
 
       # a red probe makes the guards red whatever the rest ends, so the jobs still running or
-      # waiting (the fuzz above all) are cancelled once its cell is uploaded: each writes its cell
+      # waiting are cancelled once its cell is uploaded: each writes its cell
       # as cancelled, a red guard and never a pass, and the last job, which runs however the
       # others end, still writes the verdict
       - name: Stop the run on a red probe
@@ -846,7 +660,7 @@ jobs:
   # attempt whose guard's job did not succeed in this one
   guards:
     name: guards
-    needs: [plan, conformance, node-oracle, fuzz, mutation-probe]
+    needs: [plan, conformance, node-oracle, mutation-probe]
     if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -902,7 +716,6 @@ jobs:
           ATTEMPT: ${{ github.run_attempt }}
           CONFORMANCE: ${{ needs.conformance.result }}
           NODE_ORACLE: ${{ needs.node-oracle.result }}
-          FUZZ: ${{ needs.fuzz.result }}
           PROBE: ${{ needs.mutation-probe.result }}
         run: |
           set -euo pipefail
@@ -910,7 +723,7 @@ jobs:
           python3 -I -B guards/.github/scripts/speed_guards.py verdict --cells "$RUNNER_TEMP/cells" \
             --plan "$RUNNER_TEMP/plan/plan.json" --rows "$ROWS" --attempt "$ATTEMPT" \
             --result "conformance=$CONFORMANCE" --result "node-oracle=$NODE_ORACLE" \
-            --result "fuzz=$FUZZ" --result "mutation-probe=$PROBE" \
+            --result "mutation-probe=$PROBE" \
             --output "$RUNNER_TEMP/guards/guards.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload guards.json

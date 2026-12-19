@@ -32,10 +32,7 @@
 //! opening wave of shards), ordered by `needs:` with every other, and one that another job runs
 //! after waits for the run it dispatched (#682's rule): the run waited for is the one it
 //! dispatched, its conclusion read (#682's third fold), and a failed watch other than the
-//! give-up fails the job (#682's fourth fold). The speed guards' fuzz matrix (#1183), a heavy
-//! run dispatched by hand at any hour, writes the shared figure as its literal,
-//! [`GUARDS_FUZZ_MAX_PARALLEL`], and no other: removed, above it, or the six of before is
-//! refused, and the job must be found.
+//! give-up fails the job (#682's fourth fold).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 #[path = "support/grown_909.rs"]
@@ -67,14 +64,6 @@ const INPUT_MAX_PARALLEL: u32 = ACCOUNT_SLOTS - RESERVED_SLOTS;
 const LITERAL_MAX_PARALLEL: u32 = 6;
 
 const _: () = assert!(SHARED_MAX_PARALLEL <= WINDOW_MAX_PARALLEL);
-
-/// The speed guards' fuzz targets (#1183) run at the figure a heavy run takes outside its own
-/// window, twenty, so a guards run of fifty-one targets of about thirteen minutes each takes
-/// three waves, not nine behind a cap of six, and twenty slots are still left to pull requests.
-const GUARDS_FUZZ_MAX_PARALLEL: u32 = SHARED_MAX_PARALLEL;
-
-/// The heavy matrices whose literal is a named figure, each held to it exactly (#1183).
-const LITERAL_MATRICES: [(&str, u32); 1] = [("speed-guards.yml fuzz", GUARDS_FUZZ_MAX_PARALLEL)];
 
 /// The heavy matrices that must read the plan, never a literal, each with the one reading of
 /// the plan it may make (#791): the window's waves, the tail after them at the shared figure (#791's fold,
@@ -274,17 +263,8 @@ fn cap_errors(workflows: &[(String, String)], plan: &str) -> Vec<String> {
                 .iter()
                 .find(|(matrix, _)| *matrix == name)
                 .map(|(_, reading)| *reading);
-            let named = LITERAL_MATRICES
-                .iter()
-                .find(|(matrix, _)| *matrix == name)
-                .map(|(_, figure)| *figure);
             match values.as_slice() {
                 [] => errors.push(format!("{file} {job}: a heavy matrix without `max-parallel`")),
-                [value] if named.is_some_and(|figure| value.parse() == Ok(figure)) => {}
-                [value] if named.is_some() => errors.push(format!(
-                    "{file} {job}: max-parallel `{value}`, not its named figure {} (#1183)",
-                    named.unwrap_or_default()
-                )),
                 [value] if Some(*value) == reads => reads_plan = true,
                 [value] if reads.is_some() => errors.push(format!(
                     "{file} {job}: max-parallel `{value}`, not the plan's window figure `{}` (#791)",
@@ -303,11 +283,7 @@ fn cap_errors(workflows: &[(String, String)], plan: &str) -> Vec<String> {
             }
         }
     }
-    for job in PLAN_MATRICES
-        .iter()
-        .map(|(job, _)| *job)
-        .chain(LITERAL_MATRICES.iter().map(|(job, _)| *job))
-    {
+    for job in PLAN_MATRICES.iter().map(|(job, _)| *job) {
         if !heavy.iter().any(|found| found == job) {
             errors.push(format!(
                 "{job}: not found as a heavy matrix (found {heavy:?})"
@@ -318,95 +294,6 @@ fn cap_errors(workflows: &[(String, String)], plan: &str) -> Vec<String> {
         errors.extend(plan_errors(plan));
     }
     errors
-}
-
-/// The workflows with `speed-guards.yml`'s fuzz job edited by `edit`.
-fn with_guards_fuzz(edit: impl Fn(&str) -> String) -> Vec<(String, String)> {
-    workflows()
-        .into_iter()
-        .map(|(name, text)| {
-            let text = if name == "speed-guards.yml" {
-                grown::in_job_by(&text, "fuzz", &edit)
-            } else {
-                text
-            };
-            (name, text)
-        })
-        .collect()
-}
-
-#[test]
-fn the_guards_fuzz_targets_run_twenty_at_a_time_1183() {
-    let plan = read(".github/scripts/nightly_mutants.py");
-    let guards = read(".github/workflows/speed-guards.yml");
-    let line = format!("      max-parallel: {GUARDS_FUZZ_MAX_PARALLEL}\n");
-    assert!(grown::job_text(&guards, "fuzz").contains(&line));
-    assert_eq!(cap_errors(&workflows(), &plan), Vec::<String>::new());
-    let refused = |edit: &dyn Fn(&str) -> String| cap_errors(&with_guards_fuzz(edit), &plan);
-    // The cap removed.
-    assert_eq!(
-        refused(&|job| job.replacen(&line, "", 1)),
-        ["speed-guards.yml fuzz: a heavy matrix without `max-parallel`"]
-    );
-    // Above the figure, the six of before, the old comment's figure under another spelling,
-    // and an expression in the literal's place.
-    for value in [
-        "21",
-        "40",
-        "6",
-        "06",
-        "${{ 20 }}",
-        "${{ fromJSON(needs.plan.outputs.max_parallel) }}",
-    ] {
-        let to = format!("      max-parallel: {value}\n");
-        assert_eq!(
-            refused(&|job| job.replacen(&line, &to, 1)),
-            [format!(
-                "speed-guards.yml fuzz: max-parallel `{value}`, not its named figure {GUARDS_FUZZ_MAX_PARALLEL} (#1183)"
-            )],
-            "{value}"
-        );
-    }
-    // A second cap beside it.
-    let twice = format!("{line}      max-parallel: 6\n");
-    assert_eq!(
-        refused(&|job| job.replacen(&line, &twice, 1)),
-        ["speed-guards.yml fuzz: more than one `max-parallel`"]
-    );
-    // The job renamed: the six would pass there as any other heavy matrix's literal, and the
-    // twenty is refused there as above it, so the named job must be found.
-    for (value, owed) in [("6", 1), ("20", 2)] {
-        let renamed: Vec<(String, String)> = workflows()
-            .into_iter()
-            .map(|(name, text)| {
-                let text = if name == "speed-guards.yml" {
-                    let text = text.replacen("\n  fuzz:\n", "\n  fuzz-targets:\n", 1);
-                    grown::in_job(
-                        &text,
-                        "fuzz-targets",
-                        &line,
-                        &format!("      max-parallel: {value}\n"),
-                    )
-                } else {
-                    text
-                };
-                (name, text)
-            })
-            .collect();
-        let errors = cap_errors(&renamed, &plan);
-        assert_eq!(errors.len(), owed, "{value}: {errors:?}");
-        assert!(
-            errors
-                .iter()
-                .any(|e| e.starts_with("speed-guards.yml fuzz: not found as a heavy matrix")),
-            "{errors:?}"
-        );
-        if owed == 2 {
-            assert!(errors.contains(&format!(
-                "speed-guards.yml fuzz-targets: max-parallel 20, above the shared cap of {LITERAL_MAX_PARALLEL}"
-            )), "{errors:?}");
-        }
-    }
 }
 
 /// The nightly's edges that keep its heavy work in sequence, `(job, the job it needs)`:
@@ -683,7 +570,7 @@ fn the_waves_past_the_window_run_in_a_tail_matrix_at_six_791() {
     for need in ["source", "mutants"] {
         assert!(tail_needs.iter().any(|n| n == need), "{tail_needs:?}");
     }
-    assert!(tail.contains("    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' }}\n"));
+    assert!(tail.contains("    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' && !inputs.fuzz_only }}\n"));
     assert!(tail.contains("        include: ${{ fromJSON(needs.source.outputs.matrix_tail) }}\n"));
     let step = "          python3 .github/scripts/nightly_mutants.py run \\\n";
     assert!(tail.contains(step));
@@ -1449,7 +1336,7 @@ fn a_probe_of_a_diff_runs_its_shards_alone_and_an_unmeasured_diff_nothing_705() 
         );
     }
     let built = nightly.replacen(
-        "        if: ${{ steps.diff.outputs.skip != 'true' }}\n        uses: dtolnay/rust-toolchain",
+        "        if: ${{ steps.diff.outputs.skip != 'true' && !inputs.fuzz_only }}\n        uses: dtolnay/rust-toolchain",
         "        uses: dtolnay/rust-toolchain",
         1,
     );
@@ -1495,7 +1382,7 @@ fn probe_matrix_reader_errors(nightly: &str, plan: &str) -> Vec<String> {
     let mutants = grown::job_text(nightly, "mutants");
     for line in [
         "        include: ${{ fromJSON(needs.source.outputs.matrix) }}\n",
-        "    if: ${{ needs.source.outputs.shards != '0' && needs.source.outputs.probe_skip != 'true' }}\n",
+        "    if: ${{ needs.source.outputs.shards != '0' && needs.source.outputs.probe_skip != 'true' && !inputs.fuzz_only }}\n",
     ] {
         if !mutants.contains(line) {
             errors.push(format!("nightly.yml mutants: does not read `{}`", line.trim()));
@@ -1961,7 +1848,6 @@ fn the_guards_tests_hold_on_workflows_that_gained_what_the_rules_allow_909() {
             ("a_probe_of_a_diff_runs_its_shards_alone_and_an_unmeasured_diff_nothing_705", a_probe_of_a_diff_runs_its_shards_alone_and_an_unmeasured_diff_nothing_705),
             ("a_probe_of_a_pull_requests_head_runs_the_dispatched_scripts_and_holds_no_token_705", a_probe_of_a_pull_requests_head_runs_the_dispatched_scripts_and_holds_no_token_705),
             ("a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705", a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705),
-            ("the_guards_fuzz_targets_run_twenty_at_a_time_1183", the_guards_fuzz_targets_run_twenty_at_a_time_1183),
         ]);
     });
 }
@@ -2058,10 +1944,6 @@ fn rules_figures() -> Vec<String> {
         format!("over both, 1 to {INPUT_MAX_PARALLEL}"),
         format!("any other a literal at most {LITERAL_MAX_PARALLEL}"),
         format!("carry `max-parallel` at most {LITERAL_MAX_PARALLEL}"),
-        format!(
-            "the speed guards' fuzz targets {} at a time",
-            words(GUARDS_FUZZ_MAX_PARALLEL)
-        ),
     ]
 }
 
