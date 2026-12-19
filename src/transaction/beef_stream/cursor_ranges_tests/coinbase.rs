@@ -8,6 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Test code: a failed unwrap is the test failing.
 
 use super::super::cursor_ranges::{coinbase_reads, fit, reset_coinbase_reads};
+use super::super::door::Boxed;
 use super::super::*;
 
 /// A txid holding `i` in its low bytes, distinct and ordered by `i`.
@@ -21,7 +22,7 @@ fn txid_of(i: u64) -> Hash32 {
 fn coinbase_entry(height: u64) -> TxEntry {
     TxEntry {
         at: 0,
-        prevs: Box::default(),
+        prevs: Boxed::empty(),
         raw: true,
         reached: false,
         coinbase_height: Some(height),
@@ -131,7 +132,7 @@ fn the_single_pass_coinbase_check_agrees_with_a_straight_walk_1170() {
                     txid,
                     TxEntry {
                         at: 0,
-                        prevs: Box::default(),
+                        prevs: Boxed::empty(),
                         // Raw three times in four: a txid-only entry
                         // is refused before the coinbase branch.
                         raw: draw(&mut seed, 4) != 0,
@@ -232,7 +233,7 @@ fn a_cursor_with_no_coinbase_entry_does_not_index_the_re_proven_set_1170() {
             txid,
             TxEntry {
                 at: 0,
-                prevs: Box::default(),
+                prevs: Boxed::empty(),
                 raw: true,
                 reached: false,
                 coinbase_height: None,

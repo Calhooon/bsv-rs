@@ -557,7 +557,7 @@ impl Beef {
     fn atomic_rule(&self, subject: Txid) -> std::result::Result<(), Kind> {
         // The stream's tables key a txid by its wire bytes.
         let mut table = in_memory::atomic_table(self.txs());
-        match atomic_unreached(subject.as_wire_bytes(), &mut table)? {
+        match atomic_unreached(subject.as_wire_bytes(), &mut table, &mut Vec::new())? {
             Some(_) => Err(Kind::UnrelatedTransaction),
             None => Ok(()),
         }

@@ -7,12 +7,10 @@
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
-#[cfg(target_pointer_width = "64")]
-use super::deferred::{HeldInput, HeldOutput, HeldSpends, HeldTx};
-#[cfg(target_pointer_width = "64")]
-use super::held::Waiter;
-use super::held::{rate, Held, Waiters, FIRST_ROOM};
+use super::door::door_tests::Walked;
+use super::held::{Held, Waiters};
 use super::*;
+use crate::primitives::SeededHashMap;
 use crate::primitives::Writer;
 use crate::script::{LockingScript, UnlockingScript};
 use crate::transaction::{
@@ -183,7 +181,7 @@ fn check(index: &BeefIndex, at: &str) -> Held {
     let walked = Held::walk(index.txs.values());
     assert_eq!(index.held, walked, "{at}: the counts against the walk");
     // Each entry taken out of the counts leaves what a walk of the others counts.
-    for (txid, entry) in &index.txs {
+    for (txid, entry) in index.txs.iter() {
         let mut held = index.held;
         held.remove(entry);
         let others = Held::walk(index.txs.iter().filter(|(t, _)| *t != txid).map(|(_, e)| e));
@@ -191,7 +189,7 @@ fn check(index: &BeefIndex, at: &str) -> Held {
     }
     assert_eq!(
         index.deferred.bytes,
-        index.deferred.bytes_walked(),
+        index.deferred.bytes_walked().0,
         "{at}: the held set's figure against a walk"
     );
     assert!(
@@ -202,7 +200,7 @@ fn check(index: &BeefIndex, at: &str) -> Held {
     );
     assert_eq!(
         index.held_bytes(),
-        held_bytes_walked(index, walked),
+        held_bytes_walked(index),
         "{at}: held_bytes against a walk"
     );
     let (count, bytes) = index.retained_outputs();
@@ -222,23 +220,22 @@ fn check(index: &BeefIndex, at: &str) -> Held {
     walked
 }
 
-/// The figure `held_bytes` answers, from a walk of the entries and of the
-/// transactions held for a parent, each count at its rate.
-fn held_bytes_walked(index: &BeefIndex, walked: Held) -> u64 {
-    let [_, script_bytes, slots, edges] = walked.counts();
-    rate::BUMP * index.bumps.len() as u64
-        + rate::PROVEN * (index.proven.len() + index.proven_again.len()) as u64
-        + rate::TX * index.txs.len() as u64
-        + rate::WANTED * index.wanted_charged
-        + rate::SLOT * slots
-        + script_bytes
-        + rate::EDGE * edges
-        + index.deferred.bytes_walked()
+/// The figure `held_bytes` answers, read afresh from each collection's
+/// room and what its values own (#91): the ledger's running count, kept by
+/// every grow, shrink and release of the door, against a walk of the index.
+fn held_bytes_walked(index: &BeefIndex) -> u64 {
+    index.bumps.walked()
+        + index.proven.walked()
+        + index.proven_again.walked()
+        + index.txs.walked()
+        + index.wanted.walked()
+        + index.deferred.bytes_walked().1
+        + index.ledger.answered()
 }
 
-/// The cursor's bytes read back count the entries the cursor's index counts,
-/// and answer the same figure: a reader resumed from it reads on from the
-/// figure the cursor was taken at.
+/// The cursor's bytes read back count the entries the cursor's index counts;
+/// each side's figure is the bytes its own collections hold, read afresh
+/// (a table read back may take another room than the one it was written from).
 fn check_cursor(cursor: &Cursor, at: &str) {
     check(&cursor.index, at);
     let again = Cursor::from_binary(&cursor.to_binary()).unwrap();
@@ -251,11 +248,6 @@ fn check_cursor(cursor: &Cursor, at: &str) {
         again.index.deferred(),
         cursor.index.deferred(),
         "{at}: the held set"
-    );
-    assert_eq!(
-        again.index.held_bytes(),
-        cursor.index.held_bytes(),
-        "{at}: the figure through the cursor's bytes"
     );
 }
 
@@ -364,78 +356,22 @@ fn the_held_counts_equal_a_walk_of_the_index_at_every_step_91() {
     }
 }
 
+/// A list of the table of waits takes four slots at its first push and
+/// doubles its room when full, each room asked of the ledger before it is
+/// made (#91): the count follows the room on every target.
 #[test]
-fn held_bytes_counts_each_part_of_the_index_91() {
-    // One proven funding transaction of two or more outputs, read with spends
-    // checked: its BUMP, then the transaction's entry, its table's slots and
-    // its outputs' scripts, each at its rate.
-    let case = case(7);
-    let mut reader = open(&case, false);
-    reader.step().unwrap(); // the BUMP
-    let index = reader.index();
-    assert_eq!(index.proven.len(), 1);
-    assert_eq!(index.held_bytes(), 40 + 41);
-    reader.step().unwrap(); // a second BUMP or the funding transaction
-    let index = reader.index();
-    let (_, script_bytes) = index.retained_outputs();
-    let [_, _, slots, edges] = index.held.counts();
-    let expected = 40 * index.bumps.len() as u64
-        + 41 * (index.proven.len() + index.proven_again.len()) as u64
-        + 105 * index.txs.len() as u64
-        + 24 * slots
-        + script_bytes
-        + 32 * edges
-        + index.deferred.bytes;
-    assert_eq!(index.held_bytes(), expected);
-}
-
-/// The rates are the sizes of what they cover on a 64-bit target, written
-/// once as numbers (#91): a build of another width counts the same figure,
-/// and the compile-time assertion of `held.rs` holds each at or above its
-/// size there.
-#[cfg(target_pointer_width = "64")]
-#[test]
-fn the_rates_are_the_sizes_of_a_64_bit_target_91() {
-    let pairs = [
-        (rate::BUMP, size_of::<(u64, Hash32)>()),
-        (rate::PROVEN, size_of::<(Hash32, u64)>() + 1),
-        (rate::TX, size_of::<(Hash32, TxEntry)>() + 1),
-        (rate::EDGE, size_of::<Hash32>()),
-        (rate::SLOT, size_of::<Option<Retained>>()),
-        (rate::WANTED, size_of::<(Hash32, u32)>() + 1),
-        (rate::HELD_TX, size_of::<(u64, HeldTx)>() + 8),
-        (
-            rate::HELD_INPUT,
-            size_of::<HeldInput>()
-                + size_of::<(Hash32, Waiters)>()
-                + 1
-                + FIRST_ROOM * size_of::<Waiter>(),
-        ),
-        (rate::SPENDS, size_of::<HeldSpends>()),
-        (rate::UNLOCKING, size_of::<Box<[u8]>>()),
-        (rate::HELD_OUTPUT, size_of::<HeldOutput>()),
-    ];
-    for (i, (rate, size)) in pairs.into_iter().enumerate() {
-        assert_eq!(rate, size as u64, "rate {i}");
-    }
-}
-
-/// A list of the table of waits takes the room the held input's rate counts
-/// at its first push (#91), and holds under twice its length after: the
-/// standard library's growth, which the rate stands on, on every target.
-#[test]
-fn a_list_of_waiters_takes_four_slots_at_its_first_push_91() {
+fn a_list_of_waiters_counts_its_room_at_every_push_91() {
+    let mut ledger = door::Ledger::default();
     let mut waiters = Waiters::new();
-    waiters.push(0);
-    assert_eq!(waiters.capacity(), FIRST_ROOM);
-    for n in 2..=1_000 {
-        waiters.push(n);
-        let len = waiters.len();
-        assert!(
-            waiters.capacity() <= FIRST_ROOM.max(2 * len - 1),
-            "{} slots of room at {len}",
-            waiters.capacity()
-        );
+    for n in 0..1_000 {
+        waiters.put(&mut ledger, n).unwrap();
+        let room = if n < 4 {
+            4
+        } else {
+            (n + 1).next_power_of_two()
+        };
+        assert_eq!(ledger.held(), waiters.walked(), "at {n}");
+        assert_eq!(waiters.walked(), 8 * room, "at {n}");
     }
 }
 
@@ -490,7 +426,8 @@ fn child_before_its_parents(k: u32) -> (Vec<u8>, SeededHashMap<u64, Hash32>) {
 /// Under an index bound the table of waits gives its room back as it drains
 /// (#91), at the fold that wakes a txid: after every step its room is under
 /// four times its length and a few, and none once the last parent has
-/// folded, before the child it released is; with no bound the table keeps
+/// folded, before the child it released is (a table of one group of
+/// buckets, 14 slots, is not shrunk further); with no bound the table keeps
 /// its room, as it always has. Both readings end valid.
 #[test]
 fn under_a_bound_the_table_of_waits_follows_its_length_at_every_step_91() {
@@ -517,7 +454,7 @@ fn under_a_bound_the_table_of_waits_follows_its_length_at_every_step_91() {
             }
             if limit.is_some() {
                 assert!(
-                    room <= 4 * len + 3,
+                    room <= (4 * len + 3).max(14),
                     "step {steps}: room {room}, length {len}"
                 );
             }
@@ -538,30 +475,42 @@ impl AsyncByteSource for Whole {
     }
 }
 
-/// A bound first set, or set again, on a reader whose table of waits has
-/// drained with no bound gives that table's room back at the call, on both
-/// readers (#91); a budget with no index bound leaves it as it is.
+/// A bound set between two steps records the limit alone (#91): the table
+/// of waits, drained with no bound, keeps its room through the setter on
+/// both readers, and the sync reader's next step gives it back before it
+/// reads; a budget with no index bound leaves it as it is.
 #[test]
-fn a_bound_set_on_a_drained_reader_gives_the_table_of_waits_back_91() {
-    let (bytes, headers) = child_before_its_parents(1_000);
+fn a_bound_set_between_steps_gives_the_waits_back_at_the_next_step_91() {
+    let k = 1_000;
+    let (bytes, headers) = child_before_its_parents(k);
+    let drained = 3 + k as usize;
     let bound = |limit| StreamMemoryBudget::new().with_index_bytes(limit);
-    let mut sync = StreamVerifier::structure_only(bytes.as_slice(), &headers, None);
-    let verdict = loop {
-        if let Progress::Verdict(verdict) = sync.step().unwrap() {
-            break verdict;
+    for limit in [None, Some(u64::MAX)] {
+        let mut sync = StreamVerifier::structure_only(bytes.as_slice(), &headers, None);
+        for _ in 0..drained {
+            assert!(matches!(sync.step().unwrap(), Progress::Stepped));
         }
-    };
-    assert!(verdict.is_valid(), "{verdict:?}");
-    let (room, len) = sync.judge.index.deferred.waits_room();
-    assert!(room >= 1_000 && len == 0, "drained, the room kept: {room}");
-    let sync = sync.with_stream_memory_budget(bound(None));
-    assert_eq!(
-        sync.judge.index.deferred.waits_room(),
-        (room, 0),
-        "no bound"
-    );
-    let sync = sync.with_stream_memory_budget(bound(Some(u64::MAX)));
-    assert_eq!(sync.judge.index.deferred.waits_room(), (0, 0), "a bound");
+        let (room, len) = sync.judge.index.deferred.waits_room();
+        assert!(room >= 1_000 && len == 0, "drained, the room kept: {room}");
+        let held = sync.index().held_bytes();
+        let mut sync = sync.with_stream_memory_budget(bound(limit));
+        assert_eq!(
+            sync.judge.index.deferred.waits_room(),
+            (room, 0),
+            "the setter"
+        );
+        assert_eq!(sync.index().held_bytes(), held, "the setter");
+        assert!(
+            matches!(sync.step().unwrap(), Progress::Stepped),
+            "the child"
+        );
+        let after = sync.judge.index.deferred.waits_room().0;
+        assert_eq!(
+            after == 0,
+            limit.is_some(),
+            "{limit:?}: {after} after the step"
+        );
+    }
 
     let funding = headers.get(&HEIGHT).unwrap();
     let mut tracker = MockChainTracker::new(HEIGHT as u32 + 200);
@@ -571,16 +520,10 @@ fn a_bound_set_on_a_drained_reader_gives_the_table_of_waits_back_91() {
     assert!(verdict.unwrap().is_valid());
     let (room, len) = not_sync.judge.index.deferred.waits_room();
     assert!(room >= 1_000 && len == 0, "drained, the room kept: {room}");
-    let not_sync = not_sync.with_stream_memory_budget(bound(None));
-    assert_eq!(
-        not_sync.judge.index.deferred.waits_room(),
-        (room, 0),
-        "no bound"
-    );
     let not_sync = not_sync.with_stream_memory_budget(bound(Some(1 << 20)));
     assert_eq!(
         not_sync.judge.index.deferred.waits_room(),
-        (0, 0),
-        "a bound"
+        (room, 0),
+        "the setter"
     );
 }

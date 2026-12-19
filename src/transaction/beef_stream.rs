@@ -111,7 +111,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::primitives::{to_hex, SeededHashMap, SeededHashSet};
+use crate::primitives::{to_hex, SeededHashSet};
 use crate::transaction::beef_tx::BEEF_V2;
 
 /// A 32-byte digest in the order the wire carries it (a txid or a merkle
@@ -139,7 +139,9 @@ mod cursor_tip;
 pub use cursor_tip::{CursorTip, TipProof};
 use cursor_tip::{RawEntry, RawProof};
 mod deferred;
+mod door;
 mod evaluation;
+mod held_cursor;
 #[cfg(test)]
 mod not_judged_tests;
 mod reason;
@@ -544,7 +546,7 @@ pub struct BeefStream<R> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Retained {
     satoshis: u64,
-    script: Box<[u8]>,
+    script: door::Boxed<u8>,
 }
 
 /// A transaction the index knows.
@@ -555,7 +557,7 @@ struct TxEntry {
     /// The txids its inputs name, in input order, when it is raw and the
     /// index is held to a subject: the edges the atomic walk follows (the
     /// Lean's `prevs`, 0.8.1). Empty otherwise.
-    prevs: Box<[Hash32]>,
+    prevs: door::Boxed<Hash32>,
     /// Its raw bytes were read (a txid-only entry leaves this false).
     raw: bool,
     /// The atomic walk's mark ([`atomic_unreached`]): false between walks,
@@ -565,7 +567,7 @@ struct TxEntry {
     coinbase_height: Option<u64>,
     /// Its unspent outputs by index, when spends are checked. A spent output
     /// is `None`; the whole table goes when the last one is spent.
-    outputs: Option<Box<[Option<Retained>]>>,
+    outputs: Option<door::Boxed<Option<Retained>>>,
     /// The outputs of the table still unspent: the table goes at zero, with
     /// no walk over it per spend (bsv-low #591). Derived; never stored.
     live: usize,
@@ -612,12 +614,12 @@ fn live_of(outputs: Option<&[Option<Retained>]>) -> usize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BeefIndex {
     /// Height and root of each BUMP, by position.
-    bumps: Vec<(u64, Hash32)>,
+    bumps: door::List<(u64, Hash32)>,
     /// Each level-0 txid and the earliest BUMP that carries it.
-    proven: SeededHashMap<Hash32, u64>,
+    proven: door::Table<Hash32, u64>,
     /// A txid carried again by a later BUMP.
-    proven_again: SeededHashSet<(Hash32, u64)>,
-    txs: SeededHashMap<Hash32, TxEntry>,
+    proven_again: door::Set<(Hash32, u64)>,
+    txs: door::Table<Hash32, TxEntry>,
     /// The last raw transaction: its txid, offset, serialized length and the
     /// verifier's fold-time proof decision (the one reading of the
     /// ambiguous-length rule), read back through [`Cursor::tip`].
@@ -649,18 +651,16 @@ pub struct BeefIndex {
     /// The outputs worth keeping, when a first pass named them: the outpoints
     /// the unproven inputs of the BEEF spend, less the ones spent so far.
     /// `None` keeps every output until it is spent.
-    wanted: Option<SeededHashSet<(Hash32, u32)>>,
-    /// The outpoints `wanted` held when it was handed in, at which the
-    /// index's figure counts it for the whole reading: its table keeps its
-    /// room as spends drain it (#91). Derived; never stored: a cursor
-    /// carries the outpoints left, and a reader resumed from it counts those.
-    wanted_charged: u64,
+    wanted: Option<door::Set<(Hash32, u32)>>,
     /// The transactions read ahead of a parent, held until it arrives
     /// (bsv-rs#240).
     deferred: Deferred,
     /// The retained outputs, their bytes and the edges, counted at each
     /// change of `txs` (#91). Derived; never stored.
     held: held::Held,
+    /// The bytes the collections above asked for and hold (#91,
+    /// [`door`]): derived, never stored.
+    ledger: door::Ledger,
 }
 
 /// The outpoints the unproven transactions of a BEEF spend: what a first

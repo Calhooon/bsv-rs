@@ -1,0 +1,1 @@
++35 the index's door (#91): BeefIndex::held_peak_bytes and AsyncStreamVerifier::index, BeefIndex::finish moved to atomic.rs and held_bytes to index.rs, and the trait impls of the door's private collection types (Deref, PartialEq, Eq, Default, Clone, IntoIterator for its hashed set and the private Owns), which the snapshot lists though no caller reaches them

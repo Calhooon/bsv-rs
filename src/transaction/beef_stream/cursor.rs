@@ -1,9 +1,10 @@
 //! The cursor magics and `impl Cursor`, the cursor's codec, moved unchanged from `beef_stream.rs` (#1187).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::primitives::{Reader, SeededHashSet, Writer};
+use crate::primitives::{Reader, Writer};
 
-use super::deferred::{read_held, write_held};
+use super::door::{Boxed, Ledger, Over, Set};
+use super::held_cursor::{read_held, write_held};
 use super::{
     cursor_ranges, cursor_tip, live_of, BeefIndex, Cursor, Frame, Hash32, Pending, Phase, Retained,
     TxEntry,
@@ -257,15 +258,25 @@ impl Cursor {
     fn read_index_proofs(r: &mut Reader<'_>, index: &mut BeefIndex) -> crate::Result<()> {
         for _ in 0..r.read_var_int()? {
             let height = r.read_u64_le()?;
-            index.bumps.push((height, hash(r)?));
+            let root = hash(r)?;
+            let BeefIndex { ledger, bumps, .. } = &mut *index;
+            bumps.put(ledger, (height, root)).map_err(unbounded)?;
         }
         for _ in 0..r.read_var_int()? {
             let txid = hash(r)?;
-            index.proven.insert(txid, r.read_u64_le()?);
+            let position = r.read_u64_le()?;
+            let BeefIndex { ledger, proven, .. } = &mut *index;
+            proven.put(ledger, txid, position).map_err(unbounded)?;
         }
         for _ in 0..r.read_var_int()? {
             let txid = hash(r)?;
-            index.proven_again.insert((txid, r.read_u64_le()?));
+            let pair = (txid, r.read_u64_le()?);
+            let BeefIndex {
+                ledger,
+                proven_again,
+                ..
+            } = &mut *index;
+            proven_again.put(ledger, pair).map_err(unbounded)?;
         }
         Ok(())
     }
@@ -297,26 +308,32 @@ impl Cursor {
                 _ => return Err(bad("a coinbase height presence byte")),
             };
             let n = r.read_var_int()?;
-            let outputs = Self::read_outputs(r, n)?;
-            index.put(
-                txid,
-                TxEntry {
-                    at,
-                    prevs: Box::default(),
-                    raw,
-                    reached: false,
-                    coinbase_height,
-                    live: live_of(outputs.as_deref()),
-                    outputs,
-                    proof_set_aside,
-                },
-            );
+            let outputs = Self::read_outputs(r, &mut index.ledger, n)?;
+            index
+                .put_new(
+                    txid,
+                    TxEntry {
+                        at,
+                        prevs: Boxed::empty(),
+                        raw,
+                        reached: false,
+                        coinbase_height,
+                        live: live_of(outputs.as_deref()),
+                        outputs,
+                        proof_set_aside,
+                    },
+                )
+                .map_err(unbounded)?;
         }
         Ok(())
     }
 
     /// A transaction's retained outputs, `n` of them: none retained when `n` is 0.
-    fn read_outputs(r: &mut Reader<'_>, n: u64) -> crate::Result<Option<Box<[Option<Retained>]>>> {
+    fn read_outputs(
+        r: &mut Reader<'_>,
+        ledger: &mut Ledger,
+        n: u64,
+    ) -> crate::Result<Option<Boxed<Option<Retained>>>> {
         let outputs = if n == 0 {
             None
         } else {
@@ -326,15 +343,14 @@ impl Cursor {
                     0 => None,
                     1 => {
                         let satoshis = r.read_u64_le()?;
-                        Some(Retained {
-                            satoshis,
-                            script: cursor_ranges::var_bytes(r)?.into(),
-                        })
+                        let script = cursor_ranges::var_bytes(r)?;
+                        let script = Boxed::of(ledger, script).map_err(unbounded)?;
+                        Some(Retained { satoshis, script })
                     }
                     _ => return Err(bad("a presence byte")),
                 });
             }
-            Some(outputs.into_boxed_slice())
+            Some(Boxed::build(ledger, outputs.len(), outputs).map_err(unbounded)?)
         };
         Ok(outputs)
     }
@@ -361,11 +377,15 @@ impl Cursor {
                 for _ in 0..n {
                     prevs.push(hash(r)?);
                 }
-                match index.txs.get_mut(&txid) {
+                let BeefIndex {
+                    ledger, txs, held, ..
+                } = &mut *index;
+                match txs.get_mut(&txid) {
                     Some(entry) if entry.raw && !prevs.is_empty() => {
-                        index.held.remove(entry);
-                        entry.prevs = prevs.into_boxed_slice();
-                        index.held.add(entry);
+                        held.remove(entry);
+                        let prevs = Boxed::build(ledger, prevs.len(), prevs).map_err(unbounded)?;
+                        ledger.release(std::mem::replace(&mut entry.prevs, prevs));
+                        held.add(entry);
                     }
                     _ => return Err(bad("edges of no raw transaction")),
                 }
@@ -379,17 +399,16 @@ impl Cursor {
         index.wanted = match r.read_u8()? {
             0 => None,
             1 => {
-                let mut wanted = SeededHashSet::default();
+                let mut wanted = Set::default();
                 for _ in 0..r.read_var_int()? {
                     let txid = hash(r)?;
-                    wanted.insert((txid, r.read_u32_le()?));
+                    let outpoint = (txid, r.read_u32_le()?);
+                    wanted.put(&mut index.ledger, outpoint).map_err(unbounded)?;
                 }
                 Some(wanted)
             }
             _ => return Err(bad("a presence byte")),
         };
-        // Counted at the outpoints read back (#91).
-        index.wanted_charged = index.wanted_outpoints().unwrap_or(0);
         Ok(())
     }
 
@@ -419,8 +438,13 @@ impl Cursor {
             bsc4
         };
         if has_held {
-            let BeefIndex { deferred, txs, .. } = index;
-            read_held(r, deferred, check_spends, frame.pos, |txid| {
+            let BeefIndex {
+                deferred,
+                txs,
+                ledger,
+                ..
+            } = index;
+            read_held(r, ledger, deferred, check_spends, frame.pos, |txid| {
                 txs.contains_key(txid)
             })
             .map_err(bad)?;
@@ -490,7 +514,7 @@ impl Cursor {
     /// [`Cursor::to_binary`] writes them.
     fn write_index_proofs(w: &mut Writer, index: &BeefIndex) {
         w.write_var_int(index.bumps.len() as u64);
-        for (height, root) in &index.bumps {
+        for (height, root) in index.bumps.iter() {
             w.write_u64_le(*height);
             w.write_bytes(root);
         }
@@ -537,7 +561,7 @@ impl Cursor {
                 }
                 Some(outputs) => {
                     w.write_var_int(outputs.len() as u64);
-                    for slot in outputs {
+                    for slot in outputs.iter() {
                         match slot {
                             None => {
                                 w.write_u8(0);
@@ -570,7 +594,7 @@ impl Cursor {
         for (txid, entry) in edges {
             w.write_bytes(txid);
             w.write_var_int(entry.prevs.len() as u64);
-            for prev in &entry.prevs {
+            for prev in entry.prevs.iter() {
                 w.write_bytes(prev);
             }
         }
@@ -624,4 +648,11 @@ fn opt_hash(r: &mut Reader<'_>) -> crate::Result<Option<Hash32>> {
         1 => Ok(Some(hash(r)?)),
         _ => Err(bad("a presence byte")),
     }
+}
+
+/// A cursor is read with no bound (one is set after `resume`), so no ask of
+/// the index's door is refused; answered as bytes that are no cursor if one
+/// were.
+fn unbounded(_: Over) -> crate::Error {
+    bad("an index past the reader's bound")
 }

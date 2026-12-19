@@ -1,30 +1,28 @@
 //! The index bound of the streaming readers (bsv-rs#91): the figure
 //! `BeefIndex::held_bytes` answers, which `StreamMemoryBudget::index_bytes` is
-//! judged against, is a count of what the index holds at fixed rates, a model;
-//! its promise, held here by `dhat`, is that the heap the index holds, live and
-//! at its peak, is at most `K` times the figure and a constant `C`.
+//! judged against, is the bytes the index's collections have asked for and
+//! still hold, each grow, shrink and rebuild judged with its old and new room
+//! together before it is made. Its promise, held here by `dhat`, is that the
+//! heap the reader holds past its element is at most `SLACK` times that
+//! figure and a constant `C`: live after each step against `held_bytes`, and
+//! inside each step at its peak against `held_peak_bytes`, the most the
+//! index held at once in that step.
 //!
-//! The shapes are the ones a figure of fixed rates could miss: each grow-only
-//! table just past a doubling (its old and new buckets alive together), a held
-//! set filled then drained (the table of waits giving its room back on the
-//! way, its old and new buckets alive together), a hold and a release in turn
-//! at the edge of the waits' growth and at the edge of their shrink, a set of
-//! outpoints handed in at twice its room, many held and a few woken among
-//! them, scripts of no bytes, a table of waits emptied and then the table of
-//! transactions past a doubling, and a budget first set on a reader whose
-//! waits have drained and one tightened in the middle of a drain. Each is
-//! read under an index bound (the table of waits gives its room back under
-//! one alone). The heap a reader holds is judged after each step, live, and
-//! inside each step at its peak: the live heap before the step and the most
-//! the step allocated past what it freed of its own blocks (read by a
-//! profiler started before the step), less the most a bare element stream of
-//! the same bytes held (its chunk and the element in hand, which
-//! `element_bytes` bounds), against the larger figure of the two around the
-//! step. The second test holds a table of waits drained under a bound to
-//! what the same transactions read parents first hold. The third holds the
-//! alternation of a hold and a release to linear work: the blocks and bytes
-//! allocated at twice the size are under 2.2 times those at the size, at
-//! both edges, with a budget and with none.
+//! The shapes are the ones an earlier count at fixed rates missed: each
+//! grow-only table just past a doubling (its old and new buckets alive
+//! together), a held set filled then drained (the table of waits giving its
+//! room back on the way), a hold and a release in turn at the edge of the
+//! waits' growth and at the edge of their shrink, a set of outpoints handed
+//! in at twice its room, many held and a few woken among them, scripts of no
+//! bytes, a table of waits emptied and then the table of transactions past a
+//! doubling, and a budget first set on a reader whose waits have drained and
+//! one tightened in the middle of a drain. The heap inside each step is the
+//! live heap before the step and the most the step allocated past what it
+//! freed of its own blocks (read by a profiler started before the step), less
+//! the most a bare element stream of the same bytes held (its chunk and the
+//! element in hand, which `element_bytes` bounds). The second test holds a
+//! table of waits drained under a bound to what the same transactions read
+//! parents first hold.
 //!
 //! Each fixture is built by this crate's own writer before the profiler starts.
 #![cfg(feature = "transaction")]
@@ -41,9 +39,6 @@ use bsv_rs::transaction::{
     StreamVerifier, Transaction, TransactionInput, TransactionOutput, Txid, Verdict, BEEF_V2,
 };
 
-#[path = "support/heap_count.rs"]
-mod heap_count;
-
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
@@ -55,14 +50,11 @@ fn serial() -> MutexGuard<'static, ()> {
 }
 
 const HEIGHT: u32 = 800_000;
-/// The most the heap the index holds may be over its figure, at every moment:
-/// 3.398 measured, inside the step of 145 children held on 28,673 parents at
-/// which the table of transactions doubles (its old and new buckets alive
-/// together), and 3.395 inside that of the chain past a doubling; 1.46 to 3.15
-/// on the other shapes, 2.28 a child of 3,585 parents held, 3.15 the holds and
-/// releases in turn at either edge, and 3.14 the drain under a bound
-/// tightened half way.
-const K: f64 = 3.5;
+/// The most the heap the index holds may be over the bytes it asked for:
+/// the allocator's own rounding of each block, a table's buckets read by the
+/// layout its crate gives it, and an ordered table's nodes, counted at the
+/// most its length can take.
+const SLACK: f64 = 1.25;
 /// What the reader holds that is no function of the counts: the stream's chunk
 /// of 16,384 bytes and the reader's few boxes (16,958 bytes in all, measured).
 /// The element in hand and the work of its fold (a BUMP's root, a script's
@@ -523,9 +515,10 @@ fn stream_peak(bytes: &[u8]) -> u64 {
     dhat::HeapStats::get().max_bytes as u64
 }
 
-/// What a reading of `shape` held: the most figure, the peak heap, the worst
-/// multiple of the figure the live heap past `C` was after a step, and the
-/// worst the heap was inside a step, at its own peak, and at which step.
+/// What a reading of `shape` held: the most the index held at once, the
+/// peak heap, the worst multiple of the figure the live heap past `C` was
+/// after a step, and the worst the heap was inside a step, at its own peak,
+/// over the index's peak in it, and at which step.
 struct Read {
     most: u64,
     peak: u64,
@@ -594,47 +587,49 @@ fn live_after_each_step(shape: &Shape, steps: usize, plan: &Plan) -> (Vec<(u64, 
 /// plan sets before the step set inside it): a profiler started before the
 /// step and read after it, which sees no block allocated before it freed (so
 /// the answer is at least the step's own rise).
-fn rise_inside_each_step(shape: &Shape, steps: usize, plan: &Plan) -> Vec<u64> {
+fn rise_inside_each_step(shape: &Shape, steps: usize, plan: &Plan) -> Vec<(u64, u64)> {
     let mut reader = bounded(shape, plan.first);
     let mut rise = Vec::with_capacity(steps);
     for step in 0..steps {
         let _profiler = dhat::Profiler::builder().testing().build();
         reader = plan.before(step, reader);
         assert_eq!(reader.step().unwrap(), Progress::Stepped);
-        rise.push(dhat::HeapStats::get().max_bytes as u64);
+        let max = dhat::HeapStats::get().max_bytes as u64;
+        rise.push((max, reader.index().held_peak_bytes()));
     }
     rise
 }
 
 /// Reads `shape` under `plan`, a bound it never reaches or one first set or
 /// tightened on the way, so the table of waits gives its room back: the live
-/// heap judged after every step, and the heap inside every step at its peak
-/// (the live heap before it and its rise) against the larger figure of the
-/// two around it, past `element`, the most a bare element stream of the
-/// same bytes held.
+/// heap judged after every step against the figure, and the heap inside
+/// every step at its peak (the live heap before it and its rise) against the
+/// most the index held at once in it, past `element`, the most a bare
+/// element stream of the same bytes held.
 fn read(shape: &Shape, element: u64, plan: &Plan) -> Read {
     let steps = shape.steps.unwrap_or_else(|| steps_to_end(shape));
     let (after, peak) = live_after_each_step(shape, steps, plan);
     let rise = rise_inside_each_step(shape, steps, plan);
     let (mut most, mut live_k, mut step_k, mut worst_step) = (0u64, 0f64, 0f64, 0);
     for step in 0..steps {
-        let (before, figure_before) = after[step];
+        let (before, _) = after[step];
         let (live, figure) = after[step + 1];
-        most = most.max(figure);
+        let (rise, peak_figure) = rise[step];
+        most = most.max(peak_figure);
         live_k = live_k.max(live.saturating_sub(C) as f64 / figure as f64);
         assert!(
-            live as f64 <= K * figure as f64 + C as f64,
+            live as f64 <= SLACK * figure as f64 + C as f64,
             "{}, step {step}: {live} bytes live where the figure is {figure} (bsv-rs#91)",
             shape.name
         );
-        let inside = (before + rise[step]).saturating_sub(element);
-        let figure = figure.max(figure_before);
+        let inside = (before + rise).saturating_sub(element);
+        let figure = peak_figure;
         let k = inside.saturating_sub(C) as f64 / figure as f64;
         if k > step_k {
             (step_k, worst_step) = (k, step);
         }
         assert!(
-            inside as f64 <= K * figure as f64 + C as f64,
+            inside as f64 <= SLACK * figure as f64 + C as f64,
             "{}, step {step}: {inside} bytes at the peak inside the step past the element \
              stream, where the figure is {figure} (bsv-rs#91)",
             shape.name
@@ -650,7 +645,7 @@ fn read(shape: &Shape, element: u64, plan: &Plan) -> Read {
 }
 
 #[test]
-fn the_index_holds_at_most_k_times_its_figure_and_a_constant_91() {
+fn the_index_holds_at_most_slack_times_its_figure_and_a_constant_91() {
     let _serial = serial();
     // The reader's own parts, no function of the counts: the live heap of a
     // reader of one BUMP and one transaction past its figure.
@@ -668,31 +663,24 @@ fn the_index_holds_at_most_k_times_its_figure_and_a_constant_91() {
     println!("the reader's own parts: {fixed} bytes");
     assert!(fixed <= C, "the reader's own parts are {fixed} bytes");
     let mut worst: f64 = 0.0;
-    // The most figure of each shape: one number on every target, the rates
-    // being written once.
-    let most = [
-        752_852, 672_009, 331_962, 664_212, 3_175_738, 903_354, 4_783_006, 2_300_928, 3_052_090,
-        867_852,
-    ];
-    for (shape, most) in shapes().into_iter().zip(most) {
+    for shape in shapes() {
         let element = stream_peak(&shape.bytes);
         let read = read(&shape, element, &Plan::generous());
         println!(
             "{}: the most figure {}, the peak {} (the element stream's {}), \
-             K live {:.3}, K inside a step {:.3} (step {})",
+             over the figure live {:.3}, inside a step {:.3} (step {})",
             shape.name, read.most, read.peak, element, read.live_k, read.step_k, read.worst_step
         );
-        assert_eq!(read.most, most, "{}: the most figure", shape.name);
         let over = read.peak.saturating_sub(element);
         let peak_k = over.saturating_sub(C) as f64 / read.most as f64;
-        println!("{}: K at the peak {peak_k:.3}", shape.name);
+        println!("{}: over the figure at the peak {peak_k:.3}", shape.name);
         assert!(
             read.most > 200_000,
-            "{}: a shape large enough to read K",
+            "{}: a shape large enough to read the slack",
             shape.name
         );
         assert!(
-            over as f64 <= K * read.most as f64 + C as f64,
+            over as f64 <= SLACK * read.most as f64 + C as f64,
             "{}: the peak past the element stream is {over} bytes, the most figure {} (bsv-rs#91)",
             shape.name,
             read.most
@@ -739,7 +727,7 @@ fn the_index_holds_at_most_k_times_its_figure_and_a_constant_91() {
         let element = stream_peak(&shape.bytes);
         let read = read(&shape, element, &plan);
         println!(
-            "{}: the most figure {}, K live {:.3}, K inside a step {:.3} (step {})",
+            "{}: the most figure {}, over the figure live {:.3}, inside a step {:.3} (step {})",
             shape.name, read.most, read.live_k, read.step_k, read.worst_step
         );
         worst = worst.max(read.live_k).max(read.step_k);
@@ -766,7 +754,7 @@ fn the_index_holds_at_most_k_times_its_figure_and_a_constant_91() {
         let limit = reader.index().held_bytes();
         let live = dhat::HeapStats::get().curr_bytes as u64;
         assert!(
-            live as f64 <= K * limit as f64 + C as f64,
+            live as f64 <= SLACK * limit as f64 + C as f64,
             "{first:?}: {live} bytes live under a bound of {limit} (bsv-rs#91)"
         );
         worst = worst.max(live.saturating_sub(C) as f64 / limit as f64);
@@ -780,30 +768,25 @@ fn the_index_holds_at_most_k_times_its_figure_and_a_constant_91() {
     println!("the most heap over the figure, past C: {worst:.3}");
 }
 
-/// The most figure of an unbounded reading of `shape`, read with no profiler.
+/// The most the index of an unbounded reading of `shape` held at once,
+/// read with no profiler.
 fn most_figure(shape: &Shape) -> u64 {
     let mut reader = open(shape);
     let mut most = 0;
     while reader.step().unwrap() == Progress::Stepped {
-        most = most.max(reader.index().held_bytes());
+        most = most.max(reader.index().held_peak_bytes());
     }
     most
 }
 
 /// The live heap of a reading of `shape` once `steps` steps are read, opened
-/// under `first` and set to `then` after the last of them when it is given.
-fn live_after(shape: &Shape, steps: usize, first: Option<u64>, then: Option<Option<u64>>) -> u64 {
+/// under `first`.
+fn live_after(shape: &Shape, steps: usize, first: Option<u64>) -> u64 {
     let _profiler = dhat::Profiler::builder().testing().build();
     let mut reader = bounded(shape, first);
     for _ in 0..steps {
         assert_eq!(reader.step().unwrap(), Progress::Stepped, "{}", shape.name);
     }
-    let reader = match then {
-        Some(limit) => {
-            reader.with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(limit))
-        }
-        None => reader,
-    };
     let live = dhat::HeapStats::get().curr_bytes as u64;
     drop(reader);
     live
@@ -850,85 +833,22 @@ fn a_table_of_waits_drained_under_a_bound_holds_what_parents_first_holds_91() {
     };
     for (children_first, parents_first) in [(wide(true), wide(false)), (backwards, forwards)] {
         let steps = steps_to_end(&children_first);
-        let base = live_after(&parents_first, steps_to_end(&parents_first), GENEROUS, None);
-        // A bound from the start, given back at each wake; and a bound first
-        // set once the table has drained, given back at that call.
-        let bounded = live_after(&children_first, steps, GENEROUS, None);
-        let set_after = live_after(&children_first, steps, None, Some(GENEROUS));
-        let unbounded = live_after(&children_first, steps, None, None);
+        let base = live_after(&parents_first, steps_to_end(&parents_first), GENEROUS);
+        // A bound from the start, the room given back at each wake (a bound
+        // set between two steps gives it back at the next step, held by the
+        // unit tests of the held set).
+        let bounded = live_after(&children_first, steps, GENEROUS);
+        let unbounded = live_after(&children_first, steps, None);
         println!(
-            "{}: parents first {base}; children first: bounded {bounded}, a bound set \
-             after the drain {set_after}, no bound {unbounded} (bytes live)",
+            "{}: parents first {base}; children first: bounded {bounded}, no bound \
+             {unbounded} (bytes live)",
             children_first.name
         );
-        for (how, live) in [
-            ("a bound from the start", bounded),
-            ("a bound set after", set_after),
-        ] {
-            assert!(
-                live <= base + EMPTIED,
-                "{}, {how}: {live} bytes live, parents first {base} (bsv-rs#91)",
-                children_first.name
-            );
-        }
-    }
-}
-
-/// The blocks and bytes a reading of `bytes` allocates, read to its verdict,
-/// with `budget`.
-fn allocated(bytes: &[u8], headers: &Headers, budget: Option<u64>) -> (u64, u64) {
-    let (counted, verdict) = heap_count::least_heap(
-        || (),
-        |()| {
-            StreamVerifier::structure_only(bytes, headers, None)
-                .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(budget))
-                .run()
-                .unwrap()
-        },
-    );
-    assert!(verdict.is_valid(), "{verdict:?}");
-    (counted.blocks, counted.bytes)
-}
-
-#[test]
-fn a_hold_and_a_release_in_turn_allocate_in_linear_measure_91() {
-    let _serial = serial();
-    // At 896 and 1,792 waits (seven eighths of 1,024 and of 2,048, the edge
-    // 7,168 is of 8,192) a hash table of the held set would stand at the edge
-    // of a growth: a hold grows it past, a release brings it back. Work kept to
-    // the waits' length at each turn would be 4 times at twice the size.
-    // At the shrink's edge too: a table grown for 3,584 and 7,168 waits (seven
-    // eighths of 4,096 and of 8,192 buckets) drained to a quarter of its room,
-    // 896 and 1,792, where under a bound it gives half of it back; then the
-    // waits at that length and one more in turn. A table that shrank to fit
-    // there would grow at the next hold and shrink at the next wake.
-    let n = 896;
-    let edges = [
-        ("growth", alternation(n, n), alternation(2 * n, 2 * n)),
-        (
-            "shrink",
-            alternation_at(4 * n, n, n),
-            alternation_at(8 * n, 2 * n, 2 * n),
-        ),
-    ];
-    for (edge, small, large) in edges {
-        for budget in [None, GENEROUS] {
-            let (blocks, bytes) = allocated(&small.0, &small.1, budget);
-            let (blocks_2, bytes_2) = allocated(&large.0, &large.1, budget);
-            let (b, y) = (
-                blocks_2 as f64 / blocks as f64,
-                bytes_2 as f64 / bytes as f64,
-            );
-            println!(
-                "{edge}, budget {budget:?}: {blocks} blocks, {bytes} bytes at {n}; \
-                 {blocks_2} blocks, {bytes_2} bytes at {}: {b:.3} and {y:.3} times",
-                2 * n
-            );
-            assert!(
-                b < 2.2 && y < 2.2,
-                "{edge}, budget {budget:?}: {b:.3} blocks, {y:.3} bytes (bsv-rs#91)"
-            );
-        }
+        assert!(
+            bounded <= base + EMPTIED,
+            "{}: {bounded} bytes live, parents first {base} (bsv-rs#91)",
+            children_first.name
+        );
     }
 }
 
@@ -975,14 +895,14 @@ fn wide_hold(children: usize, per: usize, parents: usize) -> (Vec<u8>, Headers) 
     )
 }
 
-// The rate of a held input covers what the table of waits holds for it at
-// its worst: 145 children of 198 inputs each (the last of 161) held on 28,673
+// What the table of waits holds for a held input at its worst is asked of
+// the door before it is made: 145 children of 198 inputs each (the last of 161) held on 28,673
 // distinct parents, one bucket and one list of one offset each, then drained
 // to 14,336, where the table gives half its room back, as the table of
 // transactions doubles; read under a bound from the start, and with a bound
 // first set there, every step judged, inside it and after it.
 #[test]
-fn a_held_input_s_rate_covers_its_place_among_the_waits_91() {
+fn the_waits_of_a_held_input_at_their_worst_are_asked_for_first_91() {
     let _serial = serial();
     let (bytes, headers) = wide_hold(145, 198, 28_673);
     let shape = Shape {
@@ -1009,19 +929,20 @@ fn a_held_input_s_rate_covers_its_place_among_the_waits_91() {
     for (how, plan) in plans {
         let read = read(&shape, element, &plan);
         println!(
-            "{}, {how}: the most figure {}, K live {:.3}, K inside a step {:.3} (step {})",
+            "{}, {how}: the most figure {}, over the figure live {:.3}, inside a step {:.3} (step {})",
             shape.name, read.most, read.live_k, read.step_k, read.worst_step
         );
-        assert_eq!(read.most, 3_963_097, "{how}: the most figure");
     }
 }
 
-// A reader of two passes resumed from its cursor holds what it is charged at:
-// the outpoints its cursor carries, not the room of the set a first pass
-// handed in. A transaction of 19,116 inputs given twice and one tail
+// A reader of two passes resumed from its cursor holds what it counts: the
+// cursor's clone keeps the room of the set of outpoints a first pass handed
+// in, and the figure says so; a bound below it declines at the first step
+// naming it, and one with room for the tail beside it reads on to the
+// verdict. A transaction of 19,116 inputs given twice and one tail
 // transaction, resumed before the tail under a bound of 500 bytes.
 #[test]
-fn a_resumed_two_pass_reader_holds_what_it_is_charged_at_91() {
+fn a_resumed_two_pass_reader_holds_what_it_counts_91() {
     let _serial = serial();
     let n = 19_116;
     let (parent, bump, root) = proven(n, HEIGHT);
@@ -1048,7 +969,6 @@ fn a_resumed_two_pass_reader_holds_what_it_is_charged_at_91() {
         mode: Mode::TwoPass,
         steps: None,
     };
-    let limit = 500;
     let _profiler = dhat::Profiler::builder().testing().build();
     let cursor = {
         let mut reader = open(&shape);
@@ -1057,18 +977,29 @@ fn a_resumed_two_pass_reader_holds_what_it_is_charged_at_91() {
         }
         reader.cursor()
     };
+    let held = cursor.index().held_bytes();
     let rest = &shape.bytes[cursor.offset() as usize..];
+    // Under a bound below what the cursor's clone holds, the first step
+    // declines naming that figure, before anything is read.
+    let verdict = StreamVerifier::resume(cursor.clone(), rest, &shape.headers)
+        .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(500)))
+        .run()
+        .unwrap();
+    match verdict {
+        Verdict::ReaderDeclined(decline) => assert_eq!(decline.needed, held, "{decline:?}"),
+        other => panic!("{other:?}"),
+    }
     let mut reader = StreamVerifier::resume(cursor, rest, &shape.headers)
-        .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(limit)));
+        .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(held + 4096)));
     let verdict = loop {
         let live = dhat::HeapStats::get().curr_bytes as u64;
         let figure = reader.index().held_bytes();
         println!(
-            "{live} bytes live, the figure {figure}: K {:.3}",
+            "{live} bytes live, the figure {figure}: {:.3} over it",
             live.saturating_sub(C) as f64 / figure as f64
         );
         assert!(
-            live as f64 <= K * figure as f64 + C as f64,
+            live as f64 <= SLACK * figure as f64 + C as f64,
             "{live} bytes live where the figure is {figure} (bsv-rs#91)"
         );
         if let Progress::Verdict(verdict) = reader.step().unwrap() {

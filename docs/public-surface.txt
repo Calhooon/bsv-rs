@@ -3211,12 +3211,16 @@ transaction/beef_stream/async_verifier.rs	enum AsyncVerifyError		Headers(ChainTr
 transaction/beef_stream/async_verifier.rs	enum AsyncVerifyError		Source(std::io::Error)
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub async fn run<S: AsyncByteSource>(&mut self, source: &mut S, tracker: &dyn ChainTracker) -> Result<Verdict, AsyncVerifyError>
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn cursor(&self) -> Cursor
+transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn index(&self) -> &BeefIndex
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn last_entry_spend(&self) -> LastEntrySpend
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn new(subject: Option<Hash32>) -> Self
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn resume(cursor: Cursor) -> Self
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn structure_only(subject: Option<Hash32>) -> Self
 transaction/beef_stream/async_verifier.rs	trait AsyncByteSource		fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>>
 transaction/beef_stream/atomic.rs			impl AtomicNode for TxEntry
+transaction/beef_stream/atomic.rs			impl Graph<TxEntry> for Table<Hash32, TxEntry>
+transaction/beef_stream/atomic.rs			impl<T> Graph<T> for SeededHashMap<Hash32, T>
+transaction/beef_stream/atomic.rs	impl BeefIndex		pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal>
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn set_memory_limit(&mut self, limit: Option<usize>)
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn set_work_limit(&mut self, limit: Option<u64>)
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn stream_work_spent(&self) -> u64
@@ -3256,8 +3260,37 @@ transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn next(&mut self, inpu
 transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn offset(&self) -> u64
 transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn subject(&self) -> Option<Hash32>
 transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn version(&self) -> Option<u32>
+transaction/beef_stream/deferred.rs			impl Owns for HeldInput
+transaction/beef_stream/deferred.rs			impl Owns for HeldOutput
+transaction/beef_stream/deferred.rs			impl Owns for HeldSpends
+transaction/beef_stream/deferred.rs			impl Owns for HeldTx
 transaction/beef_stream/deferred.rs			impl TxFields for HeldTx
 transaction/beef_stream/deferred.rs			impl TxFields for TxBody
+transaction/beef_stream/door.rs			impl Eq for Ledger
+transaction/beef_stream/door.rs			impl Owns for ()
+transaction/beef_stream/door.rs			impl Owns for Boxed<u8>
+transaction/beef_stream/door.rs			impl Owns for [u8; 32]
+transaction/beef_stream/door.rs			impl Owns for u32
+transaction/beef_stream/door.rs			impl Owns for u64
+transaction/beef_stream/door.rs			impl PartialEq for Ledger
+transaction/beef_stream/door.rs			impl<'a, K> IntoIterator for &'a Set<K>
+transaction/beef_stream/door.rs			impl<A: Owns, B: Owns> Owns for (A, B)
+transaction/beef_stream/door.rs			impl<K: Eq + Hash> Owns for Set<K>
+transaction/beef_stream/door.rs			impl<T: Clone> Clone for List<T>
+transaction/beef_stream/door.rs			impl<T: Owns + ?Sized> Owns for &T
+transaction/beef_stream/door.rs			impl<T: Owns> Owns for Boxed<T>
+transaction/beef_stream/door.rs			impl<T: Owns> Owns for List<T>
+transaction/beef_stream/door.rs			impl<T: Owns> Owns for One<T>
+transaction/beef_stream/door.rs			impl<T: Owns> Owns for Option<T>
+transaction/beef_stream/door.rs			impl<T> Deref for Boxed<T>
+transaction/beef_stream/door.rs			impl<T> Deref for List<T>
+transaction/beef_stream/door.rs			impl<T> Deref for One<T>
+transaction/beef_stream/door.rs			macro_rules! shell { ($name:ident<$($p:ident),+>, $field:ident: $inner:ty, $mark:ident: $empty:expr) => { impl<$($p),+> Default for $name<$($p),+> { fn default() -> Self { Self { $field: <$inner>::default(), $mark: $empty } } } impl<$($p),+> PartialEq for $name<$($p),+> where $inner: PartialEq { fn eq(&self, other: &Self) -> bool { self.$field == other.$field } } impl<$($p),+> Eq for $name<$($p),+> where $inner: Eq {} impl<$($p),+> Deref for $name<$($p),+> { type Target = $inner; fn deref(&self) -> &Self::Target { &self.$field } } }; }
+transaction/beef_stream/door.rs	impl<'a, K> IntoIterator for &'a Set<K>		type IntoIter = std::collections::hash_set::Iter<'a, K>
+transaction/beef_stream/door.rs	impl<'a, K> IntoIterator for &'a Set<K>		type Item = &'a K
+transaction/beef_stream/door.rs	impl<T> Deref for Boxed<T>		type Target = [T]
+transaction/beef_stream/door.rs	impl<T> Deref for List<T>		type Target = [T]
+transaction/beef_stream/door.rs	impl<T> Deref for One<T>		type Target = T
 transaction/beef_stream/element.rs			impl fmt::Display for Refusal
 transaction/beef_stream/element.rs			impl std::error::Error for Refusal
 transaction/beef_stream/element.rs		#[derive(Debug)]	pub enum Step
@@ -3319,11 +3352,13 @@ transaction/beef_stream/headers.rs			pub struct HeadersFn<F>(pub F)
 transaction/beef_stream/headers.rs			pub trait Headers
 transaction/beef_stream/headers.rs	trait Headers		fn carries(&self, height: u64, root: &Hash32) -> bool
 transaction/beef_stream/headers.rs	trait Headers		fn mining_tip(&self) -> Option<ChainTip>
-transaction/beef_stream/held.rs	impl BeefIndex		pub fn held_bytes(&self) -> u64
 transaction/beef_stream/index.rs			impl Default for BeefIndex
+transaction/beef_stream/index.rs			impl Owns for Retained
+transaction/beef_stream/index.rs			impl Owns for TxEntry
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn deferred(&self) -> (u64, u64)
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn entries(&self) -> u64
-transaction/beef_stream/index.rs	impl BeefIndex		pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal>
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn held_bytes(&self) -> u64
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn held_peak_bytes(&self) -> u64
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn hold_to_subject(&mut self)
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn model_work(&self) -> u64
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn new() -> Self

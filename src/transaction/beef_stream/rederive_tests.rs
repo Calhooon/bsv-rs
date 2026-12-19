@@ -8,6 +8,7 @@
 
 use super::super::*;
 use super::rederived;
+use crate::primitives::SeededHashMap;
 use crate::script::{LockingScript, UnlockingScript};
 use crate::transaction::{
     Beef, MerklePath, MerklePathLeaf, MockChainTracker, Transaction, TransactionInput,

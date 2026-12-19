@@ -17,7 +17,7 @@
 
 use crate::primitives::{sha256d, Reader};
 
-use super::index_bound::IndexBound;
+use super::index_bound::declined;
 use super::{bump_root, BeefIndex, Bump, Element, Hash32, Headers, Reason, Refusal, Stop, TxBody};
 
 impl BeefIndex {
@@ -73,17 +73,14 @@ impl BeefIndex {
 
     /// [`fold_bump`](Self::fold_bump) for a decoder's BUMP, its root trusted.
     pub(crate) fn fold_bump_decoded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
-        self.fold_bump_bounded(bump, carried, IndexBound::NONE)
+        self.fold_bump_bounded(bump, carried)
     }
 
     /// [`fold_bump_decoded`](Self::fold_bump_decoded) under the caller's index
-    /// bound, judged after the BUMP's own checks and before it folds (#91).
-    pub(super) fn fold_bump_bounded(
-        &mut self,
-        bump: &Bump,
-        carried: bool,
-        bound: IndexBound,
-    ) -> Result<(), Stop> {
+    /// bound, its tables grown through the door after the BUMP's own checks
+    /// (#91): a decline gives back what the BUMP put in, so the index stands
+    /// as it was.
+    pub(super) fn fold_bump_bounded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
         if !carried {
             return Err(Refusal::new(
                 bump.offset,
@@ -95,26 +92,45 @@ impl BeefIndex {
             .into());
         }
         bump_root(bump.offset, &bump.levels, true)?; // a proven txid's own-path step (BRC-240 3.2)
-        self.admits_bump(bound, bump)?;
         let position = self.bumps.len() as u64;
-        self.bumps.push((bump.block_height, bump.root));
+        self.bumps
+            .put(&mut self.ledger, (bump.block_height, bump.root))
+            .map_err(|over| declined(bump.offset, over))?;
         let mut hashed = 0u64;
         for txid in bump.proven() {
             hashed += 1;
-            match self.proven.get(txid) {
-                None => {
-                    self.proven.insert(*txid, position);
-                }
-                Some(earliest) if *earliest != position => {
-                    self.proven_again.insert((*txid, position));
-                }
-                Some(_) => {}
+            let put = match self.proven.get(txid) {
+                None => self.proven.put(&mut self.ledger, *txid, position).map(drop),
+                Some(earliest) if *earliest != position => self
+                    .proven_again
+                    .put(&mut self.ledger, (*txid, position))
+                    .map(drop),
+                Some(_) => Ok(()),
+            };
+            if let Err(over) = put {
+                self.unfold_bump(bump, position);
+                return Err(declined(bump.offset, over));
             }
         }
         let leaves: u64 = bump.levels.iter().map(|l| l.len() as u64).sum();
         let walk = 2 * leaves + 6 * bump.levels.len() as u64 * hashed;
         self.count_fold(bump.wire_len.saturating_add(walk + 1 + 2 * hashed));
         Ok(())
+    }
+}
+
+impl BeefIndex {
+    /// What the BUMP at `position` put in taken out again: its root, each
+    /// txid it was the first to carry and each pair it carried again. Every
+    /// entry under `position` is the BUMP's own, as none stood there before.
+    fn unfold_bump(&mut self, bump: &Bump, position: u64) {
+        for txid in bump.proven() {
+            if self.proven.get(txid) == Some(&position) {
+                self.proven.remove(txid);
+            }
+            self.proven_again.remove(&(*txid, position));
+        }
+        self.bumps.pop();
     }
 }
 

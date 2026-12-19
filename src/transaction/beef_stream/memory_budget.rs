@@ -42,16 +42,22 @@ use super::{
 /// after a decline resumed with no budget reads on, since its caller chose no
 /// bound; under the same budget it declines again at the same offset with the
 /// same kind and figure, and under a tighter one it may decline sooner, with
-/// the figure held at that moment, never valid (but for a reader of two
-/// passes, which counts lower once resumed:
-/// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)).
+/// the figure held at that moment. A cursor read back from its bytes
+/// rebuilds its tables at the room their entries take, which may be less
+/// than the reader's: under the same budget it declines again at the same
+/// offset, or reads on as far as what it holds fits.
 ///
-/// The index's figure is a count at fixed rates, a model, the same number on
-/// every target ([`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)): with
-/// `index_bytes` at `L`, the heap the index holds, live and at its peak, is at
-/// most 3.5 times `L` and 24 KiB. The element in hand, and the work its fold
-/// does (a BUMP's root, a script's run), is the element's, which
-/// `element_bytes` bounds: set the two together. Neither bound is a script's:
+/// The index's figure ([`BeefIndex::held_bytes`](super::BeefIndex::held_bytes))
+/// is the bytes its collections have asked for and still hold, read from each
+/// one's room by the size of what it stores in this build: every growth,
+/// shrink, rebuild and copy is judged with its old and new room together
+/// before it is made, so with `index_bytes` at `L` the index never asks past
+/// `L`, and the heap it holds, live and at its peak inside a step, is at most
+/// 1.25 times `L` and 24 KiB. The element in hand, and the work its fold does
+/// (a BUMP's root, a script's run), is the element's, which `element_bytes`
+/// bounds: set the two together for a ceiling on what the reader holds. A
+/// [`StreamVerifier::cursor`](super::StreamVerifier::cursor) is a copy of
+/// the index the caller owns, outside the budget. Neither bound is a script's:
 /// the stacks of a script that runs are bounded by
 /// [`StreamVerifier::set_memory_limit`](super::StreamVerifier::set_memory_limit).
 ///
@@ -96,13 +102,16 @@ pub struct StreamMemoryBudget {
     /// (as it doubles, never more than its length again), the spare buckets of
     /// the set of offsets, and the allocator's rounding.
     pub element_bytes: Option<u64>,
-    /// The most the index may hold, by
-    /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes), a count at
-    /// fixed rates; `None` bounds nothing. Judged before each entry folds in (a
-    /// BUMP, a txid-only entry, a transaction, one held for a parent or
-    /// released), by the figure as it will stand after the fold, so a decline
-    /// folds nothing of the entry and no reading that fits is declined. A
-    /// [`BeefStream`] keeps no index, so this bounds nothing there.
+    /// The most the index may ask for and hold, by
+    /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes), at rest and
+    /// at a step's peak; `None` bounds nothing. Judged at each ask before it
+    /// is made (a table's growth with its old room beside the new, an entry's
+    /// parts, a transaction held for a parent and its waits, the walk at the
+    /// end), so a decline folds nothing of the entry it names and no reading
+    /// that fits is declined. Set between two steps, it is judged at the
+    /// next, which first gives back the room the held set's waits no longer
+    /// need; setting it allocates nothing. A [`BeefStream`] keeps no index,
+    /// so this bounds nothing there.
     pub index_bytes: Option<u64>,
 }
 
@@ -178,8 +187,12 @@ pub struct ReaderDecline {
     /// held for a parent and released later is named at its own offset).
     pub offset: u64,
     /// The position on the wire, from 0, of the element the reader stood at:
-    /// the element in hand for [`StreamMemoryBound::Element`], the last element
-    /// read for [`StreamMemoryBound::Index`].
+    /// the element in hand for [`StreamMemoryBound::Element`]; for
+    /// [`StreamMemoryBound::Index`], the last element read, or, when the reader
+    /// holds an element it read and has not folded, the one before it, where
+    /// its cursor stands. A transaction held for a parent and declined at its
+    /// release is named by the element whose fold released it, the last one
+    /// read, never by its own place on the wire, which `offset` gives.
     pub element: u64,
     /// The bound passed.
     pub bound: StreamMemoryBound,
@@ -542,12 +555,15 @@ impl Judge {
     /// `boundary`, the frame the reader's last fold left, where its cursor
     /// then stands.
     pub(super) fn judge_held(
-        &self,
+        &mut self,
         decoder: &mut BeefDecoder,
         kept: Option<&Element>,
-        mut bound: IndexBound,
+        bound: IndexBound,
         boundary: &Frame,
     ) -> Option<Verdict> {
+        // The call begins: the limit recorded for the index's door, and
+        // under a bound the room the waits no longer need given back, judged.
+        self.index.begin(bound.limit);
         // With no budget, this test alone.
         if bound.limit.is_none() && !decoder.bounded() {
             return None;
@@ -558,12 +574,12 @@ impl Judge {
         bound.limit?;
         // Named where the cursor then stands: with an element read and not
         // folded, before it, as its resumed twin names it.
-        bound.element = match kept {
+        let element = match kept {
             Some(_) => boundary.k.saturating_sub(1),
             None => decoder.elements_read().saturating_sub(1),
         };
         self.index
-            .within_index(bound, boundary.pos)
+            .within_index(bound, element, boundary.pos)
             .err()
             .map(Verdict::from)
     }
@@ -615,14 +631,13 @@ impl<R, H> StreamVerifier<R, H> {
     /// held for a parent and declined at its release stays held); and before
     /// the element inside which a budget first seen there declined. Resumed
     /// under the same budget it declines again at the same offset with the
-    /// same kind and figure (a reader of two passes counts lower once resumed,
-    /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)); under a
-    /// tighter one it may decline sooner, with the figure held at that
-    /// moment; under a larger one it reads to the answer a fresh reader
-    /// gives.
+    /// same kind and figure (read back from its bytes, its tables may take
+    /// less room, and it may read on as far as that fits); under a tighter
+    /// one it may decline sooner, with the figure held at that moment; under
+    /// a larger one it reads to the answer a fresh reader gives. Setting a
+    /// budget allocates nothing: the next step judges it.
     #[must_use]
     pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self {
-        self.judge.index.bound_by(budget.index_bytes);
         self.evaluation.index.limit = budget.index_bytes;
         self.source.decoder.bound_by(budget);
         self
@@ -648,10 +663,8 @@ impl AsyncStreamVerifier {
         Some(self.latch(declined))
     }
 
-    /// The element read, taken in hand to fold from input `from`, the index
-    /// bound naming it (#91).
+    /// The element read, taken in hand to fold from input `from`.
     pub(super) fn take_in_hand(&mut self, element: Element, from: u32) {
-        self.evaluation.index.reading(&self.decoder);
         self.unfolded = Some((element, from));
     }
 
@@ -661,7 +674,6 @@ impl AsyncStreamVerifier {
     #[must_use]
     pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self {
         self.evaluation.index.limit = budget.index_bytes;
-        self.judge.index.bound_by(budget.index_bytes);
         self.decoder.bound_by(budget);
         self
     }

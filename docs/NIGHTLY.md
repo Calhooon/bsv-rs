@@ -1819,6 +1819,9 @@ index bound (`beef_stream/index_bound.rs`, #91) joined it as the tables' room re
 left `held.rs`, 49 fewer listed (1,535): twelve still, of at most 128 mutants, 228.2
 minutes. The budget's statements a reader with no budget runs went behind its one
 test, 13 more listed (1,548): twelve still, of at most 129 mutants, 229.3 minutes.
+The index's collections went behind one door (`beef_stream/door.rs`, #91) and the
+held cursor's reads left `deferred.rs` (`beef_stream/held_cursor.rs`), 217 more
+listed (1,765): thirteen shards, of at most 136 mutants, 237.4 minutes.
 
 **A mutant that times out does not eat a shard.** One mutant's cost is bounded by
 the limits it is judged under: its pass's limit, then in its lone re-run (#781) the

@@ -11,5 +11,5 @@ exclude_re = [
   # `the_work_presence_bits_are_one_bit_each_and_share_none_1724`
   # (beef_stream/cursor_ranges_tests.rs), which fails when a value takes a second bit or the two
   # share one, and then this entry is false.
-  '^src/transaction/beef_stream/cursor\.rs:125:38: replace \| with \^ in Cursor::to_binary$',
+  '^src/transaction/beef_stream/cursor\.rs:126:38: replace \| with \^ in Cursor::to_binary$',
 ]

@@ -11,6 +11,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Test code: a failed unwrap is the test failing.
 
 use super::super::deferred::HeldOutput;
+use super::super::door::Boxed;
 use super::*;
 
 /// `OP_1 OP_EQUAL`: spent by a push of 1 (`51`), refused for a push of 2.
@@ -93,19 +94,18 @@ fn paused_in_the_child() -> (Cursor, Transaction, Vec<u8>, SeededHashMap<u64, Ha
     (paused, child, rest, headers)
 }
 
-/// `BeefIndex::deferred` answers what a held entry adds to the index's figure,
-/// at the fixed rates (`deferred::held_figure`): 96 for its place, 137 an
-/// input, and with spends checked 40 for its box of spends, 16 an unlocking
-/// script and its bytes, 32 an output and its locking script's bytes. Two
-/// inputs unlocked by one byte each and outputs locked by 1 and 2 bytes: one
-/// number on every target. Read back from the cursor's bytes, the same.
+/// `BeefIndex::deferred` answers the bytes a held entry holds, as the module
+/// counts them (`HeldTx::held_bytes`): 56 for the entry, 48 an input, and
+/// with spends checked 8 for the version and lock time, each unlocking
+/// script, 16 an output and its locking script. Two inputs unlocked by one
+/// byte each and outputs locked by 1 and 2 bytes: 152 without spends, 197
+/// with. Read back from the cursor's bytes, the same.
+///
+/// Kills: every mutant of `HeldTx::held_bytes` (`deferred.rs`).
 #[test]
 fn the_bytes_held_are_the_entry_fields_counted_817() {
     let (parent, child) = family(2);
-    let inputs = 96 + 2 * 137;
-    let with_spends = inputs + 40 + 2 * 16 + 2 + 2 * 32 + 1 + 2;
-    assert_eq!((inputs, with_spends), (370, 511));
-    for (spends, bytes) in [(false, inputs), (true, with_spends)] {
+    for (spends, bytes) in [(false, 56 + 2 * 48), (true, 56 + 2 * 48 + 8 + 2 + 17 + 18)] {
         let cursor = holding(&parent, &child, spends);
         assert_eq!(cursor.index().deferred(), (1, bytes), "spends {spends}");
         let read = reread(&cursor).unwrap();
@@ -210,7 +210,7 @@ fn a_held_entry_output_values_hold_under_money_range_817() {
         let outputs = values.iter().map(|&satoshis| HeldOutput {
             at: 0,
             satoshis,
-            script: Box::default(),
+            script: Boxed::empty(),
         });
         held_entry(&mut changed).spends.as_mut().unwrap().outputs = outputs.collect();
         reread(&changed)

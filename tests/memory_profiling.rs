@@ -555,18 +555,14 @@ fn test_beef_stream_memory_is_flat_per_element() {
     }
 }
 
-/// The heap the streaming reader holds follows the bytes its index counts
+/// The heap the streaming reader holds follows the bytes its index asks for
 /// (#91): on the deep chain under its subject, parents first, at 1,000, 4,000
-/// and 16,000 links, with spends checked and without, the most
-/// `BeefIndex::held_bytes` answers over the reading's steps is at most the
-/// peak (the figure counts each entry at a fixed rate, a slot as a 64-bit
-/// target lays it out with its control byte, and no spare capacity, so the
-/// heap is that or more), and the peak above the stream's own chunk is
-/// between `LEAST` and `MOST` times it: the index table's growth step (a
-/// table holds its old and new slots for a moment while it doubles, and
-/// stands between half and seven eighths full), read at the same point of
-/// the doubling at each depth (2.449 to 2.557 measured, dhat's counts the
-/// same on every run).
+/// and 16,000 links, with spends checked and without, the most the index held
+/// at once over the reading's steps (`BeefIndex::held_peak_bytes`) is at most
+/// the peak (each table's bytes read from its room as its crate lays it out),
+/// and the peak above the stream's own chunk is between `LEAST` and `MOST`
+/// times it, `MOST` the bound's slack (0.955 to 0.997 measured, dhat's counts
+/// the same on every run).
 #[cfg(feature = "transaction")]
 #[test]
 fn test_beef_stream_peak_follows_held_bytes_91() {
@@ -577,10 +573,10 @@ fn test_beef_stream_peak_follows_held_bytes_91() {
     // The stream's chunk and the element in hand (the flat pin above holds
     // them under 32 KiB at every depth).
     const STREAM: u64 = 32 * 1024;
-    const LEAST: f64 = 2.25;
-    const MOST: f64 = 2.75;
+    const LEAST: f64 = 0.9;
+    const MOST: f64 = 1.25;
 
-    /// The peak heap of a reading, and the most `held_bytes` answered.
+    /// The peak heap of a reading, and the most `held_peak_bytes` answered.
     fn read(n: usize, spends: bool) -> (u64, u64) {
         let headers = HashMap::from([(HEIGHT, funding_root())]);
         let mut most = 0u64;
@@ -595,7 +591,7 @@ fn test_beef_stream_peak_follows_held_bytes_91() {
             };
             loop {
                 let progress = reader.step().expect("the chain reads");
-                most = most.max(reader.index().held_bytes());
+                most = most.max(reader.index().held_peak_bytes());
                 if let Progress::Verdict(verdict) = progress {
                     assert!(verdict.is_valid(), "{verdict:?}");
                     break;
@@ -608,21 +604,21 @@ fn test_beef_stream_peak_follows_held_bytes_91() {
 
     let _serial = serial();
 
-    println!("\n=== BEEF stream, the peak against held_bytes ===");
+    println!("\n=== BEEF stream, the peak against held_peak_bytes ===");
     for n in [1_000, 4_000, 16_000] {
         for spends in [false, true] {
             let (peak, held) = read(n, spends);
             let ratio = peak.saturating_sub(STREAM) as f64 / held as f64;
             println!(
-                "  N={n} spends {spends}: peak {peak} B, held_bytes {held} B, ratio {ratio:.3}"
+                "  N={n} spends {spends}: peak {peak} B, held_peak_bytes {held} B, ratio {ratio:.3}"
             );
             assert!(
                 held <= peak,
-                "N={n}: held_bytes {held} B above the peak {peak} B"
+                "N={n}: held_peak_bytes {held} B above the peak {peak} B"
             );
             assert!(
                 (LEAST..=MOST).contains(&ratio),
-                "N={n}, spends {spends}: the peak above the chunk is {ratio:.3} times held_bytes"
+                "N={n}, spends {spends}: the peak above the chunk is {ratio:.3} times held_peak_bytes"
             );
         }
     }

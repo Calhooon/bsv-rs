@@ -8,6 +8,7 @@ use crate::transaction::chain_tracker::{ChainTracker, ChainTrackerError};
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 
 use super::evaluation::Evaluation;
+use super::memory_budget::StreamMemoryBound;
 use super::{
     display_hex, AsyncStreamVerifier, BeefDecoder, BeefIndex, Cursor, Element, Frame, Hash32,
     Judge, LastEntrySpend, Pending, Step, Verdict,
@@ -109,12 +110,19 @@ impl AsyncStreamVerifier {
         self.judge.index.last_entry_spend(self.last_spend)
     }
 
+    /// The index, as [`StreamVerifier::index`](super::StreamVerifier::index).
+    #[must_use]
+    pub fn index(&self) -> &BeefIndex {
+        &self.judge.index
+    }
+
     /// The state after the elements read so far, or, paused mid-element for a
     /// retryable error, the state before that element and the input it reached,
     /// as [`StreamVerifier::cursor`](super::StreamVerifier::cursor) is at a
     /// pause. A resume from it re-reads the held element rather than skipping
     /// it (#1512), so it is faithful whether `run` returned a verdict or a
-    /// retryable error.
+    /// retryable error. Its index is a copy the caller owns, outside the
+    /// reader's budget.
     pub fn cursor(&self) -> Cursor {
         match &self.unfolded {
             // A transaction a retryable error paused before its fold: the frame
@@ -322,9 +330,14 @@ impl AsyncStreamVerifier {
             // Declined before the fold changed the index, the element stays
             // in hand, so a cursor stands before it (#91); else the fold
             // completed: drain the held element.
-            if !matches!(verdict, Verdict::ReaderDeclined(_)) {
-                self.unfolded = None;
+            if let Verdict::ReaderDeclined(mut decline) = verdict {
+                // Named where the reader stands as the decline is made (#91).
+                if decline.bound == StreamMemoryBound::Index {
+                    decline.element = self.decoder.elements_read().saturating_sub(1);
+                }
+                return Some(Ok(self.latch(Verdict::ReaderDeclined(decline))));
             }
+            self.unfolded = None;
             return Some(Ok(self.latch(verdict)));
         }
         // The fold completed: drain the held element.
@@ -390,7 +403,7 @@ impl AsyncStreamVerifier {
                         .map_err(AsyncVerifyError::Headers)?,
                     Err(_) => false,
                 };
-                index.fold_bump_bounded(bump, carried, evaluation.index)
+                index.fold_bump_bounded(bump, carried)
             }
             other => {
                 // The mining tip is read whenever the fold checks spends and
