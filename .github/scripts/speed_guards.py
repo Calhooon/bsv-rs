@@ -73,16 +73,20 @@ diff's lines alone, and its run, linked from `guards.json`, is read before the `
     python3 -B .github/scripts/speed_guards.py pins --ci <ci.yml>
     python3 -B .github/scripts/speed_guards.py vectors-step --ci <ci.yml> --output <file>
     python3 -B .github/scripts/speed_guards.py cell --guard <g> --side <base|head> --sha <sha>
-        --outcome <outcome> --output <file> [--detail <key>=<value> ...]
+        --outcome <outcome> --attempt <n> --output <file> [--detail <key>=<value> ...]
     python3 -B .github/scripts/speed_guards.py verdict --cells <dir> --plan <plan.json>
-        --rows <text> --output <guards.json>
+        --rows <text> --attempt <n> --result <guard>=<result> ... --output <guards.json>
 
 `plan` writes `plan.json` (with each commit's pins and the guards whose pins differ, the targets
 to fuzz and the ones left out, each with its reasons, also printed on stderr) and prints
 the workflow's outputs (`key=value`, one a line): the fuzz matrix, its count and the fuzz
 toolchain and tool versions read from B's `nightly.yml`. `pins` prints the corpus and fixture
 commits of a `ci.yml` and, as a multi-line output, its node fixture list.
-`verdict` writes `guards.json` and exits 1 naming each red guard, 0 when every guard is green.
+`verdict` writes `guards.json` and exits 1 naming each red guard, 0 when every guard is green;
+of the cells of one guard, side and target it reads the one of the highest run attempt (`cell
+--attempt`), so a re-run of a run's failed jobs is read by its own cells; a cell of an earlier
+attempt than the verdict's (`--attempt`) counts only where the guard's job ended `success` in the
+verdict's attempt (`--result`, each guard's `needs.<job>.result`).
 `reach` is the reach rule alone (`select_targets`), read by `ci.yml`'s corpus replay (`fuzz corpus replay`)
 on a pull request and a group of the merge queue: it writes the targets the diff reaches, each
 with the nightly's sanitizer and features (every target with `--every`, a run on main), and
@@ -1281,7 +1285,12 @@ def cmd_cell(args: argparse.Namespace) -> int:
     if args.guard not in GUARDS:
         print(f"speed_guards: no guard {args.guard!r}", file=sys.stderr)
         return 2
-    cell: dict[str, Any] = {"guard": args.guard, "side": args.side, "sha": args.sha, "outcome": args.outcome}
+    if args.attempt < 1:
+        print(f"speed_guards: the attempt {args.attempt} is no run attempt (1 and up)", file=sys.stderr)
+        return 2
+    cell: dict[str, Any] = {
+        "guard": args.guard, "side": args.side, "sha": args.sha, "outcome": args.outcome, "attempt": args.attempt,
+    }
     for item in args.detail or []:
         key, _, value = item.partition("=")
         cell[key] = value
@@ -1299,15 +1308,48 @@ def read_cells(folder: Path) -> list[dict[str, Any]]:
     return cells
 
 
-def judge(plan: dict[str, Any], cells: list[dict[str, Any]], rows: list[str]) -> dict[str, Any]:
-    """Each guard's verdict from its cells: `pass` when every cell it needs on B is there and
-    reads `success`, `fail` otherwise, with the reason."""
+def attempt_of(cell: dict[str, Any]) -> int | None:
+    """The run attempt a cell was written in (`github.run_attempt`), or None when it names none."""
+    attempt = cell.get("attempt")
+    return attempt if type(attempt) is int and attempt >= 1 else None
+
+
+def newest(matches: list[dict[str, Any]], attempt: int, result: str) -> dict[str, Any] | None:
+    """Of the cells of one guard, side and target, the one of the highest run attempt: a re-run
+    of a run's failed jobs uploads a cell of its own beside the earlier attempt's, and a cell not
+    re-run keeps its earlier attempt's. `attempt` is the verdict's own run attempt and `result`
+    what the guard's job ended in that attempt (`needs.<job>.result`). Fail closed: a cell naming
+    no attempt reads `no attempt`, a cell of an attempt after the verdict's is red, of two cells
+    of the highest attempt one not `success` is the one read, and a cell of an earlier attempt is
+    read only where the guard's job ended `success` in the verdict's attempt: a job that ran in it
+    and did not succeed may have ended with no cell (its upload failed, its runner was lost), and
+    its earlier attempt's cell says nothing of that end."""
+    if not matches:
+        return None
+    if any(attempt_of(cell) is None for cell in matches):
+        return {"outcome": "no attempt"}
+    top = max(attempt_of(cell) or 0 for cell in matches)
+    last = [cell for cell in matches if attempt_of(cell) == top]
+    cell = next((cell for cell in last if cell["outcome"] != "success"), last[0])
+    if top > attempt:
+        return {"outcome": f"a cell of attempt {top}, after this run's attempt {attempt}"}
+    if top < attempt and result != "success":
+        return {"outcome": f"no cell of attempt {attempt}, where its job ended {result} "
+                           f"(attempt {top}'s cell: {cell['outcome']})"}
+    return cell
+
+
+def judge(plan: dict[str, Any], cells: list[dict[str, Any]], rows: list[str], attempt: int,
+          results: dict[str, str]) -> dict[str, Any]:
+    """Each guard's verdict from its cells, each the cell of the highest run attempt (`newest`,
+    with the verdict's `attempt` and each guard's job's `results` in it): `pass` when every cell
+    it needs on B is there and reads `success`, `fail` otherwise, with the reason."""
 
     def find(guard: str, side: str, target: str | None = None) -> dict[str, Any] | None:
-        for cell in cells:
-            if cell["guard"] == guard and cell["side"] == side and cell.get("target") == target:
-                return cell
-        return None
+        return newest([
+            cell for cell in cells
+            if cell["guard"] == guard and cell["side"] == side and cell.get("target") == target
+        ], attempt, results[guard])
 
     guards: list[dict[str, Any]] = []
     for guard in BOTH_SIDES:
@@ -1367,7 +1409,20 @@ def judge(plan: dict[str, Any], cells: list[dict[str, Any]], rows: list[str]) ->
 def cmd_verdict(args: argparse.Namespace) -> int:
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     rows = [r.strip() for r in re.split(r"[;\n]", args.rows or "") if r.strip()]
-    result = judge(plan, read_cells(Path(args.cells)), rows)
+    if args.attempt < 1:
+        print(f"speed_guards: the attempt {args.attempt} is no run attempt (1 and up)", file=sys.stderr)
+        return 2
+    results: dict[str, str] = {}
+    for item in args.result or []:
+        guard, sep, value = item.partition("=")
+        if guard not in GUARDS or not sep or not value or guard in results:
+            print(f"speed_guards: --result {item!r} is no guard's one result (<guard>=<result>)", file=sys.stderr)
+            return 2
+        results[guard] = value
+    if sorted(results) != sorted(GUARDS):
+        print(f"speed_guards: no --result for {', '.join(g for g in GUARDS if g not in results)}", file=sys.stderr)
+        return 2
+    result = judge(plan, read_cells(Path(args.cells)), rows, args.attempt, results)
     Path(args.output).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     for guard in result["guards"]:
         line = f"{guard['guard']}: {guard['verdict']}"
@@ -1477,12 +1532,16 @@ def main(argv: list[str] | None = None) -> int:
     cell.add_argument("--outcome", required=True)
     cell.add_argument("--output", required=True, type=cli_paths.output_text)
     cell.add_argument("--detail", action="append")
+    cell.add_argument("--attempt", required=True, type=int, help="the run attempt the cell is written in (`github.run_attempt`)")
     cell.set_defaults(func=cmd_cell)
 
     verdict = sub.add_parser("verdict")
     verdict.add_argument("--cells", required=True)
     verdict.add_argument("--plan", required=True)
     verdict.add_argument("--rows", default="")
+    verdict.add_argument("--attempt", required=True, type=int, help="the verdict's own run attempt (`github.run_attempt`)")
+    verdict.add_argument("--result", action="append",
+                         help="<guard>=<result>, each guard's job's result in that attempt (`needs.<job>.result`)")
     verdict.add_argument("--output", required=True, type=cli_paths.output_text)
     verdict.set_defaults(func=cmd_verdict)
 

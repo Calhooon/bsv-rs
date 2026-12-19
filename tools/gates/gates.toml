@@ -437,6 +437,11 @@ reason = "writes the hosted runner's cargo configuration for build speed; no ver
 
 [[not-local]]
 job = "test"
+step = "Install cargo-nextest"
+reason = "puts the hosted runner's cached or fetched cargo-nextest on its path; a contributor's is the one the gates' `needs` names"
+
+[[not-local]]
+job = "test"
 step = "Nothing to build"
 reason = "prints one line when the plan reaches nothing; it judges nothing"
 

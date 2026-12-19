@@ -34,7 +34,11 @@ run-name: speed-guards ${{ inputs.base }} to ${{ inputs.head }}
 # A guard's verdict is B's (A's outcome is written beside it). The record is the artifact
 # `guards`, one file, guards.json, with every guard and its verdict; the run is red when a
 # guard is, and the last job names each red guard. Each guard job writes its cell (a small
-# JSON) as an artifact kept one day, which the last job reads.
+# JSON, with the run's attempt in it) as an artifact kept one day, named with that attempt; the
+# last job reads every attempt's cells and, for each guard, side and target, the newest attempt's,
+# so a re-run of the run's failed jobs is judged by its own cells and a cell not re-run keeps
+# its earlier attempt's, where its guard's job ended success in the newest attempt (a job that
+# ran in it and did not succeed may have left no cell; its earlier cell is then red). Each checkout is tried three times, the third failing its job.
 #
 #   gh workflow run speed-guards.yml --ref main -f base=<A> -f head=<B> [-f rows='<id>; <id>']
 on:
@@ -83,7 +87,26 @@ jobs:
       fuzz_toolchain: ${{ steps.plan.outputs.fuzz_toolchain }}
       cargo_fuzz: ${{ steps.plan.outputs.cargo_fuzz }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the repository
+        id: checkout-1-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the repository, try 2 of 3
+        id: checkout-1-try-2
+        if: steps.checkout-1-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the repository, try 3 of 3
+        if: steps.checkout-1-try-2.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -165,6 +188,26 @@ jobs:
       BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
     steps:
       - name: Check out the commit
+        id: checkout-1-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the commit, try 2 of 3
+        id: checkout-1-try-2
+        if: steps.checkout-1-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the commit, try 3 of 3
+        if: steps.checkout-1-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
@@ -172,6 +215,28 @@ jobs:
           persist-credentials: false
 
       - name: Check out the dispatched scripts
+        id: checkout-2-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 2 of 3
+        id: checkout-2-try-2
+        if: steps.checkout-2-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 3 of 3
+        if: steps.checkout-2-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -186,6 +251,30 @@ jobs:
         run: python3 -I -B guards/.github/scripts/speed_guards.py pins --ci tree/.github/workflows/ci.yml | tee -a "$GITHUB_OUTPUT"
 
       - name: Check out the ts-stack conformance corpus
+        id: checkout-3-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bsv-blockchain/ts-stack
+          ref: ${{ steps.pins.outputs.ts_stack }}
+          path: ts-stack
+          sparse-checkout: conformance
+          persist-credentials: false
+
+      - name: Check out the ts-stack conformance corpus, try 2 of 3
+        id: checkout-3-try-2
+        if: steps.checkout-3-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bsv-blockchain/ts-stack
+          ref: ${{ steps.pins.outputs.ts_stack }}
+          path: ts-stack
+          sparse-checkout: conformance
+          persist-credentials: false
+
+      - name: Check out the ts-stack conformance corpus, try 3 of 3
+        if: steps.checkout-3-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bsv-blockchain/ts-stack
@@ -195,6 +284,32 @@ jobs:
           persist-credentials: false
 
       - name: Check out the node's fixtures and flag sources
+        id: checkout-4-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bitcoin-sv/bitcoin-sv
+          ref: ${{ steps.pins.outputs.bitcoin_sv }}
+          path: bitcoin-sv
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ${{ steps.pins.outputs.node_fixtures }}
+
+      - name: Check out the node's fixtures and flag sources, try 2 of 3
+        id: checkout-4-try-2
+        if: steps.checkout-4-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bitcoin-sv/bitcoin-sv
+          ref: ${{ steps.pins.outputs.bitcoin_sv }}
+          path: bitcoin-sv
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ${{ steps.pins.outputs.node_fixtures }}
+
+      - name: Check out the node's fixtures and flag sources, try 3 of 3
+        if: steps.checkout-4-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bitcoin-sv/bitcoin-sv
@@ -223,17 +338,18 @@ jobs:
       - name: Write the cell
         if: always()
         env:
+          ATTEMPT: ${{ github.run_attempt }}
           SIDE: ${{ matrix.side }}
           OUTCOME: ${{ steps.guard.outcome }}
         run: |
           python3 -I -B guards/.github/scripts/speed_guards.py cell --guard conformance --side "$SIDE" \
-            --sha "$SHA" --outcome "${OUTCOME:-missing}" --output "$RUNNER_TEMP/cell/conformance-$SIDE.json"
+            --sha "$SHA" --outcome "${OUTCOME:-missing}" --attempt "$ATTEMPT" --output "$RUNNER_TEMP/cell/conformance-$SIDE.json"
 
       - name: Upload the cell
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: guard-conformance-${{ matrix.side }}
+          name: guard-conformance-${{ matrix.side }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cell/
           if-no-files-found: error
           retention-days: 1
@@ -254,6 +370,26 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/sibling-target
     steps:
       - name: Check out the commit
+        id: checkout-1-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the commit, try 2 of 3
+        id: checkout-1-try-2
+        if: steps.checkout-1-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the commit, try 3 of 3
+        if: steps.checkout-1-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
@@ -261,6 +397,28 @@ jobs:
           persist-credentials: false
 
       - name: Check out the dispatched scripts
+        id: checkout-2-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 2 of 3
+        id: checkout-2-try-2
+        if: steps.checkout-2-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 3 of 3
+        if: steps.checkout-2-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -279,6 +437,54 @@ jobs:
           echo "sibling=$pin" >> "$GITHUB_OUTPUT"
 
       - name: Check out the sibling at the pin
+        id: checkout-3-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Calhooon/bsv-script-lean
+          ref: ${{ steps.pin.outputs.sibling }}
+          path: sibling
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /harness/
+            /docs/PROVENANCE.md
+            /corpus/seed/
+            /corpus/flow/
+            /corpus/arith/
+            /corpus/stack/
+            /corpus/crypto/
+            /corpus/bytes/
+            /corpus/eras/
+            /corpus/gen/
+            /corpus/tx/
+
+      - name: Check out the sibling at the pin, try 2 of 3
+        id: checkout-3-try-2
+        if: steps.checkout-3-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Calhooon/bsv-script-lean
+          ref: ${{ steps.pin.outputs.sibling }}
+          path: sibling
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /harness/
+            /docs/PROVENANCE.md
+            /corpus/seed/
+            /corpus/flow/
+            /corpus/arith/
+            /corpus/stack/
+            /corpus/crypto/
+            /corpus/bytes/
+            /corpus/eras/
+            /corpus/gen/
+            /corpus/tx/
+
+      - name: Check out the sibling at the pin, try 3 of 3
+        if: steps.checkout-3-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Calhooon/bsv-script-lean
@@ -327,17 +533,18 @@ jobs:
       - name: Write the cell
         if: always()
         env:
+          ATTEMPT: ${{ github.run_attempt }}
           SIDE: ${{ matrix.side }}
           OUTCOME: ${{ steps.guard.outcome }}
         run: |
           python3 -I -B guards/.github/scripts/speed_guards.py cell --guard node-oracle --side "$SIDE" \
-            --sha "$SHA" --outcome "${OUTCOME:-missing}" --output "$RUNNER_TEMP/cell/node-oracle-$SIDE.json"
+            --sha "$SHA" --outcome "${OUTCOME:-missing}" --attempt "$ATTEMPT" --output "$RUNNER_TEMP/cell/node-oracle-$SIDE.json"
 
       - name: Upload the cell
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: guard-node-oracle-${{ matrix.side }}
+          name: guard-node-oracle-${{ matrix.side }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cell/
           if-no-files-found: error
           retention-days: 1
@@ -361,10 +568,11 @@ jobs:
     permissions:
       contents: read
     strategy:
-      # one red target decides the guard, so the first failure cancels the targets still
-      # waiting or running (a cancelled target writes a cell the verdict reads as red, never
-      # as passed)
-      fail-fast: true
+      # a target that fails is red alone: the others run on. fail-fast cannot tell a crash
+      # found from a checkout or a tool install that failed (both fail the job), and it cancelled
+      # targets that were fuzzing on a checkout's timeout (run 50395344295). A red target still
+      # makes the guard red; what a crash costs is the other targets' ten minutes each.
+      fail-fast: false
       # twenty, the figure a heavy run takes outside its own window, so twenty of the account's
       # sixty slots are still left to pull requests; fifty-one targets of about thirteen
       # minutes each end in three waves where six at a time took nine (#1183;
@@ -384,12 +592,52 @@ jobs:
     steps:
       # B at the workspace's root, where ci.yml's replay builds, so the cached paths are the same
       - name: Check out B
+        id: checkout-1-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - name: Check out B, try 2 of 3
+        id: checkout-1-try-2
+        if: steps.checkout-1-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - name: Check out B, try 3 of 3
+        if: steps.checkout-1-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
           persist-credentials: false
 
       - name: Check out the dispatched scripts
+        id: checkout-2-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 2 of 3
+        id: checkout-2-try-2
+        if: steps.checkout-2-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 3 of 3
+        if: steps.checkout-2-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -444,17 +692,18 @@ jobs:
       - name: Write the cell
         if: always()
         env:
+          ATTEMPT: ${{ github.run_attempt }}
           OUTCOME: ${{ steps.guard.outcome }}
         run: |
           python3 -I -B guards/.github/scripts/speed_guards.py cell --guard fuzz --side head \
-            --sha "$SHA" --outcome "${OUTCOME:-missing}" --detail "target=$TARGET" \
+            --sha "$SHA" --outcome "${OUTCOME:-missing}" --attempt "$ATTEMPT" --detail "target=$TARGET" \
             --output "$RUNNER_TEMP/cell/fuzz-$TARGET.json"
 
       - name: Upload the cell
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: guard-fuzz-${{ matrix.target }}
+          name: guard-fuzz-${{ matrix.target }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cell/
           if-no-files-found: error
           retention-days: 1
@@ -475,6 +724,28 @@ jobs:
       SHA: ${{ needs.plan.outputs.head }}
     steps:
       - name: Check out the dispatched scripts
+        id: checkout-1-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 2 of 3
+        id: checkout-1-try-2
+        if: steps.checkout-1-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 3 of 3
+        if: steps.checkout-1-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -542,19 +813,20 @@ jobs:
       - name: Write the cell
         if: always()
         env:
+          ATTEMPT: ${{ github.run_attempt }}
           OUTCOME: ${{ steps.guard.outcome }}
           RUN: ${{ steps.guard.outputs.run }}
           URL: ${{ steps.guard.outputs.url }}
         run: |
           python3 -I -B guards/.github/scripts/speed_guards.py cell --guard mutation-probe --side head \
-            --sha "$SHA" --outcome "${OUTCOME:-missing}" --detail "run=$RUN" --detail "url=$URL" \
+            --sha "$SHA" --outcome "${OUTCOME:-missing}" --attempt "$ATTEMPT" --detail "run=$RUN" --detail "url=$URL" \
             --output "$RUNNER_TEMP/cell/mutation-probe.json"
 
       - name: Upload the cell
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: guard-mutation-probe
+          name: guard-mutation-probe-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cell/
           if-no-files-found: error
           retention-days: 1
@@ -569,7 +841,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
-  # every guard's cell read into guards.json; a cell missing is a red guard
+  # every guard's cell read into guards.json, every attempt's artifact in a folder of its own and
+  # the newest attempt's cell read; a cell missing is a red guard, and so is a cell of an earlier
+  # attempt whose guard's job did not succeed in this one
   guards:
     name: guards
     needs: [plan, conformance, node-oracle, fuzz, mutation-probe]
@@ -580,6 +854,28 @@ jobs:
       contents: read
     steps:
       - name: Check out the dispatched scripts
+        id: checkout-1-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 2 of 3
+        id: checkout-1-try-2
+        if: steps.checkout-1-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 3 of 3
+        if: steps.checkout-1-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -596,17 +892,26 @@ jobs:
         with:
           pattern: guard-*
           path: ${{ runner.temp }}/cells
-          merge-multiple: true
+          merge-multiple: false
 
+      # a cell of an earlier attempt counts only where its guard's job ended success in this one:
+      # a job that ran in this attempt and did not succeed may have ended with no cell
       - name: Judge the guards
         env:
           ROWS: ${{ inputs.rows }}
+          ATTEMPT: ${{ github.run_attempt }}
+          CONFORMANCE: ${{ needs.conformance.result }}
+          NODE_ORACLE: ${{ needs.node-oracle.result }}
+          FUZZ: ${{ needs.fuzz.result }}
+          PROBE: ${{ needs.mutation-probe.result }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/cells" "$RUNNER_TEMP/guards"
           python3 -I -B guards/.github/scripts/speed_guards.py verdict --cells "$RUNNER_TEMP/cells" \
-            --plan "$RUNNER_TEMP/plan/plan.json" --rows "$ROWS" --output "$RUNNER_TEMP/guards/guards.json" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+            --plan "$RUNNER_TEMP/plan/plan.json" --rows "$ROWS" --attempt "$ATTEMPT" \
+            --result "conformance=$CONFORMANCE" --result "node-oracle=$NODE_ORACLE" \
+            --result "fuzz=$FUZZ" --result "mutation-probe=$PROBE" \
+            --output "$RUNNER_TEMP/guards/guards.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload guards.json
         if: always()

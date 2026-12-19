@@ -1372,8 +1372,16 @@ panics=0`.
 
 The **Mutation score floor** job writes the per-file table to the job summary.
 The `mutation-summary` artifact holds the same table as Markdown and
-`mutation-summary.json`. The `mutants-SURFACE-SHARD` artifacts hold the generated
-candidate list, source commit, exact command, outcomes and diffs. Retention is
+`mutation-summary.json`. The `mutants-SURFACE-SHARD-attempt-N` artifacts hold the generated
+candidate list, source commit, exact command, outcomes and diffs, N the run's
+attempt (`github.run_attempt`). The score job downloads each into a folder of its
+own and reads of each shard its highest attempt's artifact alone
+(`shard_manifests`, as `timing` and `mutants_record.py` do): a re-run of a shard
+is judged by its own record, a shard not re-run keeps its first, and a highest
+attempt that holds no record reads as a shard with no evidence, red, with no
+earlier attempt standing in. A re-run that uploaded nothing is read by the last
+attempt that did: the matrix's one result cannot say which shard ran, and that
+record names its commit and whether it finished. Retention is
 30 days. They omit `lock.json`, debug logs and arbitrary test output, which can
 carry host metadata or test values; since #781 they keep each lone re-run's
 `rerun/<n>/outcomes.json` and `line.diff` and no log of any mutant: what a
