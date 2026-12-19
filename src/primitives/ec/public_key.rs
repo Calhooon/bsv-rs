@@ -364,7 +364,7 @@ impl PublicKey {
     /// the secret lent by `PrivateKey::secret_scalar` and the product held
     /// in a wrapper that wipes it when dropped.
     fn product_with_secret(&self, secret: &Scalar) -> Zeroizing<ProjectivePoint> {
-        #[cfg(test)]
+        #[cfg(all(test, feature = "wallet"))]
         ecdh_count::add_one();
         Zeroizing::new(ProjectivePoint::from(*self.inner.as_affine()) * secret)
     }
@@ -613,8 +613,9 @@ impl<'de> serde::Deserialize<'de> for PublicKey {
 }
 
 /// The count of the ECDH multiplications this thread has made, for the
-/// tests that hold a derivation to one key exchange a counterparty (#92).
-#[cfg(test)]
+/// tests that hold a derivation to one key exchange a counterparty (#92):
+/// the wallet's tests alone read it, so it is built where they are.
+#[cfg(all(test, feature = "wallet"))]
 pub(crate) mod ecdh_count {
     use std::cell::Cell;
 

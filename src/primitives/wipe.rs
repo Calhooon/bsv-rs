@@ -11,7 +11,7 @@ use k256::elliptic_curve::zeroize::Zeroize;
 /// Writes zeros over `bytes` where they lie, by `zeroize`.
 pub(crate) fn wipe(bytes: &mut [u8]) {
     bytes.zeroize();
-    #[cfg(test)]
+    #[cfg(all(test, feature = "wallet"))]
     record::add(bytes);
 }
 
@@ -20,7 +20,8 @@ pub(crate) fn wipe(bytes: &mut [u8]) {
 /// cleared where it lay when it is dropped or evicted. Kept by the thread
 /// that turned it on, from then until it reads it. That the writes are not
 /// removed by the compiler rests on the `zeroize` crate: no test sees it.
-#[cfg(test)]
+/// The wallet's tests alone read it, so it is built where they are.
+#[cfg(all(test, feature = "wallet"))]
 pub(crate) mod record {
     use std::cell::RefCell;
 
