@@ -463,15 +463,10 @@ impl StorageUploader {
         );
 
         let answer = self
-            .exchange("findFile request failed", |_| self.client.get(&url))
+            .answered("findFile request failed", "findFile request failed", |_| {
+                self.client.get(&url)
+            })
             .await?;
-
-        if !answer.status.is_success() {
-            return Err(status_error(
-                &answer,
-                format!("findFile request failed: HTTP {}", answer.status),
-            ));
-        }
 
         // The query is no secret part where it is `uhrpUrl=` and a UHRP URL
         // (#1671).
@@ -535,15 +530,12 @@ impl StorageUploader {
         let url = format!("{}/list", self.base_url);
 
         let answer = self
-            .exchange("listUploads request failed", |_| self.client.get(&url))
+            .answered(
+                "listUploads request failed",
+                "listUploads request failed",
+                |_| self.client.get(&url),
+            )
             .await?;
-
-        if !answer.status.is_success() {
-            return Err(status_error(
-                &answer,
-                format!("listUploads request failed: HTTP {}", answer.status),
-            ));
-        }
 
         let shown = answer.shown(&url);
         let resp: ListResponse = parse_json(answer.body, "Failed to parse listUploads response")?;
@@ -623,17 +615,12 @@ impl StorageUploader {
         });
 
         let answer = self
-            .exchange("renewFile request failed", |activity| {
-                crate::util::idle_gap::json_request(self.client.post(&url), &body, activity)
-            })
+            .answered(
+                "renewFile request failed",
+                "renewFile request failed",
+                self.post_json(&url, &body),
+            )
             .await?;
-
-        if !answer.status.is_success() {
-            return Err(status_error(
-                &answer,
-                format!("renewFile request failed: HTTP {}", answer.status),
-            ));
-        }
 
         let shown = answer.shown(&url);
         let resp: RenewResponse = parse_json(answer.body, "Failed to parse renewFile response")?;

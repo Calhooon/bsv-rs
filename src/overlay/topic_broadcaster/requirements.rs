@@ -141,6 +141,37 @@ impl TopicBroadcaster {
         }
     }
 
+    /// An all-hosts (`every`) or any-host requirement judged over the hosts
+    /// of `host_acks`, its topics as [`Self::required_topics`] reads them:
+    /// no check for `None` or no topic to ask for; else met at every host, or
+    /// at one, or `failure`.
+    fn check_hosts(
+        &self,
+        requirement: &RequireAck,
+        host_acks: &SeededHashMap<String, SeededHashSet<String>>,
+        every: bool,
+        failure: AckFailure,
+    ) -> std::result::Result<(), AckFailure> {
+        let Some((required, require_all)) = self.required_topics(requirement) else {
+            return Ok(());
+        };
+        if required.is_empty() {
+            return Ok(());
+        }
+        let acked = |acked| matches(acked, required, require_all);
+        let mut hosts = host_acks.values();
+        let met = if every {
+            hosts.all(acked)
+        } else {
+            hosts.any(acked)
+        };
+        if met {
+            Ok(())
+        } else {
+            Err(failure)
+        }
+    }
+
     /// `checkAllHostsRequirement` through `#resolveAllHostsRequirement`
     /// (`:555-576`): `Any` every topic, one each; `All` every topic, all
     /// each; a list its topics, all each; an empty list (or `None`) no
@@ -149,21 +180,13 @@ impl TopicBroadcaster {
         &self,
         host_acks: &SeededHashMap<String, SeededHashSet<String>>,
     ) -> std::result::Result<(), AckFailure> {
-        let Some((required, require_all)) = self.required_topics(&self.require_ack_from_all_hosts)
-        else {
-            return Ok(());
-        };
-        if required.is_empty() {
-            return Ok(());
-        }
-        if host_acks
-            .values()
-            .all(|acked| matches(acked, required, require_all))
-        {
-            Ok(())
-        } else {
-            Err(AckFailure::AllHosts)
-        }
+        let every = true;
+        self.check_hosts(
+            &self.require_ack_from_all_hosts,
+            host_acks,
+            every,
+            AckFailure::AllHosts,
+        )
     }
 
     /// `#checkAnyHostRequirement` through `#resolveAnyHostRequirement`
@@ -174,21 +197,13 @@ impl TopicBroadcaster {
         &self,
         host_acks: &SeededHashMap<String, SeededHashSet<String>>,
     ) -> std::result::Result<(), AckFailure> {
-        let Some((required, require_all)) = self.required_topics(&self.require_ack_from_any_host)
-        else {
-            return Ok(());
-        };
-        if required.is_empty() {
-            return Ok(());
-        }
-        if host_acks
-            .values()
-            .any(|acked| matches(acked, required, require_all))
-        {
-            Ok(())
-        } else {
-            Err(AckFailure::AnyHost)
-        }
+        let every = false;
+        self.check_hosts(
+            &self.require_ack_from_any_host,
+            host_acks,
+            every,
+            AckFailure::AnyHost,
+        )
     }
 
     /// `checkSpecificHostsRequirement` and
@@ -274,5 +289,23 @@ mod tests {
         ] {
             assert!(!canonical_topic(t), "{t}");
         }
+    }
+
+    /// An all-hosts or any-host requirement that names an empty topic list
+    /// asks no check (`:555-600`), even where no host answered at all.
+    #[test]
+    fn an_empty_topic_list_asks_no_check_even_of_no_host_1328() {
+        let broadcaster = TopicBroadcaster::new(
+            vec!["tm_test".to_string()],
+            TopicBroadcasterConfig {
+                require_ack_from_all_hosts: RequireAck::Some(Vec::new()),
+                require_ack_from_any_host: RequireAck::Some(Vec::new()),
+                ..Default::default()
+            },
+        )
+        .expect("a broadcaster");
+        let no_host = SeededHashMap::default();
+        assert_eq!(broadcaster.check_all_hosts_requirement(&no_host), Ok(()));
+        assert_eq!(broadcaster.check_any_host_requirement(&no_host), Ok(()));
     }
 }
