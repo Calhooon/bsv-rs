@@ -318,12 +318,7 @@ impl<'a> Operand<'a> {
     /// written into `stack`.
     fn lent(self, stack: &'a mut [Limb; SMALL_LIMBS]) -> Lent<'a> {
         let value = match self {
-            Operand::Large(value) => {
-                return Lent {
-                    mag: &value.mag,
-                    negative: value.negative,
-                }
-            }
+            Operand::Large(value) => return lent_large(value),
             Operand::Small(value) => value,
         };
         let (mut rest, mut len) = (value.unsigned_abs(), 0);
@@ -339,6 +334,14 @@ impl<'a> Operand<'a> {
             mag: stack.get(..len).unwrap_or_default(),
             negative: value < 0,
         }
+    }
+}
+
+/// A large value's sign and limbs, lent where they lie.
+fn lent_large(value: &Large) -> Lent<'_> {
+    Lent {
+        mag: &value.mag,
+        negative: value.negative,
     }
 }
 
@@ -636,14 +639,31 @@ pub(super) fn add(mut a: Large, b: Operand<'_>, subtract: bool) -> Result<Large,
 /// into one buffer of the longer magnitude's length (the larger's, where the
 /// signs differ), filled with that magnitude and the other added into it or
 /// taken from it, grown by one limb only where a carry leaves the top. A
-/// small operand is read from the stack.
+/// small operand is read from the stack; two large ones take [`sum_large`].
 pub(super) fn sum_ref(
     a: Operand<'_>,
     b: Operand<'_>,
     subtract: bool,
 ) -> Result<Large, TryReserveError> {
     let mut stack = STACK;
-    let (a, b) = lent_pair(a, b, &mut stack);
+    let stack = &mut stack;
+    sum_of(move || lent_pair(a, b, stack), subtract)
+}
+
+/// [`sum_ref`] of two large values, read where they lie: no operand built
+/// and no stack room.
+pub(super) fn sum_large(a: &Large, b: &Large, subtract: bool) -> Result<Large, TryReserveError> {
+    sum_of(|| (lent_large(a), lent_large(b)), subtract)
+}
+
+/// [`sum_ref`]'s body, generic over how its two operands are lent so that
+/// each of its two callers has a copy of its own, inlined where it is called
+/// (one body shared by both is a call on the sum of two large values).
+fn sum_of<'a>(
+    lend: impl FnOnce() -> (Lent<'a>, Lent<'a>),
+    subtract: bool,
+) -> Result<Large, TryReserveError> {
+    let (a, b) = lend();
     let b_negative = b.negative != subtract;
     if a.negative == b_negative {
         let (long, short) = if a.mag.len() >= b.mag.len() {

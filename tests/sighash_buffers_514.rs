@@ -3,8 +3,9 @@
 //! 5 outputs)` row): `compute_hash_prevouts`, `compute_hash_sequence` and
 //! `compute_hash_outputs` each write into a buffer sized before its first
 //! byte (36 bytes an input; 4 an input; an output's 8, its length prefix and
-//! its script), as the BIP-143 preimage's writer is sized, and the original
-//! digest's preimage writer is sized at a bound of its length.
+//! its script), as the BIP-143 preimage's writer is sized (its scriptCode's
+//! prefix at the widest, 8 bytes at most past what it writes), and the
+//! original digest's preimage writer is sized at the bytes its scope writes.
 //!
 //! Two parts, one test (the profiler counts the whole process):
 //!
@@ -14,19 +15,28 @@
 //!   `compute_sighash`, `build_sighash_preimage` and
 //!   `build_sighash_preimage_original` are held to what they answered before
 //!   the buffers were sized (`2e00ef063`), by one SHA-256 over the three
-//!   answers a case; the row's own preimage and digest are held whole;
+//!   answers a case; the row's own preimage and digest are held whole; and
+//!   the shapes that transaction does not reach ([`widened_shapes`]: scripts
+//!   at each width of the length prefix, txids and sequences that are no
+//!   palindromes, `SIGHASH_SINGLE` past the outputs, scriptCodes with
+//!   `OP_CODESEPARATOR` and a truncated push, a large output under NONE and
+//!   SINGLE), on the fork-id path and the original one, held to the answers
+//!   the tree gave at `717301e85`, before the buffers were sized (generated
+//!   by [`widened_answers`] run in a copy of that commit), with each
+//!   original preimage's capacity its length;
 //! - the heap, by `dhat` (`support/heap_count.rs`): one `compute_sighash` on
 //!   the row's transaction at this change's blocks and bytes (14 blocks and
-//!   1,227 bytes before), and the other three `Sighash` rows' paths at or
-//!   below what they counted before.
+//!   1,227 bytes before), the original digest's preimage one block of the
+//!   bytes it writes, and the other three `Sighash` rows' paths at or below
+//!   what they counted before.
 #![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
 use bsv_rs::primitives::bsv::sighash::{
     build_sighash_preimage, build_sighash_preimage_original, compute_sighash,
-    compute_sighash_for_signing, compute_sighash_from_raw, SighashCache, SighashParams, TxInput,
-    TxOutput, SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_CHRONICLE, SIGHASH_FORKID, SIGHASH_NONE,
-    SIGHASH_SINGLE,
+    compute_sighash_dispatched_for_signing, compute_sighash_for_signing, compute_sighash_from_raw,
+    SighashCache, SighashParams, TxInput, TxOutput, TxSighashCache, SIGHASH_ALL,
+    SIGHASH_ANYONECANPAY, SIGHASH_CHRONICLE, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE,
 };
 use bsv_rs::primitives::encoding::{to_hex, Writer};
 use bsv_rs::primitives::hash::sha256;
@@ -178,6 +188,20 @@ const ANSWERS: [&str; 48] = [
     "3d5e6a85be72725ec06cd18d9f05aad137fed07983ca6d2cee0221c7901a97ce",
 ];
 
+/// [`widened_answers`] as the tree at `717301e85` answered them, before the
+/// buffers were sized, in its order: the five-output
+/// shape's four scriptCodes, then the two-output shape's.
+const WIDENED: [&str; 8] = [
+    "35bf596abf5ad6f9bcb510ce7b3f62c9c336c6262acfeb5f77b6526fc879ba48",
+    "d9eb9627146bbf7a447e22b8078b774ac4c2969c0a271a1f69d85a66a820adcc",
+    "7414fe34ff3f4195d2d793af38dd555fe7bef0bd376a831d882d1ae96b3d6ba8",
+    "1b6e54a61452ce73400ff1655a8681df9ca72e682484784a3b4f602b95a737f6",
+    "7ccf97935b7022c432ab34456f6202f870987561b7a42cb1665be36889baf9cc",
+    "1ba6add1cbf68a4b0997f61faa37bcdadb2c32209bf861e46f6526f426dc569e",
+    "e220d36c60aecf80b3b01d7aa91ef266b5fd05acf39bd1450bc3668378144e60",
+    "7c7ce6b0fa08cce15afc89bb1147db38cc4d3a0e6fa364596806a14542f011e5",
+];
+
 /// One `compute_sighash` on the row's transaction, blocks and bytes (14 and
 /// 1,260 before the buffers were sized).
 const ROW_HEAP: (u64, u64) = (4, 560);
@@ -207,6 +231,112 @@ fn scopes() -> Vec<u32> {
         }
     }
     scopes
+}
+
+/// Bytes `len` long that read the same from neither end, from `seed`.
+fn bytes(len: usize, seed: u8) -> Vec<u8> {
+    (0..len)
+        .map(|i| seed.wrapping_add((i % 251) as u8).wrapping_mul(31))
+        .collect()
+}
+
+/// A transaction's inputs and outputs and the scriptCodes signed with it.
+type Shape = (Vec<TxInput>, Vec<TxOutput>, Vec<Vec<u8>>);
+
+/// The shapes the row's transaction does not reach, each a transaction and
+/// the scriptCodes signed with it: outputs whose scripts take each width of
+/// the length prefix (0, 252, 253, 65,535 and 65,536 bytes) under txids and
+/// sequences that are no palindromes; and three inputs over two outputs,
+/// one of 100,000 bytes, so `SIGHASH_SINGLE` names an output past the last
+/// and NONE and SINGLE leave a large output unwritten. The scriptCodes:
+/// empty, 253 bytes, one holding `OP_CODESEPARATOR`s (one inside a push's
+/// data, which is data) and one cut short by a truncated push.
+fn widened_shapes() -> Vec<Shape> {
+    let inputs = |n: u8| -> Vec<TxInput> {
+        (0..n)
+            .map(|i| TxInput {
+                txid: bytes(32, 3 * i + 1).try_into().unwrap(),
+                output_index: 0x0102_0304 + u32::from(i),
+                script: vec![],
+                sequence: 0xfeed_0001 + u32::from(i),
+            })
+            .collect()
+    };
+    let outputs = |lens: &[usize]| -> Vec<TxOutput> {
+        lens.iter()
+            .zip(1u8..)
+            .map(|(&len, seed)| TxOutput {
+                satoshis: 0x0011_2233_4455_6677 + u64::from(seed),
+                script: bytes(len, seed),
+            })
+            .collect()
+    };
+    let codes = vec![
+        vec![],
+        bytes(253, 9),
+        vec![0x51, 0xab, 0x52, 0x4c, 0x01, 0xab, 0xab, 0x53, 0xab],
+        vec![0x51, 0xab, 0x4d, 0x00, 0x02, 1, 2, 3],
+    ];
+    vec![
+        (
+            inputs(3),
+            outputs(&[0, 252, 253, 65_535, 65_536]),
+            codes.clone(),
+        ),
+        (inputs(3), outputs(&[0, 100_000]), codes),
+    ]
+}
+
+/// For each shape and scriptCode: one SHA-256 over every scope and every
+/// input's `compute_sighash`, `build_sighash_preimage`,
+/// `compute_sighash_dispatched_for_signing`, the shared cache's digest and
+/// (where it is written) `build_sighash_preimage_original`.
+fn widened_answers() -> Vec<String> {
+    let mut answers = Vec::new();
+    for (inputs, outputs, codes) in widened_shapes() {
+        let cache = TxSighashCache::new(7, inputs.clone(), outputs.clone(), 0x0506_0708);
+        for code in codes {
+            let mut all = Vec::new();
+            for scope in scopes() {
+                for input_index in 0..inputs.len() {
+                    let p = SighashParams {
+                        version: 7,
+                        inputs: &inputs,
+                        outputs: &outputs,
+                        locktime: 0x0506_0708,
+                        input_index,
+                        subscript: &code,
+                        satoshis: 0x0102_0304_0506,
+                        scope,
+                    };
+                    all.extend(compute_sighash(&p));
+                    let preimage = build_sighash_preimage(&p);
+                    // its scriptCode's prefix reserved at the widest, 9 bytes
+                    assert!(preimage.capacity() - preimage.len() <= 8);
+                    all.extend(preimage);
+                    all.extend(compute_sighash_dispatched_for_signing(&p));
+                    all.extend(cache.sighash_dispatched_for_signing(
+                        input_index,
+                        &code,
+                        p.satoshis,
+                        scope,
+                    ));
+                    let past = scope & 0x1f == SIGHASH_SINGLE && input_index >= outputs.len();
+                    if !past {
+                        let original = build_sighash_preimage_original(&p);
+                        assert_eq!(
+                            original.capacity(),
+                            original.len(),
+                            "{scope:#x} {input_index}"
+                        );
+                        all.extend(original);
+                    }
+                }
+            }
+            answers.push(to_hex(&sha256(&all)));
+        }
+    }
+    answers
 }
 
 /// One test, so no neighbour allocates while it counts
@@ -247,6 +377,7 @@ fn the_sighash_buffers_are_sized_once_and_move_no_byte_514() {
     assert_eq!(row_preimage, ROW_PREIMAGE);
     assert_eq!(row_digest, ROW_DIGEST);
     assert_eq!(answers, ANSWERS);
+    assert_eq!(widened_answers(), WIDENED);
 
     // the heap: the row's own call, at this change's figure
     let row_heap = heap(|| compute_sighash(&row));
@@ -307,6 +438,9 @@ fn the_sighash_buffers_are_sized_once_and_move_no_byte_514() {
             "{what}: {counted:?} blocks and bytes, against {before:?} before"
         );
     }
-    // the original digest's preimage: its one buffer, sized once
+    // the original digest's preimage: its one buffer, sized once at the
+    // bytes written
     assert_eq!(original.0, 1, "the original digest's preimage");
+    let written = build_sighash_preimage_original(&row).len() as u64;
+    assert_eq!(original.1, written, "the original digest's preimage");
 }

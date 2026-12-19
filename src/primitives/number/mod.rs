@@ -27,6 +27,7 @@
     allow(dead_code, reason = "the interpreter's alone")
 )]
 
+mod borrowed_sum;
 mod large;
 mod powers;
 
@@ -334,18 +335,6 @@ impl Int {
             Some(result) => Ok(result),
             None => Ok(Self::from_large(large::small_sum(a, b, subtract)?)),
         }
-    }
-
-    /// `self + other`, or `self - other` where `subtract`, both borrowed,
-    /// infallible (`BigNumber`'s sum and difference): the small form's where
-    /// both operands are small and the result stays in the small range, else
-    /// one buffer written with the result (`large::sum_ref`), neither operand
-    /// copied or widened first.
-    pub(crate) fn sum_ref(&self, other: &Self, subtract: bool) -> Self {
-        refused(match self.both_small(other) {
-            Some((a, b)) => Self::small_sum(a, b, subtract),
-            None => large::sum_ref(self.operand(), other.operand(), subtract).map(Self::from_large),
-        })
     }
 
     /// `self + other`, `other` borrowed, infallible.
