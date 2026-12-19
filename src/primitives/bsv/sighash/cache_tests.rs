@@ -440,4 +440,89 @@ mod tests {
             );
         }
     }
+
+    /// The original digest's preimage reserves the bytes its scope writes and
+    /// no more, and they are the bytes the interpreter charges less the
+    /// second hash's 32: under NONE no output is written and under SINGLE the
+    /// outputs up to the signed input's, each but its own as the null output,
+    /// so a large output past them is never reserved (one input, outputs of 0
+    /// and 1,000,000 bytes: under `0x02`, `0x22`, `0x03` and `0x23` fewer
+    /// than 70 bytes written, where every output was reserved, 1,000,114
+    /// bytes). A scriptCode with separators and one cut short by a truncated
+    /// push write fewer bytes than their length; those are not reserved
+    /// either.
+    #[test]
+    fn the_original_preimage_reserves_what_its_scope_writes_514() {
+        let inputs: Vec<TxInput> = (0..3u8)
+            .map(|i| TxInput {
+                txid: [i; 32],
+                output_index: u32::from(i),
+                script: vec![],
+                sequence: 7 - u32::from(i),
+            })
+            .collect();
+        let outputs = [
+            TxOutput {
+                satoshis: 1,
+                script: vec![],
+            },
+            TxOutput {
+                satoshis: 2,
+                script: vec![0; 1_000_000],
+            },
+            TxOutput {
+                satoshis: 3,
+                script: vec![0x51; 300],
+            },
+        ];
+        let mut separated = vec![0xab; 60];
+        separated.extend_from_slice(&[0x51; 200]);
+        // a PUSHDATA2 of 0x0200 bytes with 3 present: the walk stops short
+        let truncated = vec![0x51, 0xab, 0x4d, 0x00, 0x02, 1, 2, 3];
+        for (n_in, n_out) in [(1, 2), (3, 3), (2, 1)] {
+            for code in [
+                vec![],
+                vec![0x51; 253],
+                separated.clone(),
+                truncated.clone(),
+            ] {
+                for base in [SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_ALL, 0, 4] {
+                    for flags in [0, SIGHASH_ANYONECANPAY, SIGHASH_CHRONICLE | SIGHASH_FORKID] {
+                        let scope = base | flags;
+                        let cache = TxSighashCache::new(
+                            1,
+                            inputs[..n_in].to_vec(),
+                            outputs[..n_out].to_vec(),
+                            0,
+                        );
+                        for index in 0..n_in {
+                            if base == SIGHASH_SINGLE && index >= n_out {
+                                continue;
+                            }
+                            let preimage = build_sighash_preimage_original(&SighashParams {
+                                version: 1,
+                                inputs: &inputs[..n_in],
+                                outputs: &outputs[..n_out],
+                                locktime: 0,
+                                input_index: index,
+                                subscript: &code,
+                                satoshis: 1,
+                                scope,
+                            });
+                            let case = format!(
+                                "{n_in} in, {n_out} out, scope {scope:#x}, input {index}, code {}",
+                                code.len()
+                            );
+                            assert_eq!(preimage.capacity(), preimage.len(), "{case}");
+                            assert_eq!(
+                                cache.hashing_work(index, &code, scope),
+                                preimage.capacity() as u64 + 32,
+                                "{case}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

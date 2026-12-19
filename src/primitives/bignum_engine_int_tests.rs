@@ -1,6 +1,7 @@
 //! `bignum_engine_int.rs`'s unit tests (#514, step L7): `BigNumber`'s text
 //! readers on the number engine carry no value to `num-bigint` or back, read
-//! by the bridge's count of the values it carried.
+//! by the bridge's count of the values it carried; and `modulo`'s
+//! correction and `mod_inverse` by the engine's count of its reservations.
 #![cfg(test)]
 
 use crate::primitives::BigNumber;
@@ -140,4 +141,84 @@ fn short_operands_agree_with_the_oracle_at_every_pair_of_lengths_514() {
         }
     }
     assert_eq!(cases, 16 * 16 * 36 * 4);
+}
+
+/// How many large-engine values `f` built from values held in the small form.
+fn large_built_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
+    use crate::primitives::number::BIG_FROM_SMALL;
+    BIG_FROM_SMALL.with(|n| n.set(0));
+    let out = f();
+    (out, BIG_FROM_SMALL.with(std::cell::Cell::get))
+}
+
+/// The owned sum and difference read a small operand beside a large one from
+/// the stack, as the borrowed forms do: `modulo`'s sign correction and
+/// `mod_inverse`'s step widen none; and a small value's bytes are written
+/// from the stack (#514).
+#[test]
+fn the_owned_sum_and_a_small_values_bytes_widen_no_small_operand_514() {
+    let prime = BigNumber::secp256k1_prime();
+    for v in [-5i64, -1, 7] {
+        let (_, built) = large_built_by(|| BigNumber::from_i64(v).modulo(&prime));
+        assert_eq!(built, 0, "modulo of {v} by the prime");
+    }
+    let (_, built) = large_built_by(|| BigNumber::from_bytes_be(&[0x5a; 32]).mod_inverse(&prime));
+    assert_eq!(built, 0, "mod_inverse by the prime");
+    let (bytes, built) = large_built_by(|| BigNumber::from_i64(7).to_bytes_be_min());
+    assert_eq!((bytes, built), (vec![7], 0), "a small value's bytes");
+}
+
+/// The engine's reservations for `-(0x5a..5a) mod p`, 32 bytes: the
+/// remainder's copy, the correction written into it.
+const MODULO_OF_A_NEGATIVE_256_BIT_VALUE: usize = 1;
+/// The engine's reservations for `0x5a..5a`'s inverse modulo p, 32 bytes,
+/// on 64-bit limbs (44 with a small operand widened in the owned sum).
+#[cfg(target_pointer_width = "64")]
+const MOD_INVERSE_OF_A_256_BIT_VALUE: usize = 41;
+/// The same on 32-bit limbs: two more, each the width of a limb and no
+/// buffer for a small operand. The sixth step divides a 252-bit remainder by
+/// a 35-bit one: one 64-bit limb, divided in place beside the remainder's one
+/// limb, but two 32-bit limbs, which take the long division's shifted copy of
+/// the divisor and a quotient of their own (one reservation more). The eighth
+/// step's product of a 2-bit quotient and a 223-bit coefficient is 225 bits:
+/// four of its five 64-bit limbs, but all eight of its eight 32-bit ones, so
+/// the difference written into it reserves its carry limb (one more).
+#[cfg(target_pointer_width = "32")]
+const MOD_INVERSE_OF_A_256_BIT_VALUE: usize = 43;
+
+/// The reservations `f` asks of the number engine.
+fn engine_reservations<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    use crate::primitives::number::{engine_grants_left, with_engine_grants};
+    with_engine_grants(1000, || {
+        let out = f();
+        (out, 1000 - engine_grants_left())
+    })
+}
+
+/// The engine's reservations of `modulo`'s correction of a negative
+/// remainder (into the remainder's buffer, or one buffer for the answer
+/// beside a small remainder) and of `mod_inverse` (#514). A copy made by
+/// `clone` is no reservation of the engine's: the divisor's copy that the
+/// correction no longer makes and the first pair `mod_inverse` now lends are
+/// counted by `dhat` (`tests/bignumber_owned_arithmetic_heap.rs`,
+/// `tests/shamir_heap_514.rs`).
+#[test]
+fn modulo_and_mod_inverse_reserve_no_buffer_for_a_small_operand_514() {
+    let prime = BigNumber::secp256k1_prime();
+    let minus_prime = prime.neg();
+    // -5 under a large divisor: the remainder is -5 itself (no reservation),
+    // and the correction's one buffer is the answer's
+    for divisor in [&prime, &minus_prime] {
+        let (answer, reserved) = engine_reservations(|| BigNumber::from_i64(-5).modulo(divisor));
+        assert_eq!(answer, prime.sub(&BigNumber::from_i64(5)));
+        assert_eq!(reserved, 1, "modulo of -5 by {}", divisor.to_hex());
+    }
+    // a 256-bit negative value: its remainder, then the correction in it
+    let value = BigNumber::from_bytes_be(&[0x5a; 32]);
+    let (answer, reserved) = engine_reservations(|| value.neg().modulo(&prime));
+    assert_eq!(answer, prime.sub(&value));
+    assert_eq!(reserved, MODULO_OF_A_NEGATIVE_256_BIT_VALUE);
+    let (inverse, reserved) = engine_reservations(|| value.mod_inverse(&prime).unwrap());
+    assert_eq!(inverse.mul(&value).modulo(&prime), BigNumber::one());
+    assert_eq!(reserved, MOD_INVERSE_OF_A_256_BIT_VALUE);
 }

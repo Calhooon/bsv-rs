@@ -194,7 +194,7 @@ fn residue(mag: &[Limb], p: u64) -> u64 {
 // ---------------------------------------------------------------------------
 
 fn bytes_of(v: &Large) -> Vec<u8> {
-    magnitude_bytes(v, false).unwrap()
+    magnitude_bytes(Operand::Large(v), false).unwrap()
 }
 
 fn big_number(v: &Large) -> BigNumber {
