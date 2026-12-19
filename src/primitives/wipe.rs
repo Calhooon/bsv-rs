@@ -3,7 +3,7 @@
 //! makes on its drop. A `Drop` that clears a secret it holds in place calls
 //! [`wipe`]. A derivation's own temporaries (the shared secret, the HMAC
 //! and its scalar, the new scalar and its bytes, the x bytes a symmetric key
-//! is made from) are not wiped by it.
+//! is made from) are not wiped by it: each is held in `Zeroizing`.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use k256::elliptic_curve::zeroize::Zeroize;
