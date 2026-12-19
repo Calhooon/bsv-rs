@@ -95,7 +95,9 @@ const LARGER: &[(&str, usize, &str)] = &[(
     // and what the #417 and #654 rows say of the default's refusal.
     // + 1,024: the row stating that the streaming readers' memory budget is this
     // crate's addition over the reference, off by default (#91).
-    428_512 + 8_192 + 2_560 + 1_024,
+    // + 512: what the `derive_child` row says of the cached deriver's kept
+    // shared secret (#92).
+    428_512 + 8_192 + 2_560 + 1_024 + 512,
     "the list of every stated cross-SDK divergence, one row a matter",
 )];
 

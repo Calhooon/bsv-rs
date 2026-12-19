@@ -4114,6 +4114,7 @@ wallet/cached_key_deriver.rs	impl CachedKeyDeriver		pub fn inner(&self) -> &KeyD
 wallet/cached_key_deriver.rs	impl CachedKeyDeriver		pub fn new(root_key: Option<PrivateKey>, config: Option<CacheConfig>) -> Self
 wallet/cached_key_deriver.rs	impl CachedKeyDeriver		pub fn root_key(&self) -> &PrivateKey
 wallet/cached_key_deriver.rs	struct CacheConfig		pub max_size: usize
+wallet/cached_key_deriver/secret_cache.rs			impl Drop for Secret
 wallet/client.rs			impl fmt::Debug for WalletClient
 wallet/client.rs			macro_rules! forward { ($client:ident.internalize_action($args:ident)) => {{ crate::wallet::validation::validate_internalize_action_args(&$args)?; forward!(@call $client.internalize_action($args)) }}; ($client:ident.$method:ident($($args:ident)?)) => { forward!(@call $client.$method($($args)?)) }; (@call $client:ident.$method:ident($($args:ident)?)) => {{ let originator = $client.effective_originator(); let originator = originator.as_deref(); match $client.connect().await? { #[cfg(feature = "http")] ConnectedSubstrate::JsonApi(s) => s.$method($($args)? originator).await, #[cfg(feature = "http")] ConnectedSubstrate::WireApi(s) => s.$method($($args)? originator).await, ConnectedSubstrate::Instance(s) => s.$method($($args)? originator).await} }}; }
 wallet/client.rs			pub struct WalletClient
