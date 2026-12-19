@@ -313,9 +313,7 @@ impl Verdict {
     #[must_use]
     pub fn is_decline(&self) -> bool {
         match self {
-            Self::ReaderDeclined(_)
-            | Self::Unverifiable { .. }
-            | Self::NotJudged { .. } => true,
+            Self::ReaderDeclined(_) | Self::Unverifiable { .. } | Self::NotJudged { .. } => true,
             Self::SpendRefused { why, .. } => why.is_decline(),
             Self::Valid { .. } | Self::Invalid { .. } => false,
         }

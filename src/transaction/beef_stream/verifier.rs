@@ -223,9 +223,11 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                     input: *input,
                 }),
             ),
-            _ => self
-                .judge
-                .cursor_between(&self.source.decoder, &self.boundary),
+            _ => self.judge.cursor_between(
+                &self.source.decoder,
+                &self.boundary,
+                self.verdict.as_ref(),
+            ),
         }
     }
 
@@ -288,10 +290,12 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         // anything more is read or folded: a budget set or tightened between
         // two steps declines here (#91).
         let kept = self.held.as_ref().map(|(element, _)| element);
-        if let Some(verdict) =
-            self.judge
-                .judge_held(&mut self.source.decoder, kept, self.evaluation.index)
-        {
+        if let Some(verdict) = self.judge.judge_held(
+            &mut self.source.decoder,
+            kept,
+            self.evaluation.index,
+            &self.boundary,
+        ) {
             return Ok(self.latch(verdict));
         }
         // A held transaction an earlier step released (bsv-rs#240): one per
@@ -355,11 +359,13 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         }
         self.evaluation.index.reading(&self.source.decoder);
         let folded = match &element {
-            Element::Bump(_) => self
-                .judge
-                .index
-                .fold_decoded(&element, &self.headers)
-                .map(|()| None),
+            Element::Bump(bump) => {
+                let carried = self.headers.carries(bump.block_height, &bump.root);
+                self.judge
+                    .index
+                    .fold_bump_bounded(bump, carried, self.evaluation.index)
+                    .map(|()| None)
+            }
             other => self.judge.index.fold_checked_from(
                 other,
                 from,
@@ -367,17 +373,6 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                 &self.evaluation,
                 self.headers.mining_tip(),
             ),
-        };
-        let from_folded = matches!(folded, Err(Stop::ReaderDeclined(_)));
-        // The entry is in: the caller's index bound is judged by what the index
-        // holds now (#91), the element named at its own offset.
-        let folded = match folded {
-            Ok(None) => self
-                .judge
-                .index
-                .within_index(self.evaluation.index, element.offset())
-                .map(|()| None),
-            other => other,
         };
         match folded {
             Ok(None) => {
@@ -388,9 +383,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                 self.held = Some((element, next));
                 Timed::Paused
             }
-            // Declined before the fold changed the index: the element stays in
-            // hand, so a cursor stands before it, at the input reached.
-            Err(stop @ Stop::ReaderDeclined(_)) if from_folded => {
+            // Declined before the fold changed the index (#91): the element
+            // stays in hand, so a cursor stands before it, at the input reached.
+            Err(stop @ Stop::ReaderDeclined(_)) => {
                 self.held = Some((element, from));
                 self.latch(stop.into())
             }

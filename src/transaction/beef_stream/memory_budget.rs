@@ -2,10 +2,10 @@
 //! [`StreamMemoryBudget`], the decline past a bound ([`ReaderDecline`]), and
 //! where each bound is judged: the element's at every length the decoder reads,
 //! before the bytes it promises are kept; the index's before each entry folds,
-//! from the entry's own sizes, and after, by
-//! [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes); both again at every
-//! step, by what the reader holds then, so a budget set or tightened on a reader
-//! that holds something is judged before it reads on. Off by default: a valid
+//! by [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes) as it will stand
+//! after the fold; both again at every step, by what the reader holds then, so
+//! a budget set or tightened on a reader that holds something is judged before
+//! it reads on. Off by default: a valid
 //! BEEF is never refused for its size unless a caller sets a bound.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
@@ -13,11 +13,11 @@ use std::fmt;
 
 use sha2::Digest;
 
-use super::deferred::TxFields;
+use super::index_bound::IndexBound;
 use super::{
-    AsyncStreamVerifier, BeefDecoder, BeefIndex, BeefStream, BumpBuilder, BumpFixed, Cursor,
-    Element, Frame, Hash32, InputRef, Judge, Leaf, OutputRef, Refusal, Retained, St, Step, Stop,
-    StreamError, StreamVerifier, TxBuilder, TxField, TxFixed, TxRun, TxVarint, Verdict,
+    AsyncStreamVerifier, BeefDecoder, BeefStream, BumpBuilder, BumpFixed, Cursor, Element, Frame,
+    InputRef, Judge, Leaf, OutputRef, Refusal, St, Step, StreamError, StreamVerifier, TxBuilder,
+    TxField, TxFixed, TxRun, TxVarint, Verdict,
 };
 
 /// What a streaming reader may hold, in bytes by its own count.
@@ -40,13 +40,17 @@ use super::{
 /// decline is answered again by every later call. A budget is local policy,
 /// absent from a [`Cursor`]: set it again after a `resume`. A cursor taken
 /// after a decline resumed with no budget reads on, since its caller chose no
-/// bound; under the same or a tighter budget it declines again, never valid.
+/// bound; under the same or a tighter budget it declines again, never valid
+/// (but for a reader of two passes, which counts lower once resumed:
+/// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)).
 ///
-/// The index's figure is the heap the index holds: each hash table at its
-/// buckets, each vector at its room, each boxed part at its length, an ordered
-/// table at the most nodes its length can take; the allocator's rounding is
-/// left out. Neither bound is a script's: the stacks of a script that runs are
-/// bounded by
+/// The index's figure is a count at fixed rates, a model, the same number on
+/// every target ([`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)): with
+/// `index_bytes` at `L`, the heap the index holds, live and at its peak, is at
+/// most 3.5 times `L` and 24 KiB. The element in hand, and the work its fold
+/// does (a BUMP's root, a script's run), is the element's, which
+/// `element_bytes` bounds: set the two together. Neither bound is a script's:
+/// the stacks of a script that runs are bounded by
 /// [`StreamVerifier::set_memory_limit`](super::StreamVerifier::set_memory_limit).
 ///
 /// Construct one with [`Self::new`] and its setters; fields remain readable,
@@ -91,11 +95,12 @@ pub struct StreamMemoryBudget {
     /// the set of offsets, and the allocator's rounding.
     pub element_bytes: Option<u64>,
     /// The most the index may hold, by
-    /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes); `None` bounds
-    /// nothing. Judged before each entry folds in, from the entry's own sizes,
-    /// so a decline builds nothing for it, and again after, a transaction held
-    /// for a parent and one released among them. A [`BeefStream`] keeps no
-    /// index, so this bounds nothing there.
+    /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes), a count at
+    /// fixed rates; `None` bounds nothing. Judged before each entry folds in (a
+    /// BUMP, a txid-only entry, a transaction, one held for a parent or
+    /// released), by the figure as it will stand after the fold, so a decline
+    /// folds nothing of the entry and no reading that fits is declined. A
+    /// [`BeefStream`] keeps no index, so this bounds nothing there.
     pub index_bytes: Option<u64>,
 }
 
@@ -147,7 +152,7 @@ pub enum StreamMemoryBound {
 /// A decline is local policy: it says nothing about the bytes, so the BEEF is
 /// neither invalid nor valid by it, and the same bytes may read to their end
 /// under a larger budget. It is carried as [`Verdict::ReaderDeclined`],
-/// [`Stop::ReaderDeclined`] and [`StreamError::ReaderDeclined`].
+/// [`Stop::ReaderDeclined`](super::Stop::ReaderDeclined) and [`StreamError::ReaderDeclined`].
 ///
 /// An answer this crate produces, so it is `#[non_exhaustive]`: read its
 /// fields; no struct expression builds one outside the crate.
@@ -179,7 +184,9 @@ pub struct ReaderDecline {
     /// The bound's figure, as the caller set it.
     pub limit: u64,
     /// The bytes the bound would have had to admit where the reading stopped:
-    /// more than `limit`, and the whole reading may need more still.
+    /// more than `limit`, and the whole reading may need more still. For the
+    /// index, the figure after the entry's fold; for a BUMP that names a txid
+    /// at two offsets, at least the figure the room left could not take.
     pub needed: u64,
 }
 
@@ -509,134 +516,18 @@ impl BeefDecoder {
     }
 }
 
-/// The index's side of the bound: the caller's figure and the position of the
-/// last element read, which a decline names. Local policy, kept with the
-/// reader's [`Evaluation`](super::evaluation::Evaluation): absent from a
-/// cursor and from the index's value.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct IndexBound {
-    pub(super) limit: Option<u64>,
-    pub(super) element: u64,
-}
-
-impl IndexBound {
-    pub(super) const NONE: Self = Self {
-        limit: None,
-        element: 0,
-    };
-
-    /// The bound naming the last element `decoder` read.
-    pub(super) fn reading(&mut self, decoder: &BeefDecoder) {
-        self.element = decoder.elements_read().saturating_sub(1);
-    }
-}
-
-impl BeefIndex {
-    /// The index bound, judged by what the index holds now, the entry at
-    /// `offset` named.
-    pub(super) fn within_index(&self, bound: IndexBound, offset: u64) -> Result<(), Stop> {
-        let Some(limit) = bound.limit else {
-            return Ok(());
-        };
-        Self::judge_index(bound.element, offset, limit, self.held_bytes())
-    }
-
-    /// The index bound, judged before the fold of the entry at `offset`
-    /// allocates for it: `freed` the most its spends may free, `own` what the
-    /// entry itself will hold. Never more than the figure after the fold, so
-    /// it declines nothing the fold would have kept within the bound.
-    pub(super) fn admits_entry(
-        &self,
-        bound: IndexBound,
-        offset: u64,
-        freed: u64,
-        own: u64,
-    ) -> Result<(), Stop> {
-        let Some(limit) = bound.limit else {
-            return Ok(());
-        };
-        let after = exact_sum(&[self.held_bytes().saturating_sub(freed), own]);
-        Self::judge_index(bound.element, offset, limit, after)
-    }
-
-    /// The index bound judged before the fold of `body` at `offset` builds
-    /// anything (#91), from the entry's own sizes ([`fold_sizes`](Self::fold_sizes)).
-    pub(super) fn admits_fold<T: TxFields>(
-        &self,
-        bound: IndexBound,
-        offset: u64,
-        txid: &Hash32,
-        body: &T,
-        seen: bool,
-    ) -> Result<(), Stop> {
-        if bound.limit.is_none() {
-            return Ok(());
-        }
-        let (freed, own) = self.fold_sizes(txid, body, seen);
-        self.admits_entry(bound, offset, freed, own)
-    }
-
-    /// What the fold of `body` may free and what it will hold (#91): the most
-    /// its spends may free, every output it names that the index keeps and each
-    /// such output's table whole, and the entry's own parts, its edges and its
-    /// table of retained outputs with their scripts, as `fold_tx`
-    /// builds them. The entry's slot in its table is the table's, counted by
-    /// its capacity.
-    fn fold_sizes<T: TxFields>(&self, txid: &Hash32, body: &T, seen: bool) -> (u64, u64) {
-        let spends = self.check_spends && !seen;
-        let n_inputs = body.input_count();
-        let freed = (0..n_inputs).filter(|_| spends).map(|i| {
-            let input = body.input(i);
-            let table = self.txs.get(&input.prev).and_then(|e| e.outputs.as_deref());
-            table.map_or(0, |table| {
-                let script = table
-                    .get(input.vout as usize)
-                    .and_then(Option::as_ref)
-                    .map_or(0, |out| out.script.len() as u64);
-                exact_sum(&[script, slots::<Option<Retained>>(table.len())])
-            })
-        });
-        let keep = |vout: usize| self.keeps(txid, vout);
-        let n_outputs = body.output_count();
-        let kept = (0..n_outputs).filter(|vout| spends && keep(*vout));
-        let scripts = exact_total(kept.clone().map(|vout| body.output(vout).2.len() as u64));
-        let table = if kept.count() > 0 {
-            slots::<Option<Retained>>(n_outputs)
-        } else {
-            0
-        };
-        let edges = if self.atomic && !seen {
-            slots::<Hash32>(n_inputs)
-        } else {
-            0
-        };
-        (exact_total(freed), exact_sum(&[edges, table, scripts]))
-    }
-
-    fn judge_index(element: u64, offset: u64, limit: u64, needed: u64) -> Result<(), Stop> {
-        if needed <= limit {
-            return Ok(());
-        }
-        Err(Stop::ReaderDeclined(ReaderDecline {
-            offset,
-            element,
-            bound: StreamMemoryBound::Index,
-            limit,
-            needed,
-        }))
-    }
-}
-
 impl Judge {
     /// The bounds judged against what the reader holds now, before a step
     /// reads or folds anything (#91): the element in hand or the one the
-    /// reader took and has not folded (`kept`), then the index, named at the
-    /// offset the reader stands at.
+    /// reader took and has not folded (`kept`), then the index, named at
+    /// `boundary`, the frame the reader's last fold left, where its cursor
+    /// then stands.
     pub(super) fn judge_held(
         &self,
         decoder: &mut BeefDecoder,
         kept: Option<&Element>,
         mut bound: IndexBound,
+        boundary: &Frame,
     ) -> Option<Verdict> {
         if let Some(decline) = decoder.judge_held(kept) {
             return Some(Verdict::ReaderDeclined(decline));
@@ -644,17 +535,23 @@ impl Judge {
         bound.limit?;
         bound.reading(decoder);
         self.index
-            .within_index(bound, decoder.offset())
+            .within_index(bound, boundary.pos)
             .err()
             .map(Verdict::from)
     }
 
     /// The cursor of a reader whose decoder is `decoder` and whose last folded
-    /// element ended at `boundary`: between two elements the decoder's own
-    /// frame; after an element decline the frame before the element declined,
-    /// so a resume under a larger budget reads that element again.
-    pub(super) fn cursor_between(&self, decoder: &BeefDecoder, boundary: &Frame) -> Cursor {
-        if decoder.declined().is_some() {
+    /// element ended at `boundary`, `latched` the verdict it answered if any:
+    /// between two elements the decoder's own frame; after a decline (either
+    /// bound, a budget first seen inside an element among them) the frame
+    /// before the element in hand, so a resume reads that element again.
+    pub(super) fn cursor_between(
+        &self,
+        decoder: &BeefDecoder,
+        boundary: &Frame,
+        latched: Option<&Verdict>,
+    ) -> Cursor {
+        if decoder.declined().is_some() || matches!(latched, Some(Verdict::ReaderDeclined(_))) {
             self.paused_cursor(boundary, self.resume_at)
         } else {
             self.cursor(decoder)
@@ -684,11 +581,18 @@ impl<R, H> StreamVerifier<R, H> {
     ///
     /// Local configuration, absent from a [`Cursor`]: set it again after every
     /// `resume`, before the first step. A [`cursor`](Self::cursor) taken after
-    /// a decline stands where a reading under a larger budget continues: before
-    /// the element an element bound declined, after the entry an index bound
-    /// declined at.
+    /// a decline stands before the element in hand: before the element an
+    /// element bound declined; before the entry an index bound declined, which
+    /// is judged before its fold, so the index stands as it was (a transaction
+    /// held for a parent and declined at its release stays held); and before
+    /// the element inside which a budget first seen there declined. Resumed
+    /// under the same or a tighter budget it declines again at the same offset
+    /// with the same figure (a reader of two passes counts lower once resumed,
+    /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)); under a larger
+    /// one it reads to the answer a fresh reader gives.
     #[must_use]
     pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self {
+        self.judge.index.deferred.bound_by(budget.index_bytes);
         self.evaluation.index.limit = budget.index_bytes;
         self.source.decoder.bound_by(budget);
         self
@@ -705,9 +609,12 @@ impl AsyncStreamVerifier {
             return Some(verdict.clone());
         }
         let kept = self.unfolded.as_ref().map(|(element, _)| element);
-        let declined = self
-            .judge
-            .judge_held(&mut self.decoder, kept, self.evaluation.index)?;
+        let declined = self.judge.judge_held(
+            &mut self.decoder,
+            kept,
+            self.evaluation.index,
+            &self.boundary,
+        )?;
         Some(self.latch(declined))
     }
 
@@ -724,6 +631,7 @@ impl AsyncStreamVerifier {
     #[must_use]
     pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self {
         self.evaluation.index.limit = budget.index_bytes;
+        self.judge.index.deferred.bound_by(budget.index_bytes);
         self.decoder.bound_by(budget);
         self
     }

@@ -388,6 +388,8 @@ impl Cursor {
             }
             _ => return Err(bad("a presence byte")),
         };
+        // Counted at the outpoints read back (#91).
+        index.wanted_charged = index.wanted_outpoints().unwrap_or(0);
         Ok(())
     }
 

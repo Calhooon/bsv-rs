@@ -3,9 +3,8 @@
 //! fold, the spend and the cursor's read, so the sizes answer without a walk.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::memory_budget::{exact_sum, slots};
+use super::memory_budget::exact_sum;
 use super::{BeefIndex, Hash32, Retained, TxEntry};
-use crate::primitives::{SeededHashMap, SeededHashSet};
 
 /// The counts of the index's transaction entries that a size answers from.
 /// Derived from the entries at every change, never written to a cursor: a
@@ -91,131 +90,73 @@ impl Held {
     }
 }
 
-/// Keeps a hash table at the buckets its entries need after removals that
-/// left `before` entries' worth of buckets (#91): let go when emptied, and
-/// shrunk when its entries fit in half its buckets. A table grown from empty
-/// by inserts holds the fewest buckets its entries need, and removals keep its
-/// buckets, so a table settled after each removal holds the fewest buckets for
-/// its entries at every moment: its room is a function of its length alone
-/// ([`settled_heap`]), the same for the reader that grew it and one resumed
-/// from a cursor, which inserts the entries afresh. The buckets are known from
-/// `before`, never read from the table's capacity, which the marks removals
-/// leave read lower than its buckets hold. A shrink happens once each time the
-/// entries halve, so its cost is spread over them.
-pub(super) fn settle<K: Eq + std::hash::Hash, V>(table: &mut SeededHashMap<K, V>, before: usize) {
-    if let Some(room) = settled(table.len(), before) {
-        table.shrink_to(room);
+/// The rates the index's figure counts at (#91): bytes a unit, written once
+/// and the same on every target, so one stream's figure is one number on
+/// every build, under every hasher seed, in a reader and in one resumed from
+/// its cursor. Each is the size, on a 64-bit target, of what one unit holds;
+/// a compile-time assertion below holds each at or above that size on the
+/// build's own target, so a field added later fails the build, not the
+/// promise. `docs/design/91-beef-streaming-memory.md` holds the same table.
+pub(super) mod rate {
+    /// A BUMP: its height and root, `(u64, Hash32)`.
+    pub(in super::super) const BUMP: u64 = 40;
+    /// A proven txid, or one a later BUMP carries again: a bucket of
+    /// `(Hash32, u64)` and its control byte.
+    pub(in super::super) const PROVEN: u64 = 41;
+    /// A transaction entered: a bucket of `(Hash32, TxEntry)` and its
+    /// control byte.
+    pub(in super::super) const TX: u64 = 105;
+    /// An edge kept for the atomic rule: a txid.
+    pub(in super::super) const EDGE: u64 = 32;
+    /// A slot of a retained output table, `Option<Retained>`.
+    pub(in super::super) const SLOT: u64 = 24;
+    /// An outpoint a first pass named, at the count handed in: a bucket of
+    /// `(Hash32, u32)` and its control byte.
+    pub(in super::super) const WANTED: u64 = 37;
+    /// A transaction held for a parent: its place in the held table, a
+    /// `u64` key and a `HeldTx`, and its place in the ready set.
+    pub(in super::super) const HELD_TX: u64 = 96;
+    /// An input of a held transaction: a `HeldInput` and its place among the
+    /// waits, the txid it waits on and its transaction's offset, a
+    /// `(Hash32, u64)`.
+    pub(in super::super) const HELD_INPUT: u64 = 88;
+    /// The box of spends of a held transaction, `HeldSpends`.
+    pub(in super::super) const SPENDS: u64 = 40;
+    /// An unlocking script's place in a held transaction, `Box<[u8]>`.
+    pub(in super::super) const UNLOCKING: u64 = 16;
+    /// An output of a held transaction, `HeldOutput`.
+    pub(in super::super) const HELD_OUTPUT: u64 = 32;
+}
+
+// Each rate at or above the size of what it covers on this build's target.
+const _: () = {
+    use super::deferred::{HeldInput, HeldOutput, HeldSpends, HeldTx};
+    /// `rate` covers `size` bytes.
+    const fn covers(rate: u64, size: usize) -> bool {
+        rate >= size as u64
     }
-}
+    assert!(covers(rate::BUMP, size_of::<(u64, Hash32)>()));
+    assert!(covers(rate::PROVEN, size_of::<(Hash32, u64)>() + 1));
+    assert!(covers(rate::TX, size_of::<(Hash32, TxEntry)>() + 1));
+    assert!(covers(rate::EDGE, size_of::<Hash32>()));
+    assert!(covers(rate::SLOT, size_of::<Option<Retained>>()));
+    assert!(covers(rate::WANTED, size_of::<(Hash32, u32)>() + 1));
+    assert!(covers(
+        rate::HELD_TX,
+        size_of::<(u64, HeldTx)>() + size_of::<u64>()
+    ));
+    assert!(covers(
+        rate::HELD_INPUT,
+        size_of::<HeldInput>() + size_of::<(Hash32, u64)>()
+    ));
+    assert!(covers(rate::SPENDS, size_of::<HeldSpends>()));
+    assert!(covers(rate::UNLOCKING, size_of::<Box<[u8]>>()));
+    assert!(covers(rate::HELD_OUTPUT, size_of::<HeldOutput>()));
+};
 
-/// [`settle`] for a set.
-pub(super) fn settle_set<T: Eq + std::hash::Hash>(table: &mut SeededHashSet<T>, before: usize) {
-    if let Some(room) = settled(table.len(), before) {
-        table.shrink_to(room);
-    }
-}
-
-/// The room [`settle`] shrinks a table of `len` entries to, which held the
-/// fewest buckets for `before` entries, or `None` to keep it: an emptied
-/// table lets its buckets go (a shrink to no room frees them).
-fn settled(len: usize, before: usize) -> Option<usize> {
-    let buckets = fewest_buckets(before);
-    if buckets == 0 {
-        return None;
-    }
-    (len == 0 || (buckets > 4 && len <= capacity_of(buckets / 2))).then_some(len)
-}
-
-/// The fewest buckets the standard library gives a table of `len` entries: no
-/// allocation for none, 4 at the least, else the entries at its load of seven
-/// in eight rounded up to a power of two.
-fn fewest_buckets(len: usize) -> usize {
-    match len {
-        0 => 0,
-        _ => buckets_of(len).max(4),
-    }
-}
-
-/// The buckets of a table whose capacity reads `capacity`, for a table no
-/// removal has marked: the capacity at the standard library's load of seven in
-/// eight, rounded up to a power of two.
-fn buckets_of(capacity: usize) -> usize {
-    if capacity == 0 {
-        return 0;
-    }
-    capacity
-        .saturating_mul(8)
-        .div_ceil(7)
-        .checked_next_power_of_two()
-        .unwrap_or(usize::MAX)
-}
-
-/// The entries `buckets` hold at the standard library's load.
-fn capacity_of(buckets: usize) -> usize {
-    if buckets < 8 {
-        buckets.saturating_sub(1)
-    } else {
-        buckets / 8 * 7
-    }
-}
-
-/// The heap of a hash table of `T` whose capacity is `capacity`: its buckets
-/// (the capacity at the standard library's load of seven in eight, a power of
-/// two), each a `T` and one control byte, and one group of 16 control bytes
-/// more. Nothing when the table never allocated.
-pub(super) fn table_heap<T>(capacity: usize) -> u64 {
-    heap_of_buckets::<T>(buckets_of(capacity))
-}
-
-/// The heap of a table of `T` kept by [`settle`] with `len` entries: the
-/// fewest buckets for them.
-pub(super) fn settled_heap<T>(len: usize) -> u64 {
-    heap_of_buckets::<T>(fewest_buckets(len))
-}
-
-/// The heap of a hash table of `T` with `buckets` buckets.
-fn heap_of_buckets<T>(buckets: usize) -> u64 {
-    if buckets == 0 {
-        return 0;
-    }
-    let data = (buckets as u64)
-        .checked_mul(size_of::<T>() as u64)
-        .map_or(u64::MAX, |bytes| bytes.next_multiple_of(16));
-    exact_sum(&[data, buckets as u64, 16])
-}
-
-/// The most heap an ordered map of `len` entries of `K` to `V` holds: every
-/// node at the size of an internal node of the standard library's tree (11
-/// keys and values, 12 edges, its parent link and two counts), and at most one
-/// node per five entries beyond the root, as the tree keeps every node but
-/// the root at least five deep.
-pub(super) fn tree_heap<K, V>(len: usize) -> u64 {
-    if len == 0 {
-        return 0;
-    }
-    let word = size_of::<usize>();
-    let leaf = (word + 11 * size_of::<K>() + 11 * size_of::<V>() + 4)
-        .next_multiple_of(align_of::<K>().max(align_of::<V>()).max(word));
-    let node = (leaf + 12 * word) as u64;
-    let nodes = 1 + (len as u64 - 1) / 5;
-    nodes.saturating_mul(node)
-}
-
-/// The capacity of a vector of `len` grown from empty one push at a time: the
-/// standard library's first room of 4 for an element of 2 to 1024 bytes,
-/// doubled. A copy of the vector holds `len` alone, so the figure is the same
-/// for the reader that grew the vector and for one resumed from a copy of it,
-/// and never less than what either holds.
-pub(super) fn grown(len: usize) -> usize {
-    match len {
-        0 => 0,
-        _ => len.checked_next_power_of_two().unwrap_or(usize::MAX).max(4),
-    }
-}
-
-/// The heap a table's slot of `n` entries of `T` occupies.
-fn slots_of<T>(n: usize) -> u64 {
-    slots::<T>(n)
+/// `n` units at `rate`, `u64::MAX` when the product overflows.
+pub(super) fn at(rate: u64, n: u64) -> u64 {
+    n.saturating_mul(rate)
 }
 
 impl BeefIndex {
@@ -236,36 +177,41 @@ impl BeefIndex {
         }
     }
 
-    /// The bytes of the heap the index holds (#91): each hash table at its
-    /// buckets (read from its capacity where it only grows; the tables that
-    /// lose entries are shrunk as they drain and counted at the fewest buckets
-    /// their entries need, which is what they hold), the vector of BUMP roots
-    /// at the room its pushes grew, or more if it holds more; each boxed slice
-    /// at its length (an entry's edges, 32 bytes each, its table of retained
-    /// outputs and each unspent output's script); the transactions held for a
-    /// parent ([`deferred`](Self::deferred)), each part they own at its size,
-    /// their ordered tables at the most their nodes may take. Left out: the
-    /// allocator's rounding and, for an emptied ordered table, the one empty
-    /// node the standard library keeps. Read from the tables and the counts
-    /// kept at each change, never walked; an overflowing sum answers
-    /// `u64::MAX`.
+    /// The index's figure (#91), which
+    /// [`StreamMemoryBudget::index_bytes`](super::StreamMemoryBudget::index_bytes)
+    /// is judged against: a count of what the index holds at fixed rates, a
+    /// model as [`spec_size`](Self::spec_size) is, never a read of a table's
+    /// room. Each BUMP 40 bytes; each proven txid, and each one a later BUMP
+    /// carries again, 41; each transaction entered 105; each edge kept for the
+    /// atomic rule 32; each slot of a retained output table 24, and each byte
+    /// of a retained script 1; each outpoint a first pass named 37, at the
+    /// count handed in to [`retaining`](Self::retaining) for the whole reading
+    /// (a reader resumed from a cursor counts the outpoints its cursor carries,
+    /// those not yet spent, so it reads lower than the reader the cursor was
+    /// taken from); and the transactions held for a parent, by
+    /// [`deferred`](Self::deferred)'s second figure. The same number on every
+    /// target and in a reader and one resumed from its cursor (but for the
+    /// outpoints named above). Its promise: with `index_bytes` at `L` the
+    /// heap the index holds, live and at its peak, is at most 3.5 times `L`
+    /// and 24 KiB, the stream's chunk and the reader's few boxes (measured by
+    /// `dhat` after and inside every step of the shapes
+    /// `tests/beef_stream_index_heap_91.rs` names, 3.395 the most, a table of
+    /// transactions just past its doubling, its old and new buckets alive
+    /// together). Under an index bound the table of the txids held
+    /// transactions wait on gives its room back as it drains; with none it is
+    /// left as it is. Read from counts kept at each change, never walked; an
+    /// overflowing sum answers `u64::MAX`.
     pub fn held_bytes(&self) -> u64 {
-        let wanted = self
-            .wanted
-            .as_ref()
-            .map_or(0, |wanted| settled_heap::<(Hash32, u32)>(wanted.len()));
         exact_sum(&[
-            slots_of::<(u64, Hash32)>(grown(self.bumps.len()).max(self.bumps.capacity())),
-            table_heap::<(Hash32, u64)>(self.proven.capacity()),
-            table_heap::<(Hash32, u64)>(self.proven_again.capacity()),
-            table_heap::<(Hash32, TxEntry)>(self.txs.capacity()),
-            self.held.edges.saturating_mul(32),
-            self.held
-                .slots
-                .saturating_mul(size_of::<Option<Retained>>() as u64),
+            at(rate::BUMP, self.bumps.len() as u64),
+            at(rate::PROVEN, self.proven.len() as u64),
+            at(rate::PROVEN, self.proven_again.len() as u64),
+            at(rate::TX, self.txs.len() as u64),
+            at(rate::EDGE, self.held.edges),
+            at(rate::SLOT, self.held.slots),
             self.held.script_bytes,
-            wanted,
-            self.deferred.heap(),
+            at(rate::WANTED, self.wanted_charged),
+            self.deferred.bytes,
         ])
     }
 }

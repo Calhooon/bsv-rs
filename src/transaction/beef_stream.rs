@@ -168,6 +168,7 @@ mod held;
 mod held_tests;
 pub use headers::{Headers, HeadersFn};
 mod index;
+mod index_bound;
 mod memory_budget;
 use memory_budget::ElementBound;
 pub use memory_budget::{ReaderDecline, StreamMemoryBound, StreamMemoryBudget};
@@ -649,6 +650,11 @@ pub struct BeefIndex {
     /// the unproven inputs of the BEEF spend, less the ones spent so far.
     /// `None` keeps every output until it is spent.
     wanted: Option<SeededHashSet<(Hash32, u32)>>,
+    /// The outpoints `wanted` held when it was handed in, at which the
+    /// index's figure counts it for the whole reading: its table keeps its
+    /// room as spends drain it (#91). Derived; never stored: a cursor
+    /// carries the outpoints left, and a reader resumed from it counts those.
+    wanted_charged: u64,
     /// The transactions read ahead of a parent, held until it arrives
     /// (bsv-rs#240).
     deferred: Deferred,

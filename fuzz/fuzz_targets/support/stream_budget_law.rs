@@ -107,12 +107,16 @@ fn verdict_of<H: Headers>(reader: &mut StreamVerifier<&[u8], H>) -> Option<Verdi
 
 /// The law at every moment (#91): `open` a reader, `resume`
 /// one from a cursor over the bytes after it (`None` when the cursor stands
-/// past them); the budget set after a number of steps drawn from `data` is judged by what the reader holds at
-/// the next step, and the reading answers what it answers with none or the
-/// reader's decline; the cursor a decline leaves, resumed under the same
-/// budget or one with the declined bound at 0, declines again (never `Valid`,
-/// never invalid bytes), and resumed with no budget it reads on, never to a
-/// decline.
+/// past them). The reader opens with no budget or, at times, a looser one;
+/// the budget set (or tightened) after a number of steps drawn from `data` is
+/// judged by what the reader holds at the next step, and the reading answers
+/// what it answers with none or the reader's decline; the cursor a decline
+/// leaves, resumed under the same budget or one with the declined bound at 0,
+/// declines again (never `Valid`, never invalid bytes), and resumed with no
+/// budget it reads on, never to a decline. The one exception is stated where
+/// a caller reads it: a reader of two passes resumed counts its wanted set at
+/// the count its cursor carries, so after an index decline it may read on
+/// under the same budget.
 pub fn holds_at_every_moment<'a, H: Headers>(
     data: &'a [u8],
     plain: &Verdict,
@@ -121,10 +125,17 @@ pub fn holds_at_every_moment<'a, H: Headers>(
     resume: impl Fn(Cursor) -> Option<StreamVerifier<&'a [u8], H>>,
 ) {
     let mut reader = open();
+    let looser = looser_than(budget);
+    if fold(data) & 8 != 0 {
+        reader = reader.with_stream_memory_budget(looser.clone());
+    }
     for _ in 0..fold(data) % 8 {
         match reader.step().expect("a slice never fails to read") {
             Progress::Stepped => {}
-            Progress::Verdict(_) => return,
+            Progress::Verdict(verdict) => {
+                holds(plain, &verdict, &looser);
+                return;
+            }
         }
     }
     let mut reader = reader.with_stream_memory_budget(budget.clone());
@@ -136,6 +147,8 @@ pub fn holds_at_every_moment<'a, H: Headers>(
         return;
     };
     let cursor = reader.cursor();
+    let two_pass =
+        decline.bound == StreamMemoryBound::Index && cursor.index().wanted_outpoints().is_some();
     let tighter = match decline.bound {
         StreamMemoryBound::Element => budget.clone().with_element_bytes(Some(0)),
         _ => budget.clone().with_index_bytes(Some(0)),
@@ -144,8 +157,12 @@ pub fn holds_at_every_moment<'a, H: Headers>(
         let Some(resumed) = resume(cursor.clone()) else {
             return;
         };
-        let mut resumed = resumed.with_stream_memory_budget(again);
+        let mut resumed = resumed.with_stream_memory_budget(again.clone());
         if let Some(verdict) = verdict_of(&mut resumed) {
+            if two_pass {
+                holds(plain, &verdict, &again);
+                continue;
+            }
             assert!(
                 matches!(verdict, Verdict::ReaderDeclined(_)),
                 "a decline resumed under the same or a tighter budget answered {verdict:?}"
@@ -161,4 +178,13 @@ pub fn holds_at_every_moment<'a, H: Headers>(
             "a reading with no budget declined"
         );
     }
+}
+
+/// A budget looser than `budget`: each bound it sets, doubled and raised by
+/// 64; the bounds it leaves absent stay absent.
+fn looser_than(budget: &StreamMemoryBudget) -> StreamMemoryBudget {
+    let loosen = |bound: Option<u64>| bound.map(|b| b.saturating_mul(2).saturating_add(64));
+    StreamMemoryBudget::new()
+        .with_element_bytes(loosen(budget.element_bytes))
+        .with_index_bytes(loosen(budget.index_bytes))
 }

@@ -407,11 +407,12 @@ fn the_index_bound_declines_at_the_entry_that_passes_it_91() {
 }
 
 // Rule 4, out of order: a transaction held for a parent counts where it is
-// held, and one released later is named at its own offset, the reader standing
-// at the last element read.
+// held, at the entry that holds it. A release frees more than it adds (a held
+// transaction counts 96 and 88 an input, its entry 105 and 32 an edge), so the
+// figure falls at every release and no release passes a bound the step before
+// it kept.
 #[test]
 fn a_held_entry_and_a_released_one_are_named_at_their_own_offsets_91() {
-    // Long enough that a release grows the table of transactions.
     let straight = chain(40, &[300, 20, 700, 5, 9, 9, 9, 9, 9, 9]);
     let f = Fixture {
         beef: reversed(&straight.beef),
@@ -430,7 +431,6 @@ fn a_held_entry_and_a_released_one_are_named_at_their_own_offsets_91() {
         // in wire order (each waits on the one written after it).
         let released: Vec<&Element> = all[1..all.len() - 1].iter().rev().collect();
         let entry_of = |step: usize| all.get(step).unwrap_or_else(|| released[step - all.len()]);
-        let mut at_a_release = 0;
         for step in 0..held.len() {
             // A step that holds more than the one before: the bound set just
             // below it before that step (a bound set between steps is judged
@@ -456,10 +456,12 @@ fn a_held_entry_and_a_released_one_are_named_at_their_own_offsets_91() {
             assert_eq!(decline.offset, entry.offset(), "step {step}");
             assert_eq!(decline.element, (step as u64).min(last), "step {step}");
             assert_eq!((decline.limit, decline.needed), (limit, held[step]));
-            at_a_release += usize::from(step >= all.len());
         }
-        if structure {
-            assert!(at_a_release > 0, "a release passed the bound: {held:?}");
+        for step in all.len()..held.len() {
+            assert!(
+                held[step] < held[step - 1],
+                "a release raised the figure: {held:?}"
+            );
         }
     }
 }
@@ -1059,4 +1061,227 @@ fn a_bump_table_of_levels_is_judged_at_its_tree_height_91() {
             (bump.offset, limit, levels)
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// The index bound, exact before each fold (#91): the figure is a count at
+// fixed rates, judged as it will stand after the fold of a BUMP, a txid-only
+// entry, a transaction and a hold, before anything is built for it.
+// ---------------------------------------------------------------------------
+
+/// A BEEF with every fold the index makes: two BUMPs (the parent's and a
+/// txid's alone), that txid's entry, two links held children first, the
+/// proven parent that releases them, and a third link read in order.
+fn every_fold() -> Fixture {
+    let straight = chain(40, &[300, 20, 9]);
+    let beef = Beef::from_binary(&straight.beef).unwrap();
+    let alone: Hash32 = [0x3c; 32];
+    let alone_bump = MerklePath::from_coinbase_txid(
+        bsv_rs::transaction::Txid::from_wire_bytes(alone),
+        HEIGHT + 1,
+    );
+    let mut headers = straight.headers.clone();
+    headers.insert(u64::from(HEIGHT) + 1, alone);
+    let mut w = Writer::new();
+    w.write_u32_le(beef.version);
+    w.write_var_int(2);
+    beef.bumps()[0].to_writer(&mut w).unwrap();
+    alone_bump.to_writer(&mut w).unwrap();
+    let txs = beef.txs();
+    w.write_var_int(5);
+    w.write_u8(2);
+    w.write_bytes(&alone);
+    txs[2].to_writer(&mut w, beef.version).unwrap();
+    txs[1].to_writer(&mut w, beef.version).unwrap();
+    txs[0].to_writer(&mut w, beef.version).unwrap();
+    txs[3].to_writer(&mut w, beef.version).unwrap();
+    Fixture {
+        beef: w.into_bytes(),
+        headers,
+        subject: straight.subject,
+    }
+}
+
+fn open(f: &Fixture, mode: u8) -> StreamVerifier<&[u8], &HashMap<u64, Hash32>> {
+    let bytes = f.beef.as_slice();
+    match mode {
+        0 => StreamVerifier::new(bytes, &f.headers, None),
+        1 => StreamVerifier::structure_only(bytes, &f.headers, None),
+        _ => {
+            let referenced = bsv_rs::transaction::referenced_outpoints(bytes).unwrap();
+            StreamVerifier::retaining(bytes, &f.headers, None, referenced)
+        }
+    }
+}
+
+/// The figure after each step of an unbounded reading in `mode`.
+fn figures(f: &Fixture, mode: u8) -> Vec<u64> {
+    let mut reader = open(f, mode);
+    let mut held = Vec::new();
+    while reader.step().unwrap() == Progress::Stepped {
+        held.push(reader.index().held_bytes());
+    }
+    held
+}
+
+// The judge before the fold (#91): at every fold that raises the figure, a
+// bound one byte below the figure after it, set just before the fold,
+// declines there, needing that figure exactly, with the index as it stood
+// before the step (nothing folded for the entry); the cursor it leaves declines again at the same offset with
+// the same figure under the same budget, and reads to the whole's verdict
+// under the most the reading needs; and that most, set from the start, reads
+// to `Valid`: no stream that fits is declined. With spends, for the structure
+// and for two passes.
+#[test]
+fn the_index_bound_is_exact_before_every_fold_and_folds_nothing_it_declines_91() {
+    let f = every_fold();
+    let mut declined_at = Vec::new();
+    for mode in 0..3u8 {
+        let held = figures(&f, mode);
+        let most = *held.iter().max().unwrap();
+        let whole = open(&f, mode).run().unwrap();
+        assert!(whole.is_valid(), "{mode}: {whole:?}");
+        let fits = open(&f, mode).with_stream_memory_budget(index_budget(most));
+        assert_eq!(fits.run().unwrap(), whole, "{mode}: the most it needs");
+        for step in 0..held.len() {
+            let below = if step == 0 { 0 } else { held[step - 1] };
+            if held[step] <= below {
+                continue;
+            }
+            // Set one byte below the step's figure just before the step: the
+            // figure then is within it, the fold passes it.
+            let budget = index_budget(held[step] - 1);
+            let mut reader = open(&f, mode);
+            for _ in 0..step {
+                reader.step().unwrap();
+            }
+            let before = reader.index().clone();
+            let mut reader = reader.with_stream_memory_budget(budget.clone());
+            let Progress::Verdict(verdict) = reader.step().unwrap() else {
+                panic!("{mode}, step {step}: the fold passed the bound");
+            };
+            let decline = declined(&verdict).clone();
+            assert_eq!(decline.needed, held[step], "{mode}, step {step}");
+            assert_eq!(reader.index(), &before, "{mode}, step {step}: a fold");
+            declined_at.push(decline.offset);
+            if mode == 2 {
+                // A two-pass cursor carries the outpoints left alone, which a
+                // resumed reader counts (below): it may read on.
+                continue;
+            }
+            let cursor = Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
+            let (again, _) = resumed(&f, &cursor, budget);
+            let again = declined(&again);
+            assert_eq!(
+                (again.offset, again.bound, again.needed),
+                (decline.offset, decline.bound, decline.needed),
+                "{mode}, step {step}"
+            );
+            let (rest, _) = resumed(&f, &cursor, index_budget(most));
+            assert_eq!(rest, whole, "{mode}, step {step}");
+        }
+    }
+    // Each kind of fold declined at least once: a BUMP, a txid-only entry, a
+    // hold, a proven transaction, a transaction read in order.
+    let all = elements(&f.beef);
+    let at = |i: usize| all[i].offset();
+    for (kind, i) in [
+        ("a BUMP", 1),
+        ("a txid", 2),
+        ("a hold", 3),
+        ("a proven one", 5),
+        ("in order", 6),
+    ] {
+        assert!(
+            declined_at.contains(&at(i)),
+            "no decline at {kind}: {declined_at:?}"
+        );
+    }
+}
+
+// The one place a resumed reader counts lower (#91): a reader of two passes
+// counts the outpoints the first pass named at the count handed in, for the
+// whole reading; its cursor carries the outpoints not yet spent, which a
+// reader resumed from it counts.
+#[test]
+fn a_resumed_two_pass_reader_counts_the_outpoints_its_cursor_carries_91() {
+    let f = every_fold();
+    let mut reader = open(&f, 2);
+    let named = reader.index().wanted_outpoints().unwrap();
+    let mut spent_some = false;
+    while reader.step().unwrap() == Progress::Stepped {
+        let left = reader.index().wanted_outpoints().unwrap();
+        let cursor = reader.cursor();
+        let rest = &f.beef[cursor.offset() as usize..];
+        let resumed = StreamVerifier::resume(cursor, rest, &f.headers);
+        assert_eq!(
+            reader.index().held_bytes() - resumed.index().held_bytes(),
+            37 * (named - left)
+        );
+        spent_some |= left < named;
+    }
+    assert!(spent_some);
+}
+
+// A budget first seen inside an element, after the source failed there, is
+// answered at the frame before that element: the cursor it leaves reads, with
+// no budget, to the whole's verdict, and declines again under the same budget
+// at the same offset.
+#[test]
+fn a_bound_first_seen_inside_an_element_answers_the_frame_before_it_91() {
+    let f = chain(40, &[300, 20, 700, 5]);
+    let whole = read(&f, StreamMemoryBudget::new());
+    for element in elements(&f.beef).iter().skip(1) {
+        let inside = element.offset() as usize + 7;
+        let mut reader = StreamVerifier::new(
+            FlakyBytes {
+                bytes: &f.beef,
+                served: 0,
+                fail_at: Some(inside),
+            },
+            &f.headers,
+            None,
+        );
+        loop {
+            match reader.step() {
+                Ok(Progress::Stepped) => {}
+                Ok(Progress::Verdict(verdict)) => panic!("the failure was not met: {verdict:?}"),
+                Err(_) => break,
+            }
+        }
+        let holds = reader.index().held_bytes();
+        let budget = index_budget(holds - 1);
+        let mut reader = reader.with_stream_memory_budget(budget.clone());
+        let Progress::Verdict(verdict) = reader.step().unwrap() else {
+            panic!("read on past the bound");
+        };
+        let decline = declined(&verdict).clone();
+        assert_eq!(decline.needed, holds);
+        let cursor = Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
+        assert!(
+            cursor.offset() <= element.offset(),
+            "the cursor stands inside the element"
+        );
+        let (rest, _) = resumed(&f, &cursor, StreamMemoryBudget::new());
+        assert_eq!(rest, whole, "at {inside}");
+        let (again, _) = resumed(&f, &cursor, budget);
+        assert_eq!(declined(&again), &decline, "at {inside}");
+    }
+}
+
+// The figure is one number on every target: a fixed stream's figure after
+// each step, written as numbers (the rates are written once, not read from
+// the build's sizes).
+#[test]
+fn a_fixed_stream_counts_one_figure_on_every_target_91() {
+    let f = every_fold();
+    let figures: Vec<Vec<u64>> = (0..3).map(|mode| figures(&f, mode)).collect();
+    assert_eq!(
+        figures,
+        [
+            vec![81, 162, 267, 572, 1159, 1332, 1112, 630, 724],
+            vec![81, 162, 267, 451, 635, 740, 661, 582, 687],
+            vec![192, 273, 378, 683, 1270, 1443, 1223, 741, 798],
+        ]
+    );
 }

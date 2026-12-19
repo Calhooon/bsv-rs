@@ -7,7 +7,7 @@ use crate::block::ChainParams;
 use crate::script::{NotJudgedCause, ScriptFlags, Word};
 use crate::transaction::WorkBudget;
 
-use super::memory_budget::IndexBound;
+use super::index_bound::IndexBound;
 use super::{
     referenced_outpoints, AsyncStreamVerifier, ChainTip, Hash32, Headers, StreamError,
     StreamVerifier, Verdict,

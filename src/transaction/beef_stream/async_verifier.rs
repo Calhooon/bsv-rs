@@ -138,7 +138,9 @@ impl AsyncStreamVerifier {
             // release the index already holds): the decoder stands at a
             // boundary and the index carries the held set, so a resume re-drains
             // it. The reading before the first fold stands at the boundary too.
-            None => self.judge.cursor_between(&self.decoder, &self.boundary),
+            None => self
+                .judge
+                .cursor_between(&self.decoder, &self.boundary, self.verdict.as_ref()),
         }
     }
 
@@ -322,16 +324,9 @@ impl AsyncStreamVerifier {
             return Some(Ok(self.latch(verdict)));
         }
         // The fold completed: drain the held element.
-        let folded_at = self.unfolded.take().map(|(element, _)| element.offset());
+        self.unfolded = None;
         if let Some(verdict) = folded {
             return Some(Ok(self.latch(verdict)));
-        }
-        // The entry is in: the caller's index bound, as the synchronous reader
-        // judges it (#91).
-        if let Some(Err(stop)) =
-            folded_at.map(|at| self.judge.index.within_index(self.evaluation.index, at))
-        {
-            return Some(Ok(self.latch(stop.into())));
         }
         // The element folded: the decoder now stands at the boundary
         // after it, which a cursor taken at the next element's pause
@@ -394,7 +389,7 @@ impl AsyncStreamVerifier {
                         .map_err(AsyncVerifyError::Headers)?,
                     Err(_) => false,
                 };
-                index.fold_bump_decoded(bump, carried)
+                index.fold_bump_bounded(bump, carried, evaluation.index)
             }
             other => {
                 // The mining tip is read whenever the fold checks spends and

@@ -12,11 +12,11 @@ use super::content::is_coinbase;
 use super::cursor_tip::{RawEntry, RawProof};
 use super::deferred::{scripts_lie_inside, Deferred, TxFields};
 use super::evaluation::Evaluation;
-use super::held::{settle_set, Held};
+use super::held::Held;
+use super::index_bound::IndexBound;
 use super::{
-    atomic_unreached, bump_root, check_transaction, live_of, BeefIndex, Bump, ChainTip, Element,
-    Folded, Hash32, Headers, MiningCheck, Reason, Referenced, Refusal, Retained, SpendRefusal,
-    Stop, TxEntry,
+    atomic_unreached, check_transaction, live_of, BeefIndex, ChainTip, Element, Folded, Hash32,
+    Headers, MiningCheck, Reason, Referenced, Refusal, Retained, SpendRefusal, Stop, TxEntry,
 };
 
 /// A transaction's unspent outputs by index, as its entry holds them.
@@ -52,6 +52,7 @@ impl BeefIndex {
             script_work: WorkSpent::default(),
             check_spends,
             wanted: None,
+            wanted_charged: 0,
             deferred: Deferred::default(),
             held: Held::default(),
         }
@@ -64,6 +65,7 @@ impl BeefIndex {
     /// and never accepts one.
     pub fn retaining(referenced: Referenced) -> Self {
         let mut index = Self::with_spend_checks(true);
+        index.wanted_charged = referenced.0.len() as u64;
         index.wanted = Some(referenced.0);
         index
     }
@@ -124,13 +126,13 @@ impl BeefIndex {
     }
 
     /// The transactions held for a parent not read yet (bsv-rs#240), and
-    /// the heap their entries own: none for a BEEF in BRC-62's order
-    /// (parents before children); for one written children first, at most
-    /// every unproven transaction read, by its entry (48 bytes per input, and
-    /// with spends checked the box of spends, a fat pointer and the bytes of
-    /// each unlocking script, and each output with its script), until its
-    /// parents are in. The tables that place them are counted by
-    /// [`held_bytes`](Self::held_bytes) beside this.
+    /// their share of the index's figure ([`held_bytes`](Self::held_bytes)), a
+    /// count at fixed rates: none for a BEEF in BRC-62's order (parents before
+    /// children); for one written children first, at most every unproven
+    /// transaction read, until its parents are in, each at 96 bytes for its
+    /// place in the held set and 88 an input (the input and its place among
+    /// the waits), and with spends checked 40 for its box of spends, 16 an
+    /// unlocking script, 32 an output and each byte of each script.
     pub fn deferred(&self) -> (u64, u64) {
         (self.deferred.held.len() as u64, self.deferred.bytes)
     }
@@ -171,40 +173,6 @@ impl BeefIndex {
         }
     }
 
-    /// [`fold_bump`](Self::fold_bump) for a decoder's BUMP, its root trusted.
-    pub(crate) fn fold_bump_decoded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
-        if !carried {
-            return Err(Refusal::new(
-                bump.offset,
-                Reason::RootNotCarried {
-                    height: bump.block_height,
-                    root: bump.root,
-                },
-            )
-            .into());
-        }
-        bump_root(bump.offset, &bump.levels, true)?; // a proven txid's own-path step (BRC-240 3.2)
-        let position = self.bumps.len() as u64;
-        self.bumps.push((bump.block_height, bump.root));
-        let mut hashed = 0u64;
-        for txid in bump.proven() {
-            hashed += 1;
-            match self.proven.get(txid) {
-                None => {
-                    self.proven.insert(*txid, position);
-                }
-                Some(earliest) if *earliest != position => {
-                    self.proven_again.insert((*txid, position));
-                }
-                Some(_) => {}
-            }
-        }
-        let leaves: u64 = bump.levels.iter().map(|l| l.len() as u64).sum();
-        let walk = 2 * leaves + 6 * bump.levels.len() as u64 * hashed;
-        self.count_fold(bump.wire_len.saturating_add(walk + 1 + 2 * hashed));
-        Ok(())
-    }
-
     /// A transaction or a txid-only entry, and every held transaction it
     /// releases (bsv-rs#240), in wire order.
     fn fold_checked(&mut self, element: &Element, tip: Option<ChainTip>) -> Result<(), Stop> {
@@ -238,7 +206,7 @@ impl BeefIndex {
     ) -> Result<Option<u32>, Stop> {
         match self.fold_one(element, from, spent, evaluation, tip)? {
             Folded::Paused(input) => return Ok(Some(input)),
-            Folded::In { txid, new: true } => self.deferred.wake(&txid),
+            Folded::In { txid, new: true } => self.deferred.woken(&txid, evaluation.index.limit),
             Folded::Held | Folded::In { new: false, .. } => {}
         }
         Ok(None)
@@ -255,7 +223,9 @@ impl BeefIndex {
     ) -> Result<Folded, Stop> {
         match element {
             Element::Bump(_) => unreachable!("a BUMP is folded with its header answer"),
-            Element::TxidOnly { offset, txid } => self.fold_txid_only(*offset, txid),
+            Element::TxidOnly { offset, txid } => {
+                self.fold_txid_only(*offset, txid, evaluation.index)
+            }
             Element::Tx {
                 offset,
                 txid,
@@ -357,10 +327,17 @@ impl BeefIndex {
     }
 
     /// A txid-only entry: a BUMP of the BEEF proves it.
-    fn fold_txid_only(&mut self, offset: u64, txid: &Hash32) -> Result<Folded, Stop> {
+    fn fold_txid_only(
+        &mut self,
+        offset: u64,
+        txid: &Hash32,
+        bound: IndexBound,
+    ) -> Result<Folded, Stop> {
         if !self.proven.contains_key(txid) {
             return Err(Refusal::new(offset, Reason::StubNotProven { txid: *txid }).into());
         }
+        // The caller's index bound, before the entry is made (#91).
+        self.admits_txid(bound, offset, txid)?;
         let new = !self.txs.contains_key(txid);
         if new {
             let entry = TxEntry {
@@ -600,6 +577,9 @@ impl BeefIndex {
     pub(super) fn for_cursor(&self) -> Self {
         let mut index = self.clone();
         index.last_raw_repeat = None;
+        // The outpoints a cursor carries are those left, which a resumed
+        // reader counts (#91).
+        index.wanted_charged = index.wanted_outpoints().unwrap_or(0);
         index
     }
 
@@ -644,10 +624,7 @@ impl BeefIndex {
     /// when it was the last.
     fn spend_output(&mut self, prev: &Hash32, vout: u32) {
         if let Some(wanted) = self.wanted.as_mut() {
-            let before = wanted.len();
-            if wanted.remove(&(*prev, vout)) {
-                settle_set(wanted, before);
-            }
+            wanted.remove(&(*prev, vout));
         }
         let Some(parent) = self.txs.get_mut(prev) else {
             return;

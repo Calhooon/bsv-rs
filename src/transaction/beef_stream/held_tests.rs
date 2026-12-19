@@ -7,11 +7,15 @@
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
-use super::held::{settle, settle_set, settled_heap, table_heap, tree_heap, Held};
+#[cfg(target_pointer_width = "64")]
+use super::deferred::{HeldInput, HeldOutput, HeldSpends, HeldTx};
+use super::held::{rate, Held};
 use super::*;
 use crate::primitives::Writer;
 use crate::script::{LockingScript, UnlockingScript};
-use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput};
+use crate::transaction::{
+    MerklePath, MockChainTracker, Transaction, TransactionInput, TransactionOutput,
+};
 
 const HEIGHT: u64 = 1_000;
 const CASES: u64 = 120;
@@ -184,9 +188,15 @@ fn check(index: &BeefIndex, at: &str) -> Held {
         assert_eq!(held, others, "{at}: the counts with an entry removed");
     }
     assert_eq!(
-        index.deferred.heap(),
-        index.deferred.heap_walked(),
-        "{at}: the held set against a walk"
+        index.deferred.bytes,
+        index.deferred.bytes_walked(),
+        "{at}: the held set's figure against a walk"
+    );
+    assert!(
+        index
+            .deferred
+            .waits_walked(|txid| index.txs.contains_key(txid)),
+        "{at}: the waits against a walk"
     );
     assert_eq!(
         index.held_bytes(),
@@ -210,29 +220,23 @@ fn check(index: &BeefIndex, at: &str) -> Held {
     walked
 }
 
-/// The bytes `held_bytes` answers, from a walk of the entries and of the
-/// transactions held for a parent, and the capacity each table reports.
+/// The figure `held_bytes` answers, from a walk of the entries and of the
+/// transactions held for a parent, each count at its rate.
 fn held_bytes_walked(index: &BeefIndex, walked: Held) -> u64 {
     let [_, script_bytes, slots, edges] = walked.counts();
-    let wanted = index
-        .wanted
-        .as_ref()
-        .map_or(0, |wanted| table_heap::<(Hash32, u32)>(wanted.capacity()));
-    (bumps_room(index) * size_of::<(u64, Hash32)>()) as u64
-        + table_heap::<(Hash32, u64)>(index.proven.capacity())
-        + table_heap::<(Hash32, u64)>(index.proven_again.capacity())
-        + table_heap::<(Hash32, TxEntry)>(index.txs.capacity())
-        + wanted
-        + slots * size_of::<Option<Retained>>() as u64
+    rate::BUMP * index.bumps.len() as u64
+        + rate::PROVEN * (index.proven.len() + index.proven_again.len()) as u64
+        + rate::TX * index.txs.len() as u64
+        + rate::WANTED * index.wanted_charged
+        + rate::SLOT * slots
         + script_bytes
-        + edges * 32
-        + index.deferred.heap_walked()
+        + rate::EDGE * edges
+        + index.deferred.bytes_walked()
 }
 
-/// The cursor's bytes read back count the entries the cursor's index counts.
-/// The heap of each is its own tables' (`held_bytes` against a walk, in
-/// `check`): an index read back built its tables afresh, so their room may
-/// differ from the room of the tables it was written from.
+/// The cursor's bytes read back count the entries the cursor's index counts,
+/// and answer the same figure: a reader resumed from it reads on from the
+/// figure the cursor was taken at.
 fn check_cursor(cursor: &Cursor, at: &str) {
     check(&cursor.index, at);
     let again = Cursor::from_binary(&cursor.to_binary()).unwrap();
@@ -245,6 +249,11 @@ fn check_cursor(cursor: &Cursor, at: &str) {
         again.index.deferred(),
         cursor.index.deferred(),
         "{at}: the held set"
+    );
+    assert_eq!(
+        again.index.held_bytes(),
+        cursor.index.held_bytes(),
+        "{at}: the figure through the cursor's bytes"
     );
 }
 
@@ -355,126 +364,199 @@ fn the_held_counts_equal_a_walk_of_the_index_at_every_step_91() {
 
 #[test]
 fn held_bytes_counts_each_part_of_the_index_91() {
-    // One proven funding transaction of two outputs, read with spends checked:
-    // its BUMP's vector and table, then the transaction's table and its two
-    // outputs' slots and scripts, each table at the capacity it reports.
+    // One proven funding transaction of two or more outputs, read with spends
+    // checked: its BUMP, then the transaction's entry, its table's slots and
+    // its outputs' scripts, each at its rate.
     let case = case(7);
     let mut reader = open(&case, false);
     reader.step().unwrap(); // the BUMP
     let index = reader.index();
-    let bump = (bumps_room(index) * size_of::<(u64, Hash32)>()) as u64;
-    let proven = table_heap::<(Hash32, u64)>(index.proven.capacity());
-    assert!(bump > 0 && proven > 0);
-    assert_eq!(index.held_bytes(), bump + proven);
+    assert_eq!(index.proven.len(), 1);
+    assert_eq!(index.held_bytes(), 40 + 41);
     reader.step().unwrap(); // a second BUMP or the funding transaction
     let index = reader.index();
     let (_, script_bytes) = index.retained_outputs();
     let [_, _, slots, edges] = index.held.counts();
-    let expected = (bumps_room(index) * size_of::<(u64, Hash32)>()) as u64
-        + table_heap::<(Hash32, u64)>(index.proven.capacity())
-        + table_heap::<(Hash32, u64)>(index.proven_again.capacity())
-        + table_heap::<(Hash32, TxEntry)>(index.txs.capacity())
-        + slots * size_of::<Option<Retained>>() as u64
+    let expected = 40 * index.bumps.len() as u64
+        + 41 * (index.proven.len() + index.proven_again.len()) as u64
+        + 105 * index.txs.len() as u64
+        + 24 * slots
         + script_bytes
-        + edges * 32
-        + index.deferred.heap();
+        + 32 * edges
+        + index.deferred.bytes;
     assert_eq!(index.held_bytes(), expected);
 }
 
-/// The room of the vector of BUMP roots: 4, then doubled, as pushes grow it.
-fn bumps_room(index: &BeefIndex) -> usize {
-    let len = index.bumps.len();
-    let grown = if len == 0 {
-        0
-    } else {
-        len.next_power_of_two().max(4)
+/// The rates are the sizes of what they cover on a 64-bit target, written
+/// once as numbers (#91): a build of another width counts the same figure,
+/// and the compile-time assertion of `held.rs` holds each at or above its
+/// size there.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn the_rates_are_the_sizes_of_a_64_bit_target_91() {
+    let pairs = [
+        (rate::BUMP, size_of::<(u64, Hash32)>()),
+        (rate::PROVEN, size_of::<(Hash32, u64)>() + 1),
+        (rate::TX, size_of::<(Hash32, TxEntry)>() + 1),
+        (rate::EDGE, size_of::<Hash32>()),
+        (rate::SLOT, size_of::<Option<Retained>>()),
+        (rate::WANTED, size_of::<(Hash32, u32)>() + 1),
+        (rate::HELD_TX, size_of::<(u64, HeldTx)>() + 8),
+        (
+            rate::HELD_INPUT,
+            size_of::<HeldInput>() + size_of::<(Hash32, u64)>(),
+        ),
+        (rate::SPENDS, size_of::<HeldSpends>()),
+        (rate::UNLOCKING, size_of::<Box<[u8]>>()),
+        (rate::HELD_OUTPUT, size_of::<HeldOutput>()),
+    ];
+    for (i, (rate, size)) in pairs.into_iter().enumerate() {
+        assert_eq!(rate, size as u64, "rate {i}");
+    }
+}
+
+/// A child of `k` parents written before them, each parent spending an
+/// output of a proven transaction: the child held on `k` txids, each parent's
+/// fold a wake, the child released after the last.
+fn child_before_its_parents(k: u32) -> (Vec<u8>, SeededHashMap<u64, Hash32>) {
+    let mut funding = Transaction::new();
+    funding
+        .add_input(TransactionInput::new(Transaction::new().txid(), 0))
+        .unwrap();
+    for _ in 0..k {
+        funding
+            .add_output(TransactionOutput::new(1_000, locking(0)))
+            .unwrap();
+    }
+    let parents: Vec<Transaction> = (0..k)
+        .map(|v| {
+            let mut t = Transaction::new();
+            t.add_input(spend(&funding, v)).unwrap();
+            t.add_output(TransactionOutput::new(900, locking(0)))
+                .unwrap();
+            t
+        })
+        .collect();
+    let mut child = Transaction::new();
+    for parent in &parents {
+        child.add_input(spend(parent, 0)).unwrap();
+    }
+    child
+        .add_output(TransactionOutput::new(800, locking(0)))
+        .unwrap();
+    let bump = MerklePath::from_coinbase_txid(funding.txid(), HEIGHT as u32);
+    let headers = std::iter::once((HEIGHT, funding.hash())).collect();
+    let mut w = Writer::new();
+    w.write_u32_le(BEEF_V2);
+    w.write_var_int(1);
+    w.write_bytes(&bump.to_binary().unwrap());
+    w.write_var_int(2 + u64::from(k));
+    w.write_u8(0);
+    w.write_bytes(&child.to_binary());
+    w.write_u8(1);
+    w.write_var_int(0);
+    w.write_bytes(&funding.to_binary());
+    for parent in &parents {
+        w.write_u8(0);
+        w.write_bytes(&parent.to_binary());
+    }
+    (w.into_bytes(), headers)
+}
+
+/// Under an index bound the table of waits gives its room back as it drains
+/// (#91), at the fold that wakes a txid: after every step its room is under
+/// four times its length and a few, and none once the last parent has
+/// folded, before the child it released is; with no bound the table keeps
+/// its room, as it always has. Both readings end valid.
+#[test]
+fn under_a_bound_the_table_of_waits_follows_its_length_at_every_step_91() {
+    let k = 1_000;
+    let (bytes, headers) = child_before_its_parents(k);
+    let drained = 3 + k as usize; // the BUMP, the child, the funding, the parents
+    for limit in [Some(u64::MAX), None] {
+        let mut reader = StreamVerifier::structure_only(bytes.as_slice(), &headers, None)
+            .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(limit));
+        let mut steps = 0;
+        let verdict = loop {
+            match reader.step().unwrap() {
+                Progress::Stepped => steps += 1,
+                Progress::Verdict(verdict) => break verdict,
+            }
+            let (room, len) = reader.judge.index.deferred.waits_room();
+            if steps == drained {
+                assert_eq!(len, 0, "the last parent folded");
+                assert_eq!(
+                    room == 0,
+                    limit.is_some(),
+                    "{limit:?}: {room} after the drain"
+                );
+            }
+            if limit.is_some() {
+                assert!(
+                    room <= 4 * len + 3,
+                    "step {steps}: room {room}, length {len}"
+                );
+            }
+        };
+        assert!(verdict.is_valid(), "{limit:?}: {verdict:?}");
+        assert_eq!(steps, drained + 1, "the child released");
+    }
+}
+
+/// A source of one chunk, for the asynchronous reader.
+struct Whole(Option<Vec<u8>>);
+
+impl AsyncByteSource for Whole {
+    fn next_chunk(
+        &mut self,
+    ) -> impl std::future::Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        core::future::ready(Ok(self.0.take()))
+    }
+}
+
+/// A bound first set, or set again, on a reader whose table of waits has
+/// drained with no bound gives that table's room back at the call, on both
+/// readers (#91); a budget with no index bound leaves it as it is.
+#[test]
+fn a_bound_set_on_a_drained_reader_gives_the_table_of_waits_back_91() {
+    let (bytes, headers) = child_before_its_parents(1_000);
+    let bound = |limit| StreamMemoryBudget::new().with_index_bytes(limit);
+    let mut sync = StreamVerifier::structure_only(bytes.as_slice(), &headers, None);
+    let verdict = loop {
+        if let Progress::Verdict(verdict) = sync.step().unwrap() {
+            break verdict;
+        }
     };
-    grown.max(index.bumps.capacity())
-}
+    assert!(verdict.is_valid(), "{verdict:?}");
+    let (room, len) = sync.judge.index.deferred.waits_room();
+    assert!(room >= 1_000 && len == 0, "drained, the room kept: {room}");
+    let sync = sync.with_stream_memory_budget(bound(None));
+    assert_eq!(
+        sync.judge.index.deferred.waits_room(),
+        (room, 0),
+        "no bound"
+    );
+    let sync = sync.with_stream_memory_budget(bound(Some(u64::MAX)));
+    assert_eq!(sync.judge.index.deferred.waits_room(), (0, 0), "a bound");
 
-/// A hash table's heap from the capacity it reports: four buckets at a
-/// capacity of 3, eight at 7, sixteen at 14, each a `T` and a control byte,
-/// and one group of 16 control bytes more; nothing for a table never grown.
-#[test]
-fn a_table_is_counted_by_its_buckets_91() {
-    assert_eq!(table_heap::<[u8; 40]>(0), 0);
-    assert_eq!(table_heap::<[u8; 40]>(3), 4 * 40 + 4 + 16);
-    assert_eq!(table_heap::<[u8; 40]>(7), 8 * 40 + 8 + 16);
-    assert_eq!(table_heap::<[u8; 40]>(14), 16 * 40 + 16 + 16);
-    assert_eq!(table_heap::<[u8; 40]>(28), 32 * 40 + 32 + 16);
-    // A capacity tombstones lowered still names the buckets it lies in.
-    assert_eq!(table_heap::<[u8; 40]>(20), 32 * 40 + 32 + 16);
-    // The data rounds up to the control bytes' 16-byte alignment.
-    assert_eq!(table_heap::<[u8; 12]>(3), 48 + 4 + 16);
-    assert_eq!(table_heap::<[u8; 12]>(usize::MAX), u64::MAX);
-    let mut map: SeededHashMap<u64, u64> = SeededHashMap::default();
-    for i in 0..1000 {
-        map.insert(i, i);
-        let buckets = (map.capacity() * 8).div_ceil(7).next_power_of_two().max(4);
-        assert!(buckets >= map.len(), "{i}");
-    }
-}
-
-/// The buckets a table holds, read where the marks of removals cannot lower
-/// them: a cleared copy reports the whole room of its buckets.
-fn buckets_heap<T: Clone + Eq + std::hash::Hash>(table: &SeededHashSet<T>) -> u64 {
-    let mut probe = table.clone();
-    probe.clear();
-    table_heap::<T>(probe.capacity())
-}
-
-/// A table grown by inserts and settled after each removal holds the fewest
-/// buckets for its entries at every length (#91), so its heap is
-/// `settled_heap` of its length, through a fill and a drain in an order that
-/// leaves the marks of removals, and through a drain in the order of the fill.
-#[test]
-fn a_settled_table_holds_the_fewest_buckets_at_every_length_91() {
-    for order in [0u64, 1] {
-        let mut table: SeededHashSet<u64> = SeededHashSet::default();
-        for n in 0..2_000u64 {
-            table.insert(n.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-            assert_eq!(buckets_heap(&table), settled_heap::<u64>(table.len()));
-        }
-        for n in 0..2_000u64 {
-            let key = if order == 0 { n } else { 1_999 - n };
-            let before = table.len();
-            assert!(table.remove(&key.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
-            settle_set(&mut table, before);
-            assert_eq!(
-                buckets_heap(&table),
-                settled_heap::<u64>(table.len()),
-                "after {n} removals"
-            );
-        }
-        assert_eq!(table.capacity(), 0, "an emptied table lets its buckets go");
-    }
-    let mut map: SeededHashMap<u64, usize> = SeededHashMap::default();
-    for n in 0..300u64 {
-        map.insert(n, 1);
-    }
-    for n in 0..300u64 {
-        let before = map.len();
-        map.remove(&n);
-        settle(&mut map, before);
-        let mut probe = map.clone();
-        probe.clear();
-        assert_eq!(
-            table_heap::<(u64, usize)>(probe.capacity()),
-            settled_heap::<(u64, usize)>(map.len())
-        );
-    }
-}
-
-/// An ordered table is counted at one internal node per five entries past
-/// the root, the most its nodes may take: nothing empty, one node to five
-/// entries, two to ten.
-#[test]
-fn an_ordered_table_is_counted_at_its_most_nodes_91() {
-    let word = size_of::<usize>();
-    let node = ((word + 11 * 8 + 11 * 8 + 4).next_multiple_of(8) + 12 * word) as u64;
-    assert_eq!(tree_heap::<u64, u64>(0), 0);
-    assert_eq!(tree_heap::<u64, u64>(1), node);
-    assert_eq!(tree_heap::<u64, u64>(5), node);
-    assert_eq!(tree_heap::<u64, u64>(6), 2 * node);
-    assert_eq!(tree_heap::<u64, u64>(usize::MAX), u64::MAX);
+    let funding = headers.get(&HEIGHT).unwrap();
+    let mut tracker = MockChainTracker::new(HEIGHT as u32 + 200);
+    tracker.add_root(HEIGHT as u32, display_hex(funding));
+    let mut not_sync = AsyncStreamVerifier::new(None);
+    let verdict = futures::executor::block_on(not_sync.run(&mut Whole(Some(bytes)), &tracker));
+    assert!(verdict.unwrap().is_valid());
+    let (room, len) = not_sync.judge.index.deferred.waits_room();
+    assert!(room >= 1_000 && len == 0, "drained, the room kept: {room}");
+    let not_sync = not_sync.with_stream_memory_budget(bound(None));
+    assert_eq!(
+        not_sync.judge.index.deferred.waits_room(),
+        (room, 0),
+        "no bound"
+    );
+    let not_sync = not_sync.with_stream_memory_budget(bound(Some(1 << 20)));
+    assert_eq!(
+        not_sync.judge.index.deferred.waits_room(),
+        (0, 0),
+        "a bound"
+    );
 }
