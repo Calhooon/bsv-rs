@@ -171,9 +171,20 @@ fn the_owned_sum_and_a_small_values_bytes_widen_no_small_operand_514() {
 /// The engine's reservations for `-(0x5a..5a) mod p`, 32 bytes: the
 /// remainder's copy, the correction written into it.
 const MODULO_OF_A_NEGATIVE_256_BIT_VALUE: usize = 1;
-/// The engine's reservations for `0x5a..5a`'s inverse modulo p, 32 bytes
-/// (44 with a small operand widened in the owned sum).
+/// The engine's reservations for `0x5a..5a`'s inverse modulo p, 32 bytes,
+/// on 64-bit limbs (44 with a small operand widened in the owned sum).
+#[cfg(target_pointer_width = "64")]
 const MOD_INVERSE_OF_A_256_BIT_VALUE: usize = 41;
+/// The same on 32-bit limbs: two more, each the width of a limb and no
+/// buffer for a small operand. The sixth step divides a 252-bit remainder by
+/// a 35-bit one: one 64-bit limb, divided in place beside the remainder's one
+/// limb, but two 32-bit limbs, which take the long division's shifted copy of
+/// the divisor and a quotient of their own (one reservation more). The eighth
+/// step's product of a 2-bit quotient and a 223-bit coefficient is 225 bits:
+/// four of its five 64-bit limbs, but all eight of its eight 32-bit ones, so
+/// the difference written into it reserves its carry limb (one more).
+#[cfg(target_pointer_width = "32")]
+const MOD_INVERSE_OF_A_256_BIT_VALUE: usize = 43;
 
 /// The reservations `f` asks of the number engine.
 fn engine_reservations<T>(f: impl FnOnce() -> T) -> (T, usize) {
