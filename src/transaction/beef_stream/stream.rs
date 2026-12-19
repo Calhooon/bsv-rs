@@ -76,10 +76,7 @@ impl<R: Read> Iterator for BeefStream<R> {
     fn next(&mut self) -> Option<Self::Item> {
         // Fused: the refusal or the decline was yielded once; the iterator then
         // ends, where `next_element` keeps answering a decline (#91).
-        if self.ended {
-            return None;
-        }
-        self.next_element().transpose()
+        self.next_element_inner(true, true).transpose()
     }
 }
 

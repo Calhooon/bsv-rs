@@ -497,6 +497,14 @@ fuzz_target!(|data: &[u8]| {
         || StreamVerifier::structure_only(data, EveryRoot, None),
         |cursor| resumed_over(data, cursor),
     );
+    // A reader of two passes, and one resumed from its cursor.
+    if let Ok(referenced) = bsv_rs::transaction::referenced_outpoints(data) {
+        let two_pass = || StreamVerifier::retaining(data, EveryRoot, None, referenced.clone());
+        let plain = two_pass().run().expect("a slice reads");
+        stream_budget_law::holds_at_every_moment(data, &plain, &budget, two_pass, |cursor| {
+            resumed_over(data, cursor)
+        });
+    }
 
     // Fuzz the BEEF parse and every walk over it - none may panic
     let Ok(mut beef) = Beef::from_binary(data) else {

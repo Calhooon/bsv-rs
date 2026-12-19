@@ -111,8 +111,9 @@ fn verdict_of<H: Headers>(reader: &mut StreamVerifier<&[u8], H>) -> Option<Verdi
 /// the budget set (or tightened) after a number of steps drawn from `data` is
 /// judged by what the reader holds at the next step, and the reading answers
 /// what it answers with none or the reader's decline; the cursor a decline
-/// leaves, resumed under the same budget or one with the declined bound at 0,
-/// declines again (never `Valid`, never invalid bytes), and resumed with no
+/// leaves, resumed under the same budget, declines again with the same fields,
+/// and under one with the declined bound at 0 declines again no later (never
+/// `Valid`, never invalid bytes), and resumed with no
 /// budget it reads on, never to a decline. The one exception is stated where
 /// a caller reads it: a reader of two passes resumed counts its wanted set at
 /// the count its cursor carries, so after an index decline it may read on
@@ -163,10 +164,19 @@ pub fn holds_at_every_moment<'a, H: Headers>(
                 holds(plain, &verdict, &again);
                 continue;
             }
-            assert!(
-                matches!(verdict, Verdict::ReaderDeclined(_)),
-                "a decline resumed under the same or a tighter budget answered {verdict:?}"
-            );
+            let Verdict::ReaderDeclined(second) = &verdict else {
+                panic!("a decline resumed under the same or a tighter budget answered {verdict:?}");
+            };
+            if again == *budget {
+                // The same budget: the same decline, field for field.
+                assert_eq!(second, decline, "a decline resumed under the same budget");
+            } else {
+                // A tighter one: no later than there.
+                assert!(
+                    second.offset <= decline.offset,
+                    "a tighter budget declined later"
+                );
+            }
         }
     }
     let Some(mut unbounded) = resume(cursor) else {

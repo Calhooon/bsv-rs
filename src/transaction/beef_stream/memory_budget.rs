@@ -15,9 +15,9 @@ use sha2::Digest;
 
 use super::index_bound::IndexBound;
 use super::{
-    AsyncStreamVerifier, BeefDecoder, BeefStream, BumpBuilder, BumpFixed, Cursor, Element, Frame,
-    InputRef, Judge, Leaf, OutputRef, Refusal, St, Step, StreamError, StreamVerifier, TxBuilder,
-    TxField, TxFixed, TxRun, TxVarint, Verdict,
+    AsyncStreamVerifier, BeefDecoder, BeefStream, BumpBuilder, BumpFixed, BumpVarint, Cursor,
+    Element, Frame, InputRef, Judge, Leaf, OutputRef, Refusal, St, Step, StreamError,
+    StreamVerifier, TxBuilder, TxField, TxFixed, TxRun, TxVarint, Verdict,
 };
 
 /// What a streaming reader may hold, in bytes by its own count.
@@ -40,8 +40,10 @@ use super::{
 /// decline is answered again by every later call. A budget is local policy,
 /// absent from a [`Cursor`]: set it again after a `resume`. A cursor taken
 /// after a decline resumed with no budget reads on, since its caller chose no
-/// bound; under the same or a tighter budget it declines again, never valid
-/// (but for a reader of two passes, which counts lower once resumed:
+/// bound; under the same budget it declines again at the same offset with the
+/// same kind and figure, and under a tighter one it may decline sooner, with
+/// the figure held at that moment, never valid (but for a reader of two
+/// passes, which counts lower once resumed:
 /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)).
 ///
 /// The index's figure is a count at fixed rates, a model, the same number on
@@ -328,15 +330,17 @@ impl ElementBound {
         element: u64,
         tx: &mut TxBuilder,
         field: &[u8],
-        ahead: u64,
+        ahead: impl FnOnce() -> u64,
     ) -> bool {
-        let more = exact_sum(&[field.len() as u64, ahead]);
-        let admitted = !self.is_set() || self.admits(element, tx.offset, tx_held(tx), more);
-        if admitted {
-            tx.hasher.update(field);
-            tx.raw.extend_from_slice(field);
+        if self.is_set() {
+            let more = exact_sum(&[field.len() as u64, ahead()]);
+            if !self.admits(element, tx.offset, tx_held(tx), more) {
+                return false;
+            }
         }
-        admitted
+        tx.hasher.update(field);
+        tx.raw.extend_from_slice(field);
+        true
     }
 
     /// Whether the BUMP in hand may hold the table of levels a valid tree
@@ -350,19 +354,25 @@ impl ElementBound {
         kind: BumpFixed,
         height: u8,
     ) -> bool {
-        if kind != BumpFixed::TreeHeight || !(1..=64).contains(&height) {
+        if !self.is_set() || kind != BumpFixed::TreeHeight || !(1..=64).contains(&height) {
             return true;
         }
         let admitted = self.admits(element, bump.offset, 0, u64::from(height) * LEVEL_HELD);
-        if admitted && self.is_set() {
+        if admitted {
             bump.levels.reserve_exact(usize::from(height));
         }
         admitted
     }
 
-    /// Whether the BUMP in hand may hold one leaf more.
-    pub(super) fn admits_leaf(&mut self, element: u64, bump: &BumpBuilder) -> bool {
-        if !self.is_set() {
+    /// Whether the BUMP in hand may hold one leaf more, at a leaf's offset
+    /// (`kind` [`BumpVarint::LeafOffset`]).
+    pub(super) fn admits_leaf(
+        &mut self,
+        element: u64,
+        kind: BumpVarint,
+        bump: &BumpBuilder,
+    ) -> bool {
+        if !self.is_set() || kind != BumpVarint::LeafOffset {
             return true;
         }
         self.admits(element, bump.offset, bump_held(bump), LEAF_HELD)
@@ -460,6 +470,9 @@ impl BeefDecoder {
     /// read; past the bound the decline is kept, and every later call answers
     /// it and reads no more.
     pub(super) fn next_bounded(&mut self, input: &mut &[u8]) -> Result<Step, Halt> {
+        if !self.bounded() {
+            return self.next_raw(input).map_err(Halt::Refused);
+        }
         if let Some(decline) = self.judge_held(None) {
             return Err(Halt::Declined(decline));
         }
@@ -475,7 +488,7 @@ impl BeefDecoder {
     /// promise included, or `kept`, an element the reader took and has not
     /// folded. Nothing is judged with no bound set.
     pub(super) fn judge_held(&mut self, kept: Option<&Element>) -> Option<ReaderDecline> {
-        if !self.bound.is_set() && self.bound.declined.is_none() {
+        if !self.bounded() {
             return None;
         }
         let k = self.frame.k;
@@ -504,6 +517,12 @@ impl BeefDecoder {
         self.bound.judge(element, offset, held)
     }
 
+    /// An element bound is set, or a decline is kept: what a reader with no
+    /// budget tests, and nothing more, before it reads on.
+    fn bounded(&self) -> bool {
+        self.bound.is_set() || self.bound.declined.is_some()
+    }
+
     /// The decline the element bound answered, if it did.
     pub(super) fn declined(&self) -> Option<&ReaderDecline> {
         self.bound.declined.as_ref()
@@ -529,11 +548,20 @@ impl Judge {
         mut bound: IndexBound,
         boundary: &Frame,
     ) -> Option<Verdict> {
+        // With no budget, this test alone.
+        if bound.limit.is_none() && !decoder.bounded() {
+            return None;
+        }
         if let Some(decline) = decoder.judge_held(kept) {
             return Some(Verdict::ReaderDeclined(decline));
         }
         bound.limit?;
-        bound.reading(decoder);
+        // Named where the cursor then stands: with an element read and not
+        // folded, before it, as its resumed twin names it.
+        bound.element = match kept {
+            Some(_) => boundary.k.saturating_sub(1),
+            None => decoder.elements_read().saturating_sub(1),
+        };
         self.index
             .within_index(bound, boundary.pos)
             .err()
@@ -586,13 +614,15 @@ impl<R, H> StreamVerifier<R, H> {
     /// is judged before its fold, so the index stands as it was (a transaction
     /// held for a parent and declined at its release stays held); and before
     /// the element inside which a budget first seen there declined. Resumed
-    /// under the same or a tighter budget it declines again at the same offset
-    /// with the same figure (a reader of two passes counts lower once resumed,
-    /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)); under a larger
-    /// one it reads to the answer a fresh reader gives.
+    /// under the same budget it declines again at the same offset with the
+    /// same kind and figure (a reader of two passes counts lower once resumed,
+    /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)); under a
+    /// tighter one it may decline sooner, with the figure held at that
+    /// moment; under a larger one it reads to the answer a fresh reader
+    /// gives.
     #[must_use]
     pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self {
-        self.judge.index.deferred.bound_by(budget.index_bytes);
+        self.judge.index.bound_by(budget.index_bytes);
         self.evaluation.index.limit = budget.index_bytes;
         self.source.decoder.bound_by(budget);
         self
@@ -631,7 +661,7 @@ impl AsyncStreamVerifier {
     #[must_use]
     pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self {
         self.evaluation.index.limit = budget.index_bytes;
-        self.judge.index.deferred.bound_by(budget.index_bytes);
+        self.judge.index.bound_by(budget.index_bytes);
         self.decoder.bound_by(budget);
         self
     }

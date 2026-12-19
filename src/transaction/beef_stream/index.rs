@@ -130,9 +130,10 @@ impl BeefIndex {
     /// count at fixed rates: none for a BEEF in BRC-62's order (parents before
     /// children); for one written children first, at most every unproven
     /// transaction read, until its parents are in, each at 96 bytes for its
-    /// place in the held set and 88 an input (the input and its place among
-    /// the waits), and with spends checked 40 for its box of spends, 16 an
-    /// unlocking script, 32 an output and each byte of each script.
+    /// place in the held set and 137 an input (the input, and what the table
+    /// of waits holds for it at its worst), and with spends checked 40 for
+    /// its box of spends, 16 an unlocking script, 32 an output and each byte
+    /// of each script.
     pub fn deferred(&self) -> (u64, u64) {
         (self.deferred.held.len() as u64, self.deferred.bytes)
     }
@@ -578,9 +579,27 @@ impl BeefIndex {
         let mut index = self.clone();
         index.last_raw_repeat = None;
         // The outpoints a cursor carries are those left, which a resumed
-        // reader counts (#91).
+        // reader counts (#91), in a set with the room of what it holds: a
+        // clone keeps the room of the set a first pass handed in.
+        if let Some(wanted) = index.wanted.as_mut() {
+            wanted.shrink_to_fit();
+        }
         index.wanted_charged = index.wanted_outpoints().unwrap_or(0);
         index
+    }
+
+    /// A budget first set or set again (#91): under an index bound the table
+    /// of waits gives its room back ([`Deferred::bound_by`](super::deferred::Deferred::bound_by)),
+    /// and the set of outpoints a first pass named keeps no room past the
+    /// count it is charged at. Reads the counts alone; nothing with no bound.
+    pub(super) fn bound_by(&mut self, limit: Option<u64>) {
+        if limit.is_none() {
+            return;
+        }
+        self.deferred.bound_by(limit);
+        if let Some(wanted) = self.wanted.as_mut() {
+            wanted.shrink_to(saturating_usize(self.wanted_charged));
+        }
     }
 
     /// The [`LastEntrySpend`](super::LastEntrySpend) answer from this index

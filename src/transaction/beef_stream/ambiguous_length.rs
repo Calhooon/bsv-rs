@@ -56,20 +56,24 @@ impl<R: Read> BeefStream<R> {
     /// declined did not reach its end. A refusal is answered once and the
     /// stream then reads as ended.
     pub fn next_element(&mut self) -> Result<Option<Element>, StreamError> {
-        self.next_element_inner(true)
+        self.next_element_inner(true, false)
     }
 
     /// The next element with its bump index exactly as the bytes carry it,
     /// whatever the entry's length (for the crate's verifiers).
     pub(crate) fn next_element_raw(&mut self) -> Result<Option<Element>, StreamError> {
-        self.next_element_inner(false)
+        self.next_element_inner(false, false)
     }
 
-    fn next_element_inner(&mut self, through_rule: bool) -> Result<Option<Element>, StreamError> {
-        // A stream that declined answers its decline at every later call (#91).
-        self.decoder.still_declined()?;
+    /// The next element; `fused`, an ended stream answers `None` (the
+    /// iterator), else a decline again (#91).
+    pub(super) fn next_element_inner(
+        &mut self,
+        through_rule: bool,
+        fused: bool,
+    ) -> Result<Option<Element>, StreamError> {
         if self.ended {
-            return Ok(None);
+            return self.after_end(fused);
         }
         loop {
             let mut input = self.buf.get(self.start..self.end).unwrap_or_default();
@@ -126,6 +130,15 @@ impl<R: Read> BeefStream<R> {
     }
 
     /// Marks the stream terminal and answers `error`.
+    /// What an ended stream answers: `None` when `fused` (the iterator), else
+    /// a decline again, at every later call (#91): a decline ends the stream.
+    fn after_end(&self, fused: bool) -> Result<Option<Element>, StreamError> {
+        if !fused {
+            self.decoder.still_declined()?;
+        }
+        Ok(None)
+    }
+
     fn end_with(&mut self, error: StreamError) -> StreamError {
         self.ended = true;
         error

@@ -318,16 +318,17 @@ impl AsyncStreamVerifier {
             // The element and the chunk offset are already held in `self`.
             Err(e) => return Some(Err(e)),
         };
-        // Declined before the fold changed the index: the element stays in
-        // hand, so a cursor stands before it (#91).
-        if let Some(verdict @ Verdict::ReaderDeclined(_)) = folded {
+        if let Some(verdict) = folded {
+            // Declined before the fold changed the index, the element stays
+            // in hand, so a cursor stands before it (#91); else the fold
+            // completed: drain the held element.
+            if !matches!(verdict, Verdict::ReaderDeclined(_)) {
+                self.unfolded = None;
+            }
             return Some(Ok(self.latch(verdict)));
         }
         // The fold completed: drain the held element.
         self.unfolded = None;
-        if let Some(verdict) = folded {
-            return Some(Ok(self.latch(verdict)));
-        }
         // The element folded: the decoder now stands at the boundary
         // after it, which a cursor taken at the next element's pause
         // stands at (the frame does not advance over a held element or a

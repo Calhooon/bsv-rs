@@ -26,9 +26,17 @@ impl IndexBound {
         element: 0,
     };
 
-    /// The bound naming the last element `decoder` read.
+    /// The bound naming the last element `decoder` read: kept under a bound
+    /// alone, which a decline needs.
     pub(super) fn reading(&mut self, decoder: &BeefDecoder) {
-        self.element = decoder.elements_read().saturating_sub(1);
+        self.naming(decoder.elements_read().saturating_sub(1));
+    }
+
+    /// The bound naming element `element`, under a bound alone.
+    pub(super) fn naming(&mut self, element: u64) {
+        if self.limit.is_some() {
+            self.element = element;
+        }
     }
 }
 
@@ -101,6 +109,9 @@ impl BeefIndex {
         offset: u64,
         txid: &Hash32,
     ) -> Result<(), Stop> {
+        if bound.limit.is_none() {
+            return Ok(());
+        }
         let own = if self.txs.contains_key(txid) {
             0
         } else {

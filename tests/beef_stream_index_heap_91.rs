@@ -56,9 +56,10 @@ fn serial() -> MutexGuard<'static, ()> {
 
 const HEIGHT: u32 = 800_000;
 /// The most the heap the index holds may be over its figure, at every moment:
-/// 3.395 measured, inside the step of the chain past a doubling of the table
-/// of transactions (its old and new buckets alive together); 1.46 to 3.15 on
-/// the other shapes, 2.95 a child of 3,585 parents held, 3.15 the holds and
+/// 3.398 measured, inside the step of 145 children held on 28,673 parents at
+/// which the table of transactions doubles (its old and new buckets alive
+/// together), and 3.395 inside that of the chain past a doubling; 1.46 to 3.15
+/// on the other shapes, 2.28 a child of 3,585 parents held, 3.15 the holds and
 /// releases in turn at either edge, and 3.14 the drain under a bound
 /// tightened half way.
 const K: f64 = 3.5;
@@ -670,8 +671,8 @@ fn the_index_holds_at_most_k_times_its_figure_and_a_constant_91() {
     // The most figure of each shape: one number on every target, the rates
     // being written once.
     let most = [
-        752_852, 672_009, 331_962, 566_212, 3_010_825, 903_354, 4_080_591, 1_949_696, 3_010_825,
-        752_826,
+        752_852, 672_009, 331_962, 664_212, 3_175_738, 903_354, 4_783_006, 2_300_928, 3_052_090,
+        867_852,
     ];
     for (shape, most) in shapes().into_iter().zip(most) {
         let element = stream_peak(&shape.bytes);
@@ -929,4 +930,185 @@ fn a_hold_and_a_release_in_turn_allocate_in_linear_measure_91() {
             );
         }
     }
+}
+
+/// `children` transactions of up to `per` inputs each, written first, that
+/// spend between them output 1 of each of `parents` transactions, a chain
+/// from a proven root written after them (each link spending output 0 of the
+/// one before): the table of waits grows to `parents` txids, each waited on
+/// once, then drains as each parent folds, a child released at its last
+/// parent. Every element is small, so the heap read past the element stream's
+/// peak is the index's.
+fn wide_hold(children: usize, per: usize, parents: usize) -> (Vec<u8>, Headers) {
+    let (root_tx, bump, root) = proven(1, HEIGHT);
+    let mut prev = root_tx.hash();
+    let parent_txs: Vec<Transaction> = (0..parents)
+        .map(|i| {
+            let link = tx(
+                vec![input(prev, 0, true)],
+                2,
+                9_000 - i as u64 % 1_000,
+                true,
+            );
+            prev = link.hash();
+            link
+        })
+        .collect();
+    let mut entries: Vec<Entry> = parent_txs
+        .chunks(per)
+        .take(children)
+        .map(|chunk| {
+            Entry::Unproven(tx(
+                chunk.iter().map(|q| input(q.hash(), 1, true)).collect(),
+                1,
+                8_000,
+                true,
+            ))
+        })
+        .collect();
+    assert_eq!(entries.len(), children);
+    entries.push(Entry::Proven(root_tx, 0));
+    entries.extend(parent_txs.into_iter().map(Entry::Unproven));
+    (
+        beef(&[bump], &entries),
+        HashMap::from([(u64::from(HEIGHT), root)]),
+    )
+}
+
+// The rate of a held input covers what the table of waits holds for it at
+// its worst: 145 children of 198 inputs each (the last of 161) held on 28,673
+// distinct parents, one bucket and one list of one offset each, then drained
+// to 14,336, where the table gives half its room back, as the table of
+// transactions doubles; read under a bound from the start, and with a bound
+// first set there, every step judged, inside it and after it.
+#[test]
+fn a_held_input_s_rate_covers_its_place_among_the_waits_91() {
+    let _serial = serial();
+    let (bytes, headers) = wide_hold(145, 198, 28_673);
+    let shape = Shape {
+        name: "145 children held on 28,673 parents, drained".into(),
+        bytes,
+        headers,
+        mode: Mode::Structure,
+        steps: None,
+    };
+    let element = stream_peak(&shape.bytes);
+    // The children, the grandparent, then 14,337 parents and the 72 children
+    // they release: the waits stand at 14,336.
+    let drained = 145 + 1 + 14_337 + 72;
+    let plans = [
+        ("a bound from the start", Plan::generous()),
+        (
+            "a bound first set at 14,336 waits",
+            Plan {
+                first: None,
+                then: vec![(drained, GENEROUS)],
+            },
+        ),
+    ];
+    for (how, plan) in plans {
+        let read = read(&shape, element, &plan);
+        println!(
+            "{}, {how}: the most figure {}, K live {:.3}, K inside a step {:.3} (step {})",
+            shape.name, read.most, read.live_k, read.step_k, read.worst_step
+        );
+        assert_eq!(read.most, 3_963_097, "{how}: the most figure");
+    }
+}
+
+// A reader of two passes resumed from its cursor holds what it is charged at:
+// the outpoints its cursor carries, not the room of the set a first pass
+// handed in. A transaction of 19,116 inputs given twice and one tail
+// transaction, resumed before the tail under a bound of 500 bytes.
+#[test]
+fn a_resumed_two_pass_reader_holds_what_it_is_charged_at_91() {
+    let _serial = serial();
+    let n = 19_116;
+    let (parent, bump, root) = proven(n, HEIGHT);
+    let p = parent.hash();
+    let wide = tx(
+        (0..n as u32).map(|v| input(p, v, false)).collect(),
+        1,
+        1_000,
+        false,
+    );
+    let tail = tx(vec![input(wide.hash(), 0, false)], 1, 900, false);
+    let shape = Shape {
+        name: "a transaction of 19,116 inputs given twice, then a tail".into(),
+        bytes: beef(
+            &[bump],
+            &[
+                Entry::Proven(parent, 0),
+                Entry::Unproven(wide.clone()),
+                Entry::Unproven(wide),
+                Entry::Unproven(tail),
+            ],
+        ),
+        headers: HashMap::from([(u64::from(HEIGHT), root)]),
+        mode: Mode::TwoPass,
+        steps: None,
+    };
+    let limit = 500;
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let cursor = {
+        let mut reader = open(&shape);
+        for _ in 0..4 {
+            assert_eq!(reader.step().unwrap(), Progress::Stepped);
+        }
+        reader.cursor()
+    };
+    let rest = &shape.bytes[cursor.offset() as usize..];
+    let mut reader = StreamVerifier::resume(cursor, rest, &shape.headers)
+        .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(limit)));
+    let verdict = loop {
+        let live = dhat::HeapStats::get().curr_bytes as u64;
+        let figure = reader.index().held_bytes();
+        println!(
+            "{live} bytes live, the figure {figure}: K {:.3}",
+            live.saturating_sub(C) as f64 / figure as f64
+        );
+        assert!(
+            live as f64 <= K * figure as f64 + C as f64,
+            "{live} bytes live where the figure is {figure} (bsv-rs#91)"
+        );
+        if let Progress::Verdict(verdict) = reader.step().unwrap() {
+            break verdict;
+        }
+    };
+    assert!(verdict.is_valid(), "{verdict:?}");
+}
+
+// Nothing sized by the entry is built before the index bound judges a hold:
+// one unproven transaction of 7,169 inputs, each on a parent never read,
+// declined under a bound of 0, allocates past the element's own peak no
+// more than the reader's own parts.
+#[test]
+fn a_hold_declined_builds_nothing_sized_by_its_entry_91() {
+    let _serial = serial();
+    let held = tx(
+        (0..7_169u64)
+            .map(|i| input(phantom(7, i), 0, false))
+            .collect(),
+        1,
+        1,
+        false,
+    );
+    let bytes = beef(&[], &[Entry::Unproven(held)]);
+    let headers = Headers::new();
+    let element = stream_peak(&bytes);
+    let peak = {
+        let _profiler = dhat::Profiler::builder().testing().build();
+        let verdict = StreamVerifier::structure_only(bytes.as_slice(), &headers, None)
+            .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(0)))
+            .run()
+            .unwrap();
+        assert!(verdict.is_decline(), "{verdict:?}");
+        dhat::HeapStats::get().max_bytes as u64
+    };
+    let over = peak.saturating_sub(element);
+    println!("the peak {peak}, the element stream's {element}: {over} bytes over");
+    assert!(
+        over <= C,
+        "{over} bytes past the element's peak at the decline (bsv-rs#91)"
+    );
 }

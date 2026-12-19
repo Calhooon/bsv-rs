@@ -311,7 +311,7 @@ impl Parts<'_> {
                 let Some((value, _)) = self.varint(input)? else {
                     return Ok(Read::NeedMore);
                 };
-                if kind == BumpVarint::LeafOffset && !self.bound.admits_leaf(self.frame.k, bump) {
+                if !self.bound.admits_leaf(self.frame.k, kind, bump) {
                     return Ok(Read::NeedMore);
                 }
                 self.bump_varint(field, kind, bump, value).map(Read::Field)
@@ -333,7 +333,7 @@ impl Parts<'_> {
                 if !self.fixed(input, n) {
                     return Ok(Read::NeedMore);
                 }
-                if kind.in_raw_tx() && !self.absorb(tx, n, kind.promises()) {
+                if kind.in_raw_tx() && !self.absorb(tx, n, || kind.promises()) {
                     return Ok(Read::NeedMore);
                 }
                 self.tx_fixed(field, kind, tx).map(Read::Field)
@@ -342,7 +342,7 @@ impl Parts<'_> {
                 let Some((value, n)) = self.varint(input)? else {
                     return Ok(Read::NeedMore);
                 };
-                if kind.in_raw_tx() && !self.absorb(tx, n, kind.promises(value)) {
+                if kind.in_raw_tx() && !self.absorb(tx, n, || kind.promises(value)) {
                     return Ok(Read::NeedMore);
                 }
                 self.tx_varint(field, kind, tx, value).map(Read::Field)
@@ -404,7 +404,7 @@ impl Parts<'_> {
 
     /// The `n` bytes of a raw transaction's field go to its hash and its body: `false`, and
     /// nothing kept, when they and the `ahead` bytes the field promises pass the caller's bound.
-    fn absorb(&mut self, tx: &mut TxBuilder, n: usize, ahead: u64) -> bool {
+    fn absorb(&mut self, tx: &mut TxBuilder, n: usize, ahead: impl FnOnce() -> u64) -> bool {
         let field = self.scratch.get(..n).unwrap_or_default();
         self.bound.absorb(self.frame.k, tx, field, ahead)
     }

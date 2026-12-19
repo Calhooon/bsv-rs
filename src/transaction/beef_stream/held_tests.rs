@@ -9,7 +9,9 @@ use rand::{RngExt, SeedableRng};
 
 #[cfg(target_pointer_width = "64")]
 use super::deferred::{HeldInput, HeldOutput, HeldSpends, HeldTx};
-use super::held::{rate, Held};
+#[cfg(target_pointer_width = "64")]
+use super::held::Waiter;
+use super::held::{rate, Held, Waiters, FIRST_ROOM};
 use super::*;
 use crate::primitives::Writer;
 use crate::script::{LockingScript, UnlockingScript};
@@ -404,7 +406,10 @@ fn the_rates_are_the_sizes_of_a_64_bit_target_91() {
         (rate::HELD_TX, size_of::<(u64, HeldTx)>() + 8),
         (
             rate::HELD_INPUT,
-            size_of::<HeldInput>() + size_of::<(Hash32, u64)>(),
+            size_of::<HeldInput>()
+                + size_of::<(Hash32, Waiters)>()
+                + 1
+                + FIRST_ROOM * size_of::<Waiter>(),
         ),
         (rate::SPENDS, size_of::<HeldSpends>()),
         (rate::UNLOCKING, size_of::<Box<[u8]>>()),
@@ -412,6 +417,25 @@ fn the_rates_are_the_sizes_of_a_64_bit_target_91() {
     ];
     for (i, (rate, size)) in pairs.into_iter().enumerate() {
         assert_eq!(rate, size as u64, "rate {i}");
+    }
+}
+
+/// A list of the table of waits takes the room the held input's rate counts
+/// at its first push (#91), and holds under twice its length after: the
+/// standard library's growth, which the rate stands on, on every target.
+#[test]
+fn a_list_of_waiters_takes_four_slots_at_its_first_push_91() {
+    let mut waiters = Waiters::new();
+    waiters.push(0);
+    assert_eq!(waiters.capacity(), FIRST_ROOM);
+    for n in 2..=1_000 {
+        waiters.push(n);
+        let len = waiters.len();
+        assert!(
+            waiters.capacity() <= FIRST_ROOM.max(2 * len - 1),
+            "{} slots of room at {len}",
+            waiters.capacity()
+        );
     }
 }
 

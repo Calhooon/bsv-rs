@@ -93,10 +93,11 @@ impl Held {
 /// The rates the index's figure counts at (#91): bytes a unit, written once
 /// and the same on every target, so one stream's figure is one number on
 /// every build, under every hasher seed, in a reader and in one resumed from
-/// its cursor. Each is the size, on a 64-bit target, of what one unit holds;
-/// a compile-time assertion below holds each at or above that size on the
-/// build's own target, so a field added later fails the build, not the
-/// promise. `docs/design/91-beef-streaming-memory.md` holds the same table.
+/// its cursor. Each is the size, on a 64-bit target, of what one unit holds
+/// (for a held input, at its worst among the waits: [`rate::HELD_INPUT`]); a
+/// compile-time assertion below holds each at or above that size, by the
+/// types the tables store, on the build's own target, so a field added later
+/// fails the build, not the promise. `docs/design/91-beef-streaming-memory.md` holds the same table.
 pub(super) mod rate {
     /// A BUMP: its height and root, `(u64, Hash32)`.
     pub(in super::super) const BUMP: u64 = 40;
@@ -116,10 +117,14 @@ pub(super) mod rate {
     /// A transaction held for a parent: its place in the held table, a
     /// `u64` key and a `HeldTx`, and its place in the ready set.
     pub(in super::super) const HELD_TX: u64 = 96;
-    /// An input of a held transaction: a `HeldInput` and its place among the
-    /// waits, the txid it waits on and its transaction's offset, a
-    /// `(Hash32, u64)`.
-    pub(in super::super) const HELD_INPUT: u64 = 88;
+    /// An input of a held transaction: its `HeldInput` (48), and what the
+    /// table of waits may hold for it at its worst, when the txid it names is
+    /// waited on by it alone: a bucket of `(Hash32, Waiters)` and its control
+    /// byte (57), and its list of offsets at its first room, four `Waiter`s
+    /// (32); a list of more offsets holds under 16 bytes a slot, its room
+    /// under twice its length. A txid many wait on costs less; the table's
+    /// spare buckets are left to the heap's factor, as every table's are.
+    pub(in super::super) const HELD_INPUT: u64 = 137;
     /// The box of spends of a held transaction, `HeldSpends`.
     pub(in super::super) const SPENDS: u64 = 40;
     /// An unlocking script's place in a held transaction, `Box<[u8]>`.
@@ -127,6 +132,22 @@ pub(super) mod rate {
     /// An output of a held transaction, `HeldOutput`.
     pub(in super::super) const HELD_OUTPUT: u64 = 32;
 }
+
+/// The offset of a transaction waiting on a txid, one slot of its list.
+pub(super) type Waiter = u64;
+
+/// The transactions waiting on one txid, by offset: what a bucket of the
+/// table of waits keeps beside its txid.
+pub(super) type Waiters = Vec<Waiter>;
+
+/// The room a `Vec` of `Waiter`s takes at its first push: the standard
+/// library's smallest room for an element of 2 to 1,024 bytes, held by
+/// `a_list_of_waiters_takes_four_slots_at_its_first_push_91`.
+#[allow(
+    dead_code,
+    reason = "read by the compile-time assertion below, which the oldest supported compiler does not count as a use"
+)]
+pub(super) const FIRST_ROOM: usize = 4;
 
 // Each rate at or above the size of what it covers on this build's target.
 const _: () = {
@@ -147,7 +168,10 @@ const _: () = {
     ));
     assert!(covers(
         rate::HELD_INPUT,
-        size_of::<HeldInput>() + size_of::<(Hash32, u64)>()
+        size_of::<HeldInput>()
+            + size_of::<(Hash32, Waiters)>()
+            + 1
+            + FIRST_ROOM * size_of::<Waiter>()
     ));
     assert!(covers(rate::SPENDS, size_of::<HeldSpends>()));
     assert!(covers(rate::UNLOCKING, size_of::<Box<[u8]>>()));

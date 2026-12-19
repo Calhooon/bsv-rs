@@ -25,12 +25,12 @@ use std::io::Read;
 use bsv_rs::primitives::Writer;
 use bsv_rs::script::{LockingScript, Script, UnlockingScript};
 use bsv_rs::transaction::beef_stream::{
-    AsyncByteSource, Hash32, InputRef, Leaf, OutputRef, StreamError,
+    AsyncByteSource, ChainTip, Hash32, InputRef, Leaf, OutputRef, StreamError,
 };
 use bsv_rs::transaction::{
-    AsyncStreamVerifier, Beef, BeefStream, Cursor, Element, MerklePath, MockChainTracker, Progress,
-    ReaderDecline, StreamMemoryBound, StreamMemoryBudget, StreamVerifier, Timed, Transaction,
-    TransactionInput, TransactionOutput, Verdict,
+    AsyncStreamVerifier, Beef, BeefStream, ChainTracker, ChainTrackerError, Cursor, Element,
+    MerklePath, MockChainTracker, Progress, ReaderDecline, StreamMemoryBound, StreamMemoryBudget,
+    StreamVerifier, Timed, Transaction, TransactionInput, TransactionOutput, Verdict,
 };
 
 const HEIGHT: u32 = 800_000;
@@ -671,9 +671,10 @@ async fn resumed_async(f: &Fixture, cursor: &Cursor, budget: StreamMemoryBudget)
         .unwrap()
 }
 
-// The cursor a decline left, resumed under the same
-// budget or a tighter one, declines again; it never reads to `Valid`. Resumed
-// with no budget it reads on (the caller chose no bound).
+// The cursor a decline left, resumed under the same budget, declines again at
+// the same offset with the same kind and figure; under a tighter one it may
+// decline sooner, with the figure held at that moment; it never reads to
+// `Valid`. Resumed with no budget it reads on (the caller chose no bound).
 #[tokio::test]
 async fn a_decline_resumed_under_the_same_budget_declines_again_91() {
     let straight = chain(40, &[300, 20, 700, 5]);
@@ -717,6 +718,21 @@ async fn a_decline_resumed_under_the_same_budget_declines_again_91() {
                 );
                 let second = declined(&verdict);
                 assert_eq!(second.bound, decline.bound, "{again:?} after {decline:?}");
+                if again == budget {
+                    // The same budget: the same offset, kind and figure.
+                    assert_eq!(
+                        (second.offset, second.needed),
+                        (decline.offset, decline.needed),
+                        "{again:?} after {decline:?}"
+                    );
+                } else {
+                    // A tighter one: perhaps sooner, with the figure held then.
+                    assert!(
+                        second.offset <= decline.offset,
+                        "{again:?} after {decline:?}"
+                    );
+                    assert!(second.needed > second.limit, "{again:?} after {decline:?}");
+                }
                 // And the cursor this second decline leaves, once more.
                 let (verdict, _) = resumed(f, &after, again.clone());
                 declined(&verdict);
@@ -1279,9 +1295,96 @@ fn a_fixed_stream_counts_one_figure_on_every_target_91() {
     assert_eq!(
         figures,
         [
-            vec![81, 162, 267, 572, 1159, 1332, 1112, 630, 724],
-            vec![81, 162, 267, 451, 635, 740, 661, 582, 687],
-            vec![192, 273, 378, 683, 1270, 1443, 1223, 741, 798],
+            vec![81, 162, 267, 621, 1257, 1430, 1161, 630, 724],
+            vec![81, 162, 267, 500, 733, 838, 710, 582, 687],
+            vec![192, 273, 378, 732, 1368, 1541, 1272, 741, 798],
         ]
+    );
+}
+
+/// A chain tracker that answers as `inner` but fails once, retryably, at its
+/// `fail_at`th request for the mining tip.
+struct TipFailsOnce {
+    inner: MockChainTracker,
+    fail_at: usize,
+    asked: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl ChainTracker for TipFailsOnce {
+    async fn is_valid_root_for_height(
+        &self,
+        root: &str,
+        height: u32,
+    ) -> Result<bool, ChainTrackerError> {
+        self.inner.is_valid_root_for_height(root, height).await
+    }
+
+    async fn current_height(&self) -> Result<u32, ChainTrackerError> {
+        self.inner.current_height().await
+    }
+
+    async fn mining_tip(&self) -> Result<Option<ChainTip>, ChainTrackerError> {
+        let n = self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        if n == self.fail_at {
+            return Err(ChainTrackerError::NetworkError("transient".into()));
+        }
+        self.inner.mining_tip().await
+    }
+}
+
+// The decline names the same element as its resumed twin: a reader holding
+// an element it read and has not folded (a pause inside a transaction on the
+// synchronous reader, a retryable tracker error on the asynchronous one), on
+// an element past the first, tightened below what its index holds, declines
+// with the very fields its own cursor declines with once resumed.
+#[tokio::test]
+async fn a_decline_with_an_element_in_hand_names_what_its_resumed_cursor_names_91() {
+    // Synchronous: paused between the inputs of the third element.
+    let f = fan(4);
+    let mut reader = StreamVerifier::new(f.beef.as_slice(), &f.headers, None);
+    while reader.step_until(&mut || true).unwrap() != Timed::Paused {}
+    let holds = reader.index().held_bytes();
+    let budget = index_budget(holds - 1);
+    let mut reader = reader.with_stream_memory_budget(budget.clone());
+    let Progress::Verdict(verdict) = reader.step().unwrap() else {
+        panic!("the paused reader read on past a bound below what it holds");
+    };
+    let first = declined(&verdict).clone();
+    let cursor = Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
+    assert!(cursor.elements_read() >= 1, "an element past the first");
+    let (again, _) = resumed(&f, &cursor, budget.clone());
+    assert_eq!(declined(&again), &first, "the synchronous reader");
+    let again = resumed_async(&f, &cursor, budget).await;
+    assert_eq!(
+        declined(&again),
+        &first,
+        "the synchronous reader's cursor, driven"
+    );
+
+    // Asynchronous: the tracker fails once at the tip the fourth element asks.
+    let f = chain(40, &[300, 20, 700, 5]);
+    let failing = TipFailsOnce {
+        inner: tracker(&f),
+        fail_at: 2,
+        asked: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let mut source = Chunks::of(&f.beef, 7);
+    let mut reader = AsyncStreamVerifier::new(None);
+    assert!(reader.run(&mut source, &failing).await.is_err());
+    let holds = reader.cursor().index().held_bytes();
+    let budget = index_budget(holds - 1);
+    let mut reader = reader.with_stream_memory_budget(budget.clone());
+    let verdict = reader.run(&mut source, &failing).await.unwrap();
+    let first = declined(&verdict).clone();
+    let cursor = reader.cursor();
+    assert!(cursor.elements_read() >= 1, "an element past the first");
+    let again = resumed_async(&f, &cursor, budget.clone()).await;
+    assert_eq!(declined(&again), &first, "the asynchronous reader");
+    let (again, _) = resumed(&f, &cursor, budget);
+    assert_eq!(
+        declined(&again),
+        &first,
+        "the asynchronous reader's cursor, stepped"
     );
 }

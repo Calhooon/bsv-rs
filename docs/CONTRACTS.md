@@ -121,14 +121,16 @@ every hasher seed and in a reader and one resumed from its cursor (40 bytes a
 BUMP, 41 a proven txid and one a later BUMP carries again, 105 a transaction,
 32 an edge, 24 a slot of a retained output table and 1 a byte of a retained
 script, 37 an outpoint a first pass named at the count handed in, and a
-transaction held for a parent 96, 88 an input, and with spends 40, 16 an
-unlocking script, 32 an output and 1 a script byte: each the size of what it
-covers on a 64-bit target, held at or above it on every build by a
-compile-time assertion). Its promise: with `index_bytes` at `L`, the heap the
+transaction held for a parent 96, 137 an input (its entry, and at its worst
+what the table of waits holds for it: a bucket of a txid and a list of
+offsets, and that list's first room of four offsets), and with spends 40, 16
+an unlocking script, 32 an output and 1 a script byte: each the size of what
+it covers on a 64-bit target, a held input's at its worst, held at or above it
+on every build by a compile-time assertion on the types the tables store). Its promise: with `index_bytes` at `L`, the heap the
 index holds, live and at its peak, is at most 3.5 times `L` and 24 KiB (the
 stream's chunk of 16 KiB and the reader's few boxes), measured by `dhat` over
 the shapes [tests/beef_stream_index_heap_91.rs](../tests/beef_stream_index_heap_91.rs)
-names, after and inside every step (3.395 the most read, a table of
+names, after and inside every step (3.398 the most read, a table of
 transactions just past its doubling, its old and new buckets alive together).
 Under an index bound the table of the txids held transactions wait on gives
 its room back as it drains, and a bound set on a reader whose table has
@@ -163,8 +165,9 @@ after a decline stands before the element in hand (the element an element bound
 declined, the entry an index bound declined before its fold, the element inside
 which a budget first seen there declined): resumed with no budget it reads on
 (the caller chose no bound), under a larger budget it reads to the answer a
-fresh reader gives, under the same or a tighter one it declines again at the
-same offset with the same figure. A reader of two passes counts its first
+fresh reader gives, under the same one it declines again at the same offset
+with the same kind and figure, and under a tighter one it may decline sooner,
+with the figure held at that moment. A reader of two passes counts its first
 pass's outpoints at the count handed in, and its cursor carries those not yet
 spent, which a resumed reader counts: it alone counts lower once resumed.
 [tests/beef_stream_memory_bound_91.rs](../tests/beef_stream_memory_bound_91.rs)

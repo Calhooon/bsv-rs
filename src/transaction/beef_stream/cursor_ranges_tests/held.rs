@@ -94,7 +94,7 @@ fn paused_in_the_child() -> (Cursor, Transaction, Vec<u8>, SeededHashMap<u64, Ha
 }
 
 /// `BeefIndex::deferred` answers what a held entry adds to the index's figure,
-/// at the fixed rates (`deferred::held_figure`): 96 for its place, 88 an
+/// at the fixed rates (`deferred::held_figure`): 96 for its place, 137 an
 /// input, and with spends checked 40 for its box of spends, 16 an unlocking
 /// script and its bytes, 32 an output and its locking script's bytes. Two
 /// inputs unlocked by one byte each and outputs locked by 1 and 2 bytes: one
@@ -102,9 +102,9 @@ fn paused_in_the_child() -> (Cursor, Transaction, Vec<u8>, SeededHashMap<u64, Ha
 #[test]
 fn the_bytes_held_are_the_entry_fields_counted_817() {
     let (parent, child) = family(2);
-    let inputs = 96 + 2 * 88;
+    let inputs = 96 + 2 * 137;
     let with_spends = inputs + 40 + 2 * 16 + 2 + 2 * 32 + 1 + 2;
-    assert_eq!((inputs, with_spends), (272, 413));
+    assert_eq!((inputs, with_spends), (370, 511));
     for (spends, bytes) in [(false, inputs), (true, with_spends)] {
         let cursor = holding(&parent, &child, spends);
         assert_eq!(cursor.index().deferred(), (1, bytes), "spends {spends}");

@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::primitives::{bounded_capacity, Reader, Writer};
 use crate::transaction::chain_tracker::ChainTracker;
 
-use super::held::{at, rate};
+use super::held::{at, rate, Waiters};
 use super::index_bound::IndexBound;
 use super::memory_budget::{exact_sum, exact_total};
 use super::{
@@ -144,10 +144,10 @@ impl HeldTx {
 }
 
 /// What the held entry of `body` adds to the index's figure (#91), at the
-/// fixed rates of `held.rs`: 96 for its place in the held set, 88 an input
-/// (the input and its place among the waits), and with `spends` 40 for its
-/// box of spends, 16 an unlocking script and each of its bytes, 32 an output
-/// and each byte of its locking script. Read from the transaction's own
+/// fixed rates of `held.rs`: 96 for its place in the held set, 137 an input
+/// (the input, and what the table of waits holds for it at its worst), and
+/// with `spends` 40 for its box of spends, 16 an unlocking script and each of
+/// its bytes, 32 an output and each byte of its locking script. Read from the transaction's own
 /// fields, so the index bound is judged before the entry is built.
 pub(super) fn held_figure<T: TxFields>(body: &T, spends: bool) -> u64 {
     let n_inputs = body.input_count() as u64;
@@ -299,7 +299,7 @@ pub(super) struct Deferred {
     /// txids it still waits on.
     pub(super) held: BTreeMap<u64, HeldTx>,
     /// For each txid waited on, the offsets of the transactions waiting.
-    waiting: SeededHashMap<Hash32, Vec<u64>>,
+    waiting: SeededHashMap<Hash32, Waiters>,
     /// The held transactions that wait on nothing, by offset.
     ready: BTreeSet<u64>,
     /// What the transactions held add to the index's figure
@@ -465,6 +465,10 @@ impl BeefIndex {
         body: &TxBody,
         bound: IndexBound,
     ) -> Result<bool, Stop> {
+        // Under an index bound, judged by lookups before anything sized by it is built (#91).
+        if bound.limit.is_some() && body.inputs.iter().any(|i| !self.txs.contains_key(&i.prev)) {
+            self.admits_entry(bound, offset, 0, held_figure(body, self.check_spends))?;
+        }
         let missing: SeededHashSet<Hash32> = body
             .inputs
             .iter()
@@ -473,11 +477,6 @@ impl BeefIndex {
             .collect();
         if missing.is_empty() {
             return Ok(false);
-        }
-        // Held: the caller's index bound, judged from the entry's own fields
-        // before the entry is built (#91).
-        if bound.limit.is_some() {
-            self.admits_entry(bound, offset, 0, held_figure(body, self.check_spends))?;
         }
         // A held transaction is unproven (it has no bump index and waits on a
         // parent), so the verifier's fold decision for it is "no proof
@@ -556,7 +555,7 @@ impl Judge {
         read: u64,
     ) -> Option<Result<bool, Stop>> {
         let (at, txid) = self.index.deferred.next_ready()?;
-        evaluation.index.element = read;
+        evaluation.index.naming(read);
         let from = match self.resume_at {
             Some(p) if p.offset == at && p.txid == txid => {
                 self.resume_at = None;
