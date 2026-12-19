@@ -48,11 +48,7 @@ impl PublicKey {
     /// uncompressed key (the compact `05` included), for the encoding of the point
     /// at infinity, and for a point that is not on the curve.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.first() == Some(&0x05) {
-            return Err(Error::InvalidPublicKey(
-                "Invalid public key encoding: unknown point format".to_string(),
-            ));
-        }
+        refuse_compact_tag(bytes)?;
         let encoded = k256::Sec1Point::from_bytes(bytes)
             .map_err(|e| Error::InvalidPublicKey(format!("Invalid public key encoding: {e}")))?;
 
@@ -463,18 +459,7 @@ impl PublicKey {
     pub fn from_scalar_mul_generator(scalar_bytes: &[u8; 32]) -> Result<Self> {
         let scalar = bytes_to_scalar(scalar_bytes)?;
 
-        let generator = ProjectivePoint::GENERATOR;
-        let result = generator * scalar;
-
-        let affine = result.to_affine();
-        if affine.is_identity().into() {
-            return Err(Error::PointAtInfinity);
-        }
-
-        let pubkey = K256PublicKey::from_affine(affine)
-            .map_err(|_| Error::InvalidPublicKey("Result is invalid".to_string()))?;
-
-        Ok(Self { inner: pubkey })
+        Self::from_product(ProjectivePoint::GENERATOR * scalar)
     }
 
     /// Adds another public key to this one (elliptic curve point addition).
@@ -497,17 +482,7 @@ impl PublicKey {
         let self_point = ProjectivePoint::from(*self.inner.as_affine());
         let other_point = ProjectivePoint::from(*other.inner.as_affine());
 
-        let result = self_point + other_point;
-
-        let affine = result.to_affine();
-        if affine.is_identity().into() {
-            return Err(Error::PointAtInfinity);
-        }
-
-        let pubkey = K256PublicKey::from_affine(affine)
-            .map_err(|_| Error::InvalidPublicKey("Result is invalid".to_string()))?;
-
-        Ok(Self { inner: pubkey })
+        Self::from_product(self_point + other_point)
     }
 
     /// Validates that this public key represents a valid point on the secp256k1 curve.
@@ -526,6 +501,17 @@ impl PublicKey {
     pub(crate) fn from_k256(inner: K256PublicKey) -> Self {
         Self { inner }
     }
+}
+
+/// The SEC 1 tag `05` refused before a curve library's reader (#550), the
+/// secp256k1 and the P-256 readers' one rule.
+pub(crate) fn refuse_compact_tag(bytes: &[u8]) -> Result<()> {
+    if bytes.first() == Some(&0x05) {
+        return Err(Error::InvalidPublicKey(
+            "Invalid public key encoding: unknown point format".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// Helper function to convert 32 bytes to a Scalar.

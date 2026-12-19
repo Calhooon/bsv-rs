@@ -80,17 +80,23 @@ impl PrivateKey {
     /// let key = PrivateKey::from_bytes(&bytes).unwrap();
     /// ```
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != 32 {
-            return Err(Error::InvalidKeyLength {
-                expected: 32,
-                actual: bytes.len(),
-            });
-        }
+        require_key_length(bytes)?;
 
         let inner = SecretKey::from_slice(bytes)
             .map_err(|e| Error::InvalidPrivateKey(format!("Invalid key bytes: {e}")))?;
 
         Ok(Self { inner })
+    }
+
+    /// The scalar 1, the "anyone" key (the reference's `new PrivateKey(1)`),
+    /// built with no fallible reading: the curve library's reduction into
+    /// `[1, n)`, `x mod (n - 1) + 1`, maps zero to one. The wallet's alone.
+    #[cfg(feature = "wallet")]
+    pub(crate) fn one() -> Self {
+        let one = <NonZeroScalar as Reduce<k256::U256>>::reduce(&k256::U256::ZERO);
+        Self {
+            inner: SecretKey::from(one),
+        }
     }
 
     /// Creates a private key from a hex string.
@@ -252,10 +258,7 @@ impl PrivateKey {
     /// is the explicit conversion to the secret.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; 32] {
-        let bytes = self.inner.to_bytes();
-        let mut result = [0u8; 32];
-        result.copy_from_slice(&bytes);
-        result
+        self.inner.to_bytes().into()
     }
 
     /// Exports the private key as a hex string.
@@ -426,6 +429,18 @@ impl PrivateKey {
         let new_bytes = Zeroizing::new(new_scalar.to_bytes());
         Self::from_bytes(new_bytes.as_slice())
     }
+}
+
+/// The length rule of a 32-byte secret key, the secp256k1 and the P-256 readers' one:
+/// `Error::InvalidKeyLength` for any other length.
+pub(crate) fn require_key_length(bytes: &[u8]) -> Result<()> {
+    if bytes.len() != 32 {
+        return Err(Error::InvalidKeyLength {
+            expected: 32,
+            actual: bytes.len(),
+        });
+    }
+    Ok(())
 }
 
 /// A BRC-42 child's offset: HMAC-SHA256 keyed by the shared secret's 33

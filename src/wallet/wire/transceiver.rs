@@ -238,8 +238,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         write_key_related!(writer, args)?;
 
         // Plaintext
-        writer.write_var_int(args.plaintext.len() as u64);
-        writer.write_bytes(&args.plaintext);
+        writer.write_sized_bytes(&args.plaintext);
 
         // seekPermission last (#193)
         writer.write_optional_bool(args.seek_permission);
@@ -272,8 +271,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         write_key_related!(writer, args)?;
 
         // Ciphertext
-        writer.write_var_int(args.ciphertext.len() as u64);
-        writer.write_bytes(&args.ciphertext);
+        writer.write_sized_bytes(&args.ciphertext);
 
         // seekPermission last (#193)
         writer.write_optional_bool(args.seek_permission);
@@ -307,8 +305,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         write_key_related!(writer, args)?;
 
         // Data
-        writer.write_var_int(args.data.len() as u64);
-        writer.write_bytes(&args.data);
+        writer.write_sized_bytes(&args.data);
 
         // seekPermission last (#193)
         writer.write_optional_bool(args.seek_permission);
@@ -349,8 +346,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         // at `5119a9b`; #199). `VerifyHmacArgs::hmac` is 32 bytes by its type,
         // the length `validateVerifyHmacArgs` asks (`validationHelpers.ts:1774`).
         writer.write_bytes(&args.hmac);
-        writer.write_var_int(args.data.len() as u64);
-        writer.write_bytes(&args.data);
+        writer.write_sized_bytes(&args.data);
 
         // seekPermission last (#193)
         writer.write_optional_bool(args.seek_permission);
@@ -434,8 +430,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         // Signature (already DER-encoded), ahead of the data
         // (`WalletWireTransceiver.ts:1135-1136`; #199)
-        writer.write_var_int(args.signature.len() as u64);
-        writer.write_bytes(&args.signature);
+        writer.write_sized_bytes(&args.signature);
 
         // The data-type flag and the data or the hash (#199)
         super::write_data_or_hash(

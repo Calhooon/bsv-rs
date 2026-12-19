@@ -6,7 +6,6 @@ use super::{
     result_validation::Binding,
     WalletCall, WalletWire, WalletWireTransceiver,
 };
-use crate::primitives::bounded_capacity;
 use crate::primitives::{from_base64, from_hex, to_hex};
 use crate::wallet::{
     AcquireCertificateArgs, AcquisitionProtocol, GetHeaderArgs, GetHeaderResult, KeyringRevealer,
@@ -45,9 +44,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         let mut writer = WireWriter::new();
 
         // Type (base64 -> bytes)
-        let type_bytes = from_base64(&args.certificate_type)
-            .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {e}")))?;
-        writer.write_bytes(&type_bytes);
+        write_certificate_type(&mut writer, &args.certificate_type)?;
 
         // Certifier (hex -> bytes)
         let certifier_bytes = from_hex(&args.certifier)?;
@@ -114,12 +111,8 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         // The total of every page, then this page's entries to the end of
         // the frame (`WalletWireTransceiver.ts:1501-1550`; bsv-rs#190)
-        let total_certificates = reader.read_var_int_u32("listCertificates totalCertificates")?;
-        let mut certificates = Vec::with_capacity(bounded_capacity(
-            total_certificates as usize,
-            reader.remaining(),
-            1,
-        ));
+        let (total_certificates, mut certificates) =
+            reader.read_page_total("listCertificates totalCertificates")?;
 
         while !reader.is_empty() {
             super::require_page_capacity(certificates.len(), args.limit, "listCertificates")?;
@@ -202,9 +195,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         let mut writer = WireWriter::new();
 
         // Type
-        let type_bytes = from_base64(&args.certificate_type)
-            .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {e}")))?;
-        writer.write_bytes(&type_bytes);
+        write_certificate_type(&mut writer, &args.certificate_type)?;
 
         // Serial number
         let serial_bytes = from_base64(&args.serial_number)
@@ -393,8 +384,7 @@ fn list_certificates_request(args: &ListCertificatesArgs) -> Result<WireWriter, 
     }
 
     // Limit and offset
-    writer.write_optional_var_int(args.limit.map(u64::from));
-    writer.write_optional_var_int(args.offset.map(u64::from));
+    writer.write_page(args.limit, args.offset);
 
     // Privileged params
     super::write_privileged_params(
@@ -486,4 +476,13 @@ fn prove_certificate_request(args: &ProveCertificateArgs) -> Result<WireWriter, 
         args.privileged_reason.as_deref(),
     )?;
     Ok(writer)
+}
+
+/// The certificate type of acquireCertificate and relinquishCertificate: its
+/// base64 read to bytes and written as they are, with no length before them.
+fn write_certificate_type(writer: &mut WireWriter, certificate_type: &str) -> Result<(), Error> {
+    let type_bytes = from_base64(certificate_type)
+        .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {e}")))?;
+    writer.write_bytes(&type_bytes);
+    Ok(())
 }

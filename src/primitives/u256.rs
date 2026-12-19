@@ -285,20 +285,18 @@ impl U256 {
     )]
     #[must_use]
     pub fn shl(self, shift: u32) -> Self {
-        if shift >= 256 {
-            return Self::ZERO;
-        }
-        let (words, bits) = ((shift / 64) as usize, shift % 64);
-        let mut out = [0; 4];
-        // Every limb read lies below `i`, inside the four.
-        let at = |i: usize| self.0.get(i).copied().unwrap_or(0);
-        for (i, limb) in out.iter_mut().enumerate().skip(words) {
-            *limb = at(i - words) << bits;
-            if bits != 0 && i > words {
-                *limb |= at(i - words - 1) >> (64 - bits);
+        // Every limb read lies below `i`, inside the four; the low `words`
+        // limbs come out zero.
+        Self::shifted(shift, |i, words, bits| {
+            let Some(from) = i.checked_sub(words) else {
+                return 0;
+            };
+            let mut limb = self.limb(from) << bits;
+            if bits != 0 && from > 0 {
+                limb |= self.limb(from - 1) >> (64 - bits);
             }
-        }
-        Self(out)
+            limb
+        })
     }
 
     /// Shift right with zero fill. A shift of 256 or more gives zero.
@@ -312,21 +310,31 @@ impl U256 {
     )]
     #[must_use]
     pub fn shr(self, shift: u32) -> Self {
+        // A limb past the four reads as zero, which is its value, so the
+        // top `words` limbs come out zero with no bound on the read.
+        Self::shifted(shift, |i, words, bits| {
+            let mut limb = self.limb(i + words) >> bits;
+            if bits != 0 {
+                limb |= self.limb(i + words + 1) << (64 - bits);
+            }
+            limb
+        })
+    }
+
+    /// Limb `i`, zero past the four.
+    fn limb(self, i: usize) -> u64 {
+        self.0.get(i).copied().unwrap_or(0)
+    }
+
+    /// The shifts' one frame: a shift of 256 or more gives zero; otherwise
+    /// limb `i` of the answer is `limb(i, words, bits)`, the shift being
+    /// `words` whole limbs and `bits` more.
+    fn shifted(shift: u32, limb: impl Fn(usize, usize, u32) -> u64) -> Self {
         if shift >= 256 {
             return Self::ZERO;
         }
         let (words, bits) = ((shift / 64) as usize, shift % 64);
-        let mut out = [0; 4];
-        // A limb past the four reads as zero, which is its value, so the
-        // top `words` limbs come out zero with no bound on the loop.
-        let at = |i: usize| self.0.get(i).copied().unwrap_or(0);
-        for (i, limb) in out.iter_mut().enumerate() {
-            *limb = at(i + words) >> bits;
-            if bits != 0 {
-                *limb |= at(i + words + 1) << (64 - bits);
-            }
-        }
-        Self(out)
+        Self(std::array::from_fn(|i| limb(i, words, bits)))
     }
 }
 

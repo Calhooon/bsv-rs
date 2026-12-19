@@ -150,13 +150,6 @@ pub(super) fn read_reveal_specific_key_linkage_args(
     })
 }
 
-/// The bytes behind a varint length, the length read as the reference's
-/// `readVarIntNumStrict(false)` reads it.
-fn read_length_prefixed(reader: &mut WireReader<'_>) -> Result<Vec<u8>, Error> {
-    let length = reader.read_length()?;
-    Ok(reader.read_bytes(length)?.to_vec())
-}
-
 /// Reads 32 raw bytes (the reference's `paramsReader.read(32)`).
 fn read_32(reader: &mut WireReader<'_>) -> Result<[u8; 32], Error> {
     let mut bytes = [0u8; 32];
@@ -181,7 +174,7 @@ type DataOrHash = (Option<Vec<u8>>, Option<[u8; 32]>);
 /// `:2217-2219` at `5119a9b`).
 fn read_data_or_hash(reader: &mut WireReader<'_>, call: &str) -> Result<DataOrHash, Error> {
     match reader.read_u8()? {
-        1 => Ok((Some(read_length_prefixed(reader)?), None)),
+        1 => Ok((Some(super::linkage::read_bytes(reader)?), None)),
         2 => Ok((None, Some(read_32(reader)?))),
         flag => Err(Error::WalletError(format!(
             "Invalid {call} data type flag: expected 1 or 2, received {flag}"
@@ -225,7 +218,7 @@ fn read_key_bytes_args(
     reader: &mut WireReader<'_>,
 ) -> Result<(KeyRelated, Vec<u8>, Option<bool>), Error> {
     let key = read_key_related_params(reader)?;
-    let bytes = read_length_prefixed(reader)?;
+    let bytes = super::linkage::read_bytes(reader)?;
     Ok((key, bytes, reader.read_seek_permission()?))
 }
 
@@ -255,7 +248,7 @@ pub(super) fn read_create_hmac_args(reader: &mut WireReader<'_>) -> Result<Creat
 pub(super) fn read_verify_hmac_args(reader: &mut WireReader<'_>) -> Result<VerifyHmacArgs, Error> {
     let key = read_key_related_params(reader)?;
     let hmac = read_32(reader)?;
-    let data = read_length_prefixed(reader)?;
+    let data = super::linkage::read_bytes(reader)?;
     let seek = reader.read_seek_permission()?;
     Ok(from_key_related!(VerifyHmacArgs { data, hmac }, key, seek))
 }
@@ -289,7 +282,7 @@ pub(super) fn read_verify_signature_args(
 ) -> Result<VerifySignatureArgs, Error> {
     let key = read_key_related_params(reader)?;
     let for_self = reader.read_optional_boolean_flag("forSelf")?;
-    let signature = read_length_prefixed(reader)?;
+    let signature = super::linkage::read_bytes(reader)?;
     let (data, hash_to_directly_verify) = read_data_or_hash(reader, "verifySignature")?;
     let seek = reader.read_seek_permission()?;
     Ok(from_key_related!(
