@@ -4450,6 +4450,100 @@ def probe_diff_step(args):
     return 0
 
 
+# The dispatch inputs a run of the fuzz alone (`fuzz_only`) reads; every other input names work
+# it does not do (a mutant run's mode, the bench, a surface, a probe), so the run refuses it set
+# to anything but its default: off, empty, or the incremental mode (the timed fuzz left the speed
+# guards on 2026-12-19).
+FUZZ_ALONE_READS = ("commit", "fuzz_only", "heavy_max_parallel")
+FUZZ_ALONE_DEFAULTS = {"mode": "incremental"}
+
+
+def fuzz_alone(args):
+    """The pin job's step of a run of the timed fuzz alone: every target of the fuzz job, its
+    budget each, and nothing else of the workflow. It refuses a dispatch whose inputs
+    (`toJSON(inputs)`) also name another run's work, and writes the fuzz stage's slots
+    (`max_parallel_fuzz`, the window's figure or the `heavy_max_parallel` input, as a night's
+    fuzz stage with no tail reads it)."""
+    inputs = json.loads(args.inputs)
+    if not isinstance(inputs, dict):
+        raise SystemExit(f"fuzz-alone: the inputs are no object: {args.inputs!r}")
+    named = sorted(name for name, value in inputs.items()
+                   if name not in FUZZ_ALONE_READS
+                   and value not in (None, "", False, "false", FUZZ_ALONE_DEFAULTS.get(name, "")))
+    if named:
+        raise SystemExit(f"a run of the fuzz alone (fuzz_only) runs the fuzz targets and nothing "
+                         f"else: dispatch it without {', '.join(named)}")
+    at = getattr(args, "at", None) or datetime.now(timezone.utc)
+    slots, why = heavy_max_parallel(at, inputs.get("heavy_max_parallel"))
+    text = (f"A run of the fuzz alone at `{args.commit}`: every fuzz target, its budget each, "
+            f"{slots} at once ({why}); no mutant, no bench and no full set runs.")
+    print(text)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            output.write(f"max_parallel_fuzz={slots}\n")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            summary.write(f"## The fuzz alone\n\n{text}\n")
+    return 0
+
+
+# The kinds of file libFuzzer writes for an input that failed, by the head of its name: the four
+# the speed guards' fuzz step counted and the filing step of the nightly's fuzz job reads.
+FUZZ_FAILING_KINDS = ("crash-", "oom-", "timeout-", "leak-")
+# A summary line names at most this many files of another kind; the rest are counted.
+FUZZ_OTHER_FILES_NAMED = 3
+
+
+def fuzz_verdict(status, written, runs, others=()):
+    """The verdict of one fuzz target's timed run, the rule the speed guards' fuzz job held before
+    the timed fuzz left them: the target passes only when libFuzzer exited 0 and wrote no failing
+    input; a status that is not 0 fails it with an input written or without one (a run that did
+    not finish its budget). `written` counts the files of the four failing kinds
+    (FUZZ_FAILING_KINDS); `others` holds the names of the files of any other kind (a unit slower
+    than libFuzzer's report bound, `slow-unit-`), which the line names and which do not move the
+    verdict. Returns whether it passed and the target's summary line, which says which of the
+    three it was; `runs` is the count of the last stat line the log's filter printed, or None."""
+    head = f"{runs if runs is not None else 'no'} runs"
+    tail = ""
+    if others:
+        named = ", ".join(f"`{name}`" for name in others[:FUZZ_OTHER_FILES_NAMED])
+        more = len(others) - FUZZ_OTHER_FILES_NAMED
+        tail = (f"; {len(others)} file{'' if len(others) == 1 else 's'} of another kind, no "
+                f"failing input: {named}{f' and {more} more' if more > 0 else ''}")
+    if status == 0 and written == 0:
+        return True, f"{head}, ended clean{tail}"
+    if written:
+        return False, (f"{head}, did not end clean: libFuzzer exited {status} and wrote "
+                       f"{written} failing input{'' if written == 1 else 's'}{tail}")
+    return False, (f"{head}, did not end clean: libFuzzer exited {status} and wrote no failing "
+                   f"input, so the target did not run its budget{tail}")
+
+
+def fuzz_verdict_step(args):
+    """The fuzz job's last line of its fuzz step: reads the names of the files libFuzzer wrote
+    under the artifact directory (their names alone, never their bytes), counts those of the four
+    failing kinds and names the others, reads the runs from the filtered stats, writes the
+    target's line to the run's summary and exits 1 on a failure."""
+    artifacts = Path(args.artifacts)
+    names = sorted(path.name for path in artifacts.rglob("*") if path.is_file()) \
+        if artifacts.is_dir() else []
+    written = sum(1 for name in names if name.startswith(FUZZ_FAILING_KINDS))
+    others = [name for name in names if not name.startswith(FUZZ_FAILING_KINDS)]
+    stats = Path(args.stats)
+    counts = re.findall(r"^#([0-9]+)", stats.read_text(errors="replace"), flags=re.MULTILINE) \
+        if stats.is_file() else []
+    passed, line = fuzz_verdict(args.status, written, int(counts[-1]) if counts else None, others)
+    line = f"{args.target}: {line}"
+    print(line)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            summary.write(f"{line}\n")
+    if not passed:
+        print(f"::error::{line}")
+        return 1
+    return 0
+
+
 def plan(args):
     """The night's plan: the files to mutate, their shards, the base it carries from.
 
@@ -5766,6 +5860,20 @@ def main():
     differ.add_argument("--mode", default="incremental", help="the dispatch's mode input")
     differ.add_argument("--repo", type=Path, default=Path("."))
     differ.set_defaults(func=probe_diff_step)
+    alone = subs.add_parser("fuzz-alone", help="a run of the timed fuzz alone: refuse another "
+                                               "run's input, write the fuzz stage's slots")
+    alone.add_argument("--commit", required=True, help="the pinned commit")
+    alone.add_argument("--inputs", required=True, help="the dispatch's inputs, `toJSON(inputs)`")
+    alone.add_argument("--at", type=lambda text: datetime.fromisoformat(text).astimezone(timezone.utc),
+                       default=None, help="the time to read the windows at, ISO 8601 (default: now, UTC)")
+    alone.set_defaults(func=fuzz_alone)
+    verdict = subs.add_parser("fuzz-verdict", help="a fuzz target's verdict: red on a libFuzzer "
+                                                   "status not 0 or a failing input written")
+    verdict.add_argument("--target", required=True, help="the fuzz target")
+    verdict.add_argument("--status", required=True, type=int, help="libFuzzer's exit status")
+    verdict.add_argument("--artifacts", required=True, help="the directory of -artifact_prefix=")
+    verdict.add_argument("--stats", required=True, help="the stat lines the log's filter printed")
+    verdict.set_defaults(func=fuzz_verdict_step)
     pinner = subs.add_parser("pin", help="pin the run to the dispatch's commit (#629)")
     pinner.add_argument("--commit", required=True, help="the dispatch's commit, a full sha")
     pinner.add_argument("--line", required=True, help="the line the commit must be on")

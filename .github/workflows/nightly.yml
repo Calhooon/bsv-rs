@@ -12,7 +12,10 @@ name: Nightly oracles
 # release that moves the minor version, before any public step of it, and by
 # hand (RELEASING.md step 3, decided on 2026-12-02; never weekly, never a
 # publish gate); the fuzz targets run a fixed budget each; the
-# bench runs on the `weekly` input.
+# bench runs on the `weekly` input. The `fuzz_only` input runs the fuzz targets
+# and nothing else (since 2026-12-19, when the timed fuzz left the speed
+# guards; it runs on the line once a day and on each release head, by a
+# dispatch: `gh workflow run nightly.yml --ref main -f fuzz_only=true [-f commit=<sha>]`).
 on:
   workflow_dispatch:
     inputs:
@@ -27,6 +30,10 @@ on:
         default: incremental
       allow_complete_on_branch:
         description: With the complete mode on a ref that is not main - run it there all the same (a complete run on a branch is refused without this, its runners spent on a tree no release reads; true runs it, on purpose)
+        type: boolean
+        default: false
+      fuzz_only:
+        description: The fuzz targets alone - every target of the fuzz job, its budget each (FUZZ_MINUTES), on the commit (the `commit` input, else the dispatched one), and no mutant, bench or full-set dispatch; refused with any input of another run's work (mode complete, weekly, surface, a probe's)
         type: boolean
         default: false
       weekly:
@@ -80,9 +87,10 @@ permissions: {}
 # is in no ref name (`git check-ref-format`), and `github.sha` is never empty, so the probe's
 # part is never empty. Until #705's fold every probe dispatched at one ref shared the full
 # run's group: GitHub keeps one pending run per group, so a third dispatch cancelled the
-# second while both waited behind the first.
+# second while both waited behind the first. A run of the fuzz alone (`fuzz_only`) carries
+# ` fuzz <commit>` after the same rule, so it neither waits behind a night nor displaces one.
 concurrency:
-  group: nightly-${{ github.ref }}${{ (inputs.probe_file != '' || inputs.probe_base != '') && format(' probe {0} {1}', inputs.probe_head || inputs.commit || github.sha, inputs.probe_file) || '' }}
+  group: nightly-${{ github.ref }}${{ (inputs.probe_file != '' || inputs.probe_base != '') && format(' probe {0} {1}', inputs.probe_head || inputs.commit || github.sha, inputs.probe_file) || '' }}${{ inputs.fuzz_only && format(' fuzz {0}', inputs.commit || github.sha) || '' }}
   cancel-in-progress: false
 
 env:
@@ -117,7 +125,7 @@ jobs:
   ci-full-main:
     name: CI full set (main)
     needs: [bench]
-    if: ${{ !cancelled() && (inputs.mode != 'complete' || github.ref == 'refs/heads/main' || inputs.allow_complete_on_branch) && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}
+    if: ${{ !cancelled() && !inputs.fuzz_only && (inputs.mode != 'complete' || github.ref == 'refs/heads/main' || inputs.allow_complete_on_branch) && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -141,7 +149,7 @@ jobs:
   bench:
     name: Bench (weekly)
     needs: [mutants, fuzz]
-    if: ${{ !cancelled() && inputs.weekly && (inputs.mode != 'complete' || github.ref == 'refs/heads/main' || inputs.allow_complete_on_branch) && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}
+    if: ${{ !cancelled() && !inputs.fuzz_only && inputs.weekly && (inputs.mode != 'complete' || github.ref == 'refs/heads/main' || inputs.allow_complete_on_branch) && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}
     runs-on: ubuntu-latest
     # The wait gives up at 115 minutes, inside the job's 120, and main's
     # dispatch follows anyway (the A/B runs two measurements of the suite,
@@ -242,7 +250,8 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       shards_tail: ${{ steps.plan.outputs.shards_tail }}
       max_parallel_tail: ${{ steps.plan.outputs.max_parallel_tail }}
-      max_parallel_fuzz: ${{ steps.plan.outputs.max_parallel_fuzz }}
+      # a run of the fuzz alone reads its slots from its own step, no plan made
+      max_parallel_fuzz: ${{ steps.plan.outputs.max_parallel_fuzz || steps.alone.outputs.max_parallel_fuzz }}
       matrix_tail: ${{ steps.plan.outputs.matrix_tail }}
       # #705: a probe of a diff that changes no file a probe measures (#1187) skips the rest of the run.
       probe_skip: ${{ steps.diff.outputs.skip }}
@@ -285,9 +294,22 @@ jobs:
           python3 .github/scripts/nightly_mutants.py pin --commit "$COMMIT" --line "$LINE"
           --head "$PROBE_HEAD" --requested "$REQUESTED" --probe-base "$DIFF_BASE"
 
+      # A run of the fuzz alone (`fuzz_only`): any input of another run's work refused, the
+      # fuzz stage's slots read (the window's figure or `heavy_max_parallel`), and every later
+      # step of this job skipped, as are the mutant jobs, the bench and the full set: the fuzz
+      # job alone runs after this one.
+      - name: A run of the fuzz alone
+        id: alone
+        if: ${{ inputs.fuzz_only }}
+        env:
+          COMMIT: ${{ steps.source.outputs.commit }}
+          INPUTS: ${{ toJSON(inputs) }}
+        run: python3 .github/scripts/nightly_mutants.py fuzz-alone --commit "$COMMIT" --inputs "$INPUTS"
+
       # The scripts' own tests, on the dispatched commit's tree (they read its fixtures by
       # path), so before a probe's head is checked out (#705).
       - name: Check the scoreboard's failure cases
+        if: ${{ !inputs.fuzz_only }}
         run: python3 -B -m unittest discover -s .github/scripts -p 'test_nightly_mutants.py' -v
         env:
           TMPDIR: ${{ runner.temp }}
@@ -347,7 +369,7 @@ jobs:
 
       # The mutant listing below and a complete run's lockfile both need cargo.
       - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
-        if: ${{ steps.diff.outputs.skip != 'true' }}
+        if: ${{ steps.diff.outputs.skip != 'true' && !inputs.fuzz_only }}
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
@@ -358,7 +380,7 @@ jobs:
       # mutant runs and survives, and the file reads below its true figure. The
       # same check as ci.yml's `checks` job; the message names the re-point.
       - name: Refuse a stale equivalence entry
-        if: ${{ steps.diff.outputs.skip != 'true' }}
+        if: ${{ steps.diff.outputs.skip != 'true' && !inputs.fuzz_only }}
         run: |
           python3 -B -m unittest discover -s .github/scripts -p 'test_mutants_entries.py'
           cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked \
@@ -375,7 +397,7 @@ jobs:
       # whose run measured an ancestor of the pin; none, and the night runs
       # complete. A probe carries nothing (#705), so no step holding a token runs under one.
       - name: Find the record the night carries from
-        if: ${{ inputs.mode != 'complete' && inputs.probe_file == '' && inputs.probe_base == '' && steps.diff.outputs.skip != 'true' }}
+        if: ${{ inputs.mode != 'complete' && inputs.probe_file == '' && inputs.probe_base == '' && steps.diff.outputs.skip != 'true' && !inputs.fuzz_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ steps.source.outputs.commit }}
@@ -386,7 +408,7 @@ jobs:
 
       - name: Plan the night by the reach rule
         id: plan
-        if: ${{ steps.diff.outputs.skip != 'true' }}
+        if: ${{ steps.diff.outputs.skip != 'true' && !inputs.fuzz_only }}
         env:
           COMMIT: ${{ steps.source.outputs.commit }}
           MODE: ${{ inputs.mode || 'incremental' }}
@@ -420,7 +442,7 @@ jobs:
       # since cannot move a carried figure's oracle unseen (a manifest change
       # re-measures everything with a fresh resolution).
       - name: Resolve or carry the mutation lockfile
-        if: ${{ steps.diff.outputs.skip != 'true' }}
+        if: ${{ steps.diff.outputs.skip != 'true' && !inputs.fuzz_only }}
         env:
           LOCKFILE: ${{ steps.plan.outputs.lockfile }}
         run: |
@@ -438,7 +460,7 @@ jobs:
           fi
 
       - name: Upload the plan
-        if: ${{ steps.diff.outputs.skip != 'true' }}
+        if: ${{ steps.diff.outputs.skip != 'true' && !inputs.fuzz_only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-plan
@@ -452,7 +474,7 @@ jobs:
     needs: source
     # An empty plan (a night of documentation) runs no shard; the score job
     # carries every figure.
-    if: ${{ needs.source.outputs.shards != '0' && needs.source.outputs.probe_skip != 'true' }}
+    if: ${{ needs.source.outputs.shards != '0' && needs.source.outputs.probe_skip != 'true' && !inputs.fuzz_only }}
     # A probe's shard is bounded at 60 minutes (#1183), a full run's at 345, under the
     # runner's 360: the run step's deadline (315) stops a full run's shard before its job and writes
     # its partial record, and a complete run's counts are derived so its longest shard is
@@ -707,7 +729,7 @@ jobs:
     name: Mutants tail (${{ matrix.surface }}, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     needs: [source, mutants]
-    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' }}
+    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' && !inputs.fuzz_only }}
     # The window's job's bound (#705): 60 minutes under a probe (#1183), 345 otherwise.
     timeout-minutes: ${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 345 }}
     permissions:
@@ -915,7 +937,7 @@ jobs:
   mutation-score:
     name: Mutation score floor
     needs: [source, mutants, mutants-tail]
-    if: ${{ always() && needs.source.result == 'success' && needs.source.outputs.probe_skip != 'true' }}
+    if: ${{ always() && needs.source.result == 'success' && needs.source.outputs.probe_skip != 'true' && !inputs.fuzz_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1159,9 +1181,17 @@ jobs:
             -artifact_prefix="$RUNNER_TEMP/artifacts/" > "$RUNNER_TEMP/fuzz.log" 2>&1 || status=$?
           if [ -z "$(find "$RUNNER_TEMP/artifacts" -type f -print -quit)" ]; then clean=true; else clean=false; fi
           echo "clean=$clean" >> "$GITHUB_OUTPUT"
-          { grep -E '^(#[0-9]+|INFO: |Done [0-9])' "$RUNNER_TEMP/fuzz.log" || true; } | sed 's/ MS: .*//' | tail -n 40
-          echo "libFuzzer exited $status (a crash is judged by the next steps)"
+          {
+            { grep -E '^(#[0-9]+|INFO: |Done [0-9])' "$RUNNER_TEMP/fuzz.log" || true; } | sed 's/ MS: .*//' | tail -n 40
+          } | tee "$RUNNER_TEMP/fuzz-stats.log"
           echo "new corpus entries: $(find "$RUNNER_TEMP/new" -type f | wc -l)" >> "$GITHUB_STEP_SUMMARY"
+          # The verdict, the speed guards' fuzz rule carried whole: a libFuzzer status not 0 fails
+          # the target, with a failing input written or without one, and its line of the run's
+          # summary (the runs made, the count of the last stat line the filter above printed)
+          # says which. The upload reads `clean` and the filing step runs under always(), so both
+          # still run after a red verdict.
+          python3 -B .github/scripts/nightly_mutants.py fuzz-verdict --target "$TARGET" --status "$status" \
+            --artifacts "$RUNNER_TEMP/artifacts" --stats "$RUNNER_TEMP/fuzz-stats.log"
 
       # The repository does not let a workflow open a pull request (Settings,
       # Actions, "Allow GitHub Actions to create and approve pull requests" is

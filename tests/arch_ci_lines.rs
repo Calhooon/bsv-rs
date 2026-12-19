@@ -3079,7 +3079,7 @@ const ZIZMOR_SUPPRESSIONS_1340: &[Suppression<'_>] = &[
     (
         ".github/workflows/speed-guards.yml",
         "superfluous-actions",
-        4,
+        2,
         TOOLCHAIN_ACTION_1340,
     ),
     (
