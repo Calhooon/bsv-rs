@@ -337,10 +337,12 @@ impl WireReader<'_> {
         let inputs = if inputs_count == NIL_SENTINEL {
             None
         } else {
+            // An input begins with a 33-byte source outpoint (a 32-byte txid
+            // and an index varint of one byte at least).
             let mut inputs = Vec::with_capacity(bounded_capacity(
                 crate::primitives::saturating_usize(inputs_count),
                 self.remaining(),
-                1,
+                33,
             ));
             for _ in 0..inputs_count {
                 inputs.push(self.read_wallet_action_input()?);
@@ -353,10 +355,11 @@ impl WireReader<'_> {
         let outputs = if outputs_count == NIL_SENTINEL {
             None
         } else {
+            // An output is eight fields, each a read of one byte at least.
             let mut outputs = Vec::with_capacity(bounded_capacity(
                 crate::primitives::saturating_usize(outputs_count),
                 self.remaining(),
-                1,
+                8,
             ));
             for _ in 0..outputs_count {
                 outputs.push(self.read_wallet_action_output()?);
