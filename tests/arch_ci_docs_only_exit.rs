@@ -104,7 +104,7 @@ const SEMVER_CHECK: &str = "check-release --baseline-rev \"$baseline\" --all-fea
 
 /// A test-step condition that is `build` or implies it, read whole (the #688 fold: a
 /// condition read by substring passed `build == 'true' || always()`): `build`, the reached-set
-/// check's, a plan flag, or the reached step's.
+/// check's, a plan flag, the reached step's, or the test runner's install on a cache miss.
 fn implies_build(condition: &str) -> bool {
     let flag = condition
         .strip_prefix("steps.plan.outputs.")
@@ -113,6 +113,7 @@ fn implies_build(condition: &str) -> bool {
     flag || [
         "github.event_name == 'pull_request' && steps.plan.outputs.build == 'true'",
         "steps.plan.outputs.whole != 'true' && steps.plan.outputs.reached != '0'",
+        "steps.plan.outputs.build == 'true' && steps.nextest.outputs.cache-hit != 'true'",
     ]
     .contains(&condition)
 }

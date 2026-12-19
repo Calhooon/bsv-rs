@@ -1830,6 +1830,37 @@ def package(args):
     return 0
 
 
+# A shard's artifact is named with the run's attempt (`mutants-<label>-attempt-<n>`, from
+# `github.run_attempt`), and the score job downloads each into a folder of its own: a re-run of
+# a shard's job uploads beside the earlier attempt's, and merged into one folder the two
+# attempts' files overwrote each other file by file.
+SHARD_ARTIFACT = re.compile(r"^(mutants-.+)-attempt-([1-9][0-9]*)$")
+
+
+def shard_manifests(root):
+    """Every shard's `run.json` under `root`, the run's shard artifacts as downloaded (each in a
+    folder of its own, named for the artifact), of each shard the artifact of its highest run
+    attempt alone: a shard not re-run keeps its first. That artifact is read whole and alone:
+    one holding no record reads as a shard with no evidence and one holding a failure is red,
+    and no earlier attempt stands in for either. A `run.json` under no folder of that name (one
+    folder of a shard's records, or an artifact named before the attempt) is read as it is."""
+    root = Path(root)
+    newest = {}
+    for child in sorted(root.iterdir()) if root.is_dir() else ():
+        named = SHARD_ARTIFACT.match(child.name)
+        if named and child.is_dir():
+            label, attempt = named.group(1), int(named.group(2))
+            if attempt > newest.get(label, (0, ""))[0]:
+                newest[label] = (attempt, child.name)
+    manifests = []
+    for manifest in sorted(root.rglob("run.json")):
+        named = SHARD_ARTIFACT.match(manifest.relative_to(root).parts[0])
+        if named and newest[named.group(1)][1] != manifest.relative_to(root).parts[0]:
+            continue
+        manifests.append(manifest)
+    return manifests
+
+
 def identity(mutant):
     return mutant["file"], mutant["name"]
 
@@ -1862,7 +1893,7 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
     commands, methods, timeouts, levels = {}, set(), [], {}
     confirmations, kills, survivors, not_run = set(), [], [], []
     not_confirmed, stage_one_by_shard, no_entry_by_shard = [], {}, {}
-    runs = sorted(root.rglob("run.json"))
+    runs = shard_manifests(root)
     for manifest in runs:
         run_error_count = len(errors)
         directory = manifest.parent
@@ -3475,7 +3506,7 @@ def timing(args):
     def took(entry):
         return sum(p["duration"] for p in entry.get("phase_results", [])) / 60
     shards = []
-    for manifest in sorted(Path(args.artifacts).rglob("run.json")):
+    for manifest in shard_manifests(args.artifacts):
         data = json.loads(manifest.read_text())
         # #791's tail runs its shards in a job of its own name (#705's review).
         job = (jobs.get(f"Mutants ({data['surface']}, {data['shard']})")
@@ -4970,7 +5001,7 @@ def report(args):
                     result["complete"] = result["passed"] = False
                 if diff:
                     # Each shard ran on the plan's own diff, by its digest.
-                    for manifest in sorted(args.input.rglob("run.json")):
+                    for manifest in shard_manifests(args.input):
                         ran = json.loads(manifest.read_text()).get("probe_base") or {}
                         if ran.get("diff_sha256") != diff["diff_sha256"]:
                             result["errors"].append(f"{manifest.parent.name}: a shard not run "
@@ -5199,7 +5230,7 @@ def unfinished_shards(root, matrix, stage_one=None, no_entry=None):
     than its passes left without an entry, and none says every mutant has its verdict while
     one lacks its entry."""
     records = {}
-    for manifest in sorted(Path(root).rglob("run.json")):
+    for manifest in shard_manifests(root):
         metadata = json.loads(manifest.read_text())
         records[(metadata.get("surface"), metadata.get("shard"))] = metadata
     found = []
@@ -5499,7 +5530,7 @@ def probe_lines(result):
     lines += ["", *([totals_line(result)] if totals_line(result) else []),
               f"Caught {counts['caught']}, missed {counts['missed']}, timeout "
               f"{counts['timeout']}, unviable {counts['unviable']}. The tool's own `missed.txt` "
-              f"and `outcomes.json` of each pass are in each shard's `mutants-<label>` artifact; "
+              f"and `outcomes.json` of each pass are in each shard's `mutants-<label>-attempt-<n>` artifact; "
               f"stage two's `missed.txt` (`stage/2/<n>/`, a second pass for the mutants the tool "
               f"lists twice) is the survivors, stage one's lists what stage two re-ran.", ""]
     return lines

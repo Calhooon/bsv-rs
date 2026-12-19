@@ -337,12 +337,15 @@ fn ci_32_bit_refusals(ci: &str) -> Vec<String> {
         }
     }
     // every step after the plan runs on the plan's answer, exactly; `Nothing to run` on its
-    // negation: a condition that is never true would run nothing and pass
+    // negation, the test runner's fetch on the answer and a miss of its cache: a condition
+    // that is never true would run nothing and pass
     let after_plan = shards.split("\n      - name: ").skip(2);
     for step in after_plan {
         let name = step.lines().next().unwrap_or("");
         let wanted = if name.starts_with("Nothing to run") {
             "        if: steps.reach.outputs.run != 'true'\n"
+        } else if name == "Fetch cargo-nextest on a cache miss" {
+            "        if: steps.reach.outputs.run == 'true' && steps.nextest.outputs.cache-hit != 'true'\n"
         } else {
             "        if: steps.reach.outputs.run == 'true'\n"
         };

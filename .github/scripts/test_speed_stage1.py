@@ -2281,6 +2281,12 @@ class RunVerdict(unittest.TestCase):
             going_on = text.replace(at, at + ("        continue-on-error: true\n" if at.startswith("      -") else "    continue-on-error: true\n"))
             self.assertNotEqual(going_on, text)
             self.assertIn("the job `stage1` or a step of it continues on an error", verdict_step_refusals(going_on))
+        # a checkout's try that no later step tries again
+        # the job `stage1` comes last: its last try's condition cut
+        head, cut, tail = text.rpartition("        if: steps.checkout-1-try-2.outcome == 'failure'\n")
+        lone = head + tail
+        self.assertEqual(lone.count("checkout-1-try-2.outcome"), text.count("checkout-1-try-2.outcome") - 1)
+        self.assertIn("the job `stage1` or a step of it continues on an error", verdict_step_refusals(lone))
 
 
 def verdict_step_refusals(workflow: str) -> list[str]:
@@ -2306,8 +2312,18 @@ def verdict_step_refusals(workflow: str) -> list[str]:
         refusals.append("the verdict step does not end by the verdict command")
     if verdict != len(steps) - 1:
         refusals.append("a step follows the verdict step")
-    # a step or a job that goes on past its error ends green whatever the line said
-    if "continue-on-error" in job:
+    # a step or a job that goes on past its error ends green whatever the line said; a checkout's
+    # try alone may, when a later step tries again on its failure (the last try never does)
+    retried = [
+        step for i, step in enumerate(steps)
+        if "\n        continue-on-error: true\n" in step and "\n        uses: actions/checkout@" in step
+        and (found := re.search(r"\n        id: (\S+)\n", step)) is not None
+        and any(f"\n        if: steps.{found.group(1)}.outcome == 'failure'\n" in later for later in steps[i + 1:])
+    ]
+    rest = job
+    for step in retried:
+        rest = rest.replace(step, "")
+    if "continue-on-error" in rest:
         refusals.append("the job `stage1` or a step of it continues on an error")
     return refusals
 

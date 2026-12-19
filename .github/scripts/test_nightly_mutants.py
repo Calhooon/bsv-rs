@@ -354,6 +354,78 @@ class ScoreTests(unittest.TestCase):
             nightly.run(argparse.Namespace(output=self.root))
 
 
+class EachShardsNewestAttempt(unittest.TestCase):
+    """A shard's artifact names the run's attempt (`mutants-<label>-attempt-<n>`) and the score
+    job downloads each into a folder of its own; the readers take, of each shard, its highest
+    attempt's alone (`shard_manifests`). Merged into one folder, a re-run's files and its first
+    attempt's overwrote each other file by file."""
+
+    setUp = ScoreTests.setUp
+    fixture = ScoreTests.fixture
+    collect = ScoreTests.collect
+
+    def attempt(self, outcomes, attempt, shard="0/1"):
+        """A shard's packaged record, as the artifact of `attempt` downloads it."""
+        path = self.fixture(outcomes, shard=shard)
+        artifact = self.root / f"mutants-{path.name}-attempt-{attempt}"
+        artifact.mkdir()
+        path.rename(artifact / path.name)
+        return artifact
+
+    def test_a_shard_re_run_is_read_by_its_own_record_whichever_attempt_ended_green(self):
+        self.attempt(["CaughtMutant", "MissedMutant"], 1)
+        self.attempt(["CaughtMutant"] * 2, 2)
+        result = self.collect()
+        self.assertEqual(result["errors"], [])
+        self.assertEqual((result["passed"], result["files"][0]["missed"]), (True, 0))
+        # and a green first attempt re-run red is red
+        for artifact in sorted(self.root.iterdir()):
+            shutil.rmtree(artifact)
+        self.attempt(["CaughtMutant"] * 2, 1)
+        self.attempt(["CaughtMutant", "MissedMutant"], 2)
+        result = self.collect()
+        self.assertEqual((result["passed"], result["files"][0]["missed"]), (False, 1))
+
+    def test_the_highest_attempt_is_read_by_its_number(self):
+        self.attempt(["MissedMutant"] * 2, 10)
+        self.attempt(["CaughtMutant"] * 2, 9)
+        manifests = nightly.shard_manifests(self.root)
+        self.assertEqual([m.relative_to(self.root).parts[0] for m in manifests],
+                         ["mutants-merkle-0-1-attempt-10"])
+        self.assertFalse(self.collect()["passed"])
+
+    def test_a_shard_not_re_run_keeps_its_first_attempt(self):
+        self.attempt(["CaughtMutant"], 1, shard="0/2")
+        self.attempt(["MissedMutant"], 1, shard="1/2")
+        self.attempt(["CaughtMutant"], 2, shard="1/2")
+        self.assertEqual([m.relative_to(self.root).parts[0] for m in nightly.shard_manifests(self.root)],
+                         ["mutants-merkle-0-2-attempt-1", "mutants-merkle-1-2-attempt-2"])
+        self.assertFalse([e for e in self.collect()["errors"] if e.startswith("duplicate run")])
+
+    def test_a_highest_attempt_holding_no_record_is_a_shard_with_no_evidence(self):
+        self.attempt(["CaughtMutant"], 1)
+        (self.root / "mutants-merkle-0-1-attempt-2").mkdir()
+        self.assertEqual(nightly.shard_manifests(self.root), [])
+        rows = nightly.unfinished_shards(self.root, [{"surface": "merkle", "shard": "0/1"}])
+        self.assertEqual(len(rows), 1)
+        self.assertIn("no evidence", json.dumps(rows))
+
+    def test_a_record_under_no_attempts_folder_is_read_as_it_is(self):
+        self.fixture(["CaughtMutant"])
+        self.attempt(["CaughtMutant"], 1, shard="0/2")
+        self.assertEqual(sorted(m.relative_to(self.root).parts[0] for m in nightly.shard_manifests(self.root)),
+                         ["merkle-0-1", "mutants-merkle-0-2-attempt-1"])
+
+    def test_the_workflow_names_each_shards_artifact_with_its_attempt_and_keeps_them_apart(self):
+        workflow = (Path(__file__).resolve().parents[1] / "workflows" / "nightly.yml").read_text()
+        uploads = re.findall(r"\n          name: (mutants-[^\n]*)\n", workflow)
+        self.assertEqual(uploads, ["mutants-${{ matrix.label }}-attempt-${{ github.run_attempt }}"] * 2)
+        self.assertIn("          pattern: mutants-*\n          path: ${{ runner.temp }}/mutation-results\n"
+                      "          merge-multiple: false\n", workflow)
+        self.assertNotIn("merge-multiple: true", workflow)
+        self.assertIn('nightly_mutants.py report \\\n            --input "$RUNNER_TEMP/mutation-results"', workflow)
+
+
 class TheTestBinaryWhereverCargoWroteIt1346(unittest.TestCase):
     """A log's test binary is read from cargo's `Running` line in both folders cargo writes
     test executables to: `debug/deps` before cargo 1.100, `debug/build/<package>/<hash>/out`
