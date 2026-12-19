@@ -3261,8 +3261,16 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # listing's 59 more over the same files added to the figure, and again when the script
 # number's byte doors joined the engine (`bignum_engine_int.rs`'s three, one body each in
 # `script_num.rs`, so the probe judges each arm under its own word): 4 more. The BEEF set
-# listed again when the index's held counts (`beef_stream/held.rs`, #91) joined it: 32 more.
-SET_MUTANTS = {"script": 2560, "beef": 1543, "merkle": 222, "wire": 746,
+# listed again when the index's held counts (`beef_stream/held.rs`, #91) joined it: 32 more;
+# and again when the readers' memory budget (`beef_stream/memory_budget.rs`, #91) joined it:
+# 41 more; and again when its index bound (`beef_stream/index_bound.rs`, #91) joined it
+# and the tables' room reads left `held.rs`: 49 fewer (1,958 listed to 1,909); and again
+# when the budget's statements a reader with no budget runs went behind its one test, and
+# a budget set settled the outpoints a first pass named (#91): 13 more (1,908 listed to
+# 1,921 under `full,http`, the same 49 files); and again when the index's collections
+# went behind one door (`beef_stream/door.rs`, #91) and the held cursor's reads left
+# `deferred.rs` (`beef_stream/held_cursor.rs`): 217 more (1,921 listed to 2,138, 51 files).
+SET_MUTANTS = {"script": 2560, "beef": 1765, "merkle": 222, "wire": 746,
                "substrates": 1153, "identity": 995, "numbers": 1972}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the

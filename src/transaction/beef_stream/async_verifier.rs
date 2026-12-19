@@ -8,6 +8,7 @@ use crate::transaction::chain_tracker::{ChainTracker, ChainTrackerError};
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 
 use super::evaluation::Evaluation;
+use super::memory_budget::StreamMemoryBound;
 use super::{
     display_hex, AsyncStreamVerifier, BeefDecoder, BeefIndex, Cursor, Element, Frame, Hash32,
     Judge, LastEntrySpend, Pending, Step, Verdict,
@@ -109,12 +110,19 @@ impl AsyncStreamVerifier {
         self.judge.index.last_entry_spend(self.last_spend)
     }
 
+    /// The index, as [`StreamVerifier::index`](super::StreamVerifier::index).
+    #[must_use]
+    pub fn index(&self) -> &BeefIndex {
+        &self.judge.index
+    }
+
     /// The state after the elements read so far, or, paused mid-element for a
     /// retryable error, the state before that element and the input it reached,
     /// as [`StreamVerifier::cursor`](super::StreamVerifier::cursor) is at a
     /// pause. A resume from it re-reads the held element rather than skipping
     /// it (#1512), so it is faithful whether `run` returned a verdict or a
-    /// retryable error.
+    /// retryable error. Its index is a copy the caller owns, outside the
+    /// reader's budget.
     pub fn cursor(&self) -> Cursor {
         match &self.unfolded {
             // A transaction a retryable error paused before its fold: the frame
@@ -138,7 +146,9 @@ impl AsyncStreamVerifier {
             // release the index already holds): the decoder stands at a
             // boundary and the index carries the held set, so a resume re-drains
             // it. The reading before the first fold stands at the boundary too.
-            None => self.judge.cursor(&self.decoder),
+            None => self
+                .judge
+                .cursor_between(&self.decoder, &self.boundary, self.verdict.as_ref()),
         }
     }
 
@@ -166,9 +176,10 @@ impl AsyncStreamVerifier {
         source: &mut S,
         tracker: &dyn ChainTracker,
     ) -> Result<Verdict, AsyncVerifyError> {
-        // Terminal: a re-drive re-answers the verdict and reads nothing.
-        if let Some(verdict) = &self.verdict {
-            return Ok(verdict.clone());
+        // Terminal: a re-drive re-answers the verdict and reads nothing; past
+        // the caller's bounds by what it holds now, it declines (#91).
+        if let Some(verdict) = self.answered() {
+            return Ok(verdict);
         }
         // A release a pause left (the inner release below, or a cursor taken
         // between a release and its fold). A held element a fold pause left is
@@ -251,9 +262,9 @@ impl AsyncStreamVerifier {
         };
         let mut input: &[u8] = chunk.get(self.chunk_at..).unwrap_or_default();
         let before = input.len();
-        let step = match self.decoder.next_raw(&mut input) {
+        let step = match self.decoder.next_bounded(&mut input) {
             Ok(step) => step,
-            Err(r) => return Next::Verdict(self.latch(r.into())),
+            Err(halt) => return Next::Verdict(self.latch(halt.into_verdict())),
         };
         let read = before - input.len();
         self.chunk_at += read;
@@ -297,7 +308,7 @@ impl AsyncStreamVerifier {
                 self.judge.start_of(other)
             }
         };
-        self.unfolded = Some((element, from));
+        self.take_in_hand(element, from);
         Next::Fold
     }
 
@@ -315,11 +326,22 @@ impl AsyncStreamVerifier {
             // The element and the chunk offset are already held in `self`.
             Err(e) => return Some(Err(e)),
         };
-        // The fold completed: drain the held element.
-        self.unfolded = None;
         if let Some(verdict) = folded {
+            // Declined before the fold changed the index, the element stays
+            // in hand, so a cursor stands before it (#91); else the fold
+            // completed: drain the held element.
+            if let Verdict::ReaderDeclined(mut decline) = verdict {
+                // Named where the reader stands as the decline is made (#91).
+                if decline.bound == StreamMemoryBound::Index {
+                    decline.element = self.decoder.elements_read().saturating_sub(1);
+                }
+                return Some(Ok(self.latch(Verdict::ReaderDeclined(decline))));
+            }
+            self.unfolded = None;
             return Some(Ok(self.latch(verdict)));
         }
+        // The fold completed: drain the held element.
+        self.unfolded = None;
         // The element folded: the decoder now stands at the boundary
         // after it, which a cursor taken at the next element's pause
         // stands at (the frame does not advance over a held element or a
@@ -349,7 +371,7 @@ impl AsyncStreamVerifier {
 
     /// Keeps `verdict` as the terminal state and answers it, so a later `run`
     /// never reads past a verdict.
-    fn latch(&mut self, verdict: Verdict) -> Verdict {
+    pub(super) fn latch(&mut self, verdict: Verdict) -> Verdict {
         self.verdict = Some(verdict.clone());
         verdict
     }
@@ -381,7 +403,7 @@ impl AsyncStreamVerifier {
                         .map_err(AsyncVerifyError::Headers)?,
                     Err(_) => false,
                 };
-                index.fold_bump_decoded(bump, carried)
+                index.fold_bump_bounded(bump, carried)
             }
             other => {
                 // The mining tip is read whenever the fold checks spends and

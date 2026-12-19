@@ -7,9 +7,11 @@ use std::io::{Read, Seek};
 use crate::primitives::SeededHashSet;
 
 use super::evaluation::{self, Evaluation};
+use super::index_bound::{declined, naming};
 use super::{
     BeefDecoder, BeefIndex, BeefStream, Cursor, Element, Frame, Hash32, Headers, Judge,
-    LastEntrySpend, Pending, Reason, Referenced, Refusal, StreamError, StreamVerifier, Verdict,
+    LastEntrySpend, Pending, Reason, Referenced, Refusal, Stop, StreamError, StreamVerifier,
+    Verdict,
 };
 
 // ---------------------------------------------------------------------------
@@ -109,12 +111,25 @@ impl Judge {
                 .last_raw
                 .map_or_else(|| decoder.offset(), |e| e.offset)
         };
-        match self.index.finish(subject.as_ref(), subject_at) {
-            Ok(()) => Verdict::Valid {
-                subject,
-                roots: self.index.bumps.clone(),
-            },
-            Err(r) => r.into(),
+        // The walk's work list and the answer's copy of the roots are the
+        // index's, each judged by its door before it is made (#91).
+        let element = decoder.elements_read().saturating_sub(1);
+        let over = |over| Verdict::from(naming(declined(decoder.offset(), over), element));
+        let room = self.index.walk_room(subject.as_ref());
+        let mut stack = match self.index.ledger.lease(room) {
+            Ok(stack) => stack,
+            Err(o) => return over(o),
+        };
+        let finished = self
+            .index
+            .finish_with(subject.as_ref(), subject_at, &mut stack);
+        self.index.ledger.end_lease(stack);
+        if let Err(r) = finished {
+            return r.into();
+        }
+        match self.index.ledger.copy_out(&self.index.bumps) {
+            Ok(roots) => Verdict::Valid { subject, roots },
+            Err(o) => over(o),
         }
     }
 }
@@ -211,7 +226,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     }
 
     /// The state after the elements read so far, or, paused inside a
-    /// transaction, the state before it and the input reached.
+    /// transaction, the state before it and the input reached. Its index is
+    /// a copy the caller owns, at the rooms the reader's tables keep: made
+    /// outside any step, it is not judged against the reader's budget.
     pub fn cursor(&self) -> Cursor {
         match &self.held {
             Some((Element::Tx { offset, txid, .. }, input)) => self.judge.paused_cursor(
@@ -222,7 +239,11 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                     input: *input,
                 }),
             ),
-            _ => self.judge.cursor(&self.source.decoder),
+            _ => self.judge.cursor_between(
+                &self.source.decoder,
+                &self.boundary,
+                self.verdict.as_ref(),
+            ),
         }
     }
 
@@ -275,17 +296,31 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// `Interrupted` is read again), or an `InvalidData` error when it answers
     /// more bytes than the buffer it was handed. It says nothing of the bytes
     /// and latches no verdict, so the step may be called again. Invalid bytes,
-    /// a refused spend and a decline are a [`Verdict`], not an `Err`.
+    /// a refused spend and a decline (the caller's memory bound among them,
+    /// [`Verdict::ReaderDeclined`]) are a [`Verdict`], not an `Err`.
     pub fn step_until(&mut self, spent: &mut dyn FnMut() -> bool) -> std::io::Result<Timed> {
         if let Some(verdict) = &self.verdict {
             return Ok(Timed::Progress(Progress::Verdict(verdict.clone())));
+        }
+        // The caller's bounds, judged by what the reader holds now, before
+        // anything more is read or folded: a budget set or tightened between
+        // two steps declines here (#91).
+        let kept = self.held.as_ref().map(|(element, _)| element);
+        if let Some(verdict) = self.judge.judge_held(
+            &mut self.source.decoder,
+            kept,
+            self.evaluation.index,
+            &self.boundary,
+        ) {
+            return Ok(self.latch(verdict));
         }
         // A held transaction an earlier step released (bsv-rs#240): one per
         // step, under the caller's budget, ahead of the next element.
         if self.held.is_none() && self.judge.index.deferred.has_ready() {
             let tip = self.headers.mining_tip();
+            let read = self.source.decoder.elements_read().saturating_sub(1);
             return Ok(
-                match self.judge.release_next(spent, &self.evaluation, tip) {
+                match self.judge.release_next(spent, &self.evaluation, tip, read) {
                     Some(Ok(true)) => Timed::Paused,
                     Some(Err(stop)) => self.latch(stop.into()),
                     Some(Ok(false)) | None => Timed::Progress(Progress::Stepped),
@@ -298,6 +333,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             let element = match self.source.next_element_raw() {
                 Err(StreamError::Io(e)) => return Err(e),
                 Err(StreamError::Refused(r)) => return Ok(self.latch(r.into())),
+                Err(StreamError::ReaderDeclined(d)) => {
+                    return Ok(self.latch(Verdict::ReaderDeclined(d)))
+                }
                 Ok(element) => element,
             };
             if let Err(r) = self.judge.check_named_subject(&self.source.decoder) {
@@ -333,11 +371,13 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             self.last_spend = Some(candidate);
         }
         let folded = match &element {
-            Element::Bump(_) => self
-                .judge
-                .index
-                .fold_decoded(&element, &self.headers)
-                .map(|()| None),
+            Element::Bump(bump) => {
+                let carried = self.headers.carries(bump.block_height, &bump.root);
+                self.judge
+                    .index
+                    .fold_bump_bounded(bump, carried)
+                    .map(|()| None)
+            }
             other => self.judge.index.fold_checked_from(
                 other,
                 from,
@@ -354,6 +394,13 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             Ok(Some(next)) => {
                 self.held = Some((element, next));
                 Timed::Paused
+            }
+            // Declined before the fold changed the index (#91): the element
+            // stays in hand, so a cursor stands before it, at the input reached.
+            Err(stop @ Stop::ReaderDeclined(_)) => {
+                self.held = Some((element, from));
+                let read = self.source.decoder.elements_read().saturating_sub(1);
+                self.latch(naming(stop, read).into())
             }
             Err(stop) => self.latch(stop.into()),
         }
@@ -440,7 +487,12 @@ pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamErro
             ..
         } = element?
         {
-            referenced.extend(body.inputs.iter().map(|i| (i.prev, i.vout)));
+            // One at a time: an extend reserves room for every input it is
+            // handed, a repeat among them, so the set the reader adopts would
+            // keep up to twice the room its outpoints take (#91).
+            for input in &body.inputs {
+                referenced.insert((input.prev, input.vout));
+            }
         }
     }
     Ok(Referenced(referenced))

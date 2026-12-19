@@ -2,7 +2,7 @@
 
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::primitives::{saturating_usize, SeededHashMap, SeededHashSet};
+use crate::primitives::saturating_usize;
 use crate::transaction::proof_ambiguity::{
     classify_proof_claim, is_ambiguous_merkle_leaf, ProofClaim,
 };
@@ -11,16 +11,18 @@ use super::budget::WorkSpent;
 use super::content::is_coinbase;
 use super::cursor_tip::{RawEntry, RawProof};
 use super::deferred::{scripts_lie_inside, Deferred, TxFields};
+use super::door::{Boxed, Ledger, List, Over, Owns, Set, Table};
 use super::evaluation::Evaluation;
 use super::held::Held;
+use super::index_bound::{declined, IndexBound};
+use super::spends::{refuse_non_final, refuse_p2sh_output};
 use super::{
-    atomic_unreached, bump_root, check_transaction, live_of, BeefIndex, Bump, ChainTip, Element,
-    Folded, Hash32, Headers, MiningCheck, Reason, Referenced, Refusal, Retained, SpendRefusal,
-    Stop, TxEntry,
+    check_transaction, live_of, BeefIndex, ChainTip, Element, Folded, Hash32, Headers, Reason,
+    Referenced, Refusal, Retained, Stop, TxEntry,
 };
 
 /// A transaction's unspent outputs by index, as its entry holds them.
-type RetainedOutputs = Option<Box<[Option<Retained>]>>;
+type RetainedOutputs = Option<Boxed<Option<Retained>>>;
 
 impl BeefIndex {
     /// An empty index that checks spends.
@@ -37,10 +39,10 @@ impl BeefIndex {
 
     pub(super) fn with_spend_checks(check_spends: bool) -> Self {
         Self {
-            bumps: Vec::new(),
-            proven: SeededHashMap::default(),
-            proven_again: SeededHashSet::default(),
-            txs: SeededHashMap::default(),
+            bumps: List::new(),
+            proven: Table::default(),
+            proven_again: Set::default(),
+            txs: Table::default(),
             last_raw: None,
             last_raw_repeat: None,
             subject_entry: None,
@@ -54,6 +56,7 @@ impl BeefIndex {
             wanted: None,
             deferred: Deferred::default(),
             held: Held::default(),
+            ledger: Ledger::default(),
         }
     }
 
@@ -64,7 +67,7 @@ impl BeefIndex {
     /// and never accepts one.
     pub fn retaining(referenced: Referenced) -> Self {
         let mut index = Self::with_spend_checks(true);
-        index.wanted = Some(referenced.0);
+        index.wanted = Some(Set::adopt(&mut index.ledger, referenced.0));
         index
     }
 
@@ -138,6 +141,29 @@ impl BeefIndex {
         &self.bumps
     }
 
+    /// The bytes the index's tables have asked for and hold (#91): read from
+    /// each table's room by the size of what it stores, the outputs and
+    /// scripts it keeps, the transactions it holds for a parent and the
+    /// tables of their waits among them; what
+    /// [`StreamMemoryBudget::index_bytes`](super::StreamMemoryBudget::index_bytes)
+    /// is judged against. A table grows, shrinks or is rebuilt only once its
+    /// old and new rooms together are judged to fit, so under that bound this
+    /// figure never passes it, at rest or inside a step. The heap the index
+    /// holds is at most 1.25 times this figure and 24 KiB. Read from a count
+    /// kept at each change, never walked; a clone counts what it clones, the
+    /// room of each table among it, which a cursor read back from its bytes
+    /// may rebuild smaller.
+    pub fn held_bytes(&self) -> u64 {
+        self.ledger.held()
+    }
+
+    /// The most [`held_bytes`](Self::held_bytes) stood at since the reader's
+    /// last call began (its step, its `run`), a table's old and new rooms
+    /// together at a growth among it.
+    pub fn held_peak_bytes(&self) -> u64 {
+        self.ledger.peak()
+    }
+
     /// BUMP `index` carries `txid` at level 0.
     pub(super) fn bump_carries(&self, index: u64, txid: &Hash32) -> bool {
         self.proven.get(txid) == Some(&index) || self.proven_again.contains(&(*txid, index))
@@ -167,40 +193,6 @@ impl BeefIndex {
             }
             other => self.fold_checked(other, headers.mining_tip()),
         }
-    }
-
-    /// [`fold_bump`](Self::fold_bump) for a decoder's BUMP, its root trusted.
-    pub(crate) fn fold_bump_decoded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
-        if !carried {
-            return Err(Refusal::new(
-                bump.offset,
-                Reason::RootNotCarried {
-                    height: bump.block_height,
-                    root: bump.root,
-                },
-            )
-            .into());
-        }
-        bump_root(bump.offset, &bump.levels, true)?; // a proven txid's own-path step (BRC-240 3.2)
-        let position = self.bumps.len() as u64;
-        self.bumps.push((bump.block_height, bump.root));
-        let mut hashed = 0u64;
-        for txid in bump.proven() {
-            hashed += 1;
-            match self.proven.get(txid) {
-                None => {
-                    self.proven.insert(*txid, position);
-                }
-                Some(earliest) if *earliest != position => {
-                    self.proven_again.insert((*txid, position));
-                }
-                Some(_) => {}
-            }
-        }
-        let leaves: u64 = bump.levels.iter().map(|l| l.len() as u64).sum();
-        let walk = 2 * leaves + 6 * bump.levels.len() as u64 * hashed;
-        self.count_fold(bump.wire_len.saturating_add(walk + 1 + 2 * hashed));
-        Ok(())
     }
 
     /// A transaction or a txid-only entry, and every held transaction it
@@ -236,7 +228,9 @@ impl BeefIndex {
     ) -> Result<Option<u32>, Stop> {
         match self.fold_one(element, from, spent, evaluation, tip)? {
             Folded::Paused(input) => return Ok(Some(input)),
-            Folded::In { txid, new: true } => self.deferred.wake(&txid),
+            Folded::In { txid, new: true } => {
+                (self.deferred).woken(&mut self.ledger, &txid, evaluation.index.limit);
+            }
             Folded::Held | Folded::In { new: false, .. } => {}
         }
         Ok(None)
@@ -253,7 +247,9 @@ impl BeefIndex {
     ) -> Result<Folded, Stop> {
         match element {
             Element::Bump(_) => unreachable!("a BUMP is folded with its header answer"),
-            Element::TxidOnly { offset, txid } => self.fold_txid_only(*offset, txid),
+            Element::TxidOnly { offset, txid } => {
+                self.fold_txid_only(*offset, txid, evaluation.index)
+            }
             Element::Tx {
                 offset,
                 txid,
@@ -278,7 +274,9 @@ impl BeefIndex {
                 // never is).
                 match bump_index {
                     Some(_index) => {}
-                    None if self.held_for_a_parent(*offset, txid, body) => return Ok(Folded::Held),
+                    None if self.held_for_a_parent(*offset, txid, body, evaluation.index)? => {
+                        return Ok(Folded::Held)
+                    }
                     None => {}
                 }
                 let coinbase = is_coinbase(&body.inputs);
@@ -353,15 +351,21 @@ impl BeefIndex {
     }
 
     /// A txid-only entry: a BUMP of the BEEF proves it.
-    fn fold_txid_only(&mut self, offset: u64, txid: &Hash32) -> Result<Folded, Stop> {
+    fn fold_txid_only(
+        &mut self,
+        offset: u64,
+        txid: &Hash32,
+        bound: IndexBound,
+    ) -> Result<Folded, Stop> {
         if !self.proven.contains_key(txid) {
             return Err(Refusal::new(offset, Reason::StubNotProven { txid: *txid }).into());
         }
+        let _ = bound;
         let new = !self.txs.contains_key(txid);
         if new {
             let entry = TxEntry {
                 at: offset,
-                prevs: Box::default(),
+                prevs: Boxed::empty(),
                 raw: false,
                 reached: false,
                 coinbase_height: None,
@@ -369,7 +373,9 @@ impl BeefIndex {
                 live: 0,
                 proof_set_aside: false,
             };
-            self.put(*txid, entry);
+            // The table's room asked for first (#91): a decline makes nothing.
+            self.put_new(*txid, entry)
+                .map_err(|over| declined(offset, over))?;
         }
         self.count_fold(32 + 3);
         Ok(Folded::In { txid: *txid, new })
@@ -396,33 +402,36 @@ impl BeefIndex {
     ) -> Result<Folded, Stop> {
         // A transaction read before was judged then; its bytes are the same
         // bytes.
-        let seen = self.txs.get(txid).is_some_and(|e| e.raw);
+        let entry = self.txs.get(txid);
+        let (seen, new) = (entry.is_some_and(|e| e.raw), entry.is_none());
         let n_inputs = body.input_count();
-        if self.check_spends && !seen {
-            if bump_index.is_none() {
-                refuse_p2sh_output(txid, body, evaluation, tip)?;
-                refuse_non_final(offset, txid, body, n_inputs, tip)?;
-                if let Some(next) =
-                    self.check_spends_of(offset, txid, body, from, spent, evaluation, tip)?
-                {
-                    return Ok(Folded::Paused(next));
-                }
+        // What the entry holds, built first, each part asked of the door
+        // (#91), with what its fold wakes: a decline leaves the index as it
+        // was, and a refusal or a pause gives the parts back.
+        let built = self
+            .build_entry(txid, body, seen, new)
+            .map_err(|over| declined(offset, over))?;
+        let (prevs, outputs) = match self.judge_spends(
+            offset, txid, bump_index, body, from, spent, evaluation, tip, seen,
+        ) {
+            Ok(None) => built,
+            other => {
+                self.ledger.release(built);
+                return other.map(|next| Folded::Paused(next.unwrap_or(0)));
             }
+        };
+        if self.check_spends && !seen {
             for i in 0..n_inputs {
                 let input = body.input(i);
                 self.spend_output(&input.prev, input.vout);
             }
         }
         self.inputs = self.inputs.saturating_add(n_inputs as u64);
-        let prevs = if self.atomic {
-            (0..n_inputs).map(|i| body.input(i).prev).collect()
-        } else {
-            Box::default()
-        };
-        let (outputs, coinbase_height) =
-            self.retained_of(offset, txid, bump_index, coinbase, body, seen)?;
+        let coinbase_height = self.coinbase_height(offset, bump_index, coinbase)?;
         let (set_aside, new) = self.marks_of(offset, txid, bump_index, body);
-        self.write_entry(offset, txid, prevs, coinbase_height, outputs, set_aside);
+        // The room was asked for with the parts: nothing past it is asked.
+        self.write_entry(offset, txid, prevs, coinbase_height, outputs, set_aside)
+            .map_err(|over| declined(offset, over))?;
         self.note_raw(
             txid,
             offset,
@@ -433,42 +442,97 @@ impl BeefIndex {
         Ok(Folded::In { txid: *txid, new })
     }
 
-    /// The outputs kept for the spends of later transactions, when spends are
-    /// checked and the transaction was not read before, and a proven
-    /// coinbase's height.
-    ///
-    /// A proven entry's BUMP index was held below the BUMP count when its claim
-    /// was read ([`proven_claim`](Self::proven_claim)); one the table does not
-    /// hold is refused as that read refuses it.
-    fn retained_of<T: TxFields>(
-        &self,
+    /// The spend checks of an unproven transaction not read before: its
+    /// outputs' form, its finality and its scripts. `Ok(Some(i))` is a pause
+    /// before input `i`.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the element's frame fields and its resumed spend"
+    )]
+    fn judge_spends<T: TxFields>(
+        &mut self,
         offset: u64,
         txid: &Hash32,
         bump_index: Option<u64>,
-        coinbase: bool,
+        body: &T,
+        from: u32,
+        spent: &mut dyn FnMut() -> bool,
+        evaluation: &Evaluation,
+        tip: Option<ChainTip>,
+        seen: bool,
+    ) -> Result<Option<u32>, Stop> {
+        if !self.check_spends || seen || bump_index.is_some() {
+            return Ok(None);
+        }
+        refuse_p2sh_output(txid, body, evaluation, tip)?;
+        refuse_non_final(offset, txid, body.input_count(), body, tip)?;
+        self.check_spends_of(offset, txid, body, from, spent, evaluation, tip)
+    }
+
+    /// What the entry of `body` holds, built through the door (#91) before
+    /// the index changes: the edges kept for the atomic rule, and the outputs
+    /// kept for later spends when spends are checked, the transaction was not
+    /// read before and an output is kept (no table is made for none); the
+    /// room of the table of transactions for a txid new to it, and what the
+    /// fold's wake of the transactions held on it takes, asked or judged
+    /// first.
+    fn build_entry<T: TxFields>(
+        &mut self,
+        txid: &Hash32,
         body: &T,
         seen: bool,
-    ) -> Result<(RetainedOutputs, Option<u64>), Stop> {
-        let keep = |vout: usize| match &self.wanted {
+        new: bool,
+    ) -> Result<(Boxed<Hash32>, RetainedOutputs), Over> {
+        if new {
+            self.txs.reserve(&mut self.ledger, 1)?;
+            // Read under a limit alone: with none it is never judged.
+            if self.ledger.limited() {
+                self.ledger.judge(self.deferred.wake_cost(txid))?;
+            }
+        }
+        let prevs = if self.atomic && !seen {
+            let n = body.input_count();
+            Boxed::build(&mut self.ledger, n, (0..n).map(|i| body.input(i).prev))?
+        } else {
+            Boxed::empty()
+        };
+        let n_outputs = body.output_count();
+        // Every output, unless a first pass named the outputs worth keeping.
+        let wanted = &self.wanted;
+        let keep = |vout: usize| match wanted {
             Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
             None => true,
         };
-        let outputs = (self.check_spends && !seen)
-            .then(|| {
-                (0..body.output_count())
-                    .map(|vout| {
-                        keep(vout).then(|| {
-                            let (_, satoshis, script) = body.output(vout);
-                            Retained {
-                                satoshis,
-                                script: script.into(),
-                            }
-                        })
-                    })
-                    .collect::<Box<[_]>>()
-            })
-            .filter(|outputs| outputs.iter().any(Option::is_some));
-        let coinbase_height = match bump_index {
+        if !self.check_spends || seen || !(0..n_outputs).any(keep) {
+            return Ok((prevs, None));
+        }
+        let outputs = Boxed::try_build(&mut self.ledger, n_outputs, |ledger, vout| {
+            if !keep(vout) {
+                return Ok(None);
+            }
+            let (_, satoshis, script) = body.output(vout);
+            let script = Boxed::of(ledger, script)?;
+            Ok(Some(Retained { satoshis, script }))
+        });
+        match outputs {
+            Ok(outputs) => Ok((prevs, Some(outputs))),
+            Err(over) => {
+                self.ledger.release(prevs);
+                Err(over)
+            }
+        }
+    }
+
+    /// A proven coinbase's height. A proven entry's BUMP index was held below
+    /// the BUMP count when its claim was read ([`proven_claim`](Self::proven_claim));
+    /// one the table does not hold is refused as that read refuses it.
+    fn coinbase_height(
+        &self,
+        offset: u64,
+        bump_index: Option<u64>,
+        coinbase: bool,
+    ) -> Result<Option<u64>, Stop> {
+        Ok(match bump_index {
             Some(index) if coinbase => match self.bumps.get(saturating_usize(index)) {
                 Some(bump) => Some(bump.0),
                 None => {
@@ -476,8 +540,7 @@ impl BeefIndex {
                 }
             },
             _ => None,
-        };
-        Ok((outputs, coinbase_height))
+        })
     }
 
     /// Whether the entry's proof is set aside and whether its txid is new to
@@ -520,22 +583,28 @@ impl BeefIndex {
         &mut self,
         offset: u64,
         txid: &Hash32,
-        prevs: Box<[Hash32]>,
+        prevs: Boxed<Hash32>,
         coinbase_height: Option<u64>,
         outputs: RetainedOutputs,
         set_aside: bool,
-    ) {
+    ) -> Result<(), Over> {
         if let Some(entry) = self.txs.get_mut(txid) {
-            if !entry.raw {
+            if entry.raw {
+                // Read before: what was built for it is given back.
+                self.ledger.release((prevs, outputs));
+            } else {
                 self.held.remove(entry);
                 entry.raw = true;
-                entry.prevs = prevs;
+                self.ledger
+                    .release(std::mem::replace(&mut entry.prevs, prevs));
                 entry.coinbase_height = coinbase_height;
                 entry.live = live_of(outputs.as_deref());
-                entry.outputs = outputs;
+                self.ledger
+                    .release(std::mem::replace(&mut entry.outputs, outputs));
                 entry.proof_set_aside = set_aside;
                 self.held.add(entry);
             }
+            Ok(())
         } else {
             let entry = TxEntry {
                 at: offset,
@@ -547,7 +616,7 @@ impl BeefIndex {
                 outputs,
                 proof_set_aside: set_aside,
             };
-            self.put(*txid, entry);
+            self.put_new(*txid, entry)
         }
     }
 
@@ -595,9 +664,22 @@ impl BeefIndex {
     /// [`Resumed`](super::LastEntryUndetermined::Resumed), and a later raw
     /// transaction folds its own mark.
     pub(super) fn for_cursor(&self) -> Self {
+        // The clone is the caller's value (#91): the room of every table as
+        // it stands, counted by its own ledger, which keeps no limit.
         let mut index = self.clone();
         index.last_raw_repeat = None;
+        index.ledger.for_clone();
         index
+    }
+
+    /// A reader's call begins under `limit` (#91): recorded, and under a
+    /// bound the table of waits gives its room back, judged with its old
+    /// room beside the new ([`Deferred::give_room_back`](super::deferred::Deferred::give_room_back)).
+    pub(super) fn begin(&mut self, limit: Option<u64>) {
+        self.ledger.begin(limit);
+        if limit.is_some() {
+            self.deferred.give_room_back(&mut self.ledger);
+        }
     }
 
     /// The [`LastEntrySpend`](super::LastEntrySpend) answer from this index
@@ -651,57 +733,26 @@ impl BeefIndex {
         };
         if let Some(out) = outputs.get_mut(vout as usize).and_then(Option::take) {
             self.held.spent(&out);
+            self.ledger.release(out);
             parent.live -= 1;
         }
         if parent.live == 0 {
             self.held.table_dropped(outputs.len());
-            parent.outputs = None;
+            self.ledger.release(parent.outputs.take());
         }
     }
+}
 
-    /// The atomic check at the end (the Lean's `finish`), on the subject's
-    /// graph (BRC-95, 0.8.1): the subject is a raw transaction of the BEEF,
-    /// else `SubjectMissing` at `subject_at`; then one walk from the subject
-    /// over the inputs of raw entries (the `prevs` kept under the subject),
-    /// and every entry, raw or txid-only, must be reached. Position is not
-    /// judged. The entry a refusal names is the earliest the walk does not
-    /// reach in the Lean's trie order (the txid's bytes, each byte's bits
-    /// reversed, least first), at its offset.
-    ///
-    /// Ahead of it, a transaction still held for a parent that never came
-    /// (bsv-rs#240) is refused: the earliest held on the wire, at its
-    /// earliest input that names no transaction of the index,
-    /// [`Kind::InputNamesNoElement`](super::Kind::InputNamesNoElement).
-    ///
-    /// # Errors
-    ///
-    /// A [`Refusal`]: `Reason::InputNamesNoElement` at the earliest held
-    /// transaction's input that names nothing the index holds; under a
-    /// subject, `Reason::SubjectMissing` at `subject_at` when the subject is
-    /// no raw transaction of the index, then `Reason::UnrelatedTransaction`
-    /// at the offset of the earliest entry, by the trie order, the walk from
-    /// the subject does not reach.
-    pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal> {
-        if let Some((at, txid)) = self.deferred.unresolved(|t| self.txs.contains_key(t)) {
-            return Err(Refusal::new(at, Reason::InputNamesNoElement { txid }));
-        }
-        let Some(subject) = subject else {
-            return Ok(());
-        };
-        let unreached = atomic_unreached(subject, &mut self.txs)
-            .map_err(|_| Refusal::new(subject_at, Reason::SubjectMissing { subject: *subject }))?;
-        if let Some(txid) = unreached {
-            // `atomic_unreached` answers a txid it took from this table's
-            // keys, and nothing removes an entry before this read, so the
-            // subject's offset stands for an entry the table no longer holds.
-            let at = self.txs.get(&txid).map_or(subject_at, |entry| entry.at);
-            return Err(Refusal::new(at, Reason::UnrelatedTransaction { txid }));
-        }
-        // The pass over the table and the walk's fuel three times (one per
-        // entry, one per edge, two for the subject).
-        let entries = self.txs.len() as u64;
-        self.count_end(entries);
-        Ok(())
+// What an entry's values own, each counted where it was built (#91).
+impl Owns for Retained {
+    fn owned(&self) -> u64 {
+        self.script.owned()
+    }
+}
+
+impl Owns for TxEntry {
+    fn owned(&self) -> u64 {
+        self.prevs.owned().saturating_add(self.outputs.owned())
     }
 }
 
@@ -709,83 +760,4 @@ impl Default for BeefIndex {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// The P2SH output rule of an unproven transaction: an output of the P2SH
-/// form is refused from the Genesis height on.
-fn refuse_p2sh_output<T: TxFields>(
-    txid: &Hash32,
-    body: &T,
-    evaluation: &Evaluation,
-    tip: Option<ChainTip>,
-) -> Result<(), Stop> {
-    // [SRC] sibling@87f0461 Properties/P2SH.lean:198-204. Without
-    // chain parameters the default path reads the tip's Genesis
-    // height, mainnet's without a tip; the spend's height is #1720's.
-    let genesis_height = evaluation.chain.as_ref().map_or_else(
-        || {
-            tip.map_or_else(
-                || crate::block::ChainParams::mainnet().genesis_height,
-                |t| t.genesis_height,
-            )
-        },
-        |chain| chain.genesis_height,
-    );
-    let spend_height = evaluation.spend_height(tip);
-    if spend_height.is_none_or(|height| height >= u64::from(genesis_height)) {
-        for vout in 0..body.output_count() {
-            let (at, _, script) = body.output(vout);
-            if matches!(script, [0xa9, 0x14, hash @ .., 0x87] if hash.len() == 20) {
-                return Err(Stop::Spend {
-                    offset: at,
-                    txid: *txid,
-                    input: None,
-                    why: SpendRefusal::P2shOutput {
-                        vout: u32::try_from(vout).unwrap_or(u32::MAX),
-                    },
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The finality rule of an unproven transaction: a lock time the next block
-/// does not meet is refused, and one no chain tip can judge is unverifiable.
-fn refuse_non_final<T: TxFields>(
-    offset: u64,
-    txid: &Hash32,
-    body: &T,
-    n_inputs: usize,
-    tip: Option<ChainTip>,
-) -> Result<(), Stop> {
-    // [SRC] sibling@87f0461 BLOCK-CONSENSUS.md:83-88,
-    // node@879fc8b42 validation.cpp:228-248 as cited there.
-    let lock_time = body.lock_time();
-    if lock_time != 0 && (0..n_inputs).any(|i| body.input(i).sequence != u32::MAX) {
-        let unavailable = || Stop::Unverifiable {
-            offset,
-            txid: *txid,
-            input: None,
-            check: MiningCheck::Finality,
-        };
-        let context = tip.ok_or_else(unavailable)?;
-        let next_height = u64::from(context.height) + 1;
-        let limit = if lock_time < 500_000_000 {
-            next_height
-        } else if next_height >= u64::from(context.csv_height) {
-            u64::from(context.median_time_past)
-        } else {
-            u64::from(context.next_block_time.ok_or_else(unavailable)?)
-        };
-        if u64::from(lock_time) >= limit {
-            return Err(Stop::Spend {
-                offset,
-                txid: *txid,
-                input: None,
-                why: SpendRefusal::NonFinal { lock_time },
-            });
-        }
-    }
-    Ok(())
 }

@@ -50,34 +50,44 @@ impl<R: Read> BeefStream<R> {
     ///
     /// `StreamError::Io` when the source fails, or answers a count larger
     /// than the buffer it was handed (`InvalidData`); `StreamError::Refused`
-    /// for invalid bytes.
+    /// for invalid bytes; `StreamError::ReaderDeclined` past a bound the caller
+    /// set ([`with_stream_memory_budget`](Self::with_stream_memory_budget)),
+    /// answered again at every later call, never `Ok(None)`: a stream that
+    /// declined did not reach its end. A refusal is answered once and the
+    /// stream then reads as ended.
     pub fn next_element(&mut self) -> Result<Option<Element>, StreamError> {
-        self.next_element_inner(true)
+        self.next_element_inner(true, false)
     }
 
     /// The next element with its bump index exactly as the bytes carry it,
     /// whatever the entry's length (for the crate's verifiers).
     pub(crate) fn next_element_raw(&mut self) -> Result<Option<Element>, StreamError> {
-        self.next_element_inner(false)
+        self.next_element_inner(false, false)
     }
 
-    fn next_element_inner(&mut self, through_rule: bool) -> Result<Option<Element>, StreamError> {
+    /// The next element; `fused`, an ended stream answers `None` (the
+    /// iterator), else a decline again (#91).
+    pub(super) fn next_element_inner(
+        &mut self,
+        through_rule: bool,
+        fused: bool,
+    ) -> Result<Option<Element>, StreamError> {
         if self.ended {
-            return Ok(None);
+            return self.after_end(fused);
         }
         loop {
             let mut input = self.buf.get(self.start..self.end).unwrap_or_default();
             let before = input.len();
-            let step = self.decoder.next_raw(&mut input);
+            let step = self.decoder.next_bounded(&mut input);
             self.start += before - input.len();
-            // Terminal once it refuses: a stream that yields a refusal latches
+            // Terminal once it refuses or declines: a stream that yields either latches
             // its end and reads no more, so a loop that does not break on
             // `Some(Err(Refused(..)))` cannot re-drive the decoder (the stream
             // is fused). A transport `Io` error does not latch the end, so the
             // read may be retried.
             let step = match step {
                 Ok(step) => step,
-                Err(refusal) => return Err(self.end_with(StreamError::Refused(refusal))),
+                Err(halt) => return Err(self.end_with(halt.into_error())),
             };
             match step {
                 Step::Element(element) => {
@@ -120,6 +130,15 @@ impl<R: Read> BeefStream<R> {
     }
 
     /// Marks the stream terminal and answers `error`.
+    /// What an ended stream answers: `None` when `fused` (the iterator), else
+    /// a decline again, at every later call (#91): a decline ends the stream.
+    fn after_end(&self, fused: bool) -> Result<Option<Element>, StreamError> {
+        if !fused {
+            self.decoder.still_declined()?;
+        }
+        Ok(None)
+    }
+
     fn end_with(&mut self, error: StreamError) -> StreamError {
         self.ended = true;
         error

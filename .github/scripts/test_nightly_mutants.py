@@ -5293,8 +5293,20 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # then the divide's top rung, `number/large/div/newton.rs` (16 to 17).
         # `number/bigint_script.rs` left it (18 to 17): the doors hand bytes, and its two
         # helpers are the tests' and the fuzz crate's oracle (`tests/support/`), no library file.
+        # `beef_stream/memory_budget.rs` joined the BEEF set (47 files to 48): new code, the
+        # streaming readers' memory budget (#91). The set's files listed before and after
+        # (cargo-mutants 27.1.0, `--list`): 1,786 and 1,827 lines, 41 more: 31 in the new
+        # file, 7 in `decoder.rs`, 2 in `verdict.rs`, 1 in `reason.rs`.
+        # `beef_stream/index_bound.rs` joined it (48 to 49): the budget's index bound, split
+        # out of `memory_budget.rs` (#91); the set's listing 1,958 lines to 1,909, the
+        # tables' room reads gone from `held.rs`. The set's files stay 49 when the budget's
+        # no-budget statements went behind its one test (#91): 1,908 lines to 1,921.
+        # `beef_stream/door.rs` and `beef_stream/held_cursor.rs` joined it (49 to 51): the
+        # index's collections behind one door, and the held cursor's reads moved out of
+        # `deferred.rs` (#91); the set's listing 1,921 lines to 2,138, 182 in `door.rs`, 56 in
+        # `held_cursor.rs` (`door_tests.rs` is a test module, no measured file).
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 60, "beef": 47, "merkle": 7, "wire": 22,
+                         {"script": 60, "beef": 51, "merkle": 7, "wire": 22,
                           "substrates": 25, "identity": 28, "numbers": 17})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
@@ -5311,7 +5323,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # and once more when the divide's top rung joined it,
         # and once more when its readers of text joined it (59 more in the same 17 files),
         # and once more when the script number's byte doors joined the engine (4 more).
-        self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1543, "merkle": 222,
+        # and once more when the readers' memory budget joined the BEEF set (41 more),
+        # and once more when its index bound joined it (49 fewer),
+        # and once more when the budget's no-budget statements went behind its one test (13 more).
+        # and once more when the index's collections went behind one door (217 more).
+        self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1765, "merkle": 222,
                                                "wire": 746, "substrates": 1153, "identity": 995,
                                                "numbers": 1972})
 
@@ -5606,18 +5622,24 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         self.assertEqual((round(measure["per_mutant"], 3), measure["fixed"], measure["rerun"]),
                          (1.157, 24.1, 28.0))
 
-    def test_the_run_s_minutes_give_the_beef_surface_twelve_shards_inside_the_bound(self):
+    def test_the_run_s_minutes_give_the_beef_surface_thirteen_shards_inside_the_bound(self):
         # RED before the change: six. 138 mutants a shard at 1.157 minutes, 24.1 fixed and
         # two lone re-runs of 28.0 reserved: 239.7 minutes, inside the 240 (132 mutants and
         # 232.8 minutes on the 1,449 the set listed until the recount at v0.9.0, 1,511).
         # Twelve since the index's held counts joined the set (#91, 1,543 listed): 129
-        # mutants a shard, 229.3 minutes; eleven of 141 would pass the bound.
+        # mutants a shard, 229.3 minutes; eleven of 141 would pass the bound. Twelve still
+        # since the readers' memory budget joined it (#91, 1,584 listed): 232.8 minutes;
+        # since its index bound joined it and the tables' room reads left (#91, 1,535
+        # listed): 228.2 minutes; since the budget's no-budget statements went behind its one
+        # test (#91, 1,548 listed): 229.3 minutes. Thirteen since the index's collections
+        # went behind one door (#91, 1,765 listed): 136 mutants a shard, 237.4 minutes;
+        # twelve of 148 would not pass the bound.
         derived = self.derived()
         self.assertEqual((derived["beef"]["shards"], derived["beef"]["longest"],
                           derived["beef"]["mutants"], derived["beef"]["rerun_reserve"]),
-                         (12, 229.3, 1543, 56.0))
+                         (13, 237.4, 1765, 56.0))
         self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
-                         "reserved, 1543 mutants listed over 1446 measured")
+                         "reserved, 1765 mutants listed over 1446 measured")
         # Every surface is counted from the same run, the newest measurement of each. The
         # number surface's three shards are its listing's (1,972 since the engine's readers of
         # text and the script number's byte doors joined it; 199.6 minutes at its 1,909 before,
@@ -5630,7 +5652,7 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         # it; 118.5 at its 313 before that, since `BigNumber`'s engine on the number type
         # joined it; 97.8 at its 230 before that).
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
-                         {"script": (24, 237.9), "beef": (12, 229.3), "merkle": (2, 211.0),
+                         {"script": (24, 237.9), "beef": (13, 237.4), "merkle": (2, 211.0),
                           "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),
                           "numbers": (3, 204.8)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
