@@ -39,6 +39,8 @@ use super::types::{validate_key_id, validate_protocol_name, Counterparty, Protoc
 #[cfg(test)]
 use super::types::SecurityLevel;
 
+mod from_secret;
+
 /// Derives cryptographic keys from a root private key using BRC-42 standards.
 ///
 /// Keys are derived using a combination of:
@@ -172,19 +174,9 @@ impl KeyDeriver {
         counterparty: &Counterparty,
         for_self: bool,
     ) -> Result<PublicKey> {
-        let counterparty_key = self.normalize_counterparty(counterparty)?;
-        let invoice_number = Self::compute_invoice_number(protocol, key_id)?;
-
-        if for_self {
-            // Derive child from our private key
-            let derived = self
-                .root_key
-                .derive_child(&counterparty_key, &invoice_number)?;
-            Ok(derived.public_key())
-        } else {
-            // Derive child from counterparty's public key
-            counterparty_key.derive_child(&self.root_key, &invoice_number)
-        }
+        self.with_prepared(protocol, key_id, counterparty, |key, invoice, secret| {
+            self.public_key_from_secret(key, secret, invoice, for_self)
+        })
     }
 
     /// Derives a private key based on protocol, key ID, and counterparty.
@@ -224,10 +216,9 @@ impl KeyDeriver {
         key_id: &str,
         counterparty: &Counterparty,
     ) -> Result<PrivateKey> {
-        let counterparty_key = self.normalize_counterparty(counterparty)?;
-        let invoice_number = Self::compute_invoice_number(protocol, key_id)?;
-        self.root_key
-            .derive_child(&counterparty_key, &invoice_number)
+        self.with_prepared(protocol, key_id, counterparty, |_, invoice, secret| {
+            self.private_key_from_secret(secret, invoice)
+        })
     }
 
     /// Derives a private key using a raw invoice number (no protocol validation).
@@ -256,8 +247,9 @@ impl KeyDeriver {
         counterparty: &Counterparty,
     ) -> Result<PrivateKey> {
         let counterparty_key = self.normalize_counterparty(counterparty)?;
-        self.root_key
-            .derive_child(&counterparty_key, invoice_number)
+        self.with_shared_secret(&counterparty_key, |secret| {
+            self.private_key_from_secret(secret, invoice_number)
+        })
     }
 
     /// Derives a symmetric key for encryption/decryption.
@@ -287,25 +279,11 @@ impl KeyDeriver {
         key_id: &str,
         counterparty: &Counterparty,
     ) -> Result<SymmetricKey> {
-        // If counterparty is 'anyone', use the fixed anyone public key
-        let actual_counterparty = match counterparty {
-            Counterparty::Anyone => {
-                let (_, anyone_pub) = Self::anyone_key();
-                Counterparty::Other(anyone_pub)
-            }
-            other => other.clone(),
-        };
-
-        let derived_public =
-            self.derive_public_key(protocol, key_id, &actual_counterparty, false)?;
-        let derived_private = self.derive_private_key(protocol, key_id, &actual_counterparty)?;
-
-        // Create shared secret (ECDH)
-        let shared_secret = derived_private.derive_shared_secret(&derived_public)?;
-
-        // Use x-coordinate as symmetric key
-        let x_bytes = shared_secret.x();
-        SymmetricKey::from_bytes(&x_bytes)
+        // 'anyone' normalises to the fixed anyone public key, so the
+        // symmetric key for 'anyone' is publicly derivable
+        self.with_prepared(protocol, key_id, counterparty, |key, invoice, secret| {
+            self.symmetric_key_from_secret(key, secret, invoice)
+        })
     }
 
     /// Reveals the specific key linkage for a protocol and key ID.
@@ -336,11 +314,11 @@ impl KeyDeriver {
         key_id: &str,
     ) -> Result<Vec<u8>> {
         let counterparty_key = self.normalize_counterparty(counterparty)?;
-        let shared_secret = self.root_key.derive_shared_secret(&counterparty_key)?;
-        let invoice_number = Self::compute_invoice_number(protocol, key_id)?;
-
-        // HMAC-SHA256(shared_secret_compressed, invoice_number)
-        Ok(sha256_hmac(&shared_secret.to_compressed(), invoice_number.as_bytes()).to_vec())
+        self.with_shared_secret(&counterparty_key, |shared_secret| {
+            let invoice_number = Self::compute_invoice_number(protocol, key_id)?;
+            // HMAC-SHA256(shared_secret_compressed, invoice_number)
+            Ok(sha256_hmac(shared_secret, invoice_number.as_bytes()).to_vec())
+        })
     }
 
     /// Reveals the counterparty secret (shared point).
@@ -388,7 +366,7 @@ impl KeyDeriver {
         clippy::unnecessary_wraps,
         reason = "the return type is kept: this lint's rewrite changes the function's mutants (#1363)"
     )]
-    fn normalize_counterparty(&self, counterparty: &Counterparty) -> Result<PublicKey> {
+    pub(crate) fn normalize_counterparty(&self, counterparty: &Counterparty) -> Result<PublicKey> {
         match counterparty {
             Counterparty::Self_ => Ok(self.root_key.public_key()),
             Counterparty::Anyone => Ok(Self::anyone_key().1),
