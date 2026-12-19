@@ -367,3 +367,40 @@ fn the_certifier_reader_reads_three_plain_strings_and_the_trust_byte() {
         );
     }
 }
+
+/// A discovery answer declares a large total of certificates, then carries one
+/// real entry. The page reader grows its collection from the entries it reads,
+/// so the room it reserves tracks the entries returned, not the declared total
+/// and not the bytes of the frame (bsv-rs#1768). The frame is small, so the
+/// reservation that a byte-count bound would ask for is shown, never made.
+#[tokio::test]
+async fn a_discovery_page_reserves_room_for_its_entries_not_the_declared_total_1768() {
+    let entry = written(&identity_certificate());
+
+    // The declared total is far above the one entry that follows it.
+    let mut body = WireWriter::new();
+    body.write_var_int(100_000);
+    body.write_bytes(&entry);
+
+    let args = DiscoverByIdentityKeyArgs {
+        identity_key: G.to_string(),
+        limit: None,
+        offset: None,
+        seek_permission: None,
+    };
+    let result = WalletWireTransceiver::new(CannedWire {
+        body: body.into_bytes(),
+    })
+    .discover_by_identity_key(args, Some("fixtures.invalid"))
+    .await
+    .unwrap();
+
+    assert_eq!(result.certificates.len(), 1, "the one real entry is read");
+    assert!(
+        result.certificates.capacity() <= result.certificates.len() + 8,
+        "the page reserved room for {} entries having read {}: it sized the reservation \
+         by the declared total or the frame's bytes, not the entries returned",
+        result.certificates.capacity(),
+        result.certificates.len(),
+    );
+}
