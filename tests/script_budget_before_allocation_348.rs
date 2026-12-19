@@ -49,6 +49,19 @@
 //! by the code that asked (an operand's limbs, a product, a scratch), not
 //! summed with every other buffer of the engine live at that moment; a
 //! record that ends at that helper fails the test.
+//! A site is the engine's where a frame of it names a function under the
+//! engine's module, in a build that names functions truly. A build that
+//! cannot name every function gives an address in one with no symbol of its
+//! own the name of a neighbouring symbol, which may lie under the engine's
+//! module, so each measured run finds out which build it is by a calibration
+//! of its own: one allocation, of a size no other site has, made by a private
+//! function of this file called through another, both kept out of line so an
+//! optimised build cannot fold them into their caller, whose record names the
+//! two in their order where names are true. Where they are not, a site is the
+//! engine's only where its record holds one of the engine's reserving
+//! helpers, the engine's judgement writes a line to its error output saying
+//! so, and a run whose steps make the engine ask for a buffer fails where no
+//! site holds one of them: the engine's bytes cannot be told in that build.
 //! The #348 input is also held to one site under the budget itself, which
 //! the target's live bound no longer separates from the base: that bound
 //! carries ten budgets for an arithmetic opcode's working set since this
@@ -131,9 +144,19 @@ struct Measured {
     verdict: Result<bool, ScriptEvaluationError>,
     peak: usize,
     split: Option<Split>,
+    /// Whether the run's build names functions truly, by the run's own
+    /// calibration ([`names_are_true`]): how a site is read as the engine's
+    /// ([`is_engine_site`]).
+    names_true: bool,
     /// The bytes the number engine's buffers held at
     /// the run's peak, summed over their sites.
     engine: usize,
+    /// Each site summed into `engine`: its bytes at the peak and its first
+    /// frames.
+    engine_sites: Vec<(usize, Vec<String>)>,
+    /// Each site the witness took for a reservation: its figures and its
+    /// first frames.
+    reservation_sites: Vec<(Site, Vec<String>)>,
 }
 
 /// The most bytes live at once from any one allocation site but a
@@ -175,19 +198,133 @@ fn together(sites: &[Site]) -> (u64, u64, u64) {
     })
 }
 
-/// The frame of the interpreter's step probe, read by name from dhat's
+/// The function of the interpreter's step probe, read by name from dhat's
 /// backtraces (`#[inline(never)]`, so the symbol table names it in a build
 /// without debug info, bsv-rs#401): an allocation under it is a reservation,
 /// given back before the allocator's next call.
-const RESERVATION_FRAME: &str = "arithmetic_room::reserve";
+const RESERVATION_FRAME: &str = "bsv_rs::script::spend::arithmetic_room::reserve";
 
-/// A frame of the interpreter itself: a build that names one names its
+/// The interpreter's module: a build that names a function of it names its
 /// frames, so the probe's absence there is a finding, not the build's.
-const INTERPRETER_FRAME: &str = "bsv_rs::script::spend::";
+const INTERPRETER_FRAME: &str = "bsv_rs::script::spend";
 
-/// A frame of the number engine: a site under it is one
-/// of the engine's buffers.
-const ENGINE_FRAME: &str = "primitives::number::large";
+/// The number engine's module: a site with a frame of a function under it
+/// is one of the engine's buffers.
+const ENGINE_FRAME: &str = "bsv_rs::primitives::number::large";
+
+/// Whether the function a frame of dhat's record names lies under `path` (a
+/// module or a function, written in full from the crate's name): the
+/// function is read by its path, never by its type arguments, so a frame is
+/// the same frame in every system's spelling of a generic's name.
+fn frame_is_under(frame: &str, path: &str) -> bool {
+    let (name, file) = frame_parts(frame);
+    let function = function_path(name);
+    let want: Vec<&str> = path.split("::").collect();
+    if function.len() < want.len() || function.iter().zip(&want).any(|(a, b)| a != b) {
+        return false;
+    }
+    // Where the record carries the function's source file, the file is the
+    // function's own: its folders (dhat keeps the file's last three parts,
+    // written with either separator) run through the function's path, so a
+    // name that took a neighbour's is not read. The stem is not read: an
+    // impl's methods are named by their type's path, wherever the impl is.
+    file.is_none_or(|file| {
+        let mut parts: Vec<&str> = file
+            .split(['/', '\\'])
+            .filter(|p| !p.is_empty() && *p != "src")
+            .collect();
+        parts.pop();
+        parts.is_empty() || function.windows(parts.len()).any(|w| w.iter().eq(&parts))
+    })
+}
+
+/// A frame's text as dhat writes it, `{address:?}: {name:#} ({file}:{line}:{column})`,
+/// cut into the function's name and its source file, `None` where the record
+/// carries none (`???`, a build without debug info). A text without the
+/// address or the file (the witness's own test writes bare names) is a name.
+fn frame_parts(frame: &str) -> (&str, Option<&str>) {
+    let text = match frame.split_once(": ") {
+        Some((address, rest)) if address.starts_with("0x") => rest,
+        _ => frame,
+    };
+    let Some(open) = text.rfind(" (").filter(|_| text.ends_with(')')) else {
+        return (text, None);
+    };
+    let place = &text[open + 2..text.len() - 1];
+    // the line and the column are the last two `:` fields; a drive's colon
+    // stays in the file
+    let file = place
+        .rsplitn(3, ':')
+        .nth(2)
+        .filter(|f| *f != "???" && !f.is_empty());
+    (&text[..open], file)
+}
+
+/// The path of the function a symbol's name names, with every `<...>` group
+/// (nested ones too) removed: a qualified self type, `<T>` or `<T as Trait>`,
+/// stands for its type's path (a wrapper of a debugger's spelling,
+/// `enum2$<T>`, likewise for `T`), and the type arguments of the function or
+/// of its type are not read, so an interpreter function generic over the
+/// engine's type is the interpreter's.
+fn function_path(name: &str) -> Vec<String> {
+    let name = name.trim();
+    let mut path = Vec::new();
+    let mut rest = name;
+    if let Some(inner) = leading_group(rest) {
+        // `<Self as Trait>`: the self type's path, its own arguments dropped
+        let self_type = inner.split(" as ").next().unwrap_or(inner);
+        path.extend(function_path(self_type));
+        rest = &rest[inner.len() + 2..];
+    } else if let Some(open) = rest.find('<') {
+        if rest[..open].ends_with('$') && !rest[..open].contains("::") {
+            let Some(inner) = leading_group(&rest[open..]) else {
+                return vec![rest.to_owned()];
+            };
+            let first = inner.split(',').next().unwrap_or(inner);
+            path.extend(function_path(first));
+            rest = &rest[open + inner.len() + 2..];
+        }
+    }
+    let mut depth = 0_usize;
+    let mut plain = String::new();
+    for c in rest.chars() {
+        match c {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => plain.push(c),
+            _ => {}
+        }
+    }
+    path.extend(
+        plain
+            .split("::")
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned),
+    );
+    path
+}
+
+/// The text inside a group that opens `text` at its first byte, up to its
+/// matching `>`, or `None` where `text` opens no group.
+fn leading_group(text: &str) -> Option<&str> {
+    if !text.starts_with('<') {
+        return None;
+    }
+    let mut depth = 0_usize;
+    for (i, c) in text.char_indices() {
+        match c {
+            '<' => depth += 1,
+            '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&text[1..i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
 
 /// The frames of the number engine's one reserving helper (`large.rs`'s
 /// `with_room` over `reserve`), which every buffer of the engine is asked
@@ -205,13 +342,69 @@ const ENGINE_FRAME: &str = "primitives::number::large";
 /// copy is held by `every_engine_reservation_refused_is_an_err_514`
 /// (`src/primitives/number/large_tests.rs`).
 const ENGINE_HELPER_FRAMES: &[&str] = &[
-    "primitives::number::large::with_room",
-    "primitives::number::large::reserve",
-    "primitives::number::large::text_with_room",
-    "primitives::number::large::mul::zeroed",
-    "primitives::number::large::ntt::zeroed",
-    "primitives::number::large::ntt32::zeroed",
+    "bsv_rs::primitives::number::large::with_room",
+    "bsv_rs::primitives::number::large::reserve",
+    "bsv_rs::primitives::number::large::text_with_room",
+    "bsv_rs::primitives::number::large::mul::zeroed",
+    "bsv_rs::primitives::number::large::ntt::zeroed",
+    "bsv_rs::primitives::number::large::ntt32::zeroed",
 ];
+
+/// Whether a site of record `path` is one of the number engine's buffers.
+/// Where names are true ([`names_are_true`]), a frame of a function under
+/// [`ENGINE_FRAME`]. Where they are not, a name under the engine's module may
+/// be a neighbour's given to an address of the interpreter, so a frame of one
+/// of [`ENGINE_HELPER_FRAMES`]: every buffer of the engine is asked through
+/// them (`every_engine_reservation_refused_is_an_err_514`,
+/// `src/primitives/number/large_tests.rs`).
+fn is_engine_site(path: &[&str], names_true: bool) -> bool {
+    if names_true {
+        path.iter().any(|f| frame_is_under(f, ENGINE_FRAME))
+    } else {
+        path.iter()
+            .any(|f| ENGINE_HELPER_FRAMES.iter().any(|h| frame_is_under(f, h)))
+    }
+}
+
+/// The bytes of the calibration's one allocation: a size no other site of a
+/// run here has, below every run's peak (the least is the `705` test's, 274
+/// bytes on 64-bit pointers), and given back before the evaluation, so it
+/// moves no figure the file reads.
+const CALIBRATION_BYTES: u64 = 233;
+
+/// The calibration's two functions, as a frame names them where names are
+/// true: [`calibration_alloc`] under [`calibration_call`].
+const CALIBRATION_FRAMES: [&str; 2] = [
+    concat!(module_path!(), "::calibration_alloc"),
+    concat!(module_path!(), "::calibration_call"),
+];
+
+/// The calibration's call: a private function of this file, kept out of
+/// line as its allocation is, so a release build that inlines small
+/// functions still gives each a frame, and the two are named only where the
+/// build names a private function by its own symbol.
+#[inline(never)]
+fn calibration_call() {
+    std::hint::black_box(calibration_alloc());
+}
+
+/// The calibration's allocation of [`CALIBRATION_BYTES`], given back at once.
+#[inline(never)]
+fn calibration_alloc() -> usize {
+    let buffer: Vec<u8> = Vec::with_capacity(CALIBRATION_BYTES as usize);
+    std::hint::black_box(&buffer).capacity()
+}
+
+/// Whether the build names functions truly, read from the calibration site's
+/// record: its first two frames past the allocator's name
+/// [`CALIBRATION_FRAMES`] in their order.
+fn names_are_true(path: &[&str]) -> bool {
+    let mut past = past_the_allocator(path).map(|f| function_path(frame_parts(f).0));
+    CALIBRATION_FRAMES.iter().all(|want| {
+        past.next()
+            .is_some_and(|function| function.iter().eq(want.split("::")))
+    })
+}
 
 /// The frames dhat records for each allocation. Its default of 10 stops a
 /// buffer the number engine asks for at the engine's reserving helper (six
@@ -259,6 +452,7 @@ fn measure(
         .file_name(&file)
         .trim_backtraces(Some(BACKTRACE_FRAMES))
         .build();
+    calibration_call();
     let verdict = spend.validate();
     drop(spend);
     let peak = dhat::HeapStats::get().max_bytes;
@@ -271,39 +465,63 @@ fn measure(
         .iter()
         .map(|f| f.as_str().unwrap())
         .collect();
+    let (calibration, pps): (Vec<_>, Vec<_>) =
+        json["pps"].as_array().unwrap().iter().partition(|pp| {
+            [&pp["tb"], &pp["tbk"], &pp["mb"]].map(serde_json::Value::as_u64)
+                == [Some(CALIBRATION_BYTES), Some(1), Some(CALIBRATION_BYTES)]
+        });
+    let [calibration] = &calibration[..] else {
+        panic!(
+            "{} site(s) of the calibration's one block of {CALIBRATION_BYTES} bytes: \
+             its size is to be one no other site of the run has",
+            calibration.len()
+        );
+    };
+    let path_of = |pp: &serde_json::Value| -> Vec<&str> {
+        pp["fs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| frames[f.as_u64().unwrap() as usize])
+            .collect()
+    };
+    let names_true = names_are_true(&path_of(calibration));
     let mut sites = Vec::new();
     let mut named = Vec::new();
     let mut engine = 0;
-    for pp in json["pps"].as_array().unwrap() {
-        let deepest = pp["fs"]
-            .as_array()
-            .unwrap()
-            .last()
-            .map(|f| frames[f.as_u64().unwrap() as usize]);
+    let mut engine_sites = Vec::new();
+    let mut texts = Vec::new();
+    for pp in pps {
+        let path = path_of(pp);
+        let deepest = path.last();
         assert!(
-            !deepest.is_some_and(|f| ENGINE_HELPER_FRAMES.iter().any(|h| f.contains(h))),
+            !deepest.is_some_and(|f| ENGINE_HELPER_FRAMES.iter().any(|h| frame_is_under(f, h))),
             "a site's record ends at the number engine's reserving helper ({deepest:?}): \
              its buffers are not told apart by the code that asked"
         );
-        let in_engine =
-            |f: &serde_json::Value| frames[f.as_u64().unwrap() as usize].contains(ENGINE_FRAME);
-        if pp["fs"].as_array().unwrap().iter().any(in_engine) {
-            engine += pp["gb"].as_u64().unwrap() as usize;
+        let live = pp["gb"].as_u64().unwrap() as usize;
+        if is_engine_site(&path, names_true) {
+            engine += live;
+            engine_sites.push((live, frame_texts(&path)));
         }
         sites.push(Site {
             bytes: pp["tb"].as_u64().unwrap(),
             blocks: pp["tbk"].as_u64().unwrap(),
             largest: pp["mb"].as_u64().unwrap(),
         });
-        named.push(
-            pp["fs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|f| frames[f.as_u64().unwrap() as usize].contains(RESERVATION_FRAME)),
-        );
+        named.push(path.iter().any(|f| frame_is_under(f, RESERVATION_FRAME)));
+        texts.push(frame_texts(&path));
     }
     let reservation = witness(&frames, &sites, &named, reservations);
+    let reservation_sites = reservation.as_ref().map_or_else(Vec::new, |reservation| {
+        sites
+            .iter()
+            .zip(&texts)
+            .zip(reservation)
+            .filter(|(_, &reserved)| reserved)
+            .map(|((site, texts), _)| (*site, texts.clone()))
+            .collect()
+    });
     let split = reservation.map(|reservation| {
         let (mut largest_site, mut largest_reservation) = (0, 0);
         for (site, reserved) in sites.iter().zip(reservation) {
@@ -323,7 +541,73 @@ fn measure(
         verdict,
         peak,
         split,
+        names_true,
         engine,
+        engine_sites,
+        reservation_sites,
+    }
+}
+
+/// The frames of a site past the allocator's own (dhat's, the allocator
+/// shim's, `alloc`'s), as dhat's record writes them.
+fn past_the_allocator<'a>(path: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
+    path.iter().copied().skip_while(|f| {
+        let function = function_path(frame_parts(f).0);
+        function
+            .first()
+            .is_some_and(|c| ["dhat", "__rustc", "alloc"].contains(&c.as_str()))
+    })
+}
+
+/// The first [`EXPLAINED_FRAMES`] frames of a site past the allocator's own.
+fn frame_texts(path: &[&str]) -> Vec<String> {
+    past_the_allocator(path)
+        .take(EXPLAINED_FRAMES)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The frames of each site a failure's message shows.
+const EXPLAINED_FRAMES: usize = 12;
+
+impl Measured {
+    /// What a failure of a split's judgement shows (each site the engine's
+    /// bytes were summed from, with its bytes at the peak and its frames, and
+    /// each site the witness took for a reservation, with its figures and its
+    /// frames), so a red on a system nobody here runs is read from its own
+    /// log. Written only into a failed assertion's message.
+    fn explain(&self) -> String {
+        let live: Vec<_> = self.engine_sites.iter().filter(|(l, _)| *l > 0).collect();
+        let mut text = format!(
+            "\npeak {} bytes; {} site(s) counted as the number engine's (read by {}), {} of \
+             them holding the {} bytes at the peak:",
+            self.peak,
+            self.engine_sites.len(),
+            if self.names_true {
+                "the engine's module"
+            } else {
+                "the engine's reserving helpers"
+            },
+            live.len(),
+            self.engine
+        );
+        for (live, frames) in live {
+            text.push_str(&format!("\n  engine site, {live} bytes at the peak:"));
+            for frame in frames {
+                text.push_str(&format!("\n    {frame}"));
+            }
+        }
+        text.push_str(&format!(
+            "\n{} site(s) the witness took for reservations:",
+            self.reservation_sites.len()
+        ));
+        for (site, frames) in &self.reservation_sites {
+            text.push_str(&format!("\n  reservation site {site:?}:"));
+            for frame in frames {
+                text.push_str(&format!("\n    {frame}"));
+            }
+        }
+        text
     }
 }
 
@@ -375,7 +659,7 @@ fn witness(
         return Some(by_size);
     }
     assert!(
-        !frames.iter().any(|f| f.contains(INTERPRETER_FRAME)),
+        !frames.iter().any(|f| frame_is_under(f, INTERPRETER_FRAME)),
         "no site under `{RESERVATION_FRAME}` and no site of the reservations' figures \
          {expected:?}, in a build that names the interpreter's frames"
     );
@@ -436,18 +720,21 @@ fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize, reservations
     };
     assert!(
         split.largest_reservation > 0,
-        "no reservation found for an input whose steps pass the probe's floor"
+        "no reservation found for an input whose steps pass the probe's floor{}",
+        measured.explain()
     );
     assert!(
         split.largest_site <= 2 * MEMORY_LIMIT + slack,
-        "{} bytes live from one site under a budget of {MEMORY_LIMIT}",
-        split.largest_site
+        "{} bytes live from one site under a budget of {MEMORY_LIMIT}{}",
+        split.largest_site,
+        measured.explain()
     );
     assert!(
         measured.peak <= 4 * MEMORY_LIMIT + slack + split.largest_reservation,
-        "{} bytes live under a budget of {MEMORY_LIMIT}, a reservation of {} among them",
+        "{} bytes live under a budget of {MEMORY_LIMIT}, a reservation of {} among them{}",
         measured.peak,
-        split.largest_reservation
+        split.largest_reservation,
+        measured.explain()
     );
 }
 
@@ -455,16 +742,46 @@ fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize, reservations
 /// largest the witness found, or where none did, the largest the sizes name.
 /// A step's charge covers its operands' working set and the transform's
 /// tables, so a buffer of the engine past it is one the budget does not see.
+/// Called only for a run whose steps make the engine ask for a buffer (the
+/// two fuzz inputs'), so where the run's build does not name functions
+/// truly ([`assert_the_engine_is_seen`]) a record with no site under the
+/// engine's reserving helpers fails.
 fn assert_engine_within_the_reservation(measured: &Measured, reservations: &[Site]) {
     let reserved = measured.split.as_ref().map_or_else(
         || together(reservations).2 as usize,
         |split| split.largest_reservation,
     );
+    assert_the_engine_is_seen(measured);
     assert!(
         measured.engine <= reserved,
-        "{} bytes of the number engine live at the peak, past a reservation of {reserved}",
-        measured.engine
+        "{} bytes of the number engine live at the peak, past a reservation of {reserved}{}",
+        measured.engine,
+        measured.explain()
     );
+}
+
+/// Where the run's build does not name functions truly, a line to the error
+/// output says the sites are read by the engine's reserving helpers, and a
+/// record with no site under one of them fails: in such a build the helpers
+/// are the only reading of the engine, so a run whose steps make the engine
+/// ask for a buffer and shows none of them names neither ordinary functions
+/// nor the helpers, and its engine bytes would read as 0. A run where the
+/// engine asks for nothing does not call this.
+fn assert_the_engine_is_seen(measured: &Measured) {
+    if !measured.names_true {
+        eprintln!(
+            "this build names a function by a neighbouring symbol (the calibration's record \
+             does not name its two functions in their order): a site is read as the number \
+             engine's only where its record holds one of the engine's reserving helpers"
+        );
+        assert!(
+            !measured.engine_sites.is_empty(),
+            "no site of the run holds one of the engine's reserving helpers, so this build \
+             names neither ordinary functions nor the engine's helpers and the engine's \
+             bytes cannot be told here{}",
+            measured.explain()
+        );
+    }
 }
 
 /// The largest site but a reservation's is below `bound`, where a witness
@@ -478,8 +795,9 @@ fn assert_largest_site_below(measured: &Measured, bound: usize, what: &str) {
     if let Some(split) = &measured.split {
         assert!(
             split.largest_site < bound,
-            "{} bytes live from one site {what}",
-            split.largest_site
+            "{} bytes live from one site {what}{}",
+            split.largest_site,
+            measured.explain()
         );
     }
 }
@@ -776,7 +1094,10 @@ fn the_live_peak_is_judged_with_no_witness() {
         verdict: Ok(true),
         peak,
         split: None,
+        names_true: true,
         engine: 0,
+        engine_sites: Vec::new(),
+        reservation_sites: Vec::new(),
     };
     assert_within_the_fuzz_bounds(&at(bound), input, &reservations);
     let past = std::panic::catch_unwind(|| {
@@ -786,4 +1107,248 @@ fn the_live_peak_is_judged_with_no_witness() {
         past.is_err(),
         "a peak past the bound with no witness passes"
     );
+}
+
+/// A frame of the number engine as this crate's build records it with debug
+/// info (a symbol's name in the demangler's short form, its file):
+/// the transform's table, the site of the tables a step reads.
+const ENGINE_SHORT: &str = "0x104c3cffc: bsv_rs::primitives::number::large::ntt::build_table \
+     (number/large/ntt.rs:121:31)";
+/// An engine function generic over its own types, with no file (a build
+/// without debug info), its type arguments written in full.
+const ENGINE_LONG: &str = "0x7ff6a1b2c3d4: bsv_rs::primitives::number::large::ntt::with_tables\
+     <tuple$<>,bsv_rs::primitives::number::large::ntt::whole::closure_env$0> (???:0:0)";
+/// A trait method of an engine type, short and long, with a file written
+/// with either separator.
+const ENGINE_TRAIT_SHORT: &str = "0x104cb0d7c: <bsv_rs::primitives::number::large::Large as \
+     core::ops::arith::Mul>::mul (number/large/mul.rs:40:9)";
+const ENGINE_TRAIT_LONG: &str = "0x7ff6a1b2c3d4: <bsv_rs::primitives::number::large::Large as \
+     core::ops::arith::Mul<&bsv_rs::primitives::number::large::Large>>::mul \
+     (number\\large\\mul.rs:40:9)";
+/// An interpreter function generic over the engine's type, its arguments
+/// written in full: the interpreter's, and not the probe's.
+const INTERPRETER_GENERIC_LONG: &str = "0x7ff6a1b2c3d4: \
+     bsv_rs::script::spend::arithmetic_room::reserve_step<bsv_rs::primitives::number::large::Large> \
+     (???:0:0)";
+/// The same function's frame in a debugger's spelling of an inherent method
+/// and a closure: `impl$0`, `closure_env$2`, a wrapper `enum2$<..>` around
+/// the result of the engine.
+const INTERPRETER_CLOSURE_LONG: &str = "0x7ff6a1b2c3d4: \
+     bsv_rs::script::spend::impl$0::arithmetic_room::closure$2<2,\
+     enum2$<core::result::Result<bsv_rs::primitives::number::large::Large,bsv_rs::error::Error> > > \
+     (???:0:0)";
+/// A function of `core` generic over the engine's type: `core`'s.
+const CORE_GENERIC_LONG: &str = "0x7ff6a1b2c3d4: \
+     enum2$<core::result::Result<bsv_rs::primitives::number::large::Large,bsv_rs::error::Error> >\
+     ::map<bsv_rs::primitives::number::large::Large> (???:0:0)";
+/// The probe's own frame, short (this build's file) and long (no file; a
+/// file written with `\`).
+const PROBE_SHORT: &str = "0x104c4abf0: bsv_rs::script::spend::arithmetic_room::reserve \
+     (script/spend/arithmetic_room.rs:446:22)";
+const PROBE_LONG: &str =
+    "0x7ff6a1b2c3d4: bsv_rs::script::spend::arithmetic_room::reserve (???:0:0)";
+const PROBE_BACKSLASH: &str = "0x7ff6a1b2c3d4: bsv_rs::script::spend::arithmetic_room::reserve \
+     (script\\spend\\arithmetic_room.rs:446:22)";
+
+/// A frame is read by the function it names, never by its type arguments:
+/// an interpreter function generic over the engine's type is neither the
+/// engine's nor the probe's (red on reading a frame by the text it
+/// contains), an engine function and an engine type's trait method are the
+/// engine's in either spelling, and the probe's frame is the probe's.
+#[test]
+fn a_frame_is_read_by_its_function_never_by_its_type_arguments() {
+    let _serial = serial();
+    for frame in [
+        ENGINE_SHORT,
+        ENGINE_LONG,
+        ENGINE_TRAIT_SHORT,
+        ENGINE_TRAIT_LONG,
+    ] {
+        assert!(frame_is_under(frame, ENGINE_FRAME), "{frame}");
+        assert!(!frame_is_under(frame, RESERVATION_FRAME), "{frame}");
+        assert!(!frame_is_under(frame, INTERPRETER_FRAME), "{frame}");
+    }
+    for frame in [INTERPRETER_GENERIC_LONG, INTERPRETER_CLOSURE_LONG] {
+        assert!(!frame_is_under(frame, ENGINE_FRAME), "{frame}");
+        assert!(!frame_is_under(frame, RESERVATION_FRAME), "{frame}");
+        assert!(frame_is_under(frame, INTERPRETER_FRAME), "{frame}");
+    }
+    assert!(!frame_is_under(CORE_GENERIC_LONG, ENGINE_FRAME));
+    assert!(!frame_is_under(CORE_GENERIC_LONG, INTERPRETER_FRAME));
+    for frame in [PROBE_SHORT, PROBE_LONG, PROBE_BACKSLASH] {
+        assert!(frame_is_under(frame, RESERVATION_FRAME), "{frame}");
+        assert!(frame_is_under(frame, INTERPRETER_FRAME), "{frame}");
+        assert!(!frame_is_under(frame, ENGINE_FRAME), "{frame}");
+    }
+    // a name its file does not hold (a neighbour's symbol) is not read
+    assert!(!frame_is_under(
+        "0x1: bsv_rs::primitives::number::large::with_room (script/spend/arithmetic.rs:42:26)",
+        ENGINE_FRAME
+    ));
+    assert!(!frame_is_under(
+        "0x1: bsv_rs::primitives::number::large::with_room (script\\spend\\arithmetic.rs:42:26)",
+        ENGINE_FRAME
+    ));
+    // the helper the engine's buffers are asked through, at the record's end
+    assert!(frame_is_under(
+        "0x104c85414: bsv_rs::primitives::number::large::with_room::<[u64; 2]> \
+         (primitives/number/large.rs:267:5)",
+        ENGINE_HELPER_FRAMES[0]
+    ));
+    // the witness's own test writes bare names
+    assert!(frame_is_under(
+        "bsv_rs::script::spend::run",
+        INTERPRETER_FRAME
+    ));
+    assert!(!frame_is_under("std::rt::lang_start", INTERPRETER_FRAME));
+    // a wrapper left open is read as a name, never sliced past its end
+    assert!(!frame_is_under("0x1: enum2$< (???:0:0)", ENGINE_FRAME));
+    // a debugger's wrapper of an engine type stands for the type
+    assert!(frame_is_under(
+        "0x7ff6a1b2c3d4: enum2$<bsv_rs::primitives::number::large::plan::Plan>::choose (???:0:0)",
+        ENGINE_FRAME
+    ));
+}
+
+/// The calibration's record as this crate's build on aarch64 macOS writes it
+/// with debug info (the checkout's folder written `bsv-rs`): the allocator's
+/// frames, then the calibration's two functions in their order.
+const CALIBRATION_WITH_DEBUG_INFO: &[&str] = &[
+    "0x100194b20: <dhat::Alloc as core::alloc::global::GlobalAlloc>::alloc (dhat-0.3.3/src/lib.rs:1176:9)",
+    "0x100175cd0: __rustc::__rust_alloc (bsv-rs/tests/script_budget_before_allocation_348.rs:78:15)",
+    "0x1003b0150: <alloc::raw_vec::RawVecInner>::try_allocate_in (???:0:0)",
+    "0x100375750: <alloc::raw_vec::RawVecInner>::with_capacity_in (src/raw_vec/mod.rs:453:15)",
+    "0x100375670: <alloc::raw_vec::RawVec<u8>>::with_capacity_in (src/raw_vec/mod.rs:187:20)",
+    "0x100375670: <alloc::vec::Vec<u8>>::with_capacity_in (src/vec/mod.rs:936:20)",
+    "0x100375670: <alloc::vec::Vec<u8>>::with_capacity (src/vec/mod.rs:532:9)",
+    "0x100170ba4: script_budget_before_allocation_348::calibration_alloc \
+     (bsv-rs/tests/script_budget_before_allocation_348.rs:387:27)",
+    "0x100170b78: script_budget_before_allocation_348::calibration_call \
+     (bsv-rs/tests/script_budget_before_allocation_348.rs:382:26)",
+    "0x100172138: script_budget_before_allocation_348::measure \
+     (bsv-rs/tests/script_budget_before_allocation_348.rs:448:5)",
+];
+/// The same record without debug info (`CARGO_PROFILE_TEST_DEBUG=0`): no
+/// file, the same names.
+const CALIBRATION_WITHOUT_DEBUG_INFO: &[&str] = &[
+    "0x10284fe40: <dhat::Alloc as core::alloc::global::GlobalAlloc>::alloc (???:0:0)",
+    "0x102840dec: __rustc::__rust_alloc (???:0:0)",
+    "0x102958980: <alloc::raw_vec::RawVecInner>::try_allocate_in (???:0:0)",
+    "0x102904af8: <alloc::raw_vec::RawVecInner>::with_capacity_in (???:0:0)",
+    "0x102930880: <alloc::vec::Vec<u8>>::with_capacity (???:0:0)",
+    "0x102841cc8: script_budget_before_allocation_348::calibration_alloc (???:0:0)",
+    "0x102841c9c: script_budget_before_allocation_348::calibration_call (???:0:0)",
+    "0x1028430fc: script_budget_before_allocation_348::measure (???:0:0)",
+];
+/// Two frames of a build that names a function by a neighbouring symbol,
+/// cut from that build's record of this file's runs: a function of `core`
+/// where a frame of the vector's allocation lies, and this file's `main`
+/// where its measuring function lies.
+const NEIGHBOUR_ALLOCATOR: &str = "0x7ff6ea4cd7e8: \
+     core::str::validations::next_code_point_reverse::<core::slice::iter::Iter<u8>> (???:0:0)";
+const NEIGHBOUR_MEASURE: &str =
+    "0x7ff6ea420492: script_budget_before_allocation_348::main (???:0:0)";
+
+/// The calibration's two verdicts: names are true where the record names
+/// its two functions in their order past the allocator's frames, in either
+/// build of this host, and not where the build gives their addresses its
+/// neighbours' names, where the two stand in the other order, or where one
+/// stands alone.
+#[test]
+fn the_calibration_tells_a_build_that_names_functions_truly_from_one_that_does_not() {
+    let _serial = serial();
+    assert!(names_are_true(CALIBRATION_WITH_DEBUG_INFO));
+    assert!(names_are_true(CALIBRATION_WITHOUT_DEBUG_INFO));
+    let allocator = &CALIBRATION_WITHOUT_DEBUG_INFO[..5];
+    let [alloc, call] = [5, 6].map(|i| CALIBRATION_WITHOUT_DEBUG_INFO[i]);
+    let neighbours = [allocator, &[NEIGHBOUR_ALLOCATOR, NEIGHBOUR_MEASURE]].concat();
+    assert!(!names_are_true(&neighbours));
+    assert!(!names_are_true(&[NEIGHBOUR_ALLOCATOR, alloc, call]));
+    assert!(!names_are_true(&[allocator, &[call, alloc]].concat()));
+    assert!(!names_are_true(
+        &[allocator, &[alloc, NEIGHBOUR_MEASURE]].concat()
+    ));
+}
+
+/// The first frames past the allocator's of three sites of #348's input in
+/// a build that names a function by a neighbouring symbol, cut from that
+/// build's record: the step probe's reservation and the pushed result's
+/// encoding, each with a neighbour's name under the engine's module, and
+/// the transform's tables, asked through the engine's reserving helper.
+const NEIGHBOUR_RESERVATION: &[&str] = &[
+    "0x7ff6ea4c05f0: bsv_rs::script::spend::arithmetic_room::reserve (???:0:0)",
+    "0x7ff6ea4cc83b: <bsv_rs::primitives::number::Int as core::cmp::PartialEq>::ne (???:0:0)",
+    "0x7ff6ea4d0131: <bsv_rs::primitives::number::large::Large>::try_clone (???:0:0)",
+    "0x7ff6ea4e740c: <bsv_rs::script::spend::Spend>::allocation_declined_holding (???:0:0)",
+];
+const NEIGHBOUR_PUSHED: &[&str] = &[
+    "0x7ff6ea4c4eea: <bsv_rs::primitives::number::Int>::from_script_bytes (???:0:0)",
+    "0x7ff6ea4d3197: <bsv_rs::script::spend::Spend>::room_refused (???:0:0)",
+    "0x7ff6ea4d0706: <bsv_rs::primitives::number::large::Large>::try_clone (???:0:0)",
+];
+const NEIGHBOUR_TABLES: &[&str] = &[
+    NEIGHBOUR_ALLOCATOR,
+    "0x7ff6ea4cda9e: bsv_rs::primitives::number::large::with_room::<[u64; 2]> (???:0:0)",
+    "0x7ff6ea50d1ff: bsv_rs::script::spend::num_int::truth (???:0:0)",
+    "0x7ff6ea50df97: bsv_rs::primitives::number::large::ntt::mag_mul_ntt (???:0:0)",
+];
+
+/// Where names are true a site is the engine's by a frame under the
+/// engine's module; where they are not, only by a frame of the engine's
+/// reserving helpers, so the reservation and the pushed result, each named
+/// under the engine's module by a neighbour, are not the engine's there,
+/// and the tables are in both readings.
+#[test]
+fn where_names_are_not_true_the_engine_is_read_by_its_reserving_helpers() {
+    let _serial = serial();
+    for record in [NEIGHBOUR_RESERVATION, NEIGHBOUR_PUSHED, NEIGHBOUR_TABLES] {
+        assert!(is_engine_site(record, true), "{record:?}");
+    }
+    assert!(!is_engine_site(NEIGHBOUR_RESERVATION, false));
+    assert!(!is_engine_site(NEIGHBOUR_PUSHED, false));
+    assert!(is_engine_site(NEIGHBOUR_TABLES, false));
+    assert!(is_engine_site(&[ENGINE_SHORT], true));
+    assert!(!is_engine_site(&[ENGINE_SHORT], false));
+}
+
+/// A run whose sites are the
+/// recorded ones of `records`, read as [`measure`] reads them.
+fn measured_of(records: &[&[&str]], names_true: bool) -> Measured {
+    let engine_sites = records
+        .iter()
+        .filter(|record| is_engine_site(record, names_true))
+        .map(|record| (0, frame_texts(record)))
+        .collect();
+    Measured {
+        verdict: Ok(true),
+        peak: 0,
+        split: None,
+        names_true,
+        engine: 0,
+        engine_sites,
+        reservation_sites: Vec::new(),
+    }
+}
+
+/// Where names are not true, a run whose record holds no site under the
+/// engine's reserving helpers fails (the reservation and the pushed result
+/// of that build's record, each named under the engine's module by a
+/// neighbour, alone), and one that holds the tables' site passes; where
+/// names are true, the same record with no engine site is not failed by
+/// this reading.
+#[test]
+fn where_names_are_not_true_a_run_with_no_reserving_helper_fails() {
+    let _serial = serial();
+    let unseen = measured_of(&[NEIGHBOUR_RESERVATION, NEIGHBOUR_PUSHED], false);
+    assert_eq!(unseen.engine_sites, Vec::<(usize, Vec<String>)>::new());
+    let failed = std::panic::catch_unwind(|| assert_the_engine_is_seen(&unseen));
+    assert!(
+        failed.is_err(),
+        "a run with no site under the engine's reserving helpers passes where names are not true"
+    );
+    assert_the_engine_is_seen(&measured_of(
+        &[NEIGHBOUR_RESERVATION, NEIGHBOUR_PUSHED, NEIGHBOUR_TABLES],
+        false,
+    ));
+    assert_the_engine_is_seen(&measured_of(&[], true));
 }

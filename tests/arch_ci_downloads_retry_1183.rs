@@ -133,6 +133,14 @@ fn workflow_texts() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Whether `name`, a path relative to the root as [`workflow_texts`] writes it, is the workflow
+/// `file`: its last two parts are `workflows` and `file`, the parts split at either separator, so
+/// the lookup finds it where the system writes a path with `\` (Windows) as where it writes `/`.
+fn is_workflow(name: &str, file: &str) -> bool {
+    let mut parts = name.rsplit(['/', '\\']);
+    parts.next() == Some(file) && parts.next() == Some("workflows")
+}
+
 /// The logical lines of a text: `(first line number, text)`, a line ending in `\` joined to the
 /// next by one space (the next line's indent dropped), a comment line dropped.
 fn logical_lines(text: &str) -> Vec<(usize, String)> {
@@ -357,7 +365,7 @@ fn each_former_bare_download_planted_back_is_refused_1183() {
     for (file, former) in FORMER_BARE {
         let (name, text) = files
             .iter()
-            .find(|(n, _)| n.ends_with(&format!("workflows/{file}")))
+            .find(|(n, _)| is_workflow(n, file))
             .expect("the workflow");
         let now = former.replacen("curl -fsSL -o ", TOOL_FETCH, 1);
         assert!(
@@ -370,6 +378,28 @@ fn each_former_bare_download_planted_back_is_refused_1183() {
             found.iter().any(|r| r.contains("not a listed spelling")),
             "{name}: `{former}` planted back is not refused: {found:?}"
         );
+    }
+}
+
+#[test]
+fn a_workflow_is_found_by_its_path_written_with_either_separator_1183() {
+    for name in [
+        ".github/workflows/ci.yml",
+        r".github\workflows\ci.yml",
+        r".github/workflows\ci.yml",
+    ] {
+        assert!(
+            is_workflow(name, "ci.yml"),
+            "`{name}` is not found as ci.yml"
+        );
+    }
+    for name in [
+        r".github\workflows\xci.yml",
+        r".github\notworkflows\ci.yml",
+        r".github\workflows\ci.yml\x.yml",
+        "ci.yml",
+    ] {
+        assert!(!is_workflow(name, "ci.yml"), "`{name}` is taken for ci.yml");
     }
 }
 
