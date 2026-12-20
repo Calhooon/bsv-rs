@@ -58,6 +58,8 @@ diff's lines alone, and its run, linked from `guards.json`, is read before the `
         --outcome <outcome> --attempt <n> --output <file> [--detail <key>=<value> ...]
     python3 -B .github/scripts/speed_guards.py verdict --cells <dir> --plan <plan.json>
         --rows <text> --attempt <n> --result <guard>=<result> ... --output <guards.json>
+    python3 -B .github/scripts/speed_guards.py probe-wait --repository <repository> --run <id>
+        --budget-minutes <n> --spent <seconds> --output <file> [--poll <seconds>]
 
 `plan` writes `plan.json` (each commit's pins and the guards whose pins differ, also printed
 on stderr). `pins` prints the corpus and fixture commits of a `ci.yml` and, as a multi-line
@@ -67,6 +69,10 @@ of the cells of one guard and side it reads the one of the highest run attempt (
 --attempt`), so a re-run of a run's failed jobs is read by its own cells; a cell of an earlier
 attempt than the verdict's (`--attempt`) counts only where the guard's job ended `success` in the
 verdict's attempt (`--result`, each guard's `needs.<job>.result`).
+`probe-wait` waits for the probe's run (`wait_probe`) and appends its `url` and `verdict` to
+`--output` (`$GITHUB_OUTPUT`): `green` (exit 0) when the run concluded `success`; `red` when it
+concluded anything else, the one verdict on which the job stops the guards' run; `in-progress`
+at the budget's end; `unread` when the run could not be read, which fails the job and stops nothing.
 `reach` is the reach rule alone (`select_targets`), read by `ci.yml`'s corpus replay (`fuzz corpus replay`)
 on a pull request and a group of the merge queue: it writes the targets the diff reaches, each
 with the nightly's sanitizer and features (every target with `--every`, a run on main), and
@@ -86,6 +92,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from typing import Any
 
 # The modules beside this file are found in its own folder, searched ahead of every other,
@@ -1136,6 +1143,98 @@ def cmd_reach(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- the probe's wait -------------------------------------------------------------------------
+
+# The probe's run is read once a minute (`gh run view`, as `gh run watch --interval 60` read it
+# until run 50569713389 lost its wait to one `HTTP 502` from the API and was cancelled with its
+# probe healthy). A read that fails (gh exits non-zero, a 5xx, a network error, a call that hangs
+# past READ_SECONDS, an answer that is no run with a status) is read again a minute later and is
+# never the probe's verdict. UNREAD_LIMIT failed reads in a row, so fifteen minutes of nothing
+# but failures, end the wait as `unread`: an outage of the API that long outlasts the blips of a
+# few seconds to a few minutes the wait is meant to ride out, and it ends with most of the
+# 230-minute budget still unspent for a re-run of the job.
+POLL_SECONDS = 60
+READ_SECONDS = 60
+UNREAD_LIMIT = 15
+
+
+def read_run(repository: str, run: str) -> tuple[dict[str, Any] | None, str]:
+    """One read of a run (`gh run view --json status,conclusion,url`): its answer and "", or None
+    and why the read failed. An answer that names no status is a failed read, never a verdict."""
+    try:
+        done = subprocess.run(["gh", "run", "view", run, "--repo", repository, "--json", "status,conclusion,url"],
+                              capture_output=True, text=True, timeout=READ_SECONDS, check=False)
+    except subprocess.TimeoutExpired:
+        return None, f"gh did not answer within {READ_SECONDS} s"
+    except OSError as error:
+        return None, f"gh could not be run ({type(error).__name__})"
+    if done.returncode != 0:
+        said = (done.stderr or "").strip().splitlines()
+        return None, f"gh exited {done.returncode}: {said[-1][:200] if said else 'no message'}"
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:
+        return None, "the answer is not JSON"
+    if not isinstance(answer, dict) or not isinstance(answer.get("status"), str) or not answer["status"]:
+        return None, "the answer names no status"
+    return answer, ""
+
+
+def wait_probe(read: Any, run: str, budget: float, sleep: Any, clock: Any, emit: Any,
+               poll: int = POLL_SECONDS, limit: int = UNREAD_LIMIT, end: str = "the budget's end") -> tuple[str, str]:
+    """Wait for the probe's run until it has concluded or `budget` seconds have passed: the
+    verdict (`green`, `red`, `in-progress` or `unread`) and the run's url as last read; each line
+    for the log goes to `emit` as it happens. `read()` is one read of the run (`read_run`'s shape).
+    A failed read is read again `poll` seconds later; `limit` failed reads in a row end the wait
+    `unread`, and so does a failed read at the budget's end (`end`, as the log names it). A run that concluded `success` is
+    `green`, any other conclusion `red`: the only verdict that stops the guards' run."""
+    started = clock()
+    failed, url = 0, ""
+    while True:
+        answer, why = read()
+        final = clock() - started >= budget
+        if answer is not None and answer.get("status") == "completed" and not answer.get("conclusion"):
+            answer, why = None, "the run is completed with no conclusion"
+        if answer is None:
+            failed += 1
+            emit(f"::warning::reading the probe's run {run} failed ({failed} of {limit} in a row): {why}")
+            if failed >= limit or final:
+                emit(f"::error::the probe's run {run} could not be read: {failed} reads in a row failed, "
+                     f"the last: {why}; the guards' run is not stopped (re-run this job)")
+                return "unread", url
+        else:
+            failed = 0
+            url = answer.get("url") or url
+            if answer["status"] == "completed":
+                conclusion = answer["conclusion"]
+                emit(f"the probe's run {run}: {conclusion}")
+                if conclusion == "success":
+                    return "green", url
+                emit(f"::error::the probe's run {run} concluded {conclusion}")
+                return "red", url
+            if final:
+                emit(f"::warning::gave up waiting for the probe's run {run} at {end}")
+                emit(f"::error::the probe's run {run} concluded nothing (still {answer['status']})")
+                return "in-progress", url
+        sleep(max(0.0, min(poll, budget - (clock() - started))))
+
+
+def cmd_probe_wait(args: argparse.Namespace) -> int:
+    if not re.fullmatch(r"[1-9][0-9]*", args.run):
+        print(f"speed_guards: the run {args.run!r} is no run id", file=sys.stderr)
+        return 2
+    if args.poll < 0 or args.budget_minutes < 1:
+        print("speed_guards: --poll is 0 or more seconds and --budget-minutes 1 or more", file=sys.stderr)
+        return 2
+    budget = max(1, args.budget_minutes * 60 - args.spent)
+    print(f"waiting for the probe's run {args.run} up to {args.budget_minutes} minutes from the job's start", flush=True)
+    verdict, url = wait_probe(lambda: read_run(args.repository, args.run), args.run, budget, time.sleep,
+                              time.monotonic, lambda line: print(line, flush=True), args.poll,
+                              end=f"{args.budget_minutes} minutes")
+    with open(args.output, "a", encoding="utf-8") as out:
+        out.write(f"url={url}\nverdict={verdict}\n")
+    return 0 if verdict == "green" else 1
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1189,6 +1288,16 @@ def main(argv: list[str] | None = None) -> int:
                          help="<guard>=<result>, each guard's job's result in that attempt (`needs.<job>.result`)")
     verdict.add_argument("--output", required=True, type=cli_paths.output_text)
     verdict.set_defaults(func=cmd_verdict)
+
+    probe = sub.add_parser("probe-wait")
+    probe.add_argument("--repository", required=True, help="the repository of the probe's run (`$GITHUB_REPOSITORY`)")
+    probe.add_argument("--run", required=True, help="the probe's run id")
+    probe.add_argument("--budget-minutes", required=True, type=int, help="the wait's budget from the job's start")
+    probe.add_argument("--spent", default=0, type=int, help="the seconds of the job already spent (`$SECONDS`)")
+    probe.add_argument("--poll", default=POLL_SECONDS, type=int, help="seconds between reads (the tests' door)")
+    probe.add_argument("--output", required=True, type=cli_paths.output_text,
+                       help="the file `url=` and `verdict=` are appended to (`$GITHUB_OUTPUT`)")
+    probe.set_defaults(func=cmd_probe_wait)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)
