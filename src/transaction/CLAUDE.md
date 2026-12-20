@@ -14,7 +14,7 @@ Reference: `~/bsv/ts-stack/packages/sdk/src/transaction/` (Transaction.ts, Beef.
 8. Where two BUMPs hold one txid at level 0, the last answers, read live from the BUMPs alone, as the reference's rebuilt index answers; its kept map after a combine and go-sdk answer otherwise, a row of `docs/DIVERGENCES.md`. Held by `tests/beef_bump_lookup_732.rs` and `tests/beef_door_sync_817.rs`.
 9. The linker meters what repeat inputs re-materialize in bytes and refuses before the clone that would cross the bound, with `Error::BeefResourceLimit`, a class of its own never read as invalid or absent. Held by `tests/beef_link_bound.rs`.
 10. A 64-byte transaction the ambiguous-length rule sets aside (CVE-2017-12842) does not vouch by its path: every proof door judges the claim before the rule sets it aside, and the walk descends it. Held by `tests/arch_proof_doors_classify.rs` and `tests/proof_sixty_four_byte_link_witness.rs`.
-11. A stored cursor is refused for any value its writer never produces; a pause names its transaction at the frame's offset, or before it only for a held transaction a step released. Held by `tests/beef_stream_603_s1.rs`.
+11. A stored cursor is refused for any value its writer never produces, and short of a verdict stands at the last element boundary. Held by `tests/beef_stream_603_s1.rs` and `tests/beef_stream_cursor_after_source_error_1793.rs`.
 
 ## Verification
 
