@@ -1114,24 +1114,27 @@ has no option to silently widen it.
 
 ## The entries and the quiet local host
 
-`benches/baseline.json` holds three entries, each read only by a run on its
+`benches/baseline.json` holds four entries, each read only by a run on its
 own platform, CPU model and core count:
 
 | entry | what it is for |
 |---|---|
 | `linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores` | CI's record: a dispatch of `bench.yml` on a runner of that CPU model compares with it (one hosted CPU model of several; a run that draws a model with no entry answers exit 3); no pull request or push runs it |
-| `linux-x86_64 / INTEL(R) XEON(R) PLATINUM 8573C / 4 cores` | CI's record for a runner of that CPU model, as the line above: the hosted pool assigns both models, so each has its own entry |
+| `linux-x86_64 / INTEL(R) XEON(R) PLATINUM 8573C / 4 cores` | CI's record for a runner of that CPU model, as the line above: the hosted pool assigns several models, so each has its own entry |
+| `linux-x86_64 / AMD EPYC 9V74 80-Core Processor / 4 cores` | CI's record for a runner of that CPU model, as the two lines above |
 | `macos-aarch64 / Apple M1 / 8 cores` | The trusted local measure: a quiet local host (an Apple M1, 8 cores, 8 GB, macOS 26.6.2) that runs nothing else, where a change's before and after are measured |
 
-A third, `macos-aarch64 / Apple M1 Max / 10 cores`, was a reference and no
-verdict: a busy development host, recorded row by row (#993), whose three
+An entry the file once held beside these, `macos-aarch64 / Apple M1 Max / 10 cores`,
+was a reference and no verdict: a busy development host, recorded row by row (#993), whose three
 quiet samples differed by more than the 5% tolerance in p99 on 5 to 12
 percent of their rows (#245). It was to be removed by the next change of the
 benchmark inventory instead of being recorded again, and the number benches
 (#514) are that change: it is gone.
 
-The AMD EPYC entry was recorded before the number benches and holds none of
-their rows. Read as a saved run, it answers `PASS (9 of 11 benches measured)`
+The AMD EPYC 7763 entry was recorded before the number benches and holds none of
+their rows, nor the nine `Script Parsing` rows of the two walkers
+(`Script::chunks` and `Script::truncated_push` over the scripts of pushes);
+it lacks 103 rows of the inventory. Read as a saved run, it answers `PASS (9 of 11 benches measured)`
 and names the two as `NOT IN THE RUN`, neither a pass nor a regression; a
 fresh run of this tree compared with it answers exit 2,
 `benchmark inventory changed`, until it is recorded again whole ("Recording
@@ -1140,24 +1143,41 @@ those rows read a fixed key (#1347). The Apple M1 entry holds every row the
 eleven benches had when it was recorded (below).
 
 The Intel Xeon and Apple M1 entries were recorded before `numbers` gained its
-rows at 4096, 65536 and 1048576 bytes ("The number rows") and hold none of
-them. Read as a saved run, each answers as before with the line that names
-those rows `NOT IN THE RUN`; a fresh run of this tree compared with either
-answers exit 2, `benchmark inventory changed`, until that entry is recorded
-again whole. An entry recorded again stands beside one that waits: the file's
-test compares two entries less those rows where either holds none of them.
+rows at 4096, 65536 and 1048576 bytes and at 32 to 512 bytes ("The number
+rows") and before the nine walker rows, and hold none of them: each lacks 67
+rows (58 of `numbers`, the nine walker rows). Read as a saved run, each answers
+as before with the line that names those number rows `NOT IN THE RUN`; a fresh
+run of this tree compared with either answers exit 2, `benchmark inventory
+changed`, until that entry is recorded again whole. An entry recorded again
+stands beside one that waits: the file's test compares two entries less those
+rows where either holds none of them, and holds each entry to the walker rows
+whole or none.
+
+The AMD EPYC 9V74 entry was recorded on 2026-12-20 by one dispatch of
+`bench.yml` with `bench_baseline_record`
+(https://github.com/Calhooon/bsv-rs/actions/runs/50626298252, on `main` at
+`a2a7bcef`, `rustc 1.100.1`, the seed corpus at the workflow's pin, sha256
+`bc0651d0...54b0`), the hosted runner drawing that CPU model. It is a new
+key, so it stands beside the other three, whose bytes are unchanged. It holds
+315 rows, every row of the tree's inventory but the 17 of `numbers_large`
+(the one skip `--record` takes), 100 samples a row, the walker rows and every
+row of `numbers` among them. Read as a saved run, it answers
+`PASS (10 of 11 benches measured)`, and a plain dispatch whose runner draws
+that CPU model compares with it. A runner of the AMD EPYC 7763 or the Intel
+Xeon model still answers exit 2 until a dispatch with `bench_baseline_record`
+draws that model again; the Apple M1 entry waits for the quiet local host.
 
 The Intel Xeon entry was recorded on 2026-12-07 by one dispatch of
 `bench.yml` with `bench_baseline_record` (run 47724149062, on `main` at
 `8738b6b1`, `rustc 1.100.1`, the seed corpus at the workflow's pin, sha256
 `bc0651d0...54b0`), the hosted runner drawing that CPU model. It is a new key,
-so it stands beside the AMD EPYC entry, whose bytes are unchanged. It holds
+so it stands beside the AMD EPYC 7763 entry, whose bytes are unchanged. It holds
 every row of the ten benches the record measured, 100 samples a row,
 `numbers_large` left out by name (the one skip `--record` takes), and its
 Shamir rows read the fixed key (#1347). Read as a saved run, it answers
 `PASS (10 of 11 benches measured)`. A later plain dispatch
 (`gh workflow run bench.yml --ref main`) compares with it when its runner
-draws that CPU model, and with the AMD EPYC entry when it draws that one.
+draws that CPU model, and with the entry of the model it draws otherwise.
 
 The Apple M1 entry was recorded again on 2026-12-06 at `0b64f8c8`, whole, by
 `--record` (#1347), `rustc 1.100.1`, the lockfile resolved once for that tree
@@ -1169,7 +1189,7 @@ the entry is a measurement of one input. It replaces the entry of 2026-12-03
 (`v0.9.0-beta.13`, `d3aec0f0`), recorded before the number benches, whose
 Shamir rows were taken with a drawn key, all but
 `Memory/Shamir/recover_3_of_5`, which was recorded again alone earlier on
-2026-12-06 from a tree of #1347 that reads the fixed key. The Linux entry's bytes are unchanged. Two
+2026-12-06 from a tree of #1347 that reads the fixed key. The AMD EPYC 7763 entry's bytes were unchanged. Two
 whole runs one after another, the one-minute load 1.80 and 1.91 before each,
 the second the `--record`:
 
@@ -1346,11 +1366,11 @@ the verdict's line counting each class. Nine
 of a link layout is refused by `--from-run --record` with no baseline written
 and by the comparison in its own words, against an entry of the same layout
 too. Two take the entry whose key sorts ahead
-of every other (today the AMD EPYC one) as a saved run: the binary must answer
+of every other (today the AMD EPYC 7763 one) as a saved run: the binary must answer
 exit 3 with that run's key against an empty baseline and exit 0 against a
 baseline holding that entry alone. The third,
 `every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911`,
-reads every entry (#911): the file's keys are the three it lists, each entry is
+reads every entry (#911): the file's keys are the four it lists, each entry is
 filed under its own platform, CPU model and core count, every entry holds the
 same benchmark rows but those of a bench an entry leaves out by name
 (`numbers_large`, the one skip `--record` takes; a test builds such an entry
@@ -1362,15 +1382,17 @@ bench's rows and not all,
 or of the rows `numbers` gained later where an entry recorded before them holds
 none (a test builds such an entry beside a whole one, reads the line that names
 it, and refuses one holding some of those rows and not all,
-`an_entry_recorded_before_the_rows_of_the_counts_stands_beside_a_whole_one_514`),
-and each entry, given to the binary as a saved run against the committed file
+`an_entry_recorded_before_the_rows_of_the_counts_stands_beside_a_whole_one_514`)
+or of the nine `Script Parsing` walker rows where an entry recorded before them
+holds none (an entry holding some of them and not all is refused), and each entry, given to the binary as a saved run against the committed file
 whole, answers `PASS` with the count of the benches it holds, exit 0: the
-AMD EPYC entry, recorded before the number benches, `PASS (9 of 11 benches
-measured)` with the two named `NOT IN THE RUN`, the Intel Xeon entry
-`PASS (10 of 11 benches measured)` with `numbers_large` skipped by name, and
+AMD EPYC 7763 entry, recorded before the number benches, `PASS (9 of 11 benches
+measured)` with the two named `NOT IN THE RUN`, the Intel Xeon and AMD EPYC
+9V74 entries `PASS (10 of 11 benches measured)` with `numbers_large` skipped by name, and
 the Apple M1 entry `PASS (11 of 11 benches measured)` with neither named, the
 number benches each entry holds pinned by its key (`NUMBER_BENCHES_HELD`), each
-held whole; a test deletes every row of each number bench, and then one row of
+held whole, the entries that hold the walker rows pinned by key (`WALKERS_HELD`), and
+the skip each entry names pinned by key (`HOSTED_SKIP_NAMED`); a test deletes every row of each number bench, and then one row of
 it, from the Apple M1 entry and reads that neither matches the pin
 (`an_entry_that_loses_the_rows_of_a_number_bench_no_longer_matches_its_pin_1347`). So a hand edit to any entry that deletes a row, puts a p99 under its
 p50, adds an unknown member (the tool would refuse the whole file), files it
