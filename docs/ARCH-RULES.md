@@ -36,10 +36,14 @@ other constants (the found set must equal the list).
 that runs (or may) on an event the entry covers (#347's review); its jobs beside the set
 (`BESIDE_THE_SET`: `tests-32-bit-shards` and `fuzz-corpus-shards`, run on a pull request and a
 group of the merge queue and reporting no context `main` requires, the required
-`tests (32-bit, affected)` and `fuzz corpus replay` reading their results) refuse an entry whose
-job is not proven to run on both events, and none of the four jobs that judge what a change
-reaches (`REACH_JOBS`) may carry `continue-on-error`. Each of the two sharded required checks
-is held by one helper both tests call (`tests/support/sharded_check.rs`,
+`tests (32-bit, affected)` and `fuzz corpus replay` reading their results; and the feature sets'
+job and the three Windows jobs of #1772, required by nothing until green on `main`'s tip) refuse
+an entry whose job is not proven to run on both events, none of the eight jobs that judge what a
+change reaches (`REACH_JOBS`) may carry `continue-on-error`, and a job that a job reporting a
+required context needs (`scripts-tests` and `checks`, which `checks-verdict` reads, #1773) is
+refused where it does not run; `checks-verdict` itself is pinned whole and `scripts-tests`
+absorbs no failure (`tests/arch_ci_runs_every_test.rs`). Each of the two sharded required
+checks, and the Windows run beside them, is held by one helper their tests call (`tests/support/sharded_check.rs`,
 `sharded_check_refusals`): the shards' strategy is exactly the three cells written out,
 fail-fast off, max-parallel three (no `exclude`, no `include`, no expression for the list), the
 shards' job runs on exactly the pinned events, and the context's job is pinned whole, green only
@@ -48,7 +52,9 @@ when the shards' result is `success`. Each block the helper reads (the job, its 
 inside never ends it. The required `fuzz corpus replay` is held as the 32-bit
 run is (`fuzz_corpus_refusals`): beside the helper, its plan's step and its replay's step are pinned whole,
 every step after the plan runs on the plan's count and `Nothing to replay` on its negation, so
-a replay that cannot run or cannot fail is refused. Two stale entries of
+a replay that cannot run or cannot fail is refused; the Windows shards
+(`windows_refusals`) need their plan, absorb no failure and take every step by the plan's
+answer. Two stale entries of
 rule 3 (`http_json.rs:912`, `http_wire.rs:209` at `953d9c00`) outlived their
 lines until #323's fold removed them by hand; that is what this refuses.
 

@@ -135,5 +135,43 @@ class CargoHack(unittest.TestCase):
         self.assertEqual([(s["set"], s["red"]) for s in sets], [("cargo check", True)])
 
 
+class ClippySlices(unittest.TestCase):
+    """`slices`: the Clippy step's loop, the one list of the slices whose tests ci.yml builds."""
+
+    STEP = (
+        "jobs:\n  lint:\n    steps:\n"
+        "      - name: Clippy\n        run: |\n"
+        "          for slice in primitives \"auth,wasm\" \\\n"
+        "                       overlay; do\n"
+        "            sets cargo clippy --no-default-features --features \"$slice\"\n"
+        "          done\n"
+        "      - name: deny\n        run: |\n"
+        "          for slice in elsewhere; do\n"
+    )
+
+    def test_the_loop_is_read_whole_across_its_continued_lines_and_unquoted(self):
+        self.assertEqual(fs.clippy_slices(self.STEP), ["primitives", "auth,wasm", "overlay"])
+
+    def test_a_loop_of_another_step_is_not_read_and_no_loop_reads_empty(self):
+        self.assertEqual(fs.clippy_slices(self.STEP.replace("name: Clippy", "name: Other")), [])
+        self.assertEqual(fs.clippy_slices(self.STEP.replace("for slice in", "for each in")), [])
+
+    def test_the_trees_clippy_step_lists_every_slice_with_no_wallet_and_the_command_fails_on_none(self):
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        ci = os.path.join(root, ".github", "workflows", "ci.yml")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(fs.main(["slices", ci]), 0)
+        listed = out.getvalue().split()
+        for slice in ["primitives", "block", "compat", "totp", "script", "transaction"]:
+            self.assertIn(slice, listed)
+        with tempfile.TemporaryDirectory() as folder:
+            empty = os.path.join(folder, "ci.yml")
+            with open(empty, "w", encoding="utf-8") as text:
+                text.write("jobs: {}\n")
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(fs.main(["slices", empty]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

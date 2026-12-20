@@ -22,7 +22,12 @@
 //!   target built under each feature alone, under each slice of ci.yml's
 //!   Clippy step and under each module feature that does not turn `auth` on
 //!   beside `http`, under the workflow's `-Dwarnings`. This test holds that its
-//!   slices are the Clippy step's, and that it builds those module pairs.
+//!   slices are the Clippy step's, and that it builds those module pairs;
+//! - `ci.yml`'s job `tests-feature-sets`, on every pull request and group of the
+//!   merge queue (#1772): every target built under each slice of the Clippy step,
+//!   the slices read from that step when it runs (`feature_sets.py slices`), so
+//!   the step's loop is the one list. This test holds the job's step: the read, the
+//!   build of each slice it read, the verdict, and no list of its own.
 //!
 //! A fourth holds the feature `a8-numbers`, a name that does nothing until 0.10
 //! (#1520): the manifest declares it turning on `script` alone, as it did, and no
@@ -447,6 +452,90 @@ fn the_features_workflow_builds_every_target_under_every_clippy_slice() {
         features_yml.contains("  RUSTFLAGS: -Dwarnings\n"),
         "features.yml builds under -Dwarnings"
     );
+}
+
+/// The step of `ci.yml`'s job `tests-feature-sets` that builds every target under each slice.
+const TESTS_UNDER_SLICES: &str = "Build every test, bench and example under each Clippy slice";
+
+/// What keeps the job's step from building the Clippy step's slices, warnings as errors, or
+/// `None`: it reads the slices from the Clippy step by `feature_sets.py slices`, keeps no list of
+/// its own, builds each one it read through `sets`, and ends with the verdict.
+fn slices_job_refusal(ci: &str) -> Option<String> {
+    let job = ci
+        .split("\n  tests-feature-sets:\n")
+        .nth(1)
+        .map(|rest| rest.split("\n\n  # ").next().unwrap_or(rest))?;
+    let head = format!("      - name: {TESTS_UNDER_SLICES}\n");
+    let step = job.split(&head).nth(1)?;
+    let step = step.split("\n      - ").next().unwrap_or(step);
+    let lines: Vec<&str> = step.lines().map(str::trim).collect();
+    let has = |line: &str| lines.contains(&line);
+    let reads =
+        "listed=$(python3 -B .github/scripts/feature_sets.py slices .github/workflows/ci.yml)";
+    let builds =
+        "sets cargo check --no-default-features --features \"$slice\" --tests --benches --examples";
+    if !has("set -euo pipefail") || !has(reads) || !has("mapfile -t slices <<< \"$listed\"") {
+        return Some(format!("tests-feature-sets: the step does not read its slices by `{reads}` under `set -euo pipefail`"));
+    }
+    // the one loop's words are the list read, nothing written out
+    let words: Vec<String> = slices(step).into_iter().collect();
+    if !has("for slice in \"${slices[@]}\"; do") || words != ["${slices[@]}"] {
+        return Some(
+            "tests-feature-sets: the step keeps a list of its own beside the Clippy step's"
+                .to_owned(),
+        );
+    }
+    if !has(builds)
+        || !has("python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"")
+    {
+        return Some(format!(
+            "tests-feature-sets: the step does not run `{builds}` for each slice and the verdict"
+        ));
+    }
+    if job.contains("RUSTFLAGS") {
+        return Some(
+            "tests-feature-sets: the job sets RUSTFLAGS: the workflow's -Dwarnings must hold"
+                .to_owned(),
+        );
+    }
+    None
+}
+
+#[test]
+fn every_pull_request_builds_every_target_under_each_clippy_slice_1772() {
+    let ci = read(".github/workflows/ci.yml");
+    assert_eq!(slices_job_refusal(&ci), None);
+    assert!(ci.contains("\nenv:\n  CARGO_TERM_COLOR: always\n  RUSTFLAGS: -Dwarnings\n"));
+    // the planted faults: a second list, the read gone, the build or the verdict gone, the
+    // warnings let through
+    let read_line =
+        "listed=$(python3 -B .github/scripts/feature_sets.py slices .github/workflows/ci.yml)";
+    let loop_line = "for slice in \"${slices[@]}\"; do";
+    for (what, from, to) in [
+        ("a list of its own", loop_line, "for slice in primitives block; do"),
+        ("the read gone", read_line, "listed=primitives"),
+        (
+            "the tests left out",
+            "--features \"$slice\" --tests --benches --examples",
+            "--features \"$slice\"",
+        ),
+        (
+            "no verdict",
+            "python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"\n\n      - name: Nothing to build",
+            "true\n\n      - name: Nothing to build",
+        ),
+        (
+            "warnings let through",
+            "  tests-feature-sets:\n    name: tests (feature sets)\n",
+            "  tests-feature-sets:\n    name: tests (feature sets)\n    env:\n      RUSTFLAGS: \"\"\n",
+        ),
+    ] {
+        assert_eq!(ci.matches(from).count(), 1, "{what}");
+        assert!(
+            slices_job_refusal(&ci.replacen(from, to, 1)).is_some(),
+            "{what}"
+        );
+    }
 }
 
 /// `<module>,http` for each gated module whose features (itself included)

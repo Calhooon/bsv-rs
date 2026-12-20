@@ -1,5 +1,6 @@
 """Run, on a contributor's machine, the gates of the required checks of `ci.yml` that such a
-machine can run: the steps of the jobs `test`, `lint`, `checks` and `semver`. The required checks
+machine can run: the steps of the jobs `test`, `lint`, `checks`, `scripts-tests` and `semver`
+(`checks-verdict`, which reports `checks` for the two, reads their results). The required checks
 it cannot run are rows of the table with their reasons (`dependents`, which builds other
 repositories against the tree on hosted runners; `sibling-judge`, another workflow's, whose
 file-class rule runs here as a gate); `--list` names them.

@@ -998,6 +998,303 @@ jobs:
             exit 1
           fi
 
+  # The tests, benches and examples built under each slice of `lint`'s Clippy step (#1772), the
+  # one list tests/arch_feature_gated_targets.rs holds, read from that step by
+  # `feature_sets.py slices`, under the workflow's -Dwarnings: the Clippy step lints each
+  # slice's library alone, and a unit-test build with no `wallet` once refused an unused test
+  # door in 22 feature sets that only features.yml, on a dispatch and before a tag, builds. A
+  # change that reaches no target ends green after the plan. On features.yml's run 50519142388
+  # these fifteen slices took 378 s of its step; `lint` (754 s on the merge queue's run
+  # 50560985562, beside the Test Suite's 790 s) has no room for them, so they are a job of their
+  # own, whose cache a push to main and the scheduled run on main save. It reports no context
+  # main requires, until it is green on main's tip.
+  tests-feature-sets:
+    name: tests (feature sets)
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read # the checkout
+    steps:
+      # two commits deep: a pull request's merge ref and HEAD^1, the base it is tested on
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # the plan of the Test Suite's step over the same diff, read for whether the change
+      # reaches any target (a group's base fetched beside the two commits checked out, a base
+      # that cannot be fetched planning the whole suite); a push and the scheduled run on main
+      # build every slice and save the cache
+      - name: Plan whether the change reaches a target
+        id: reach
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/affected-feature-sets.json"
+          if [ "$EVENT" = merge_group ]; then
+            if git fetch --quiet --no-tags --depth=1 origin "$GROUP_BASE"; then
+              GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --range "$GROUP_BASE..$GROUP_HEAD" --output "$plan"
+            else
+              GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --whole "the group's base was not fetched" --output "$plan"
+            fi
+          elif [ "$EVENT" = pull_request ]; then
+            GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
+          else
+            GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --whole "a $EVENT run on main: every slice, and the cache saved" --output "$plan"
+          fi
+          python3 -B - "$plan" >> "$GITHUB_OUTPUT" <<'PLAN'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          print(f"run={'true' if plan['build'] else 'false'}")
+          PLAN
+
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
+        if: steps.reach.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+
+      - name: Resolve dependencies when no lock is committed
+        if: steps.reach.outputs.run == 'true'
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      # One key for every event: the shared key, the runner's OS, rustc's version, the job's
+      # CARGO*/RUST* environment and the lockfile. A push to main and the scheduled run on main
+      # save it; a pull request and a group restore it and save none
+      - name: Cache the slices' builds
+        if: steps.reach.outputs.run == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+          shared-key: tests-feature-sets
+          cache-bin: "false"
+          save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' }}
+
+      # Each command through `sets` (.github/scripts/feature_sets.py run), which records its
+      # verdict and goes on after a red one; the last line names every red slice and fails the
+      # step (#1183). The slices are the Clippy step's loop, read from ci.yml as it stands: no
+      # second list (a read that finds none fails here, and the verdict fails on an empty record)
+      - name: Build every test, bench and example under each Clippy slice
+        if: steps.reach.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          record="$RUNNER_TEMP/feature-sets-tests.jsonl"
+          rm -f "$record"
+          sets() { python3 -B .github/scripts/feature_sets.py run --record "$record" -- "$@"; }
+          listed=$(python3 -B .github/scripts/feature_sets.py slices .github/workflows/ci.yml)
+          mapfile -t slices <<< "$listed"
+          for slice in "${slices[@]}"; do
+            echo "::group::$slice"
+            sets cargo check --no-default-features --features "$slice" --tests --benches --examples
+            echo "::endgroup::"
+          done
+          python3 -B .github/scripts/feature_sets.py verdict --record "$record"
+
+      - name: Nothing to build
+        if: steps.reach.outputs.run != 'true'
+        run: echo "the change reaches no target, so no slice's tests are built"
+
+  # The tests a change reaches, run on Windows (#1772): a test that finds a file of the tree by a
+  # path written with `/`, or reads a symbol's name as one platform writes it, passes on every
+  # Linux runner and fails on Windows alone, and the Test Suite runs Windows only on a dispatch
+  # and a tag's call. The plan is the Test Suite's (`affected_tests.py plan`), read on Linux by
+  # the job below (the planner writes paths as the platform does), its targets taken as the
+  # 32-bit shards take them: the unit tests when it reaches them, the integration binaries it
+  # names, the whole `--lib --tests` when it says everything, under the shipped set
+  # `full,http,websocket`. Three shards, a third of the tests each by nextest's hash of each
+  # test's name, each building every reached target: on the dispatch 50519098228 the Windows
+  # stable cell built the shipped set's unit and integration targets in about 384 s after its
+  # dependencies and ran them in 548 s. A change that reaches no target ends green after the
+  # plan, building nothing. A push to main and the scheduled run on main run the whole suite here
+  # and shard 1 saves the key a pull request restores. `tests (windows, affected)` below is the
+  # one context of the three; none is required until green on main's tip.
+  tests-windows-plan:
+    name: tests (windows, plan)
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # the checkout
+    outputs:
+      run: ${{ steps.reach.outputs.run }}
+      targets: ${{ steps.reach.outputs.targets }}
+    steps:
+      # two commits deep: a pull request's merge ref and HEAD^1, the base it is tested on
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # the 32-bit shards' plan, word for word but its file's name
+      - name: Plan the targets the change reaches on Windows
+        id: reach
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/affected-windows.json"
+          if [ "$EVENT" = merge_group ]; then
+            if git fetch --quiet --no-tags --depth=1 origin "$GROUP_BASE"; then
+              GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --range "$GROUP_BASE..$GROUP_HEAD" --output "$plan"
+            else
+              GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --whole "the group's base was not fetched" --output "$plan"
+            fi
+          elif [ "$EVENT" = pull_request ]; then
+            GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
+          else
+            GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --whole "a $EVENT run on main: the whole suite, and the cache saved" --output "$plan"
+          fi
+          python3 -B - "$plan" >> "$GITHUB_OUTPUT" <<'PLAN'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          if plan["everything"]:
+              words = ["--lib", "--tests"]
+          else:
+              words = (["--lib"] if plan["lib"] else []) + [w for b in plan["integration"] for w in ("--test", b)]
+          print(f"run={'true' if words else 'false'}")
+          print("targets=" + " ".join(words))
+          PLAN
+
+  tests-windows-shards:
+    name: tests (windows, shard ${{ matrix.shard }} of 3)
+    needs: [tests-windows-plan]
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read # the checkout
+    strategy:
+      fail-fast: false
+      # the three shards side by side, under the fleet's cap of six
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3]
+    # as the Test Suite builds: no debuginfo and no incremental state, the dependencies at
+    # opt-level 1 in the test profile; warnings denied as the workflow denies them, since a
+    # warning of code built for Windows alone is seen by no other job of a pull request
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.tests-windows-plan.outputs.run == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
+        if: needs.tests-windows-plan.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+
+      # the Test Suite's two steps: cargo reads a package's profile from a configuration file
+      # alone, so the cargo home's is written from the job's CARGO_DEPENDENCIES_TEST_OPT_LEVEL
+      - name: Make the cargo home
+        if: needs.tests-windows-plan.outputs.run == 'true'
+        shell: bash
+        run: mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+
+      - name: Optimize the dependencies in the test profile
+        if: needs.tests-windows-plan.outputs.run == 'true'
+        shell: bash
+        run: printf '[profile.test.package."*"]\nopt-level = %s\n' "$CARGO_DEPENDENCIES_TEST_OPT_LEVEL" >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+
+      - name: Resolve dependencies when no lock is committed
+        if: needs.tests-windows-plan.outputs.run == 'true'
+        shell: bash
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      # One key for the three shards and every event, as the 32-bit shards keep theirs: a push to
+      # main and the scheduled run on main save it from shard 1; a pull request and a group
+      # restore it and save none
+      - name: Cache the dependencies' build
+        if: needs.tests-windows-plan.outputs.run == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+          shared-key: tests-windows
+          cache-bin: "false"
+          save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+
+      # cargo-nextest from the cache the Test Suite keeps, installed on a miss (the Test Suite's
+      # steps say why)
+      - name: Restore cargo-nextest
+        id: nextest
+        if: needs.tests-windows-plan.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/nextest
+          key: nextest-0.9.150-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Fetch cargo-nextest on a cache miss
+        if: needs.tests-windows-plan.outputs.run == 'true' && steps.nextest.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: nextest@0.9.150
+
+      - name: Install cargo-nextest
+        if: needs.tests-windows-plan.outputs.run == 'true'
+        shell: bash
+        env:
+          HIT: ${{ steps.nextest.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/nextest"
+          if [ "$HIT" != true ]; then
+            mkdir -p "$tools"
+            installed="$(command -v cargo-nextest)"
+            if [ -f "$installed.exe" ]; then cp "$installed.exe" "$tools/"; else cp "$installed" "$tools/"; fi
+          fi
+          echo "$tools" >> "$GITHUB_PATH"
+          "$tools/cargo-nextest" nextest --version | grep -F 'cargo-nextest 0.9.150'
+
+      - name: Run the reached tests on Windows
+        if: needs.tests-windows-plan.outputs.run == 'true'
+        shell: bash
+        env:
+          TARGETS: ${{ needs.tests-windows-plan.outputs.targets }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086 # the `--lib`, `--tests` and `--test <name>` words split on purpose
+          cargo nextest run --features "full,http,websocket" $TARGETS --partition "hash:$SHARD/3" --no-fail-fast --cargo-verbose
+
+      - name: Nothing to run
+        if: needs.tests-windows-plan.outputs.run != 'true'
+        run: echo "the change reaches no unit or integration target, so nothing runs on Windows"
+
+  # The one context of the Windows run: green only when every shard above ended green (a red,
+  # cancelled or skipped shard, or a plan that failed, fails it), so a protection can name one
+  # check for the three
+  tests-windows-affected:
+    name: tests (windows, affected)
+    needs: [tests-windows-shards]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.tests-windows-shards.result }}
+        run: |
+          echo "the three shards: $SHARDS"
+          if [ "$SHARDS" != success ]; then
+            echo "::error::a shard of the Windows run did not pass: $SHARDS"
+            exit 1
+          fi
+
   # The checked-in corpus of each fuzz target a change reaches, each input run once
   # (`-runs=0`): a seed that crashes, or a target whose own expectation a change made stale,
   # fails the pull request before it lands, where the nightly's fuzz job and the speed guards
@@ -1535,7 +1832,7 @@ jobs:
           fi
 
   checks:
-    name: checks
+    name: checks (gates)
     runs-on: ubuntu-latest
     # pull-requests: read for the landing commit's read of the queued pull request; release.yml's
     # call grants the same, a nested job asking more than its caller grants never starts
@@ -1590,103 +1887,51 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # the checks of the tree's documents and the scripts' own tests, on every pull request
-          # and every group of the merge queue, ahead of this job's docs-only exit; they stood in
-          # the Test Suite's plan step, ahead of its Rust, and run here off that job's path (the
-          # Test Suite's plan step running the planner's own tests alone, and every test file
-          # under .github/scripts named by a line of this job, held by
-          # tests/arch_ci_runs_every_test.rs)
+          # the checks of the tree's documents, on every pull request and every group of the
+          # merge queue, ahead of this job's docs-only exit; they stood in the Test Suite's plan
+          # step, ahead of its Rust, and run here off that job's path. The scripts' own tests
+          # that stood beside them run in `scripts-tests`, a job beside this one whose verdict
+          # `checks` reads, so this job's path is no longer theirs (every test file under
+          # .github/scripts named by a line of a job a pull request runs, and these lines' place,
+          # held by tests/arch_ci_runs_every_test.rs)
           # the rows' Python reading on the tree, the twin of the Rust guard
           # tests/arch_tests_claude_rows_name_modules_706.rs, so the two cannot drift unnoticed;
-          # here, before the docs-only exit, on every pull request, before the plan and its docs-only exit, with no build (#708)
+          # here, before the docs-only exit, on every pull request, with no build (#708)
           python3 -B .github/scripts/rows_from_sources.py --check
-          # the writer held to the identity: run without --check on a copy of the tree it
-          # changes no byte (a `|` inside a code span is text; the rows change of 2026-11-12)
-          python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
           # the public surface's snapshot held to the sources (#843): a parameter, a field or a
           # return retyped moves a line of docs/public-surface.txt in the same pull request,
           # which the semver tool has no lint for; the check names the lines and the one
           # command that writes the file; here, on every pull request, with no build
           python3 -B .github/scripts/public_surface.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
-          # the release's changelog section carries every break of its line with a migration
-          # and every advisory its prerelease sections name (line_summary.py's block, held to
-          # its sources and to the Release page's reader); here, a changelog-only pull request
-          # being docs only, before that exit
-          python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
           # an entry of the changelog is a file of its own under changelog.d/, folded into
           # CHANGELOG.md by the release commit (changelog_fragments.py): every fragment an
           # entry named in the form, [Unreleased] holding the generated block alone, the
           # manifest's version with its section; here, a fragment being docs only, before
           # that exit
           python3 -B .github/scripts/changelog_fragments.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
-          # the breaks' reader too: a pull request that adds a fragment alone is docs only, so
-          # the front-pages gate of `checks`, which runs this test, is skipped for it; here a
-          # break written in a fragment without a migration the notes read, or under a heading
-          # that does not say `(breaking)`, is refused on every pull request, as the same entry
-          # written into CHANGELOG.md was (tests/arch_ci_runs_every_test.rs holds the three
-          # lines' place: in this step, ahead of the plan)
-          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
-          # the proof tools of #1187 (the per-lint cell check, the mutant listing check and the
-          # plan of their job, proof.yml) on their planted faults and honest changes; nothing
-          # built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_proof_*.py'
-          # the wasm32 size record's script (#96) on a planted module of known length; nothing
-          # built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_wasm_sizes.py'
-          # the features workflow's runner (#1183) on red and green sets of its own and the
-          # recorded output of `cargo hack --keep-going`; nothing built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_feature_sets.py'
-          # the package size gate (#1458) on stand-in packages over and under its ceiling, and its
-          # package of a small repository of the test's own; the crate never built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_package_size.py'
-          # the speed loop's guards (speed_guards.py, the logic of speed-guards.yml, #1344) on
-          # the tree's own workflows and a red guard planted in each place; nothing built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_guards.py'
-          # the speed loop's counts (speed_stage1.py, the logic of speed-stage1.yml, #1345) on
-          # the two tools' documented outputs and a refusal planted in each place; nothing built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_stage1.py'
-          # the last published release behind a commit (published_base.py, #1348), the base
-          # bench.yml's A/B and RELEASING.md step 4's counts read, on planted tags and index
-          # answers; nothing built, no network
-          python3 -B -m unittest discover -s .github/scripts -p 'test_published_base.py'
           # every file and item a guide (`CLAUDE.md`, `docs/DIVERGENCES.md`, `docs/LAYOUT.md`,
           # `docs/CONTRACTS.md`) names is in the tree, and no
-          # guide's table states a file's line count (#1329), and the check's own tests on
-          # their planted faults; here, a guide being docs only, before that exit
+          # guide's table states a file's line count (#1329); here, a guide being docs only,
+          # before that exit
           python3 -B .github/scripts/guides_check.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
-          # every relative link of README.md and the documents under docs/ resolves (#1341),
-          # and the check's own tests on their planted faults; here, a document being docs
-          # only, before that exit
+          # every relative link of README.md and the documents under docs/ resolves (#1341);
+          # here, a document being docs only, before that exit
           python3 -B .github/scripts/links_check.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
-          # the check of the allowances of clippy::indexing_slicing (#1335), which the lint
-          # job's Clippy step runs, on a planted tree and planted runs; cargo is not run
-          python3 -B -m unittest discover -s .github/scripts -p 'test_indexing_allowed.py'
-          # the local gates' tool (tools/gates/run, which runs this workflow's required steps on
-          # a contributor's machine) on a stub workflow, table and plan; nothing built
-          python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'
           # the spelling of every file, src/ among them, but the paths _typos.toml leaves
           # out (#1341): typos 1.53.0, the wheel .github/typos-requirements.txt pins
-          # by its SHA-256, in a virtual environment outside the checkout, and the check's
-          # own tests on their planted misspellings; here, a document being docs only,
-          # before that exit
+          # by its SHA-256, in a virtual environment outside the checkout; here, a document
+          # being docs only, before that exit
           python3 -m venv "$RUNNER_TEMP/typos"
           "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
           "$RUNNER_TEMP/typos/bin/typos" --config _typos.toml
-          TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
           # every tracked TOML file parses with no key written twice, and keeps the layout
           # taplo.toml states (#1341): taplo 0.9.3, the wheel .github/taplo-requirements.txt
-          # pins by its SHA-256, in a virtual environment outside the checkout, and the
-          # check's own tests on their planted faults
+          # pins by its SHA-256, in a virtual environment outside the checkout
           python3 -m venv "$RUNNER_TEMP/taplo"
           "$RUNNER_TEMP/taplo/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt
           mapfile -t toml < <(git ls-files '*.toml')
           "$RUNNER_TEMP/taplo/bin/taplo" lint --no-schema "${toml[@]}"
           "$RUNNER_TEMP/taplo/bin/taplo" fmt --check "${toml[@]}"
-          TAPLO="$RUNNER_TEMP/taplo/bin/taplo" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'
           runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
           # a group of the merge queue: the same rule over the group's own diff, every pull
           # request queued in it; any other group, or a diff not read, is no docs-only change
@@ -2118,6 +2363,108 @@ jobs:
           done <<< "${VERDICTS%$'\n'}"
           if [ "${#failed[@]}" -ne 0 ]; then
             echo "::error::checks: ${#failed[@]} gate(s) failed: $(printf '%s, ' "${failed[@]}" | sed 's/, $//')"
+            exit 1
+          fi
+
+  # The scripts' own tests, every `test_*.py` under .github/scripts and tools/gates that stood in
+  # `checks`' plan step (#1773): beside that job on every event it runs on, off its path. On the
+  # merge queue's run 50560985562 they took about 225 s of the step's 260 s, and `checks`, 927 s,
+  # was the longest job a change waited on. Nothing is built. `checks` below, the one context of
+  # the two jobs, is red unless both passed, so a failing script test still fails the required
+  # `checks`; the lines a docs-only change must still run stand here, where no docs-only exit is
+  # (tests/arch_ci_runs_every_test.rs)
+  scripts-tests:
+    name: checks (scripts' tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read # the checkout
+    steps:
+      # the full history, as `checks` checks it out, for the tests that read the tree's commits
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run the scripts' own tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          # the rows' writer held to the identity: run without --check on a copy of the tree it
+          # changes no byte (a `|` inside a code span is text; the rows change of 2026-11-12)
+          python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
+          # the public surface's snapshot (#843) and its writer
+          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
+          # the release's changelog section carries every break of its line with a migration
+          # and every advisory its prerelease sections name (line_summary.py's block, held to
+          # its sources and to the Release page's reader)
+          python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
+          # the changelog's fragments (changelog_fragments.py) on their planted faults
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
+          # the breaks' reader: a break written in a fragment without a migration the notes
+          # read, or under a heading that does not say `(breaking)`, is refused on every pull
+          # request, a docs-only one too (the front-pages gate of `checks` runs it again)
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
+          # the proof tools of #1187 (the per-lint cell check, the mutant listing check and the
+          # plan of their job, proof.yml) on their planted faults and honest changes
+          python3 -B -m unittest discover -s .github/scripts -p 'test_proof_*.py'
+          # the wasm32 size record's script (#96) on a planted module of known length
+          python3 -B -m unittest discover -s .github/scripts -p 'test_wasm_sizes.py'
+          # the features workflow's runner (#1183) on red and green sets of its own and the
+          # recorded output of `cargo hack --keep-going`, and its reading of the Clippy slices
+          python3 -B -m unittest discover -s .github/scripts -p 'test_feature_sets.py'
+          # the package size gate (#1458) on stand-in packages over and under its ceiling, and its
+          # package of a small repository of the test's own; the crate never built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_package_size.py'
+          # the speed loop's guards (speed_guards.py, the logic of speed-guards.yml, #1344) on
+          # the tree's own workflows and a red guard planted in each place
+          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_guards.py'
+          # the speed loop's counts (speed_stage1.py, the logic of speed-stage1.yml, #1345) on
+          # the two tools' documented outputs and a refusal planted in each place
+          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_stage1.py'
+          # the last published release behind a commit (published_base.py, #1348), the base
+          # bench.yml's A/B and RELEASING.md step 4's counts read, on planted tags and index
+          # answers; no network
+          python3 -B -m unittest discover -s .github/scripts -p 'test_published_base.py'
+          # the guides check (#1329) and the links check (#1341) on their planted faults
+          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
+          # the check of the allowances of clippy::indexing_slicing (#1335), which the lint
+          # job's Clippy step runs, on a planted tree and planted runs; cargo is not run
+          python3 -B -m unittest discover -s .github/scripts -p 'test_indexing_allowed.py'
+          # the local gates' tool (tools/gates/run, which runs this workflow's required steps on
+          # a contributor's machine) on a stub workflow, table and plan
+          python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'
+          # the spelling check's tests on their planted misspellings and the TOML check's on
+          # their planted faults, each under the tool `checks` runs, at the version and SHA-256
+          # its requirements file pins, in a virtual environment outside the checkout (#1341)
+          python3 -m venv "$RUNNER_TEMP/typos"
+          "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
+          TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
+          python3 -m venv "$RUNNER_TEMP/taplo"
+          "$RUNNER_TEMP/taplo/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt
+          TAPLO="$RUNNER_TEMP/taplo/bin/taplo" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'
+
+  # The one context `checks` of the two jobs above, the form of `tests (32-bit, affected)`: green
+  # only when `checks (gates)` and `checks (scripts' tests)` both ended green (a red, cancelled
+  # or skipped one fails it), so the required context keeps its name and judges both, and the
+  # two run side by side. It runs on every event the two run on.
+  checks-verdict:
+    name: checks
+    needs: [checks, scripts-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Both parts passed
+        env:
+          GATES: ${{ needs.checks.result }}
+          SCRIPTS: ${{ needs.scripts-tests.result }}
+        run: |
+          echo "checks (gates): $GATES; checks (scripts' tests): $SCRIPTS"
+          if [ "$GATES" != success ] || [ "$SCRIPTS" != success ]; then
+            echo "::error::a part of checks did not pass: gates $GATES, scripts' tests $SCRIPTS"
             exit 1
           fi
 
