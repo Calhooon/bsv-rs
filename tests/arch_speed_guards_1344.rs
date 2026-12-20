@@ -49,7 +49,7 @@ const LIBFUZZER_FLAGS: [&str; 5] = [
 const GUARD_COMMANDS: &[(&str, &str)] = &[
     ("conformance", "bash \"$RUNNER_TEMP/vectors.sh\""),
     ("node-oracle", "--column tree/tests/sibling/column.json"),
-    ("mutation-probe", "if [ \"$conclusion\" != success ]; then"),
+    ("mutation-probe", "speed_guards.py probe-wait --repository"),
 ];
 
 /// The guards the script judges, in its order, read from its `GUARDS` tuple.
@@ -519,8 +519,8 @@ fn a_guard_step_that_no_longer_judges_is_refused_1344() {
     refused(
         &planted(|t| {
             t.replacen(
-                "if [ \"$conclusion\" != success ]; then",
-                "if false; then",
+                "speed_guards.py probe-wait --repository",
+                "speed_guards.py cell --repository",
                 1,
             )
         }),
