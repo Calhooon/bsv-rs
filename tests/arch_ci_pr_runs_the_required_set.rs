@@ -313,8 +313,9 @@ const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
 ];
 
 /// The cells of each matrix job on the full set (`wasm32 (combined)` is a step of `checks`; the
-/// six other wasm32 slices are features.yml's).
-const FULL_MATRIX: &[(&str, usize)] = &[("test", 6)];
+/// six other wasm32 slices are features.yml's): the Test Suite's two parts and its verdict, which
+/// carries their matrix so each of the six cells keeps its name.
+const FULL_MATRIX: &[(&str, usize)] = &[("test", 6), ("test-integration", 6), ("test-verdict", 6)];
 
 fn read(path: &str) -> String {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -1084,7 +1085,7 @@ fn a_required_job_kept_off_a_group_is_refused_by_its_context() {
         })
     };
     for (job, context) in [
-        ("test", "Test Suite (ubuntu-latest, stable)"),
+        ("test-verdict", "Test Suite (ubuntu-latest, stable)"),
         ("lint", "lint"),
         ("checks-verdict", "checks"),
         ("dependents", "dependents"),
@@ -1102,8 +1103,9 @@ fn a_required_job_kept_off_a_group_is_refused_by_its_context() {
             "{job}"
         );
     }
-    // the two jobs the one context `checks` needs (#1773), each kept off a group
-    for job in ["checks", "scripts-tests"] {
+    // the two jobs the one context `checks` needs (#1773), and the Test Suite's two parts its
+    // one context needs, each kept off a group
+    for job in ["checks", "scripts-tests", "test", "test-integration"] {
         assert_eq!(
             group_refusals(&off(job), REQUIRED_ON_MAIN),
             [format!(
@@ -1250,8 +1252,9 @@ fn a_push_runs_on_a_cache_key_change_alone_and_a_schedule_seeds_mains_caches() {
         ["ci.yml's push trigger has no `paths:`: a push runs the required set its pull request already ran"]
     );
     // a cache step whose `with:` names another workspace of this tree: its files join the keys
-    let workspace = edited(
+    let workspace = grown::in_job(
         &ci,
+        "test",
         "          shared-key: test-suite\n",
         "          shared-key: test-suite\n          workspaces: tools/bench-compare\n",
     );
@@ -1773,7 +1776,7 @@ fn reach_plan_refusals(ci: &str) -> Vec<String> {
             .replace("@ANSWER@", answer);
         let open = format!("      - name: {name}\n");
         let steps: Vec<String> = job_text(ci, id)
-            .map(job_steps)
+            .map(sharded_check::job_steps)
             .unwrap_or_default()
             .into_iter()
             .filter(|s| s.starts_with(&open))
@@ -1889,24 +1892,6 @@ const FUZZ_REPLAY_STEP: &str = r#"      - name: Replay the corpus of each reache
 /// The condition of every step of `fuzz-corpus-shards` after its plan but the last.
 const FUZZ_REACHED: &str = "steps.plan.outputs.fuzz_count != '0'";
 
-/// The steps of a job, each from its `- ` at six spaces to the next, less the comments and
-/// blank lines that close it (they open the step after it).
-fn job_steps(job: &str) -> Vec<String> {
-    job.split("\n      - ")
-        .skip(1)
-        .map(|chunk| {
-            let mut lines: Vec<&str> = chunk.lines().collect();
-            while lines
-                .last()
-                .is_some_and(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
-            {
-                lines.pop();
-            }
-            format!("      - {}\n", lines.join("\n"))
-        })
-        .collect()
-}
-
 /// Whether a condition's text holds an `||` outside every pair of parentheses: `a && b || c`
 /// is true on `c` alone, whatever `a` says.
 fn or_outside_parentheses(condition: &str) -> bool {
@@ -1937,7 +1922,7 @@ fn fuzz_corpus_refusals(ci: &str) -> Vec<String> {
     let Some(job) = job_text(ci, "fuzz-corpus-shards") else {
         return errors;
     };
-    let steps = job_steps(job);
+    let steps = sharded_check::job_steps(job);
     let named = |name: &str| {
         let open = format!("      - name: {name}\n");
         steps.iter().filter(move |s| s.starts_with(&open))
@@ -2981,8 +2966,11 @@ fn a_stale_full_set_exception_is_refused_naming_the_entry() {
 
 #[test]
 fn the_whole_test_matrix_on_a_pull_request_is_refused_cell_by_cell() {
-    let ci = edited(
+    // the job that reports the cells (the Test Suite's verdict; its two parts' cells are
+    // named apart and needed by it)
+    let ci = grown::in_job(
         &read(".github/workflows/ci.yml"),
+        "test-verdict",
         "os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[\"ubuntu-latest\", \"macos-15-intel\", \"windows-latest\"]' || '[\"ubuntu-latest\"]') }}",
         "os: [ubuntu-latest, macos-15-intel, windows-latest]",
     );
@@ -2990,16 +2978,16 @@ fn the_whole_test_matrix_on_a_pull_request_is_refused_cell_by_cell() {
     assert_eq!(
         errors,
         [
-            "job `test` runs `Test Suite (macos-15-intel, stable)` on a pull request into main, not a required context there",
-            "job `test` runs `Test Suite (windows-latest, stable)` on a pull request into main, not a required context there",
+            "job `test-verdict` runs `Test Suite (macos-15-intel, stable)` on a pull request into main, not a required context there",
+            "job `test-verdict` runs `Test Suite (windows-latest, stable)` on a pull request into main, not a required context there",
         ]
     );
     let errors = push_refusals(&ci, "main", REQUIRED_ON_MAIN);
     assert_eq!(
         errors,
         [
-            "job `test` runs `Test Suite (macos-15-intel, stable)` on a push to main, not a required context there",
-            "job `test` runs `Test Suite (windows-latest, stable)` on a push to main, not a required context there",
+            "job `test-verdict` runs `Test Suite (macos-15-intel, stable)` on a push to main, not a required context there",
+            "job `test-verdict` runs `Test Suite (windows-latest, stable)` on a push to main, not a required context there",
         ]
     );
 }

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -1357,8 +1358,13 @@ class WorkflowKeyTests(unittest.TestCase):
                 push = PUSH_PATH.search(step)
                 self.assertIsNotNone(push, f"{name}: a plan step without its push branch")
                 found[name] = (job, push.group(1), PUSH_PATH.sub("", step, count=1))
-        self.assertEqual(sorted(found), ["checks", "lint", "semver", "test"])
+        # the Test Suite's two parts each run the plan step
+        self.assertEqual(sorted(found), ["checks", "lint", "semver", "test", "test-integration"])
         return found
+
+    def test_the_suites_two_parts_run_one_plan_step(self):
+        found = jobs(CI_YML.read_text())
+        self.assertEqual(plan_step(found["test"]), plan_step(found["test-integration"]))
 
     def test_every_plan_key_a_pull_request_reads_is_one_the_plan_writes(self):
         result = affected.finish({"everything": None, "lib": True, "doc": True, "binaries": {},
@@ -1397,8 +1403,8 @@ class PlanStepRoutingTests(unittest.TestCase):
     the real one): a group reaches the plan's group door with the event's base and head and
     writes no whole run of its own; a push writes the whole run and plans nothing."""
 
-    def run_step(self, name, event):
-        step = plan_step(jobs(CI_YML.read_text())[name])
+    def run_step(self, name, event, text=None, python=STUB_PYTHON):
+        step = plan_step(jobs(text or CI_YML.read_text())[name])
         # bash older than 4 (macOS's) has no `mapfile`; the step's TOML list is a stub's input
         prelude = 'command -v mapfile > /dev/null || mapfile() { eval "$2=(Cargo.toml)"; }\n'
         script = prelude + textwrap.dedent(step.split("        run: |\n", 1)[1])
@@ -1407,7 +1413,7 @@ class PlanStepRoutingTests(unittest.TestCase):
         stubs = temp / "stubs"
         stubs.mkdir()
         real_git = shutil.which("git")
-        for tool, text in (("python3", STUB_PYTHON), ("gh", "#!/bin/sh\nexit 0\n"),
+        for tool, text in (("python3", python), ("gh", "#!/bin/sh\nexit 0\n"),
                            ("git", f'#!/bin/sh\n[ "$1" = fetch ] && exit 1\nexec "{real_git}" "$@"\n')):
             (stubs / tool).write_text(text)
             (stubs / tool).chmod(0o755)
@@ -1426,7 +1432,7 @@ class PlanStepRoutingTests(unittest.TestCase):
 
     def test_a_group_reaches_the_group_door_and_writes_no_whole_run_of_its_own(self):
         door = f"affected_tests.py plan --group {'a' * 40} {'b' * 40} --runs "
-        for name in ("test", "lint", "checks", "semver"):
+        for name in ("test", "test-integration", "lint", "checks", "semver"):
             with self.subTest(job=name):
                 output, log = self.run_step(name, "merge_group")
                 self.assertIn(door, log)
@@ -1435,11 +1441,80 @@ class PlanStepRoutingTests(unittest.TestCase):
                 self.assertNotIn("whole=true", output)
 
     def test_a_push_writes_the_whole_run_and_plans_nothing(self):
-        for name in ("test", "lint", "checks", "semver"):
+        for name in ("test", "test-integration", "lint", "checks", "semver"):
             with self.subTest(job=name):
                 output, log = self.run_step(name, "push")
                 self.assertNotIn("affected_tests.py plan", log)
-                self.assertIn("whole=true" if name == "test" else "docs_only=false", output)
+                self.assertIn("whole=true" if name in ("test", "test-integration")
+                              else "docs_only=false", output)
+
+    def group_refusals(self, text):
+        """Why a group of the merge queue would not run every integration test, read from the
+        workflow's `text` link by link: the part `test-integration` runs on every event, its
+        plan step run for a group (the real plan, its own tests and `gh` stubbed, the base not
+        fetched: the whole suite unless the plan narrows it) writes the flag the integration
+        step's condition reads as `true`, that step runs every binary and lets no failure
+        through, and the verdict needs the part and fails on any result of it but `success`.
+        A group whose diff reads as docs only is the plan's own rule (`GroupPlanTests`)."""
+        errors = []
+        part = jobs(text).get("test-integration")
+        if part is None:
+            return ["no part `test-integration`"]
+        if re.search(r"^    (if|needs|continue-on-error):", part, re.MULTILINE):
+            errors.append("the part runs under a condition, a need or continue-on-error")
+        forward = (f'#!/bin/sh\nprintf \'%s\\n\' "python3 $*" >> "$STUB_LOG"\n'
+                   f'[ "$2" = -m ] && [ "$3" = unittest ] && exit 0\nexec "{sys.executable}" "$@"\n')
+        output, _ = self.run_step("test-integration", "merge_group", text, forward)
+        written = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+        step = next((s for s in re.split(r"^      - ", part, flags=re.MULTILINE)
+                     if s.startswith("name: Run every integration test\n")), None)
+        if step is None:
+            return errors + ["no step `Run every integration test` in the part"]
+        condition = re.search(r"^        if: steps\.plan\.outputs\.([a-z_]+) == 'true'$", step,
+                              re.MULTILINE)
+        if condition is None or written.get(condition.group(1)) != "true":
+            errors.append(f"a group's plan writes {written} and the step is not taken on it")
+        if "continue-on-error" in step or "|| true" in step:
+            errors.append("the integration step lets a failure through")
+        if ("        run: cargo nextest run --features \"full,http,websocket\" --test '*' "
+                "--no-fail-fast --cargo-verbose\n") not in step:
+            errors.append("the integration step does not run every binary")
+        verdict = jobs(text).get("test-verdict", "")
+        if ("    needs: [test, test-integration]\n" not in verdict
+                or "INTEGRATION: ${{ needs.test-integration.result }}\n" not in verdict
+                or '[ "$INTEGRATION" != success ]' not in verdict):
+            errors.append("the verdict does not fail on the part's result")
+        return errors
+
+    def test_a_group_of_the_merge_queue_runs_every_integration_test(self):
+        text = CI_YML.read_text()
+        self.assertEqual(self.group_refusals(text), [])
+        part = jobs(text)["test-integration"]
+        branch = '          if [ "$EVENT" = merge_group ]; then\n'
+        door = '--runs "$runs" --output "$plan"\n'
+        whole = "        run: cargo nextest run --features \"full,http,websocket\" --test '*' "
+        for what, job_id, before, after in (
+                ("an exit 0 on the group's branch", "test-integration", branch,
+                 branch + "            exit 0\n"),
+                ("the group's plan overwritten", "test-integration", door,
+                 door + '            echo whole=false >> "$GITHUB_OUTPUT"\n'),
+                ("the step taken on another flag", "test-integration",
+                 "        if: steps.plan.outputs.whole == 'true'\n        run: cargo nextest run",
+                 "        if: steps.plan.outputs.docs_only == 'true'\n        run: cargo nextest run"),
+                ("the step running the reached set", "test-integration", whole,
+                 "        run: cargo nextest run --features \"full,http,websocket\" --test x "),
+                ("a failure let through", "test-integration", "--test '*' --no-fail-fast --cargo-verbose\n",
+                 "--test '*' --no-fail-fast --cargo-verbose || true\n"),
+                ("the part kept off a group", "test-integration", "    runs-on: ${{ matrix.os }}\n",
+                 "    runs-on: ${{ matrix.os }}\n    if: github.event_name != 'merge_group'\n"),
+                ("a verdict that needs one part alone", "test-verdict",
+                 "    needs: [test, test-integration]\n", "    needs: [test]\n")):
+            with self.subTest(plant=what):
+                job = jobs(text)[job_id]
+                self.assertEqual(job.count(before), 1, what)
+                planted = text.replace(job, job.replace(before, after, 1), 1)
+                self.assertNotEqual(self.group_refusals(planted), [], what)
+        self.assertIn(branch, part)
 
 
 if __name__ == "__main__":

@@ -985,7 +985,16 @@ fn a_job_of_ci_that_hands_a_step_the_token_holds_read_alone_909() {
         .filter(|j| j.names_the_token)
         .map(|j| j.id.as_str())
         .collect();
-    assert_eq!(holders, ["dependent-check", "semver", "test", "checks"]);
+    assert_eq!(
+        holders,
+        [
+            "dependent-check",
+            "semver",
+            "test",
+            "test-integration",
+            "checks"
+        ]
+    );
     // a write beside the token, on the job and on the workflow (which `dependent-check` takes)
     let job = planted(
         &tree,

@@ -635,10 +635,26 @@ def measured(source, tag, run_id):
         parts += [f"{summaries} nextest summary line(s)"] if summaries else []
         return f"{passed:,} passed, {failed:,} failed, {ignored:,} ignored or skipped (the sum of {' and '.join(parts)})"
 
-    out.append(from_job(
-        ["CI / Test Suite (ubuntu-latest, stable)"], tests,
-        "The test suite, Linux stable", "not recorded (no Linux stable cell in this run)",
-    ))
+    # the suite runs in two parts behind the context `Test Suite (ubuntu-latest, stable)`, whose
+    # own job runs no test: the figure is the sum of the parts' logs; a run before the split ran
+    # every test in the job of that name
+    parts = [by_name.get(f"CI / Test Suite (ubuntu-latest, stable; {part})")
+             for part in ("unit and doc tests", "integration tests")]
+    if all(parts):
+        label = "The test suite, Linux stable"
+        logs = [log_of(job) for job in parts]
+        why = next((why for log, why in logs if log is None), None)
+        if why is not None:
+            out.append(f"- {label}: not recorded ({why}).")
+        else:
+            found = tests("\n".join(log for log, _ in logs))
+            out.append(f"- {label}: {found}." if found else
+                       f"- {label}: not recorded (no such line in the two parts' logs).")
+    else:
+        out.append(from_job(
+            ["CI / Test Suite (ubuntu-latest, stable)"], tests,
+            "The test suite, Linux stable", "not recorded (no Linux stable cell in this run)",
+        ))
     out.append(from_job(
         ["CI / sibling"],
         lambda log: (lambda line: f"`{line}`" if line else None)(verdicts_line(log)),
