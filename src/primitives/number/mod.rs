@@ -60,10 +60,12 @@ thread_local! {
 
 pub(crate) use large::TextRefusal;
 #[cfg(test)]
-pub(crate) use large::{engine_grants_left, with_engine_ceiling, with_engine_grants, CROSSINGS};
-// Read by the script interpreter's tests alone: without the `script` feature nothing names it.
+pub(crate) use large::{with_engine_ceiling, with_engine_grants, CROSSINGS};
+// Read by the script interpreter's tests and `BigNumber`'s engine tests alone
+// (`bignum_engine_int_tests.rs`, built with `script`): without the `script`
+// feature nothing names them.
 #[cfg(all(test, feature = "script"))]
-pub(crate) use large::TRANSFORMS;
+pub(crate) use large::{engine_grants_left, TRANSFORMS};
 // The engine's differential door (#514): NO PART OF THE API, built only with
 // `internal-test-doors`.
 #[cfg(feature = "internal-test-doors")]
