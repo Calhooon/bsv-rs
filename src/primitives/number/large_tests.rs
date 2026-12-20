@@ -178,7 +178,7 @@ fn engine(a: &Plain) -> Large {
 }
 
 fn of_engine(v: &Large) -> Plain {
-    let bytes = magnitude_bytes(v, false).unwrap();
+    let bytes = magnitude_bytes(Operand::Large(v), false).unwrap();
     Plain::new(is_negative(v), bytes)
 }
 
@@ -319,7 +319,7 @@ fn case(a: &Plain, b: &Plain, shift: usize) {
         } else {
             p_add(a, b)
         };
-        let e = add(ea.try_clone().unwrap(), &eb, subtract).unwrap();
+        let e = add(ea.try_clone().unwrap(), Operand::Large(&eb), subtract).unwrap();
         assert_eq!(of_engine(&e), want, "add {subtract} {}", ctx());
         let g = if subtract {
             &big_a - &big_b
@@ -369,8 +369,8 @@ fn case(a: &Plain, b: &Plain, shift: usize) {
     assert_eq!(of_big(&g), want, "shr {}", ctx());
 
     // the byte forms: little-endian, big-endian, two's complement, script
-    let le = magnitude_bytes(&ea, false).unwrap();
-    let be = magnitude_bytes(&ea, true).unwrap();
+    let le = magnitude_bytes(Operand::Large(&ea), false).unwrap();
+    let be = magnitude_bytes(Operand::Large(&ea), true).unwrap();
     assert_eq!(le, big_a.magnitude().to_bytes_le(), "le {}", ctx());
     assert_eq!(be, big_a.magnitude().to_bytes_be(), "be {}", ctx());
     assert_eq!(
@@ -553,9 +553,9 @@ fn every_engine_reservation_refused_is_an_err_514() {
     with_engine_ceiling(0, || {
         assert!(from_i128(i128::MAX).is_err());
         assert!(a.try_clone().is_err());
-        assert!(add(Large::default(), &a, false).is_err());
+        assert!(add(Large::default(), Operand::Large(&a), false).is_err());
         // a shorter minuend: the difference written back into its buffer, grown
-        assert!(add(short, &a, true).is_err());
+        assert!(add(short, Operand::Large(&a), true).is_err());
         assert!(shl(&a, 1).is_err());
         assert!(shl(&a, u64::MAX).is_err());
         assert!(shr_toward_zero(&a, 1).is_err());
@@ -563,7 +563,7 @@ fn every_engine_reservation_refused_is_an_err_514() {
         assert!(from_be_magnitude(&bytes).is_err());
         assert!(from_signed_be(&bytes).is_err());
         assert!(from_script_bytes(&bytes).is_err());
-        assert!(magnitude_bytes(&a, false).is_err());
+        assert!(magnitude_bytes(Operand::Large(&a), false).is_err());
         assert!(to_dec_string(&a).is_err());
         assert!(magnitude_hex(&a).is_err());
         assert!(to_bigint(&a).is_err());
@@ -577,20 +577,20 @@ fn every_engine_reservation_refused_is_an_err_514() {
     // not grow it asks nothing
     let room = (a.mag.len() + 1) * LIMB_BYTES - 1;
     with_engine_ceiling(room, || {
-        let grown = add(a.try_clone().unwrap(), &a, false);
+        let grown = add(a.try_clone().unwrap(), Operand::Large(&a), false);
         assert!(grown.is_err(), "{grown:?}");
     });
     // a reservation of exactly the ceiling is granted: a sum grown by one
     // limb, and an `i128`'s two limbs of 64 bits (four of 32)
     with_engine_ceiling(room + 1, || {
-        let grown = add(a.try_clone().unwrap(), &a, false);
+        let grown = add(a.try_clone().unwrap(), Operand::Large(&a), false);
         assert!(grown.is_ok(), "{grown:?}");
     });
     with_engine_ceiling(16, || assert!(from_i128(i128::MAX).is_ok()));
     let smaller = engine(&Plain::new(false, vec![0x01; 8]));
     let held = a.clone();
     with_engine_ceiling(0, || {
-        assert!(add(held, &smaller, true).is_ok());
+        assert!(add(held, Operand::Large(&smaller), true).is_ok());
         assert_ne!(neg(a.clone()), a);
         assert_eq!(abs(neg(a.clone())), a);
     });
@@ -750,5 +750,51 @@ fn a_magnitude_of_two_words_holds_exactly_its_limbs_at_every_width_514() {
                 held_exactly(&got.unwrap(), &want, &format!("{a} {op} {b}"));
             }
         }
+    }
+}
+
+/// A small value's magnitude, below `2^127`, is lent in the limbs of 128
+/// bits: two limbs of 64 bits, four of 32. The figure is the target's, and
+/// every value of the small range is lent whole in it (#514).
+#[test]
+fn a_small_values_magnitude_is_lent_in_128_bits_of_limbs_514() {
+    #[cfg(target_pointer_width = "64")]
+    let limbs = 2;
+    #[cfg(target_pointer_width = "32")]
+    let limbs = 4;
+    assert_eq!(SMALL_LIMBS, limbs);
+    for value in [i128::MAX, -i128::MAX, 1 << 126, (1 << 64) + 3, 1, -1] {
+        let mut stack = [0; SMALL_LIMBS];
+        let lent = Operand::Small(value).lent(&mut stack);
+        let held = Large::from_parts(lent.negative, lent.mag.to_vec());
+        assert_eq!(to_i128(&held), Some(value), "{value}");
+    }
+}
+
+/// A small operand of zero is lent as no limbs and never negative, the one
+/// form of zero the engine holds; a value of either sign is lent with its
+/// sign. No answer shows the sign of a lent zero, so it is held here, at
+/// the lending: a sum with a zero returns the other operand unread
+/// (`add`'s early return), sets the sign only beside a magnitude
+/// (`sum_of`'s `!long.is_empty()`) or takes the larger's (a zero is never
+/// the larger), a product with a zero returns zero before it reads a sign
+/// (`mul_on`), every result passes `Large::from_parts`, which clears the
+/// sign of an empty magnitude, and a division of a small zero is answered
+/// in the small form, never reaching the engine (#514).
+#[test]
+fn a_small_zero_is_lent_as_no_limbs_and_never_negative_514() {
+    for (value, negative, limbs) in [
+        (0, false, 0),
+        (1, false, 1),
+        (-1, true, 1),
+        (i128::MIN + 1, true, SMALL_LIMBS),
+    ] {
+        let mut stack = [0; SMALL_LIMBS];
+        let lent = Operand::Small(value).lent(&mut stack);
+        assert_eq!(
+            (lent.negative, lent.mag.len()),
+            (negative, limbs),
+            "{value}"
+        );
     }
 }

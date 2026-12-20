@@ -174,11 +174,10 @@ pub(crate) fn add_owned(a: E, b: &E) -> E {
     a + b
 }
 
-/// `a + b`, both operands taken, the sum written into one of their buffers
-/// (`modulo`'s correction of a negative remainder).
+/// `a + |b|`, `a` taken (`modulo`'s correction of a negative remainder).
 #[inline]
-pub(crate) fn add_owned_pair(a: E, b: E) -> E {
-    a + b
+pub(crate) fn add_abs_owned(a: E, b: &E) -> E {
+    a + b.abs()
 }
 
 /// `a - b`, `b`'s buffer taken for the difference (the extended Euclid step

@@ -4,10 +4,11 @@
 use super::cache::bip143_preimage;
 use super::{
     compute_hash_outputs, compute_hash_prevouts, compute_hash_sequence,
-    compute_sighash_for_signing, SighashParams, TxInput, TxOutput, SIGHASH_ANYONECANPAY,
-    SIGHASH_BASE_MASK, SIGHASH_CHRONICLE, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE,
+    compute_sighash_for_signing, output_len, sized_writer, SighashParams, TxInput, TxOutput,
+    SIGHASH_ANYONECANPAY, SIGHASH_BASE_MASK, SIGHASH_CHRONICLE, SIGHASH_FORKID, SIGHASH_NONE,
+    SIGHASH_SINGLE,
 };
-use crate::primitives::encoding::Writer;
+use crate::primitives::encoding::{var_int_len, Writer};
 use crate::primitives::hash::sha256d;
 use std::sync::OnceLock;
 
@@ -318,13 +319,23 @@ pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8> {
         n_in < params.inputs.len(),
         "input index {n_in} out of range"
     );
-    let mut w = Writer::new();
-    w.write_i32_le(params.version);
     let n_inputs = if anyone_can_pay {
         1
     } else {
         params.inputs.len()
     };
+    let n_outputs = match base {
+        SIGHASH_NONE => 0,
+        SIGHASH_SINGLE => n_in + 1,
+        _ => params.outputs.len(),
+    };
+    // the slice, not `.take(n_outputs)`: a SINGLE index past the outputs panics, never a short list
+    #[allow(clippy::indexing_slicing, reason = "the documented SINGLE-index panic")]
+    let outputs = &params.outputs[..n_outputs];
+    let walk = original_script_code_walk(params.subscript);
+    let len = original_preimage_len(params.subscript, walk, n_inputs, outputs, base);
+    let mut w = sized_writer(len);
+    w.write_i32_le(params.version);
     w.write_var_int(n_inputs as u64);
     // Under ANYONECANPAY the signed input alone, which the assert above holds
     // in range; else every input.
@@ -333,7 +344,7 @@ pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8> {
         w.write_bytes(&input.txid);
         w.write_u32_le(input.output_index);
         if idx == n_in {
-            write_script_code_original(&mut w, params.subscript);
+            write_script_code_original(&mut w, params.subscript, walk);
         } else {
             w.write_var_int(0);
         }
@@ -343,17 +354,7 @@ pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8> {
             w.write_u32_le(input.sequence);
         }
     }
-    let n_outputs = if base == SIGHASH_NONE {
-        0
-    } else if base == SIGHASH_SINGLE {
-        n_in + 1
-    } else {
-        params.outputs.len()
-    };
     w.write_var_int(n_outputs as u64);
-    // the slice, not `.take(n_outputs)`: a SINGLE index past the outputs panics, never a short list
-    #[allow(clippy::indexing_slicing, reason = "the documented SINGLE-index panic")]
-    let outputs = &params.outputs[..n_outputs];
     for (o, output) in outputs.iter().enumerate() {
         if base == SIGHASH_SINGLE && o != n_in {
             // `CTxOut()`: nValue −1, an empty script
@@ -370,6 +371,41 @@ pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8> {
     w.into_bytes()
 }
 
+/// The length [`build_sighash_preimage_original`] writes under `base`, so
+/// its writer reserves those bytes and no more, summed with checked
+/// arithmetic ([`sized_writer`]): the version, the input count, an outpoint,
+/// a sequence and an empty script's one-byte prefix an input written, the
+/// signed one's scriptCode as [`write_script_code_original`] writes it in
+/// their place (`walk` its separators and where its walk stops), the output
+/// count, `outputs` as written (none under NONE; under SINGLE the null
+/// output's nine bytes each but the last, which is the signed input's,
+/// written whole; every one whole otherwise), the lock time and the hash
+/// type. The interpreter charges these bytes and the second hash's 32
+/// (`TxSighashCache::hashing_work`).
+fn original_preimage_len(
+    subscript: &[u8],
+    (separators, pc): (usize, usize),
+    n_inputs: usize,
+    outputs: &[TxOutput],
+    base: u32,
+) -> Option<usize> {
+    let script_code =
+        (pc - separators).checked_add(var_int_len((subscript.len() - separators) as u64))?;
+    let written_outputs = match (base, outputs.split_last()) {
+        (SIGHASH_SINGLE, Some((signed, nulls))) => nulls
+            .len()
+            .checked_mul(9)?
+            .checked_add(output_len(signed)?)?,
+        _ => outputs
+            .iter()
+            .try_fold(0usize, |len, output| len.checked_add(output_len(output)?))?,
+    };
+    (4 + 4 + 4 + var_int_len(n_inputs as u64) + var_int_len(outputs.len() as u64))
+        .checked_add(n_inputs.checked_mul(36 + 4 + 1)?.checked_sub(1)?)?
+        .checked_add(script_code)?
+        .checked_add(written_outputs)
+}
+
 /// `SerializeScriptCode` (`interpreter.cpp:1864-1892`): a length prefix of
 /// the scriptCode's size minus the `OP_CODESEPARATOR`s the parser reads, then
 /// the bytes of the opcodes the parser reads with the separators removed,
@@ -377,16 +413,8 @@ pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8> {
 /// bytes or payload are short leaves the iterator past the opcode and any
 /// whole length prefix it read, and the bytes written stop there while the
 /// prefix still counts the whole scriptCode).
-fn write_script_code_original(w: &mut Writer, script_code: &[u8]) {
+fn write_script_code_original(w: &mut Writer, script_code: &[u8], (separators, _): (usize, usize)) {
     const OP_CODESEPARATOR: u8 = 0xab;
-    let mut separators = 0usize;
-    let mut pc = 0usize;
-    while let (Some(op), next) = get_op(script_code, pc) {
-        if op == OP_CODESEPARATOR {
-            separators += 1;
-        }
-        pc = next;
-    }
     w.write_var_int((script_code.len() - separators) as u64);
     let mut begin = 0usize;
     let mut pc = 0usize;
@@ -436,9 +464,8 @@ pub(crate) fn after_last_code_separator(script: &[u8]) -> &[u8] {
 }
 
 /// The code separators in `subscript` and the position its opcode walk
-/// stops at, from which [`TxSighashCache::hashing_work`] counts the
-/// scriptCode bytes of the original digest.
-#[cfg(any(feature = "script", test))]
+/// stops at, from which the original digest's writer and
+/// [`TxSighashCache::hashing_work`] count the scriptCode bytes it writes.
 fn original_script_code_walk(subscript: &[u8]) -> (usize, usize) {
     let mut separators = 0;
     let mut pc = 0;

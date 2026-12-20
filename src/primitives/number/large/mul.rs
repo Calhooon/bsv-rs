@@ -26,7 +26,10 @@
 //! assertion holds the threshold well inside that bound.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::{add_carry, sub_borrow, too_large, with_room, Large, Limb, Rungs, LIMB_BYTES};
+use super::{
+    add_carry, lent_pair, sub_borrow, too_large, with_room, Large, Limb, Operand, Rungs,
+    LIMB_BYTES, STACK,
+};
 use std::cmp::Ordering;
 use std::collections::TryReserveError;
 
@@ -136,7 +139,7 @@ const _: () = assert!(
 /// way to [`mul_on`].
 #[cfg(any(test, feature = "internal-test-doors"))]
 pub(in crate::primitives::number) fn mul(a: &Large, b: &Large) -> Result<Large, TryReserveError> {
-    mul_on(a, b, Rungs::Every)
+    mul_on(Operand::Large(a), Operand::Large(b), Rungs::Every)
 }
 
 /// `a * b`, the sign the product of the signs: this file's rungs below
@@ -144,12 +147,15 @@ pub(in crate::primitives::number) fn mul(a: &Large, b: &Large) -> Result<Large, 
 /// at and above it; with [`Rungs::TableFree`] this file's rungs at every
 /// length, the transform never taken. Two equal magnitudes take the square (a
 /// comparison of the limbs, stopping at a limb that differs). The operands are
-/// borrowed: no copy of either is made.
+/// borrowed: no copy of either is made, and a small one is read from the
+/// stack.
 pub(in crate::primitives::number) fn mul_on(
-    a: &Large,
-    b: &Large,
+    a: Operand<'_>,
+    b: Operand<'_>,
     rungs: Rungs,
 ) -> Result<Large, TryReserveError> {
+    let mut stack = STACK;
+    let (a, b) = lent_pair(a, b, &mut stack);
     if a.mag.is_empty() || b.mag.is_empty() {
         return Ok(Large::default());
     }
@@ -160,23 +166,15 @@ pub(in crate::primitives::number) fn mul_on(
     } else {
         MUL_NTT_THRESHOLD
     };
-    if rungs == Rungs::Every && a.mag.len().min(b.mag.len()) >= threshold {
-        return above_threshold(a, b);
-    }
     let negative = a.negative != b.negative;
-    let product = if square {
-        mag_sqr(&a.mag)?
+    let product = if rungs == Rungs::Every && a.mag.len().min(b.mag.len()) >= threshold {
+        // the target's transform, its longest length the form's
+        super::transform::mag_mul_ntt(a.mag, b.mag, super::transform::NTT_MAX_LOG)?
+    } else if square {
+        mag_sqr(a.mag)?
     } else {
-        mag_mul(&a.mag, &b.mag)?
+        mag_mul(a.mag, b.mag)?
     };
-    Ok(Large::from_parts(negative, product))
-}
-
-/// A product whose shorter operand reaches [`MUL_NTT_THRESHOLD`]: the
-/// target's transform, its longest length the form's.
-fn above_threshold(a: &Large, b: &Large) -> Result<Large, TryReserveError> {
-    let negative = a.negative != b.negative;
-    let product = super::transform::mag_mul_ntt(&a.mag, &b.mag, super::transform::NTT_MAX_LOG)?;
     Ok(Large::from_parts(negative, product))
 }
 

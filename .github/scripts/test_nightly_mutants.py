@@ -5397,9 +5397,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # then the divide's top rung, `number/large/div/newton.rs` (16 to 17).
         # `number/bigint_script.rs` left it (18 to 17): the doors hand bytes, and its two
         # helpers are the tests' and the fuzz crate's oracle (`tests/support/`), no library file.
+        # `number/borrowed_sum.rs` joined it (17 to 18): `Int::sum_ref` moved whole from
+        # `number/mod.rs` with the two halves it calls, the small sum's and the large one's.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
                          {"script": 60, "beef": 47, "merkle": 7, "wire": 22,
-                          "substrates": 25, "identity": 28, "numbers": 17})
+                          "substrates": 25, "identity": 28, "numbers": 18})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
         # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved. #514: the script set
@@ -5977,6 +5979,7 @@ class NumberSurface514(unittest.TestCase):
         measured = nightly.measured_files(self.ROOT)
         self.assertEqual(sorted(f for f, s in measured.items() if s == "numbers"),
                          ["src/primitives/bignum_engine_int.rs",
+                          "src/primitives/number/borrowed_sum.rs",
                           "src/primitives/number/large.rs",
                           "src/primitives/number/large/bridge.rs",
                           "src/primitives/number/large/bytes.rs",
