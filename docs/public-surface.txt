@@ -3189,6 +3189,7 @@ transaction/beef_stream.rs			pub use cursor_tip::{CursorTip, TipProof}
 transaction/beef_stream.rs			pub use element::{Bump, Element, InputRef, Leaf, Node, OutputRef, Refusal, Step, TxBody}
 transaction/beef_stream.rs			pub use evaluation::verify_stream_two_pass_with_chain_params
 transaction/beef_stream.rs			pub use headers::{Headers, HeadersFn}
+transaction/beef_stream.rs			pub use memory_budget::{ReaderDecline, StreamMemoryBound, StreamMemoryBudget}
 transaction/beef_stream.rs			pub use reason::{Kind, Reason}
 transaction/beef_stream.rs			pub use stream::StreamError
 transaction/beef_stream.rs			pub use tip::ChainTip
@@ -3248,7 +3249,6 @@ transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn length(&self) -> u6
 transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn offset(&self) -> u64
 transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn proof(&self) -> TipProof
 transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn txid(&self) -> Hash32
-transaction/beef_stream/decoder.rs			impl Default for BeefDecoder
 transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn elements_read(&self) -> u64
 transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn finish(&mut self) -> Result<(), Refusal>
 transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn new() -> Self
@@ -3334,6 +3334,23 @@ transaction/beef_stream/index.rs	impl BeefIndex		pub fn spec_size(&self) -> u64
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn steps(&self) -> u64
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn structure_only() -> Self
 transaction/beef_stream/index.rs	impl BeefIndex		pub fn wanted_outpoints(&self) -> Option<u64>
+transaction/beef_stream/memory_budget.rs			impl fmt::Display for ReaderDecline
+transaction/beef_stream/memory_budget.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum StreamMemoryBound
+transaction/beef_stream/memory_budget.rs		#[derive(Debug, Clone, Default, PartialEq, Eq)] #[non_exhaustive]	pub struct StreamMemoryBudget
+transaction/beef_stream/memory_budget.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct ReaderDecline
+transaction/beef_stream/memory_budget.rs	enum StreamMemoryBound		Element
+transaction/beef_stream/memory_budget.rs	impl AsyncStreamVerifier		pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self
+transaction/beef_stream/memory_budget.rs	impl ReaderDecline		pub const fn new(offset: u64, element: u64, bound: StreamMemoryBound, limit: u64, needed: u64) -> Self
+transaction/beef_stream/memory_budget.rs	impl StreamMemoryBudget		pub const fn new() -> Self
+transaction/beef_stream/memory_budget.rs	impl StreamMemoryBudget		pub const fn with_element_bytes(mut self, limit: Option<u64>) -> Self
+transaction/beef_stream/memory_budget.rs	impl<R, H> StreamVerifier<R, H>		pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self
+transaction/beef_stream/memory_budget.rs	impl<R> BeefStream<R>		pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self
+transaction/beef_stream/memory_budget.rs	struct ReaderDecline		pub bound: StreamMemoryBound
+transaction/beef_stream/memory_budget.rs	struct ReaderDecline		pub element: u64
+transaction/beef_stream/memory_budget.rs	struct ReaderDecline		pub limit: u64
+transaction/beef_stream/memory_budget.rs	struct ReaderDecline		pub needed: u64
+transaction/beef_stream/memory_budget.rs	struct ReaderDecline		pub offset: u64
+transaction/beef_stream/memory_budget.rs	struct StreamMemoryBudget		pub element_bytes: Option<u64>
 transaction/beef_stream/reason.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub enum Kind
 transaction/beef_stream/reason.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum Reason
 transaction/beef_stream/reason.rs	enum Kind		BadFlag
@@ -3396,12 +3413,14 @@ transaction/beef_stream/reason.rs	impl Kind		pub const ALL: &'static [Self]
 transaction/beef_stream/reason.rs	impl Reason		pub fn kind(&self) -> Kind
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold<H: Headers + ?Sized>(&mut self, element: &Element, headers: &H) -> Result<(), Stop>
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop>
+transaction/beef_stream/stream.rs			impl Default for BeefDecoder
 transaction/beef_stream/stream.rs			impl fmt::Debug for BeefDecoder
 transaction/beef_stream/stream.rs			impl<R: Read> Iterator for BeefStream<R>
 transaction/beef_stream/stream.rs			impl<R: Read> std::iter::FusedIterator for BeefStream<R>
 transaction/beef_stream/stream.rs			impl<R> fmt::Debug for BeefStream<R>
 transaction/beef_stream/stream.rs		#[derive(Debug)] #[non_exhaustive]	pub enum StreamError
 transaction/beef_stream/stream.rs	enum StreamError		Io(std::io::Error)
+transaction/beef_stream/stream.rs	enum StreamError		ReaderDeclined(ReaderDecline)
 transaction/beef_stream/stream.rs	enum StreamError		Refused(Refusal)
 transaction/beef_stream/stream.rs	impl<R: Read> BeefStream<R>		pub fn elements_read(&self) -> u64
 transaction/beef_stream/stream.rs	impl<R: Read> BeefStream<R>		pub fn new(source: R) -> Self
@@ -3457,10 +3476,12 @@ transaction/beef_stream/verdict.rs	enum Stop		Spend { offset: u64, txid: Hash32,
 transaction/beef_stream/verdict.rs	enum Stop		Unverifiable { offset: u64, txid: Hash32, input: Option<u32>, check: MiningCheck}
 transaction/beef_stream/verdict.rs	enum Verdict		Invalid { offset: u64, kind: Kind, reason: Reason}
 transaction/beef_stream/verdict.rs	enum Verdict		NotJudged { offset: u64, txid: Hash32, input: u32, cause: crate::script::NotJudgedCause}
+transaction/beef_stream/verdict.rs	enum Verdict		ReaderDeclined(ReaderDecline)
 transaction/beef_stream/verdict.rs	enum Verdict		SpendRefused { offset: u64, txid: Hash32, input: Option<u32>, why: SpendRefusal}
 transaction/beef_stream/verdict.rs	enum Verdict		Unverifiable { offset: u64, txid: Hash32, input: Option<u32>, check: MiningCheck}
 transaction/beef_stream/verdict.rs	enum Verdict		Valid { subject: Option<Hash32>, roots: Vec<(u64, Hash32)>}
 transaction/beef_stream/verdict.rs	impl SpendRefusal		pub fn is_decline(&self) -> bool
+transaction/beef_stream/verdict.rs	impl Verdict		pub fn is_decline(&self) -> bool
 transaction/beef_stream/verdict.rs	impl Verdict		pub fn is_valid(&self) -> bool
 transaction/beef_stream/verifier.rs			impl<R, H> fmt::Debug for StreamVerifier<R, H>
 transaction/beef_stream/verifier.rs			pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError>
@@ -3824,7 +3845,7 @@ transaction/mod.rs			pub mod output
 transaction/mod.rs			pub mod transaction
 transaction/mod.rs			pub mod tx_json
 transaction/mod.rs			pub use beef::{ Beef, BeefLinkBudget, BeefLinkLimits, BeefParseBudget, BeefValidationResult, LinkedTransaction, SortResult}
-transaction/mod.rs			pub use beef_stream::{ referenced_outpoints, resume, verify_stream, verify_stream_async, verify_stream_structure, verify_stream_two_pass, verify_stream_two_pass_with_chain_params, AsyncByteSource, AsyncStreamVerifier, BeefDecoder, BeefIndex, BeefStream, Cursor, CursorTip, Element, Headers, Kind, LastEntrySpend, LastEntryUndetermined, Progress, Reason, Refusal, StreamVerifier, Timed, TipProof, Verdict}
+transaction/mod.rs			pub use beef_stream::{ referenced_outpoints, resume, verify_stream, verify_stream_async, verify_stream_structure, verify_stream_two_pass, verify_stream_two_pass_with_chain_params, AsyncByteSource, AsyncStreamVerifier, BeefDecoder, BeefIndex, BeefStream, Cursor, CursorTip, Element, Headers, Kind, LastEntrySpend, LastEntryUndetermined, Progress, ReaderDecline, Reason, Refusal, StreamMemoryBound, StreamMemoryBudget, StreamVerifier, Timed, TipProof, Verdict}
 transaction/mod.rs			pub use beef_tx::{BeefTx, TxDataFormat, ATOMIC_BEEF, BEEF_V1, BEEF_V2}
 transaction/mod.rs			pub use broadcaster::{ is_broadcast_failure, is_broadcast_success, BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Broadcaster}
 transaction/mod.rs			pub use broadcasters::{ ArcBroadcaster, ArcConfig, TeranodeBroadcaster, TeranodeConfig, WhatsOnChainBroadcaster, WocBroadcastConfig, WocBroadcastNetwork}

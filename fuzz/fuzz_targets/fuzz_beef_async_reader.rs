@@ -50,16 +50,24 @@
 //! verdict, the reader being terminal once it reaches one (#1512). The tracker
 //! and the
 //! source never fail, so neither reading is an `Err`. The asynchronous reader
+//! Each input is read twice: with no memory budget on the readers, then under
+//! a small one drawn from the BEEF's bytes (`support/stream_budget_law.rs`,
+//! #91). The readers agree under each, a resumed reading sets the budget again,
+//! and the budget moves no verdict but to `Verdict::ReaderDeclined`. The
+//! asynchronous reader
 //! is driven by `futures::executor::block_on`: no runtime, no socket, no
 //! clock; every future of it is ready when polled.
 use async_trait::async_trait;
 use bsv_rs::block::ChainParams;
 use bsv_rs::transaction::beef_stream::{AsyncByteSource, ChainTip, Hash32, Headers};
 use bsv_rs::transaction::{
-    AsyncStreamVerifier, ChainTracker, ChainTrackerError, Cursor, Progress, StreamVerifier, Timed,
-    Verdict,
+    AsyncStreamVerifier, ChainTracker, ChainTrackerError, Cursor, Progress, StreamMemoryBudget,
+    StreamVerifier, Timed, Verdict,
 };
 use libfuzzer_sys::fuzz_target;
+
+#[path = "support/stream_budget_law.rs"]
+mod stream_budget_law;
 
 /// The work budget and the memory budget of bit 6.
 const WORK: u64 = 20_000;
@@ -188,6 +196,7 @@ impl AsyncByteSource for Chunks<'_> {
 }
 
 /// What the mode byte chose for both readers.
+#[derive(Clone)]
 struct Mode {
     structure_only: bool,
     budgets: bool,
@@ -196,6 +205,9 @@ struct Mode {
     chain: bool,
     /// The steps before the cursor a resumed reading starts from (`0` none).
     resume_at: usize,
+    /// The caller's memory budget on the reader (#91): none on the first
+    /// reading of an input, then the one drawn from its bytes.
+    memory: StreamMemoryBudget,
 }
 
 /// The reader over a `Read`, every setting of the mode applied.
@@ -219,7 +231,7 @@ fn over_a_read<'a>(
     if mode.chain {
         reader = reader.with_chain_params(ChainParams::mainnet());
     }
-    reader
+    reader.with_stream_memory_budget(mode.memory.clone())
 }
 
 /// The settings a cursor does not carry, applied to an asynchronous reader.
@@ -234,7 +246,7 @@ fn settings(mut reader: AsyncStreamVerifier, mode: &Mode) -> AsyncStreamVerifier
     if mode.chain {
         reader = reader.with_chain_params(ChainParams::mainnet());
     }
-    reader
+    reader.with_stream_memory_budget(mode.memory.clone())
 }
 
 fn drive(
@@ -299,7 +311,7 @@ fuzz_target!(|data: &[u8]| {
             ChainTip::new(height, 1_700_000_000)
         }),
     };
-    let mode = Mode {
+    let mut mode = Mode {
         structure_only: flags & 0x20 != 0,
         budgets: flags & 0x40 != 0,
         subject: (flags & 0x80 != 0)
@@ -308,6 +320,7 @@ fuzz_target!(|data: &[u8]| {
         transaction_work: more & 1 != 0,
         chain: more & 2 != 0,
         resume_at: usize::from(more >> 2),
+        memory: StreamMemoryBudget::new(),
     };
     let chunking = match flags & 3 {
         0 => Chunking::Whole,
@@ -316,30 +329,96 @@ fuzz_target!(|data: &[u8]| {
         _ => Chunking::FromBytes,
     };
 
-    let expected = over_a_read(beef, &tracker, &mode)
+    // With no memory budget, then under the one drawn from the bytes (#91):
+    // the readers agree under each, and the budget moves no verdict but to the
+    // reader's decline.
+    let plain = the_readers_agree(beef, &tracker, &mode, chunking);
+    mode.memory = stream_budget_law::drawn_from(beef);
+    let bounded = the_readers_agree(beef, &tracker, &mode, chunking);
+    stream_budget_law::holds(&plain, &bounded, &mode.memory);
+    the_bound_holds_at_every_moment(beef, &tracker, &mode, chunking, &plain);
+});
+
+/// The law at every moment (#91): over a `Read`, the budget
+/// set after a few steps, and the cursor a decline leaves resumed; on the
+/// asynchronous reader, the cursor its decline leaves, resumed under the same
+/// budget, declines again and never reads to `Valid`.
+fn the_bound_holds_at_every_moment(
+    beef: &[u8],
+    tracker: &Scripted,
+    mode: &Mode,
+    chunking: Chunking,
+    plain: &Verdict,
+) {
+    let unbounded = Mode {
+        memory: StreamMemoryBudget::new(),
+        ..mode.clone()
+    };
+    stream_budget_law::holds_at_every_moment(
+        beef,
+        plain,
+        &mode.memory,
+        || over_a_read(beef, tracker, &unbounded),
+        |cursor| {
+            let rest = beef.get(usize::try_from(cursor.offset()).ok()?..)?;
+            Some(StreamVerifier::resume(cursor, rest, tracker))
+        },
+    );
+    let reader = if mode.structure_only {
+        AsyncStreamVerifier::structure_only(mode.subject)
+    } else {
+        AsyncStreamVerifier::new(mode.subject)
+    };
+    let mut reader = settings(reader, mode);
+    let verdict =
+        futures::executor::block_on(reader.run(&mut Chunks::new(beef, chunking), tracker))
+            .expect("neither the source nor the tracker fails");
+    if !matches!(verdict, Verdict::ReaderDeclined(_)) {
+        return;
+    }
+    let cursor = reader.cursor();
+    let Some(rest) = usize::try_from(cursor.offset())
+        .ok()
+        .and_then(|at| beef.get(at..))
+    else {
+        return;
+    };
+    let mut again = settings(AsyncStreamVerifier::resume(cursor), mode);
+    let verdict = futures::executor::block_on(again.run(&mut Chunks::new(rest, chunking), tracker))
+        .expect("neither the source nor the tracker fails");
+    assert!(
+        matches!(verdict, Verdict::ReaderDeclined(_)),
+        "an asynchronous decline resumed under the same budget answered {verdict:?}"
+    );
+}
+
+/// The assertion of the module's head under one mode: the verdict the readers
+/// agree on.
+fn the_readers_agree(beef: &[u8], tracker: &Scripted, mode: &Mode, chunking: Chunking) -> Verdict {
+    let expected = over_a_read(beef, tracker, mode)
         .run()
         .expect("a slice never fails to read");
-    let chunked = asynchronous(beef, &tracker, &mode, chunking);
+    let chunked = asynchronous(beef, tracker, mode, chunking);
     assert_eq!(
         chunked, expected,
         "the asynchronous reader and the reader over a Read part on one BEEF"
     );
     if !matches!(chunking, Chunking::Whole) {
-        let whole = asynchronous(beef, &tracker, &mode, Chunking::Whole);
+        let whole = asynchronous(beef, tracker, mode, Chunking::Whole);
         assert_eq!(
             whole, expected,
             "the asynchronous reader parts from the reader over a Read on the whole at once"
         );
     }
     if mode.resume_at > 0 {
-        let resumed = match cursor_after(beef, &tracker, &mode, mode.resume_at) {
+        let resumed = match cursor_after(beef, tracker, mode, mode.resume_at) {
             Ok(cursor) => {
                 let at = usize::try_from(cursor.offset())
                     .ok()
                     .filter(|at| *at <= beef.len())
                     .expect("a cursor names a position inside the bytes read");
-                let reader = settings(AsyncStreamVerifier::resume(cursor), &mode);
-                drive(reader, &beef[at..], &tracker, chunking)
+                let reader = settings(AsyncStreamVerifier::resume(cursor), mode);
+                drive(reader, &beef[at..], tracker, chunking)
             }
             Err(verdict) => verdict,
         };
@@ -348,4 +427,5 @@ fuzz_target!(|data: &[u8]| {
             "an asynchronous reading resumed from a cursor parts from the verdict of the whole"
         );
     }
-});
+    expected
+}

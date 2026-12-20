@@ -155,6 +155,7 @@ pub(super) fn two_pass<R: Read + Seek, H: Headers>(
         Ok(referenced) => referenced,
         Err(StreamError::Io(e)) => return Err(e),
         Err(StreamError::Refused(r)) => return Ok(r.into()),
+        Err(StreamError::ReaderDeclined(d)) => return Ok(Verdict::ReaderDeclined(d)),
     };
     source.seek(SeekFrom::Start(start))?;
     let mut verifier = StreamVerifier::retaining(source, headers, subject, referenced);
