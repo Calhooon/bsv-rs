@@ -2447,6 +2447,7 @@ script/mod.rs		#[cfg(feature = "block")]	pub use not_judged::NotJudgedCause
 script/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use spend::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest}
 script/not_judged.rs			impl fmt::Display for NotJudgedCause
 script/not_judged.rs		#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive]	pub enum NotJudgedCause
+script/not_judged.rs	enum NotJudgedCause		CoinEraUnsettled { floor: u32, spend_height: u32}
 script/not_judged.rs	enum NotJudgedCause		PreGenesisCoin { height: u32, genesis_height: u32}
 script/not_judged.rs	enum NotJudgedCause		PreGenesisSpend { height: u32, genesis_height: u32}
 script/not_judged.rs	enum NotJudgedCause		SourceHeightOverflow { height: u64}

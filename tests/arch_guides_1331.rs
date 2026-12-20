@@ -97,7 +97,11 @@ const LARGER: &[(&str, usize, &str)] = &[(
     // bound is this crate's addition over the reference, off by default (#91).
     // + 512: what the `derive_child` row says of the cached deriver's kept
     // shared secret (#92).
-    428_512 + 8_192 + 2_560 + 1_024 + 512,
+    // + 2,048: the #1793 row stating that under supplied `ChainParams` an
+    // unproven coin's input is judged across every protocol era its
+    // proven-floor interval touches, `NotJudgedCause::CoinEraUnsettled`
+    // when the eras disagree.
+    428_512 + 8_192 + 2_560 + 1_024 + 512 + 2_048,
     "the list of every stated cross-SDK divergence, one row a matter",
 )];
 

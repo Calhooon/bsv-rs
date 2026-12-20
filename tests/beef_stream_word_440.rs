@@ -202,14 +202,32 @@ fn version_1_substr_passes_default_and_the_post_chronicle_word() {
 }
 
 #[test]
-fn unproven_parent_takes_the_spend_era_including_without_a_tip() {
+fn an_unproven_parents_coin_era_rule_is_unsettled_a_spend_era_rule_is_judged_1793() {
+    // Only the coin-era bit (UTXO_AFTER_CHRONICLE) varies across an unproven
+    // coin's floor and spend eras: both runs share the spend height. So a
+    // coin-era rule (an opcode gate) can disagree and leave the coin unsettled
+    // (#1793), while a spend-era rule (a signature's Chronicle flag, set by the
+    // spend height) is the same in both runs and is judged.
+    let unsettled = |v: &Verdict| {
+        matches!(
+            v,
+            Verdict::NotJudged {
+                cause: NotJudgedCause::CoinEraUnsettled { .. },
+                ..
+            }
+        )
+    };
+    // OP_NOP4 is a coin-era rule: discouraged before Chronicle, a no-op after.
     let mut tx = transaction(LockingScript::from_hex("b301bb87").unwrap(), None);
     tx.inputs_mut()[0].set_unlocking_script(UnlockingScript::from_hex("03aabbcc5151").unwrap());
-    assert!(verdict(&tx, Some(CHRONICLE - 1), true).is_valid());
-    assert!(verdict(&tx, None, true).is_valid());
+    assert!(unsettled(&verdict(&tx, Some(CHRONICLE - 1), true)));
+    assert!(unsettled(&verdict(&tx, None, true)));
+    // A SIGHASH_CHRONICLE signature is a spend-era rule: spent at or after
+    // Chronicle it is legal in the floor run and the spend run alike, so taken.
     let signed = signed(0x61, None);
     assert!(verdict(&signed, Some(CHRONICLE - 1), true).is_valid());
     assert!(verdict(&signed, None, true).is_valid());
+    // Spent before Chronicle, the single spend era refuses the signature.
     refused(
         verdict(&signed, Some(CHRONICLE - 2), true),
         &signed,

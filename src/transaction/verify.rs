@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::block::ChainParams;
 use crate::primitives::bsv::sighash::TxSighashCache;
-use crate::script::Spend;
+use crate::script::{NotJudgedCause, ScriptFlags, Spend};
 use crate::{Error, Result};
 
 use super::amount::{add_amount, require_satoshi_amount};
@@ -15,14 +15,21 @@ use super::proof_ambiguity::is_ambiguous_merkle_leaf;
 use super::source_link::source_named_otherwise;
 use super::spending::{judge_input, sighash_of, InputRules};
 use super::transaction::refuse_no_transaction;
+use super::verification_flags::{
+    coin_era_straddle, judge_across_eras, AcrossEras, CoinEraStraddle,
+};
 use super::{ChainTracker, FeeModel, Transaction, TransactionOutput, WorkBudget};
 use crate::primitives::{SeededHashMap, SeededHashSet};
 
 impl Transaction {
     /// SPV verification with the node's standard word derived per input from
     /// `chain`, the tracker's tip + 1 and the source's BUMP height. With no tip,
-    /// the latest era in `chain` applies. An unproven source takes the spend's
-    /// era; unsupported chain facts return [`Error::TransactionNotJudged`].
+    /// the latest era in `chain` applies. An unproven source is judged under
+    /// every protocol era its proven-floor interval touches, taken only when
+    /// every era agrees it spends; a verdict disagreement is
+    /// [`Error::TransactionNotJudged`] with [`NotJudgedCause::CoinEraUnsettled`]
+    /// (#1793), never a take. Unsupported chain facts return
+    /// [`Error::TransactionNotJudged`].
     ///
     /// The graph, proof, value, fee and resource behavior is [`Self::verify`]'s.
     /// Proven transactions still use their verified proof without executing
@@ -181,6 +188,18 @@ struct Source<'a> {
     output: &'a TransactionOutput,
     satoshis: u64,
     height: Option<u32>,
+}
+
+/// One input of the transaction under verification, with its source and the
+/// resolved script bytes: the context the default-mode pre-Genesis re-check and
+/// the across-era judging share (#1793).
+struct InputCtx<'a, 'b> {
+    tx: &'a Transaction,
+    vin: usize,
+    source: &'a Source<'b>,
+    shared: &'a Arc<TxSighashCache>,
+    lock: &'a [u8],
+    unlock: &'a [u8],
 }
 
 pub(super) async fn verify(
@@ -427,7 +446,7 @@ impl Evaluation<'_> {
         let shared = sighash_of(tx)?;
         let mut work_spent = 0;
         for (vin, source) in sources.into_iter().enumerate() {
-            let work = self.input(tx, vin, &source, &shared)?;
+            let work = self.input(tx, vin, &source, &shared, by_txid)?;
             self.work
                 .charge_stream(&mut work_spent, stream_total, vin as u32, work)
                 .map_err(|cause| Error::TransactionNotJudged {
@@ -448,6 +467,7 @@ impl Evaluation<'_> {
         vin: usize,
         source: &Source<'_>,
         shared: &Arc<TxSighashCache>,
+        by_txid: &SeededHashMap<String, &Transaction>,
     ) -> Result<u64> {
         let flags = self
             .chain
@@ -466,11 +486,25 @@ impl Evaluation<'_> {
             .ok_or_else(|| {
                 Error::TransactionError(format!("Input {vin} is missing unlocking script"))
             })?;
-        let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit());
         let (lock, unlock) = (
             source.output.locking_script.to_binary(),
             unlocking.to_binary(),
         );
+        let ctx = InputCtx {
+            tx,
+            vin,
+            source,
+            shared,
+            lock: &lock,
+            unlock: &unlock,
+        };
+        // An unproven coin under chain parameters can sit in more than one
+        // protocol era; judge it under each era its proven-floor interval
+        // touches, taking it only when every era agrees it spends (#1793).
+        if let Some((spend_word, straddle)) = self.across_eras(tx, vin, source, flags, by_txid)? {
+            return self.input_across_eras(&ctx, spend_word, straddle);
+        }
+        let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit());
         let judged = judge_input(shared, vin, &lock, &unlock, source.satoshis, &rules);
         let verified = match judged.result {
             Ok(verified) => verified,
@@ -483,27 +517,150 @@ impl Evaluation<'_> {
                 ));
             }
         };
+        self.default_mode_pre_genesis(&ctx)?;
+        Ok(verified.work_spent)
+    }
+
+    /// In the default mode (no chain parameters) a coin a
+    /// BUMP proves below the chain's Genesis height is judged again by the rules
+    /// of a coin created before Genesis, so only refusals are added. Under chain
+    /// parameters the era selection judges this itself, so the re-check is off.
+    fn default_mode_pre_genesis(&self, ctx: &InputCtx<'_, '_>) -> Result<()> {
         let before_genesis = self.chain.is_none()
-            && source
+            && ctx
+                .source
                 .height
                 .is_some_and(|height| u64::from(height) < self.genesis_height);
         if before_genesis {
-            let refused = Spend::pre_genesis_refusal(
-                shared,
-                vin,
-                &lock,
-                &unlock,
-                source.satoshis,
+            if let Some(error) = Spend::pre_genesis_refusal(
+                ctx.shared,
+                ctx.vin,
+                ctx.lock,
+                ctx.unlock,
+                ctx.source.satoshis,
                 self.memory_limit,
-            );
-            if let Some(error) = refused {
+            ) {
                 return Err(super::verify_refusal::script_refusal(
-                    tx.txid(),
-                    vin,
+                    ctx.tx.txid(),
+                    ctx.vin,
                     &error,
                 ));
             }
         }
-        Ok(verified.work_spent)
+        Ok(())
     }
+
+    /// The straddle and spend-era word, when an unproven coin under chain
+    /// parameters could sit in more than one protocol era (#1793); `None` when
+    /// the era is settled or in the default mode. `Err` on an unsupported chain
+    /// fact (a tip overflow), named like the other scope refusals.
+    fn across_eras(
+        &self,
+        tx: &Transaction,
+        vin: usize,
+        source: &Source<'_>,
+        flags: Option<ScriptFlags>,
+        by_txid: &SeededHashMap<String, &Transaction>,
+    ) -> Result<Option<(ScriptFlags, CoinEraStraddle)>> {
+        let (None, Some(chain), Some(spend_word)) = (source.height, self.chain, flags) else {
+            return Ok(None);
+        };
+        let straddle = coin_era_straddle(chain, self.tip_height, spend_word, || {
+            proven_floor(&source.txid, by_txid)
+        })
+        .map_err(|cause| Error::TransactionNotJudged {
+            txid: Box::new(tx.txid()),
+            input_index: vin,
+            cause,
+        })?;
+        Ok(straddle.map(|s| (spend_word, s)))
+    }
+
+    /// Judges one unproven straddling input under the spend-era and floor-era
+    /// words and returns the sum of the runs' work (#1793). An agreed verdict
+    /// or a decline is reported as the single path reports it; a verdict
+    /// disagreement is [`NotJudgedCause::CoinEraUnsettled`], never a take. The
+    /// pre-Genesis re-check does not apply here (it runs only in the default
+    /// mode, where `chain` is `None`).
+    fn input_across_eras(
+        &self,
+        ctx: &InputCtx<'_, '_>,
+        spend_word: ScriptFlags,
+        straddle: CoinEraStraddle,
+    ) -> Result<u64> {
+        let run = |word: ScriptFlags| {
+            let rules =
+                InputRules::for_verifier(Some(word), self.memory_limit, self.work.input_limit());
+            judge_input(
+                ctx.shared,
+                ctx.vin,
+                ctx.lock,
+                ctx.unlock,
+                ctx.source.satoshis,
+                &rules,
+            )
+        };
+        match judge_across_eras(spend_word, straddle.floor_word, run) {
+            AcrossEras::Resolved { result, work_spent } => match result {
+                Ok(_) => Ok(work_spent),
+                Err(refusal) => {
+                    let error = refusal.before_evaluation()?;
+                    Err(super::verify_refusal::script_refusal(
+                        ctx.tx.txid(),
+                        ctx.vin,
+                        &error,
+                    ))
+                }
+            },
+            AcrossEras::Unsettled { .. } => Err(Error::TransactionNotJudged {
+                txid: Box::new(ctx.tx.txid()),
+                input_index: ctx.vin,
+                cause: NotJudgedCause::CoinEraUnsettled {
+                    floor: straddle.floor,
+                    spend_height: straddle.spend_height,
+                },
+            }),
+        }
+    }
+}
+
+/// The highest proven ancestor height of the unproven source `source_txid`
+/// (#1793): a lower bound on the protocol era its creator could sit in, read
+/// from the reachable graph. Walks each ancestor's inputs, reading a proven
+/// ancestor's merkle-path height and descending through unproven ones; a
+/// set-aside 64-byte path proves no height, as [`sources`] reads it. Bounded
+/// by the reachable graph: each transaction is visited once.
+fn proven_floor(source_txid: &str, by_txid: &SeededHashMap<String, &Transaction>) -> Option<u64> {
+    let mut best: Option<u64> = None;
+    let mut stack = vec![source_txid.to_string()];
+    let mut seen = SeededHashSet::default();
+    while let Some(txid) = stack.pop() {
+        if !seen.insert(txid.clone()) {
+            continue;
+        }
+        let Some(tx) = by_txid.get(&txid).copied() else {
+            continue;
+        };
+        for input in tx.inputs() {
+            let Ok(prev) = input.get_source_txid() else {
+                continue;
+            };
+            let prev = prev.to_string();
+            match proven_source_height(&prev, by_txid) {
+                Some(height) => best = Some(best.map_or(height, |b| b.max(height))),
+                None => stack.push(prev),
+            }
+        }
+    }
+    best
+}
+
+/// A proven ancestor's merkle-path height, or `None` when it is unproven or its
+/// 64-byte path was set aside (it proves no height), as [`sources`] resolves it.
+fn proven_source_height(txid: &str, by_txid: &SeededHashMap<String, &Transaction>) -> Option<u64> {
+    let tx = by_txid.get(txid).copied()?;
+    tx.merkle_path
+        .as_ref()
+        .filter(|_| !is_ambiguous_merkle_leaf(tx.to_binary().len()))
+        .map(|p| u64::from(p.block_height))
 }
