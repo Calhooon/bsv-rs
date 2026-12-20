@@ -128,7 +128,7 @@ struct Chain {
 
 impl Chain {
     fn new(time0: u32, bits: u32) -> Self {
-        Chain {
+        Self {
             links: vec![link(0, time0, bits)],
             time: time0,
         }

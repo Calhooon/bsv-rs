@@ -9,8 +9,12 @@
 //! absent) binds a fuzz target too: what it reports must be a function of
 //! its input.
 //!
-//! This guard reads every Rust source under `fuzz/fuzz_targets/` (nothing
-//! else; no network, no environment) and refuses, by file and word:
+//! This guard reads every Rust source under `fuzz/fuzz_targets/` and every
+//! file one of them declares as a module from outside it, with the files
+//! those declare in turn (the number targets' oracle,
+//! `tests/support/number_oracle_514.rs`, and the file it declares); nothing
+//! else, no network, no environment. A file outside the folder is named by
+//! its path from the repository's root. It refuses, by file and word:
 //!
 //! - a socket (`TcpListener`, `TcpStream`, `UdpSocket`, `UnixListener`,
 //!   `UnixStream`), a thread or task (`thread::spawn`, `thread::Builder`,
@@ -32,7 +36,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 const WORDS: &[&str] = &[
     "TcpListener",
@@ -86,10 +90,83 @@ fn sources(dir: &Path, base: &Path, out: &mut Vec<(String, String)>) {
 }
 
 fn targets() -> Vec<(String, String)> {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fuzz/fuzz_targets");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let base = root.join("fuzz/fuzz_targets");
     let mut out = Vec::new();
     sources(&base, &base, &mut out);
     assert!(out.len() >= 40, "the fuzz targets are read: {}", out.len());
+    declared_outside(&root, &base, &mut out);
+    out
+}
+
+/// The files `text`, the source at `file`, declares as modules: each
+/// `#[path = ".."]` read from the file's folder, and each `mod x;` without
+/// one found beside the file (`x.rs` or `x/mod.rs`), the reach of the replay
+/// planner's `target_files` (`.github/scripts/speed_guards.py`). Lexical: a
+/// `#[path]` in a comment is followed too, which reads more, never less.
+fn declared(file: &Path, text: &str) -> Vec<PathBuf> {
+    let folder = file.parent().expect("a file stands in a folder");
+    let mut out: Vec<PathBuf> = text
+        .split("#[path = \"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .map(|literal| without_parents(&folder.join(literal)))
+        .collect();
+    for line in text.lines().map(str::trim) {
+        let line = line.strip_prefix("pub ").unwrap_or(line);
+        let Some(name) = line
+            .strip_prefix("mod ")
+            .and_then(|rest| rest.strip_suffix(';'))
+        else {
+            continue;
+        };
+        let beside = [
+            folder.join(format!("{name}.rs")),
+            folder.join(name).join("mod.rs"),
+        ];
+        out.extend(beside.into_iter().find(|candidate| candidate.is_file()));
+    }
+    out
+}
+
+/// Adds to `out` every file a source under `base` declares from outside it,
+/// and the files those declare in turn, each named by its path from `root`:
+/// a target's code wherever it stands.
+fn declared_outside(root: &Path, base: &Path, out: &mut Vec<(String, String)>) {
+    let mut todo: Vec<(PathBuf, String)> = out
+        .iter()
+        .map(|(name, text)| (base.join(name), text.clone()))
+        .collect();
+    let mut seen = BTreeSet::new();
+    while let Some((file, text)) = todo.pop() {
+        for found in declared(&file, &text) {
+            if found.starts_with(base) || !seen.insert(found.clone()) {
+                continue;
+            }
+            let name = found
+                .strip_prefix(root)
+                .expect("under the repository")
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            let text = fs::read_to_string(&found).unwrap_or_else(|e| panic!("{name}: {e}"));
+            out.push((name, text.clone()));
+            todo.push((found, text));
+        }
+    }
+}
+
+/// `path` with each `..` taken with the component before it.
+fn without_parents(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        if part == Component::ParentDir {
+            out.pop();
+        } else {
+            out.push(part);
+        }
+    }
     out
 }
 
@@ -158,6 +235,37 @@ fn no_fuzz_target_builds_a_runtime_for_each_input_1215() {
         built.is_empty(),
         "a runtime is built once for the process (a `thread_local!` or a `OnceLock` above \
          `fuzz_target!`), not for each input (#1215): {built:?}"
+    );
+}
+
+/// A target's file outside `fuzz/fuzz_targets/` is read (#1520): the number
+/// targets' oracle and the file it declares in turn, each once, and no file
+/// under the folder a second time.
+#[test]
+fn a_file_a_target_declares_from_outside_the_folder_is_read_1520() {
+    let read = targets();
+    let outside: Vec<&str> = read
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .filter(|name| name.starts_with("tests/"))
+        .collect();
+    assert_eq!(
+        outside,
+        vec![
+            "tests/support/number_oracle_514.rs",
+            "tests/support/script_bytes_big_514.rs",
+        ]
+    );
+    let names: BTreeSet<&str> = read.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names.len(), read.len(), "a file is read once");
+    // the reader of declarations, on a probe: a `#[path]` is read from the
+    // declaring file's folder, its `..` taken out
+    assert_eq!(
+        declared(
+            Path::new("/r/fuzz/fuzz_targets/t.rs"),
+            "#[path = \"../../tests/support/o.rs\"]\nmod oracle;\n"
+        ),
+        vec![PathBuf::from("/r/tests/support/o.rs")]
     );
 }
 

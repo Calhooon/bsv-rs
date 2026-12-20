@@ -203,7 +203,7 @@ def survivors(run_dir):
     """Every mutant of the run by name, its outcome the lone re-run's where it timed out
     under #781's method (then its passes' figures beside it)."""
     found = {}
-    for manifest in sorted((run_dir / "shards").rglob("run.json")):
+    for manifest in nightly.shard_manifests(run_dir / "shards"):
         data = json.loads(manifest.read_text())
         reruns = {r["mutant"]: r for r in data.get("reruns", [])}
         for mutant, entry, stage in verdicts(manifest, data).values():
@@ -276,14 +276,14 @@ def status(row):
 
 def provenance(run_dir, label):
     meta = json.loads((run_dir / "meta.json").read_text())
-    shard = json.loads(next((run_dir / "shards").rglob("run.json")).read_text())
+    shard = json.loads(nightly.shard_manifests(run_dir / "shards")[0].read_text())
     outcome = json.loads(next((run_dir / "shards").rglob("outcomes.json")).read_text())
     workflow = subprocess.check_output(
         ["git", "show", f"{meta['commit']}:.github/workflows/nightly.yml"], text=True)
     corpus = re.search(r"repository: bsv-blockchain/ts-stack\s+ref: ([0-9a-f]{40})", workflow)
     ceiling = re.search(r"MUTANTS_TEST_VMEM_KB=(\d+)", workflow)
     timeouts = {}
-    for path in (run_dir / "shards").rglob("run.json"):
+    for path in nightly.shard_manifests(run_dir / "shards"):
         data = json.loads(path.read_text())
         command = data["command"]
         # A run before #685 names its fixed `--timeout`; one since, its floor (the
@@ -522,7 +522,7 @@ def shard_rows(run_dir):
     stage are beside them."""
     jobs = {job["name"]: job for job in json.loads((run_dir / "jobs.json").read_text())}
     rows = []
-    for manifest in sorted((run_dir / "shards").rglob("run.json")):
+    for manifest in nightly.shard_manifests(run_dir / "shards"):
         data = json.loads(manifest.read_text())
         two = staged(data, manifest)
         # #791's tail runs its shards in a job of its own name (#705's review).

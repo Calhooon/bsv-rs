@@ -34,11 +34,11 @@ impl WordCount {
     #[must_use]
     pub fn entropy_bytes(self) -> usize {
         match self {
-            WordCount::Words12 => 16, // 128 bits
-            WordCount::Words15 => 20, // 160 bits
-            WordCount::Words18 => 24, // 192 bits
-            WordCount::Words21 => 28, // 224 bits
-            WordCount::Words24 => 32, // 256 bits
+            Self::Words12 => 16, // 128 bits
+            Self::Words15 => 20, // 160 bits
+            Self::Words18 => 24, // 192 bits
+            Self::Words21 => 28, // 224 bits
+            Self::Words24 => 32, // 256 bits
         }
     }
 
@@ -46,11 +46,11 @@ impl WordCount {
     #[must_use]
     pub fn word_count(self) -> usize {
         match self {
-            WordCount::Words12 => 12,
-            WordCount::Words15 => 15,
-            WordCount::Words18 => 18,
-            WordCount::Words21 => 21,
-            WordCount::Words24 => 24,
+            Self::Words12 => 12,
+            Self::Words15 => 15,
+            Self::Words18 => 18,
+            Self::Words21 => 21,
+            Self::Words24 => 24,
         }
     }
 
@@ -93,15 +93,15 @@ impl Language {
     /// Returns the wordlist for this language.
     fn wordlist(self) -> &'static [&'static str; 2048] {
         match self {
-            Language::ChineseSimplified => &wordlists::CHINESE_SIMPLIFIED,
-            Language::ChineseTraditional => &wordlists::CHINESE_TRADITIONAL,
-            Language::Czech => &wordlists::CZECH,
-            Language::English => &wordlists::ENGLISH,
-            Language::French => &wordlists::FRENCH,
-            Language::Italian => &wordlists::ITALIAN,
-            Language::Japanese => &wordlists::JAPANESE,
-            Language::Korean => &wordlists::KOREAN,
-            Language::Spanish => &wordlists::SPANISH,
+            Self::ChineseSimplified => &wordlists::CHINESE_SIMPLIFIED,
+            Self::ChineseTraditional => &wordlists::CHINESE_TRADITIONAL,
+            Self::Czech => &wordlists::CZECH,
+            Self::English => &wordlists::ENGLISH,
+            Self::French => &wordlists::FRENCH,
+            Self::Italian => &wordlists::ITALIAN,
+            Self::Japanese => &wordlists::JAPANESE,
+            Self::Korean => &wordlists::KOREAN,
+            Self::Spanish => &wordlists::SPANISH,
         }
     }
 
@@ -115,7 +115,7 @@ impl Language {
     /// space for Japanese mnemonics.
     fn separator(self) -> &'static str {
         match self {
-            Language::Japanese => "\u{3000}",
+            Self::Japanese => "\u{3000}",
             _ => " ",
         }
     }

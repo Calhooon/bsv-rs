@@ -1,52 +1,26 @@
 //! Script numbers under the length limit in force: the reads, the counts,
 //! the pushed results and their overflow error. The encoding itself is
-//! `ScriptNum`'s (`script_num.rs`) with the feature below off and `Int`'s
-//! (`src/primitives/number/mod.rs`) with it on.
+//! `Int`'s (`src/primitives/number/mod.rs`).
 //!
-//! The interpreter's number type (#514): [`Num`] is `BigNumber` in every
-//! build but one with the UNSTABLE `a8-numbers` feature, where it is the
-//! crate-private `Int` (a small inline form and the same engine as its large
-//! form). [`Number`] is what the interpreter asks of a number beyond the
-//! methods both types share by name: the script's wire form, and the
-//! arithmetic opcodes' owned operations. The `BigNumber` arm is the
-//! interpreter's code before #514, moved here, the shipped arm; under the
-//! flag `BigNumber` is on `Int`, so the flag's tests hold the `Int` arm
-//! against the same opcodes written over `num-bigint`'s `BigInt`
-//! (`num_int_tests.rs`); the `Int` arm is `num_int.rs`'s, built with the
-//! flag alone.
+//! The interpreter's number type (#514): [`Num`] is the crate-private `Int`
+//! (a small inline form and this crate's own engine as its large form), the
+//! value `BigNumber` holds too. [`Number`] is what the interpreter asks of a
+//! number beyond its own methods: the script's wire form, and, in the unit
+//! tests, the arithmetic opcodes' infallible operations. Its one arm is
+//! `num_int.rs`'s; the unit tests hold it against the same opcodes written
+//! over `num-bigint`'s `BigInt`, their oracle (`num_int_tests.rs`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::script_num::ScriptNum;
 
 use super::{reference_read, Spend};
-#[cfg(not(feature = "a8-numbers"))]
-use crate::script::op::{
-    OP_0NOTEQUAL, OP_1ADD, OP_1SUB, OP_2DIV, OP_2MUL, OP_ABS, OP_ADD, OP_BOOLAND, OP_BOOLOR,
-    OP_DIV, OP_GREATERTHAN, OP_GREATERTHANOREQUAL, OP_LESSTHAN, OP_LESSTHANOREQUAL, OP_MAX, OP_MIN,
-    OP_MOD, OP_MUL, OP_NEGATE, OP_NOT, OP_NUMEQUAL, OP_NUMEQUALVERIFY, OP_NUMNOTEQUAL, OP_SUB,
-};
 use std::collections::TryReserveError;
 
-// the shipped arm's alone: under `a8-numbers` the interpreter's number is
-// `Int` and nothing reaches `num-bigint` (#514, step L7)
-#[cfg(not(feature = "a8-numbers"))]
-use crate::primitives::BigNumber;
-#[cfg(not(feature = "a8-numbers"))]
-use num_bigint::BigInt;
-#[cfg(not(feature = "a8-numbers"))]
-use num_traits::Zero;
-
 /// The interpreter's script number.
-#[cfg(not(feature = "a8-numbers"))]
-pub(crate) type Num = BigNumber;
-
-/// The interpreter's script number.
-#[cfg(feature = "a8-numbers")]
 pub(crate) type Num = crate::primitives::number::Int;
 
-/// What the interpreter asks of a script number beyond the methods
-/// `BigNumber` and `Int` share by name.
+/// What the interpreter asks of a script number beyond `Int`'s own methods.
 pub(crate) trait Number: Sized {
     /// A stack element read as a number: a non-minimal encoding refused
     /// where `require_minimal`, in `ScriptNum::from_bytes`'s words.
@@ -58,23 +32,13 @@ pub(crate) trait Number: Sized {
     /// The magnitude's bits (0 for zero).
     fn bits(&self) -> u64;
     /// A unary arithmetic opcode's result.
-    #[cfg_attr(
-        feature = "a8-numbers",
-        allow(
-            dead_code,
-            reason = "under `a8-numbers` the interpreter asks `Int`'s fallible form (#514)"
-        )
-    )]
+    /// The unit tests' form: the interpreter asks `Int`'s fallible one (#514).
+    #[cfg(test)]
     fn unary(self, opcode: u8) -> Self;
     /// A binary arithmetic opcode's result, `self` the operand under the top
     /// one; a zero divisor of `OP_DIV` and `OP_MOD` is refused by the caller.
-    #[cfg_attr(
-        feature = "a8-numbers",
-        allow(
-            dead_code,
-            reason = "under `a8-numbers` the interpreter asks `Int`'s fallible form (#514)"
-        )
-    )]
+    /// The unit tests' form: the interpreter asks `Int`'s fallible one (#514).
+    #[cfg(test)]
     fn binary(self, other: Self, opcode: u8) -> Self;
 }
 
@@ -87,64 +51,6 @@ pub(super) fn minimally_encode(bytes: &[u8]) -> Vec<u8> {
     match Num::decode(bytes, false) {
         Ok(n) => n.encode(),
         Err(_) => bytes.to_vec(),
-    }
-}
-
-#[cfg(not(feature = "a8-numbers"))]
-impl Number for BigNumber {
-    fn decode(bytes: &[u8], require_minimal: bool) -> crate::Result<Self> {
-        ScriptNum::from_bytes(bytes, require_minimal)
-    }
-    fn try_encode(&self) -> Result<Vec<u8>, TryReserveError> {
-        ScriptNum::try_to_bytes(self)
-    }
-    fn encode(&self) -> Vec<u8> {
-        ScriptNum::to_bytes(self)
-    }
-    fn bits(&self) -> u64 {
-        self.as_bigint().bits()
-    }
-    fn unary(self, opcode: u8) -> Self {
-        // Owned arithmetic: the result takes the operand's digits, whose
-        // capacity holds the one bit `OP_1ADD`, `OP_1SUB` and `OP_2MUL`
-        // may add (bsv-rs#374).
-        let n = self.into_bigint();
-        let n = match opcode {
-            OP_1ADD => n + 1u32,
-            OP_1SUB => n - 1u32,
-            OP_2MUL => n << 1u32,
-            OP_2DIV => n / 2u32,
-            OP_NEGATE => -n,
-            OP_ABS => BigInt::from(n.into_parts().1),
-            OP_NOT => BigInt::from(u8::from(n.is_zero())),
-            OP_0NOTEQUAL => BigInt::from(u8::from(!n.is_zero())),
-            _ => n,
-        };
-        BigNumber::from_bigint(n)
-    }
-    fn binary(self, other: Self, opcode: u8) -> Self {
-        // Owned where num-bigint reuses an operand's digits for the result.
-        let (bn1, bn2) = (self.into_bigint(), other.into_bigint());
-        let truth = |holds: bool| BigInt::from(u8::from(holds));
-        let result = match opcode {
-            OP_ADD => bn1 + bn2,
-            OP_SUB => bn1 - bn2,
-            OP_MUL => bn1 * bn2,
-            OP_DIV => bn1 / bn2,
-            OP_MOD => bn1 % bn2,
-            OP_BOOLAND => truth(!bn1.is_zero() && !bn2.is_zero()),
-            OP_BOOLOR => truth(!bn1.is_zero() || !bn2.is_zero()),
-            OP_NUMEQUAL | OP_NUMEQUALVERIFY => truth(bn1 == bn2),
-            OP_NUMNOTEQUAL => truth(bn1 != bn2),
-            OP_LESSTHAN => truth(bn1 < bn2),
-            OP_GREATERTHAN => truth(bn1 > bn2),
-            OP_LESSTHANOREQUAL => truth(bn1 <= bn2),
-            OP_GREATERTHANOREQUAL => truth(bn1 >= bn2),
-            OP_MIN => bn1.min(bn2),
-            OP_MAX => bn1.max(bn2),
-            _ => BigInt::zero(),
-        };
-        BigNumber::from_bigint(result)
     }
 }
 
@@ -203,10 +109,7 @@ impl Spend {
         // operand's shrink half again, asked first (bsv-rs#374)
         let len = bytes.len() as u64;
         self.number_room(len + others, len + len / 2 + 8)?;
-        #[cfg(not(feature = "a8-numbers"))]
-        let read = Num::decode(bytes, self.require_minimal);
         // the engine's refusal a decline (#514, the design's section 2.2)
-        #[cfg(feature = "a8-numbers")]
         let read = self.decode_number(bytes, len, others)?;
         read.map_err(|e| self.non_minimal(&e))
     }

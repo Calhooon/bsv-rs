@@ -34,7 +34,7 @@ impl MerklePath {
     /// # Panics
     ///
     /// Panics if `paths` is empty.
-    pub(crate) fn combine_many(paths: &[MerklePath]) -> MerklePath {
+    pub(crate) fn combine_many(paths: &[Self]) -> Self {
         debug_assert!(
             !paths.is_empty(),
             "combine_many needs at least one path (its callers pass a block's proofs, never none)"

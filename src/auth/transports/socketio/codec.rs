@@ -130,13 +130,13 @@ impl EngineIoPacket {
     #[must_use]
     pub fn encode(&self) -> String {
         match self {
-            EngineIoPacket::Open(payload) => format!("0{payload}"),
-            EngineIoPacket::Close => "1".to_string(),
-            EngineIoPacket::Ping(payload) => format!("2{payload}"),
-            EngineIoPacket::Pong(payload) => format!("3{payload}"),
-            EngineIoPacket::Message(payload) => format!("4{payload}"),
-            EngineIoPacket::Upgrade => "5".to_string(),
-            EngineIoPacket::Noop => "6".to_string(),
+            Self::Open(payload) => format!("0{payload}"),
+            Self::Close => "1".to_string(),
+            Self::Ping(payload) => format!("2{payload}"),
+            Self::Pong(payload) => format!("3{payload}"),
+            Self::Message(payload) => format!("4{payload}"),
+            Self::Upgrade => "5".to_string(),
+            Self::Noop => "6".to_string(),
         }
     }
 
@@ -153,11 +153,11 @@ impl EngineIoPacket {
         let head = chars.next().ok_or(CodecError::EmptyPacket)?;
         let rest: String = chars.collect();
         Ok(match head {
-            '0' => EngineIoPacket::Open(rest),
-            '1' => EngineIoPacket::Close,
-            '2' => EngineIoPacket::Ping(rest),
-            '3' => EngineIoPacket::Pong(rest),
-            '4' => EngineIoPacket::Message(rest),
+            '0' => Self::Open(rest),
+            '1' => Self::Close,
+            '2' => Self::Ping(rest),
+            '3' => Self::Pong(rest),
+            '4' => Self::Message(rest),
             '5' => {
                 if !rest.is_empty() {
                     return Err(CodecError::Malformed(format!(
@@ -165,7 +165,7 @@ impl EngineIoPacket {
                         rest.len()
                     )));
                 }
-                EngineIoPacket::Upgrade
+                Self::Upgrade
             }
             '6' => {
                 if !rest.is_empty() {
@@ -174,7 +174,7 @@ impl EngineIoPacket {
                         rest.len()
                     )));
                 }
-                EngineIoPacket::Noop
+                Self::Noop
             }
             other => return Err(CodecError::UnknownType(other)),
         })
@@ -283,11 +283,11 @@ impl SocketIoPacket {
     #[must_use]
     pub fn nsp(&self) -> &str {
         match self {
-            SocketIoPacket::Connect { nsp, .. }
-            | SocketIoPacket::Disconnect { nsp, .. }
-            | SocketIoPacket::Event { nsp, .. }
-            | SocketIoPacket::Ack { nsp, .. }
-            | SocketIoPacket::ConnectError { nsp, .. } => nsp,
+            Self::Connect { nsp, .. }
+            | Self::Disconnect { nsp, .. }
+            | Self::Event { nsp, .. }
+            | Self::Ack { nsp, .. }
+            | Self::ConnectError { nsp, .. } => nsp,
         }
     }
 
@@ -295,11 +295,11 @@ impl SocketIoPacket {
     #[must_use]
     pub fn ack_id(&self) -> Option<u64> {
         match self {
-            SocketIoPacket::Connect { ack_id, .. }
-            | SocketIoPacket::Disconnect { ack_id, .. }
-            | SocketIoPacket::Event { ack_id, .. }
-            | SocketIoPacket::ConnectError { ack_id, .. } => *ack_id,
-            SocketIoPacket::Ack { ack_id, .. } => Some(*ack_id),
+            Self::Connect { ack_id, .. }
+            | Self::Disconnect { ack_id, .. }
+            | Self::Event { ack_id, .. }
+            | Self::ConnectError { ack_id, .. } => *ack_id,
+            Self::Ack { ack_id, .. } => Some(*ack_id),
         }
     }
 
@@ -310,11 +310,11 @@ impl SocketIoPacket {
     pub fn encode(&self) -> String {
         let mut out = String::new();
         let type_code = match self {
-            SocketIoPacket::Connect { .. } => '0',
-            SocketIoPacket::Disconnect { .. } => '1',
-            SocketIoPacket::Event { .. } => '2',
-            SocketIoPacket::Ack { .. } => '3',
-            SocketIoPacket::ConnectError { .. } => '4',
+            Self::Connect { .. } => '0',
+            Self::Disconnect { .. } => '1',
+            Self::Event { .. } => '2',
+            Self::Ack { .. } => '3',
+            Self::ConnectError { .. } => '4',
         };
         out.push(type_code);
 
@@ -334,17 +334,17 @@ impl SocketIoPacket {
 
         // JSON payload — only present for some packet types.
         match self {
-            SocketIoPacket::Connect { data, .. } | SocketIoPacket::ConnectError { data, .. } => {
+            Self::Connect { data, .. } | Self::ConnectError { data, .. } => {
                 if let Some(v) = data {
                     out.push_str(&serde_json::to_string(v).unwrap_or_default());
                 }
             }
-            SocketIoPacket::Event { data, .. } | SocketIoPacket::Ack { data, .. } => {
+            Self::Event { data, .. } | Self::Ack { data, .. } => {
                 // Always serialize as a JSON array (mandatory per spec).
                 let arr = Value::Array(data.clone());
                 out.push_str(&serde_json::to_string(&arr).unwrap_or_default());
             }
-            SocketIoPacket::Disconnect { .. } => {}
+            Self::Disconnect { .. } => {}
         }
         out
     }
@@ -372,21 +372,21 @@ impl SocketIoPacket {
         let data = packet_rules::read_payload(type_ch, payload)?;
         let nsp = nsp.to_string();
         Ok(match type_ch {
-            '0' => SocketIoPacket::Connect { nsp, ack_id, data },
-            '1' => SocketIoPacket::Disconnect { nsp, ack_id },
-            '2' => SocketIoPacket::Event {
+            '0' => Self::Connect { nsp, ack_id, data },
+            '1' => Self::Disconnect { nsp, ack_id },
+            '2' => Self::Event {
                 nsp,
                 ack_id,
                 data: carried_array(data, "EVENT")?,
             },
-            '3' => SocketIoPacket::Ack {
+            '3' => Self::Ack {
                 nsp,
                 ack_id: ack_id.ok_or_else(|| {
                     CodecError::Malformed("socket.io ACK requires an ack id".into())
                 })?,
                 data: carried_array(data, "ACK")?,
             },
-            _ => SocketIoPacket::ConnectError { nsp, ack_id, data },
+            _ => Self::ConnectError { nsp, ack_id, data },
         })
     }
 }
@@ -468,9 +468,9 @@ pub enum CodecError {
 impl std::fmt::Display for CodecError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CodecError::EmptyPacket => write!(f, "empty packet"),
-            CodecError::UnknownType(c) => write!(f, "unknown packet type: {c:?}"),
-            CodecError::Malformed(s) => write!(f, "malformed packet: {s}"),
+            Self::EmptyPacket => write!(f, "empty packet"),
+            Self::UnknownType(c) => write!(f, "unknown packet type: {c:?}"),
+            Self::Malformed(s) => write!(f, "malformed packet: {s}"),
         }
     }
 }

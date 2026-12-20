@@ -397,22 +397,14 @@ impl Spend {
                 // the room the shift's step asks first, by the mode
                 let room = self.shift_left_room(&x, n)?;
                 self.number_room(in_hand, room)?;
-                #[cfg(not(feature = "a8-numbers"))]
-                let x = x.shl_bits(n);
                 // the engine's refusal a decline (#514, the design's section 2.2)
-                #[cfg(feature = "a8-numbers")]
-                let x = self.shl_result(&x, n, in_hand)?;
-                x
+                self.shl_result(&x, n, in_hand)?
             }
         } else if n >= x.bit_length() as u64 {
             Num::zero()
         } else {
             self.number_room(in_hand, 2 * x_bytes.len() as u64 + 16)?;
-            #[cfg(not(feature = "a8-numbers"))]
-            let x = x.shr_bits_toward_zero(n);
-            #[cfg(feature = "a8-numbers")]
-            let x = self.shr_result(&x, n, in_hand)?;
-            x
+            self.shr_result(&x, n, in_hand)?
         };
         Ok(out)
     }

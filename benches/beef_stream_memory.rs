@@ -15,7 +15,12 @@
 //!
 //! Each row is the peak of the heap bytes live at once during one reading,
 //! from before the source is opened to the verdict: the source's buffer, the
-//! reader's chunk, the element in hand, the index. The count is dhat's (the
+//! reader's chunk, the element in hand, the index. Beside the peak a row
+//! carries `retained_output_script_bytes`: the most script bytes of outputs
+//! kept for later inputs that the reader's index answered over the reading
+//! (`BeefIndex::retained_outputs`; null for the two-pass reader, which lends
+//! no index). The comparison tool takes them off the peak before it judges the
+//! row. The count is dhat's (the
 //! crate forbids `unsafe`, so it has no allocator of its own); it repeats to
 //! the byte, where a sampled resident set does not. A row is printed as
 //! `BSV_BENCH_MEMORY {json}`; `tools/bench-compare` keeps the rows in
@@ -78,9 +83,18 @@ impl<R: Seek> Seek for Source<R> {
     }
 }
 
-/// One reading of the fixture at `path` in `mode`: its verdict and, where the
-/// reader lends its index, the index's entries.
-fn read(path: &Path, root: [u8; 32], mode: &str, planted: bool) -> (Verdict, Option<u64>) {
+/// What one reading answers beside its verdict, where the reader lends its
+/// index (the two-pass reader lends none): the index's entries at the verdict,
+/// and the most script bytes of retained outputs the index answered over the
+/// reading's steps (`BeefIndex::retained_outputs`), the reader's own count.
+struct Lent {
+    entries: u64,
+    retained_script_bytes: u64,
+}
+
+/// One reading of the fixture at `path` in `mode`: its verdict and what the
+/// reader's index lent.
+fn read(path: &Path, root: [u8; 32], mode: &str, planted: bool) -> (Verdict, Option<Lent>) {
     let headers = HashMap::from([(HEIGHT, root)]);
     let source = Source {
         inner: BufReader::with_capacity(64 * 1024, File::open(path).expect("fixture")),
@@ -95,9 +109,19 @@ fn read(path: &Path, root: [u8; 32], mode: &str, planted: bool) -> (Verdict, Opt
     } else {
         StreamVerifier::structure_only(source, headers, None)
     };
+    let mut retained_script_bytes = 0;
     loop {
-        if let Progress::Verdict(verdict) = reader.step().expect("read fixture") {
-            return (verdict, Some(reader.index().entries()));
+        let progress = reader.step().expect("read fixture");
+        retained_script_bytes = retained_script_bytes.max(reader.index().retained_outputs().1);
+        if let Progress::Verdict(verdict) = progress {
+            let entries = reader.index().entries();
+            return (
+                verdict,
+                Some(Lent {
+                    entries,
+                    retained_script_bytes,
+                }),
+            );
         }
     }
 }
@@ -108,7 +132,7 @@ fn row(family: Family, path: &Path, fixture: &Fixture, mode: &str, planted: bool
     // The profile opens empty: a block allocated before it (the fixture's
     // writer, this function's arguments) is not counted, live or freed.
     let profiler = dhat::Profiler::builder().testing().build();
-    let (verdict, entries) = read(path, fixture.root, mode, planted);
+    let (verdict, lent) = read(path, fixture.root, mode, planted);
     let peak = dhat::HeapStats::get().max_bytes;
     drop(profiler);
     println!(
@@ -120,7 +144,8 @@ fn row(family: Family, path: &Path, fixture: &Fixture, mode: &str, planted: bool
             "transactions": fixture.transactions,
             "largest_element_bytes": fixture.largest_element,
             "peak_alloc_bytes": peak,
-            "entries": entries,
+            "entries": lent.as_ref().map(|lent| lent.entries),
+            "retained_output_script_bytes": lent.as_ref().map(|lent| lent.retained_script_bytes),
             "verdict": format!("{verdict:?}").split('{').next().unwrap_or("unknown").trim(),
         })
     );

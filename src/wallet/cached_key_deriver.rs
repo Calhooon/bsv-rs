@@ -13,9 +13,17 @@
 //! - Public keys
 //! - Private keys
 //! - Symmetric keys
+//! - Each counterparty's shared secret with the root key, so a new key ID
+//!   for a counterparty met before costs no second ECDH (#92)
 //!
 //! Each cache uses an LRU (Least Recently Used) eviction policy with a configurable
 //! maximum size (default: 1000 entries).
+//!
+//! A derivation for a counterparty the deriver has met before (and not yet
+//! evicted) answers faster than one for a new counterparty, so the time of a
+//! derivation shows whether the deriver met that counterparty lately. A
+//! caller that must not show which counterparties it derived for before uses
+//! a deriver of its own, or [`KeyDeriver`], which keeps nothing.
 //!
 //! # Example
 //!
@@ -46,6 +54,9 @@ use crate::primitives::{PrivateKey, PublicKey, SharedSecret, SymmetricKey};
 
 use super::key_deriver::{KeyDeriver, KeyDeriverApi};
 use super::types::{check_protocol_name, Counterparty, Protocol};
+
+mod secret_cache;
+use secret_cache::SecretCache;
 
 #[cfg(test)]
 #[path = "cached_key_deriver_key_tests.rs"]
@@ -145,10 +156,13 @@ impl CacheConfig {
     }
 }
 
-/// Entry in the LRU cache with a timestamp for LRU eviction.
-#[derive(Clone)]
+/// Entry in the LRU cache with a timestamp for LRU eviction. The value lies
+/// in an allocation of its own for its whole life in the cache, so a table
+/// that grows or rehashes moves the pointer and never the value: a private
+/// or symmetric key is wiped by its own drop where it lies, never left
+/// behind by a move (#92).
 struct CacheEntry<T: Clone> {
-    value: T,
+    value: Box<T>,
     access_order: u64,
 }
 
@@ -173,7 +187,7 @@ impl<T: Clone> LruCache<T> {
             // Update access order for LRU
             self.access_counter += 1;
             entry.access_order = self.access_counter;
-            Some(entry.value.clone())
+            Some(T::clone(&entry.value))
         } else {
             None
         }
@@ -189,7 +203,7 @@ impl<T: Clone> LruCache<T> {
         self.entries.insert(
             key,
             CacheEntry {
-                value,
+                value: Box::new(value),
                 access_order: self.access_counter,
             },
         );
@@ -235,6 +249,8 @@ impl<T: Clone> LruCache<T> {
             .min_by_key(|(_, entry)| entry.access_order)
             .map(|(k, _)| k.clone());
 
+        // the value is dropped in its own allocation, so its own wipe on
+        // drop (a private key's, a symmetric key's) clears it where it lies
         if let Some(key) = lru_key {
             self.entries.remove(&key);
         }
@@ -244,13 +260,44 @@ impl<T: Clone> LruCache<T> {
     fn len(&self) -> usize {
         self.entries.len()
     }
+
+    /// The address of the value filed under `key`, so a test shows a value
+    /// never moves while it is filed.
+    #[cfg(test)]
+    fn place_of(&self, key: &str) -> Option<usize> {
+        Some(std::ptr::from_ref::<T>(&self.entries.get(key)?.value).addr())
+    }
 }
 
 /// Cached wrapper around `KeyDeriver` using LRU caching.
 ///
 /// This implementation caches derived keys to improve performance when the
 /// same keys are requested multiple times. It maintains separate LRU caches
-/// for public keys, private keys, and symmetric keys.
+/// for public keys, private keys, and symmetric keys; every cached key lies
+/// in an allocation of its own while it is held, so no growth of a cache's
+/// table leaves a copy behind. A cached private or symmetric key is wiped
+/// there by its own drop, on eviction and with the deriver; a public key is
+/// no secret and is not wiped.
+///
+/// It also keeps each counterparty's shared secret with the root key, so a
+/// new key ID for a counterparty met before costs no second ECDH (#92). A
+/// kept secret lies in an allocation of its own, as a cached key does, is
+/// lent where it lies and never returned or printed, and is wiped there on
+/// eviction, with the deriver, and when the key exchange that would have
+/// written it is refused. A derivation for a counterparty met before answers
+/// faster than one for a new counterparty. A request whose child is refused
+/// (a zero or infinite child, reached only by chance) leaves the
+/// counterparty's shared secret kept: it is filed before the child is
+/// derived, and it is that counterparty's, so a later request is answered by
+/// it.
+///
+/// What is not wiped here: a key a caller is handed is the caller's; the
+/// temporaries the hash and curve crates make inside their own functions are
+/// theirs; and the bytes a key leaves on the stack when it is moved into its
+/// allocation as it is filed. A derivation's own temporaries (the shared
+/// secret, the HMAC and its scalar, the new scalar and its bytes, the x bytes
+/// a symmetric key is made from) are each held in `Zeroizing` and cleared
+/// when dropped.
 ///
 /// The cache is thread-safe using interior mutability with `Mutex`.
 pub struct CachedKeyDeriver {
@@ -258,6 +305,7 @@ pub struct CachedKeyDeriver {
     public_key_cache: Mutex<LruCache<PublicKey>>,
     private_key_cache: Mutex<LruCache<PrivateKey>>,
     symmetric_key_cache: Mutex<LruCache<SymmetricKey>>,
+    shared_secrets: SecretCache,
 }
 
 impl CachedKeyDeriver {
@@ -295,6 +343,7 @@ impl CachedKeyDeriver {
             public_key_cache: Mutex::new(LruCache::new(max_size)),
             private_key_cache: Mutex::new(LruCache::new(max_size)),
             symmetric_key_cache: Mutex::new(LruCache::new(max_size)),
+            shared_secrets: SecretCache::new(max_size),
         }
     }
 
@@ -447,6 +496,23 @@ impl CachedKeyDeriver {
         )
     }
 
+    /// Lends `derive` the counterparty normalised to its public key and the
+    /// shared secret of the root key and it, where the secret lies: the one
+    /// kept for it, else one key exchange, kept before it is lent, so a
+    /// refusal of `derive` (a zero or infinite child) leaves it kept.
+    fn with_met_counterparty<R>(
+        &self,
+        counterparty: &Counterparty,
+        derive: impl FnOnce(&PublicKey, &[u8; 33]) -> Result<R>,
+    ) -> Result<R> {
+        let counterparty_key = self.inner.normalize_counterparty(counterparty)?;
+        self.shared_secrets.with_secret(
+            &counterparty_key,
+            |place| self.inner.write_shared_secret(&counterparty_key, place),
+            |secret| derive(&counterparty_key, secret),
+        )
+    }
+
     /// Returns the inner `KeyDeriver` for operations that don't benefit from caching.
     pub fn inner(&self) -> &KeyDeriver {
         &self.inner
@@ -478,8 +544,15 @@ impl KeyDeriverApi for CachedKeyDeriver {
             Some(for_self),
             |cache_key| {
                 LruCache::get_or_derive(&self.public_key_cache, cache_key, || {
-                    self.inner
-                        .derive_public_key(protocol, key_id, counterparty, for_self)
+                    let invoice_number = KeyDeriver::compute_invoice_number(protocol, key_id)?;
+                    self.with_met_counterparty(counterparty, |counterparty_key, secret| {
+                        self.inner.public_key_from_secret(
+                            counterparty_key,
+                            secret,
+                            &invoice_number,
+                            for_self,
+                        )
+                    })
                 })
             },
         )
@@ -493,8 +566,10 @@ impl KeyDeriverApi for CachedKeyDeriver {
     ) -> Result<PrivateKey> {
         Self::with_cache_key("priv", protocol, key_id, counterparty, None, |cache_key| {
             LruCache::get_or_derive(&self.private_key_cache, cache_key, || {
-                self.inner
-                    .derive_private_key(protocol, key_id, counterparty)
+                let invoice_number = KeyDeriver::compute_invoice_number(protocol, key_id)?;
+                self.with_met_counterparty(counterparty, |_, secret| {
+                    self.inner.private_key_from_secret(secret, &invoice_number)
+                })
             })
         })
     }
@@ -507,8 +582,9 @@ impl KeyDeriverApi for CachedKeyDeriver {
         // For raw derivation, we use invoice_number as the cache key component
         Self::with_raw_cache_key(invoice_number, counterparty, |cache_key| {
             LruCache::get_or_derive(&self.private_key_cache, cache_key, || {
-                self.inner
-                    .derive_private_key_raw(invoice_number, counterparty)
+                self.with_met_counterparty(counterparty, |_, secret| {
+                    self.inner.private_key_from_secret(secret, invoice_number)
+                })
             })
         })
     }
@@ -521,8 +597,11 @@ impl KeyDeriverApi for CachedKeyDeriver {
     ) -> Result<SymmetricKey> {
         Self::with_cache_key("sym", protocol, key_id, counterparty, None, |cache_key| {
             LruCache::get_or_derive(&self.symmetric_key_cache, cache_key, || {
-                self.inner
-                    .derive_symmetric_key(protocol, key_id, counterparty)
+                let invoice_number = KeyDeriver::compute_invoice_number(protocol, key_id)?;
+                self.with_met_counterparty(counterparty, |counterparty_key, secret| {
+                    self.inner
+                        .symmetric_key_from_secret(counterparty_key, secret, &invoice_number)
+                })
             })
         })
     }
@@ -533,13 +612,13 @@ impl KeyDeriverApi for CachedKeyDeriver {
         protocol: &Protocol,
         key_id: &str,
     ) -> Result<Vec<u8>> {
-        // Secrets are not cached for security reasons
+        // Revealed from the inner deriver: a kept secret is never returned
         self.inner
             .reveal_specific_secret(counterparty, protocol, key_id)
     }
 
     fn reveal_counterparty_secret(&self, counterparty: &Counterparty) -> Result<SharedSecret> {
-        // Secrets are not cached for security reasons
+        // Revealed from the inner deriver: a kept secret is never returned
         self.inner.reveal_counterparty_secret(counterparty)
     }
 }
@@ -555,3 +634,7 @@ impl std::fmt::Debug for CachedKeyDeriver {
 #[cfg(test)]
 #[path = "cached_key_deriver_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cached_key_deriver_secret_tests.rs"]
+mod secret_tests;

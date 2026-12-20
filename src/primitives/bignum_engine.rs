@@ -1,12 +1,9 @@
-//! `BigNumber`'s engine: `num-bigint`'s `BigInt`, the value every public
-//! method of `bignum.rs` and `bignum_arith.rs` holds and reaches through this
-//! one seam (#514). Each function is the expression the method wrote over the
-//! value before the seam, moved here unchanged.
-//!
-//! With the UNSTABLE `a8-numbers` feature the seam is `bignum_engine_int.rs`
-//! (the crate-private `Int`), and this file is still built: it is that
-//! engine's large form and, in the unit tests, the oracle (`bignum_oracle.rs`
-//! builds `BigNumber`'s own files over it).
+//! `BigNumber`'s first engine, `num-bigint`'s `BigInt`, built in the unit
+//! tests alone as their oracle (#514): `bignum_oracle.rs` builds
+//! `BigNumber`'s own files over it, so every public method is compared with
+//! the answer it gave before the crate's own engine (`bignum_engine_int.rs`)
+//! became the seam. Each function is the expression the method wrote over the
+//! value before the seam, unchanged.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use num_bigint::{BigInt, BigUint, ParseBigIntError, Sign};

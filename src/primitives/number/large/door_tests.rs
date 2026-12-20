@@ -2,13 +2,15 @@
 //! written here by hand (its generator's draws, each operand kind's limbs,
 //! the lengths, signs, square and form an input names), the 32-bit
 //! transform's repacking by a product written out, and a refusal reported
-//! as an `Err`. The door compares the engine with `num-bigint` on whatever
-//! operands it builds, so a fault in its decoding moves no verdict: these
-//! figures are what hold it.
+//! as an `Err`. The oracle (`primitives::number_oracle`) compares the engine with
+//! `num-bigint` on whatever operands the door builds, so a fault in its
+//! decoding moves no verdict: these figures are what hold it.
 
 #![cfg(test)]
 use super::*;
 use crate::primitives::number::large::with_engine_ceiling;
+use crate::primitives::number_oracle::{judge_divide, number_engine_mul_agree};
+use num_bigint::BigInt;
 
 /// A limb's share of a 64-bit draw: the whole draw on 64-bit pointers, its
 /// low half on 32-bit ones.
@@ -164,7 +166,7 @@ fn a_divide_names_its_two_operands_and_the_full_dividend_is_written_514() {
     assert_eq!(exact(3), Large::from_parts(false, vec![15]));
     assert_eq!(exact(-3), Large::from_parts(true, vec![15]));
     assert_eq!(
-        number_engine_mul_agree_for_test(&input(0x80, 3, 0, 0x00, 9, &[])),
+        number_engine_mul_agree(&input(0x80, 3, 0, 0x00, 9, &[])),
         Ok(())
     );
 }
@@ -225,9 +227,9 @@ fn each_part_of_the_divides_judgment_refuses_a_wrong_answer_514() {
     // a refusal of the engine's divide is reported
     let x = Large::from_parts(false, vec![Limb::MAX; 120]);
     let y = Large::from_parts(false, vec![Limb::MAX; 60]);
-    let refused = with_engine_ceiling(0, || divide_agrees(0x80, 120, 60, &x, &y));
+    let refused = with_engine_ceiling(0, || divide(&x, &y, &x));
     assert!(refused.is_err());
-    assert_eq!(divide_agrees(0x80, 120, 60, &x, &y), Ok(()));
+    assert_eq!(divide(&x, &y, &x).map(|v| v.len()), Ok(5));
 }
 
 #[test]
@@ -254,7 +256,7 @@ fn the_divide_forms_agree_at_the_divides_thresholds_514() {
         (0xc1, n, n, 0x10),
     ] {
         assert_eq!(
-            number_engine_mul_agree_for_test(&input(op, la, lb, kinds, 9, &[])),
+            number_engine_mul_agree(&input(op, la, lb, kinds, 9, &[])),
             Ok(()),
             "op {op:#x}: {la} by {lb}"
         );
@@ -288,11 +290,122 @@ fn the_transforms_give_the_written_product_and_sign_514() {
 #[test]
 fn a_refusal_is_reported_514() {
     let refused = with_engine_ceiling(0, || {
-        number_engine_mul_agree_for_test(&input(0x02, 600, 600, 0x11, 9, &[]))
+        number_engine_mul_agree(&input(0x02, 600, 600, 0x11, 9, &[]))
     });
     assert!(refused.is_err());
     assert_eq!(
-        number_engine_mul_agree_for_test(&input(0x02, 600, 600, 0x11, 9, &[])),
+        number_engine_mul_agree(&input(0x02, 600, 600, 0x11, 9, &[])),
         Ok(())
     );
+}
+
+#[test]
+fn a_value_is_handed_as_its_sign_then_its_limbs_lowest_first_514() {
+    let width = size_of::<Limb>();
+    let mut want = vec![1u8];
+    want.extend(Limb::MAX.to_le_bytes());
+    want.extend((3 as Limb).to_le_bytes());
+    assert_eq!(
+        door_bytes(&Large::from_parts(true, vec![Limb::MAX, 3])),
+        want
+    );
+    assert_eq!(want.len(), 1 + 2 * width);
+    assert_eq!(door_bytes(&Large::from_parts(false, Vec::new())), vec![0u8]);
+}
+
+/// The door's answer for a value of `limbs`, the lowest first, written by
+/// hand: its sign's byte, then each limb little-endian.
+fn handed(negative: bool, limbs: &[Limb]) -> Vec<u8> {
+    let mut out = vec![u8::from(negative)];
+    for limb in limbs {
+        out.extend(limb.to_le_bytes());
+    }
+    out
+}
+
+/// The door answers a case with its values, never the empty answer of no
+/// case nor one of other bytes: the oracle reads an empty answer as nothing
+/// to judge, so a form that answered none would pass every judgment unread.
+/// The figures are written by hand over all-ones limbs, with `B` a limb's
+/// base and `M = B - 1`: `M M = [1, M - 1]`, `(B^2 - 1) / M = B + 1`, and
+/// `M M + M - 1 = [M, M - 1]`.
+#[test]
+fn each_form_answers_its_values_and_no_case_answers_none_1520() {
+    const M: Limb = Limb::MAX;
+    let door =
+        |op: u8, la: u16, lb: u16| number_engine_mul_for_test(&input(op, la, lb, 0x11, 9, &[]));
+    let (m, zero) = (handed(false, &[M]), handed(false, &[]));
+    // a product on the ladder, with a sign, and a square: x, y and x y
+    let product = handed(false, &[1, M - 1]);
+    assert_eq!(
+        door(0x00, 1, 1),
+        Ok(vec![m.clone(), m.clone(), product.clone()])
+    );
+    assert_eq!(
+        door(0x04, 1, 1),
+        Ok(vec![
+            handed(true, &[M]),
+            m.clone(),
+            handed(true, &[1, M - 1])
+        ])
+    );
+    assert_eq!(
+        door(0x01, 1, 7),
+        Ok(vec![m.clone(), m.clone(), product.clone()])
+    );
+    // a divide: x, y, the dividend (x itself), the quotient and the remainder
+    let two = handed(false, &[M, M]);
+    assert_eq!(
+        door(0x80, 2, 1),
+        Ok(vec![
+            two.clone(),
+            m.clone(),
+            two,
+            handed(false, &[1, 1]),
+            zero.clone()
+        ])
+    );
+    // its largest remainder, of `x y + |y| - 1`, and its exact form, of `x y`
+    let full = handed(false, &[M, M - 1]);
+    assert_eq!(
+        door(0x81, 1, 1),
+        Ok(vec![
+            m.clone(),
+            m.clone(),
+            full,
+            m.clone(),
+            handed(false, &[M - 1])
+        ])
+    );
+    assert_eq!(
+        door(0xc1, 1, 1),
+        Ok(vec![m.clone(), m.clone(), product, m, zero])
+    );
+    // each transform alone: the operands as the case names them and the
+    // ladder's own product of them
+    for (op, la, lb) in [
+        (0x02, 600, 600),
+        (0x82, 256, 256),
+        (0x13, 40, 24),
+        (0x93, 40, 24),
+    ] {
+        let bytes = input(op, la, lb, 0x10, 9, &[]);
+        let case = decode(&bytes).unwrap();
+        let want = mul(&case.x, &case.y).unwrap();
+        assert_eq!(
+            number_engine_mul_for_test(&bytes),
+            Ok(vec![
+                door_bytes(&case.x),
+                door_bytes(&case.y),
+                door_bytes(&want)
+            ]),
+            "op {op:#x}"
+        );
+        assert_eq!(want.mag.len(), usize::from(la + lb), "op {op:#x}");
+    }
+    // no case: a zero divisor in each divide, and an input short of its seven bytes
+    for op in [0x80, 0x81, 0xc1] {
+        assert_eq!(door(op, 3, 0), Ok(Vec::new()), "op {op:#x}");
+    }
+    assert_eq!(number_engine_mul_for_test(&[0x80; 6]), Ok(Vec::new()));
 }

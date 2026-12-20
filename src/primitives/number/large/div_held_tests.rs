@@ -20,12 +20,12 @@
 
 #![cfg(test)]
 use super::div as engine;
-use super::{Large, Limb};
+use super::{Large, Limb, Rungs};
 use num_bigint::{BigInt, BigUint, Sign};
 use std::collections::TryReserveError;
 
 /// The engine's door of one operation.
-type Door = fn(Large, Large) -> Result<Large, TryReserveError>;
+type Door = fn(Large, Large, Rungs) -> Result<Large, TryReserveError>;
 
 /// `value` as `num-bigint`'s, from its limbs' bytes.
 fn num_bigint_of(value: &Large) -> BigInt {
@@ -42,14 +42,22 @@ fn num_bigint_of(value: &Large) -> BigInt {
     BigInt::from_biguint(sign, BigUint::from_bytes_le(&bytes))
 }
 
-/// `a / b` by the engine, held to `num-bigint`'s quotient.
-pub(in crate::primitives::number) fn div(a: Large, b: Large) -> Result<Large, TryReserveError> {
-    held(a, b, engine::div, |x, y| x / y, "quotient")
+/// `a / b` by the engine on `rungs`, held to `num-bigint`'s quotient.
+pub(in crate::primitives::number) fn div(
+    a: Large,
+    b: Large,
+    rungs: Rungs,
+) -> Result<Large, TryReserveError> {
+    held((a, b, rungs), engine::div, |x, y| x / y, "quotient")
 }
 
-/// `a % b` by the engine, held to `num-bigint`'s remainder.
-pub(in crate::primitives::number) fn rem(a: Large, b: Large) -> Result<Large, TryReserveError> {
-    held(a, b, engine::rem, |x, y| x % y, "remainder")
+/// `a % b` by the engine on `rungs`, held to `num-bigint`'s remainder.
+pub(in crate::primitives::number) fn rem(
+    a: Large,
+    b: Large,
+    rungs: Rungs,
+) -> Result<Large, TryReserveError> {
+    held((a, b, rungs), engine::rem, |x, y| x % y, "remainder")
 }
 
 /// Whether `answer` is `oracle`'s on `x` and `y`; the words of the
@@ -74,14 +82,13 @@ fn judge(
 /// `door`'s answer on `a` and `b`, which is `oracle`'s on the same values
 /// or the test fails here.
 fn held(
-    a: Large,
-    b: Large,
+    (a, b, rungs): (Large, Large, Rungs),
     door: Door,
     oracle: fn(&BigInt, &BigInt) -> BigInt,
     what: &str,
 ) -> Result<Large, TryReserveError> {
     let operands = (!b.mag.is_empty()).then(|| (num_bigint_of(&a), num_bigint_of(&b)));
-    let answer = door(a, b)?;
+    let answer = door(a, b, rungs)?;
     if let Some((x, y)) = operands {
         if let Err(words) = judge(&answer, &x, &y, oracle, what) {
             panic!("{words}");
@@ -102,19 +109,25 @@ fn the_held_doors_answer_as_the_engines_own_514() {
     for (na, nb) in [(false, false), (false, true), (true, false), (true, true)] {
         let (x, y) = (value(na, &a), value(nb, &b));
         assert_eq!(
-            div(x.clone(), y.clone()).unwrap(),
-            engine::div(x.clone(), y.clone()).unwrap()
+            div(x.clone(), y.clone(), Rungs::Every).unwrap(),
+            engine::div(x.clone(), y.clone(), Rungs::Every).unwrap()
         );
         assert_eq!(
-            rem(x.clone(), y.clone()).unwrap(),
-            engine::rem(x, y).unwrap()
+            rem(x.clone(), y.clone(), Rungs::Every).unwrap(),
+            engine::rem(x, y, Rungs::Every).unwrap()
         );
     }
     let (x, zero) = (value(false, &a), value(false, &[]));
-    assert!(div(x.clone(), zero.clone()).is_err() && rem(x.clone(), zero).is_err());
+    assert!(
+        div(x.clone(), zero.clone(), Rungs::Every).is_err()
+            && rem(x.clone(), zero, Rungs::Every).is_err()
+    );
     let y = value(false, &b);
     super::with_engine_ceiling(0, || {
-        assert!(div(x.clone(), y.clone()).is_err() && rem(x.clone(), y.clone()).is_err());
+        assert!(
+            div(x.clone(), y.clone(), Rungs::Every).is_err()
+                && rem(x.clone(), y.clone(), Rungs::Every).is_err()
+        );
     });
 }
 

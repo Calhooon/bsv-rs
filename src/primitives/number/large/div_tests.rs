@@ -4,7 +4,7 @@
 //! and sum written here in base 256 (a few KiB a side, sharing no code with
 //! either engine); the same identity by residues of 61-bit primes (section
 //! 3.3), linear and so read at every length; and `BigNumber`'s public
-//! operations (on `Int` under the flag). The lengths: every divisor and
+//! operations (on `Int`). The lengths: every divisor and
 //! quotient to 24 limbs, and the threshold and one limb either side of every
 //! constant the divide's path reads (its own two, and the multiply's, which
 //! its products reach), each against quotients of one limb, around the
@@ -24,6 +24,11 @@ use super::super::mul::{mag_mul, MUL_KARATSUBA_THRESHOLD, MUL_NTT_THRESHOLD};
 use super::super::{magnitude_bytes, to_bigint, with_engine_ceiling};
 use super::*;
 use crate::primitives::BigNumber;
+
+/// The top rung's least length, the engine's own.
+const TOP: usize = DIV_NEWTON_THRESHOLD;
+/// Every rung.
+const ALL: Rungs = Rungs::Every;
 
 // ---------------------------------------------------------------------------
 // The generator
@@ -214,12 +219,12 @@ pub(super) fn case(primes: &[u64], a: &Large, b: &Large) {
             b.mag.len()
         )
     };
-    let q = div(a.clone(), b.clone()).unwrap();
-    let r = rem(a.clone(), b.clone()).unwrap();
+    let q = div(a.clone(), b.clone(), ALL).unwrap();
+    let r = rem(a.clone(), b.clone(), ALL).unwrap();
     let (x, y) = (to_bigint(a).unwrap(), to_bigint(b).unwrap());
     assert_eq!(to_bigint(&q).unwrap(), &x / &y, "quotient, {}", ctx());
     assert_eq!(to_bigint(&r).unwrap(), &x % &y, "remainder, {}", ctx());
-    // under a8-numbers `BigNumber`'s divide is this engine's: these two pin
+    // `BigNumber`'s divide is this engine's: these two pin
     // its wiring, `num-bigint` above and the residues below pin the answer
     assert_eq!(
         big_number(a).div(&big_number(b)),
@@ -424,9 +429,9 @@ fn the_top_rung_is_taken_where_quotient_and_divisor_both_reach_newtons_threshold
         let (mut want, mut left) = (vec![0; m], a.clone());
         divide_basecase(&mut want, &mut left, &b).unwrap();
         rungs();
-        let need = div_scratch(m, n).unwrap();
+        let need = div_scratch(m, n, TOP).unwrap();
         let (mut q, mut rest) = (vec![0x5a; m], a);
-        divide_blocks(&mut q, &mut rest, &b, &mut vec![0x5a; need]).unwrap();
+        divide_blocks(&mut q, &mut rest, &b, &mut vec![0x5a; need], TOP).unwrap();
         assert_eq!((&q, &rest), (&want, &left), "{m} by {n}");
         (rungs(), need)
     };
@@ -456,14 +461,14 @@ fn a_top_rung_divide_reserves_no_scratch_whatever_its_last_block_514() {
     for (m, n) in [(t + d, t), (2 * t - 1, t), (t + 1 + d, t + 1)] {
         // the last block is one the recursion would ask scratch for
         assert!((d..t).contains(&(m % n)), "{m} by {n}");
-        assert!(divide_scratch(m % n, n, 0).unwrap() > 0, "{m} by {n}");
-        assert_eq!(div_scratch(m, n), Some(0), "{m} by {n}");
+        assert!(divide_scratch(m % n, n, 0, TOP).unwrap() > 0, "{m} by {n}");
+        assert_eq!(div_scratch(m, n, TOP), Some(0), "{m} by {n}");
         let (a, b) = normalized(&mut draw, m, n);
         let (mut want, mut left) = (vec![0; m], a.clone());
         divide_basecase(&mut want, &mut left, &b).unwrap();
         rungs();
         let (mut q, mut rest) = (vec![0x5a; m], a);
-        divide_blocks(&mut q, &mut rest, &b, &mut []).unwrap();
+        divide_blocks(&mut q, &mut rest, &b, &mut [], TOP).unwrap();
         assert_eq!((&q, &rest), (&want, &left), "{m} by {n}");
         assert!(rungs()[2] > 0, "{m} by {n}: the top rung");
     }
@@ -495,22 +500,6 @@ fn newtons_threshold_is_32_kib_on_every_limb_width_514() {
     assert_eq!(DIV_NEWTON_THRESHOLD * LIMB_BYTES, 32 * 1024);
 }
 
-/// A block below the recursive threshold is the basecase's and asks no
-/// scratch at any depth, the deepest first: a recursion entered below the
-/// threshold is refused at once, not after the whole tree.
-#[test]
-fn a_block_below_the_recursive_threshold_asks_no_scratch_at_any_depth_514() {
-    for depth in (0..=DIV_DEPTH_LIMIT).rev() {
-        for (m, n) in [(1, 1), (2, 3), (DIV_DC_THRESHOLD - 1, DIV_DC_THRESHOLD - 1)] {
-            assert_eq!(
-                divide_scratch(m, n, depth),
-                Some(0),
-                "{m} by {n} at {depth}"
-            );
-        }
-    }
-}
-
 #[test]
 fn every_sign_pair_truncates_toward_zero_with_the_dividends_remainder_514() {
     let mut draw = Draw(0x514_0007);
@@ -525,10 +514,10 @@ fn every_sign_pair_truncates_toward_zero_with_the_dividends_remainder_514() {
                     let (x, y) = (value(a_negative, &a), value(b_negative, &b));
                     case(&primes, &x, &y);
                     assert_eq!(
-                        div(x.clone(), y.clone()).unwrap(),
+                        div(x.clone(), y.clone(), ALL).unwrap(),
                         value(a_negative != b_negative, &q)
                     );
-                    assert_eq!(rem(x, y).unwrap(), value(a_negative, &r));
+                    assert_eq!(rem(x, y, ALL).unwrap(), value(a_negative, &r));
                 }
             }
         }
@@ -547,8 +536,8 @@ fn a_dividend_below_the_divisor_is_the_remainder_and_allocates_nothing_514() {
         };
         with_engine_ceiling(0, || {
             let (x, y) = (value(true, &a), value(false, &b));
-            assert_eq!(div(x.clone(), y.clone()).unwrap(), Large::default());
-            assert_eq!(rem(x.clone(), y).unwrap(), x);
+            assert_eq!(div(x.clone(), y.clone(), ALL).unwrap(), Large::default());
+            assert_eq!(rem(x.clone(), y, ALL).unwrap(), x);
         });
     }
 }
@@ -560,8 +549,8 @@ fn a_dividend_below_the_divisor_is_the_remainder_and_allocates_nothing_514() {
 fn a_zero_divisor_reaching_the_engine_is_an_err_514() {
     let a = value(true, &[7, 7, 7]);
     for a in [a, Large::default()] {
-        assert!(div(a.clone(), Large::default()).is_err());
-        assert!(rem(a, Large::default()).is_err());
+        assert!(div(a.clone(), Large::default(), ALL).is_err());
+        assert!(rem(a, Large::default(), ALL).is_err());
     }
 }
 
@@ -594,22 +583,22 @@ fn the_recursion_is_the_basecase_and_uses_exactly_its_scratch_514() {
         let (a, b) = normalized(&mut draw, m, n);
         let (mut want, mut left) = (vec![0; m], a.clone());
         divide_basecase(&mut want, &mut left, &b).unwrap();
-        let need = div_scratch(m, n).unwrap();
+        let need = div_scratch(m, n, TOP).unwrap();
         assert!(need >= n, "{m} by {n} recurses");
         // a scratch of exactly the computed length, its limbs dirty
         let (mut q, mut rest) = (vec![0x5a; m], a.clone());
-        divide_blocks(&mut q, &mut rest, &b, &mut vec![0x5a; need]).unwrap();
+        divide_blocks(&mut q, &mut rest, &b, &mut vec![0x5a; need], TOP).unwrap();
         assert_eq!((&q, &rest), (&want, &left), "{m} by {n}");
         let mut rest = a.clone();
         assert!(
-            divide_blocks(&mut q, &mut rest, &b, &mut vec![0; need - 1]).is_err(),
+            divide_blocks(&mut q, &mut rest, &b, &mut vec![0; need - 1], TOP).is_err(),
             "{m} by {n}: one limb short of the scratch is an Err"
         );
         // past the depth bound a block is the basecase's, with no scratch
         if m <= n {
-            assert_eq!(divide_scratch(m, n, DIV_DEPTH_LIMIT), Some(0));
+            assert_eq!(divide_scratch(m, n, DIV_DEPTH_LIMIT, TOP), Some(0));
             let mut rest = a;
-            divide(&mut q, &mut rest, &b, &mut [], DIV_DEPTH_LIMIT).unwrap();
+            divide(&mut q, &mut rest, &b, &mut [], (DIV_DEPTH_LIMIT, TOP)).unwrap();
             assert_eq!((&q, &rest), (&want, &left), "{m} by {n} past the depth");
         }
     }
@@ -629,7 +618,7 @@ fn the_divides_buffers_hold_at_most_twice_the_operands_514() {
         for n in [n.max(2) - 1, n, n + 1] {
             for m in quotients(n) {
                 let limbs = m + n - 1 + n;
-                let held = 1 + m + div_scratch(m, n).unwrap();
+                let held = 1 + m + div_scratch(m, n, TOP).unwrap();
                 let multiple = held as f64 / limbs as f64;
                 if n > 8 && multiple > worst.0 {
                     worst = (multiple, m, n);
@@ -653,8 +642,8 @@ fn every_divide_reservation_refused_is_an_err_514() {
         let a = value(false, &draw.limbs(m + n, Shape::Random));
         let b = value(true, &draw.limbs(n, Shape::Random));
         with_engine_ceiling(0, || {
-            assert!(div(a.clone(), b.clone()).is_err(), "{m} by {n}");
-            assert!(rem(a.clone(), b.clone()).is_err(), "{m} by {n}");
+            assert!(div(a.clone(), b.clone(), ALL).is_err(), "{m} by {n}");
+            assert!(rem(a.clone(), b.clone(), ALL).is_err(), "{m} by {n}");
         });
     }
     // the dividend's and the quotient's buffers granted, the scratch refused
@@ -662,7 +651,7 @@ fn every_divide_reservation_refused_is_an_err_514() {
     // a top limb of all ones: the quotient is of `m` limbs whatever the rest
     let a = value(false, &draw.limbs(m + n - 1, Shape::AllOnes));
     let b = value(false, &draw.limbs(n, Shape::Random));
-    let need = div_scratch(m, n).unwrap();
+    let need = div_scratch(m, n, TOP).unwrap();
     assert!(need > m, "the scratch is the larger");
     let spare = |v: &Large| {
         let mut mag = Vec::with_capacity(v.mag.len() + 1);
@@ -670,21 +659,27 @@ fn every_divide_reservation_refused_is_an_err_514() {
         Large::from_parts(false, mag)
     };
     with_engine_ceiling(m * LIMB_BYTES, || {
-        assert!(div(spare(&a), b.clone()).is_err(), "the scratch refused");
+        assert!(
+            div(spare(&a), b.clone(), ALL).is_err(),
+            "the scratch refused"
+        );
     });
     with_engine_ceiling((m - 1) * LIMB_BYTES, || {
-        assert!(div(spare(&a), b.clone()).is_err(), "the quotient refused");
+        assert!(
+            div(spare(&a), b.clone(), ALL).is_err(),
+            "the quotient refused"
+        );
     });
     with_engine_ceiling(need * LIMB_BYTES, || {
-        assert!(div(spare(&a), b.clone()).is_ok(), "each granted");
+        assert!(div(spare(&a), b.clone(), ALL).is_ok(), "each granted");
     });
     // at Newton's threshold the top rung's refusal is an `Err` too
     let t = DIV_NEWTON_THRESHOLD;
     let a = value(false, &draw.limbs(2 * t, Shape::Random));
     let b = value(false, &draw.limbs(t, Shape::Random));
     with_engine_ceiling(0, || {
-        assert!(div(a.clone(), b.clone()).is_err());
-        assert!(rem(a.clone(), b.clone()).is_err());
+        assert!(div(a.clone(), b.clone(), ALL).is_err());
+        assert!(rem(a.clone(), b.clone(), ALL).is_err());
     });
 }
 
@@ -712,14 +707,14 @@ fn one_level(q: &mut [Limb], a: &mut [Limb], b: &[Limb], scratch: &mut [Limb]) {
     let k = n / 2;
     let depth = DIV_DEPTH_LIMIT - 1;
     let (q0, q1) = q.split_at_mut(k);
-    divide_by_top(depth, scratch, q1, &mut a[k..], b).unwrap();
-    divide_by_top(depth, scratch, q0, &mut a[..n + k], b).unwrap();
+    divide_by_top((depth, TOP), scratch, q1, &mut a[k..], b).unwrap();
+    divide_by_top((depth, TOP), scratch, q0, &mut a[..n + k], b).unwrap();
 }
 
 /// The sweep: one level of the recursion against the basecase, then the
 /// whole divide against `num-bigint`, two attempts; the record is
 /// `docs/a8/sweep-514-l5.md`. Run with
-/// `cargo test --release --lib --features "full,a8-numbers" sweep_514_l5 -- --ignored --nocapture`.
+/// `cargo test --release --lib --features full sweep_514_l5 -- --ignored --nocapture`.
 #[test]
 #[ignore = "a timing, run by hand in a release build"]
 fn sweep_514_l5() {
@@ -776,7 +771,7 @@ fn sweep_514_l5() {
                     7,
                     || {
                         (0..reps).for_each(|_| {
-                            std::hint::black_box(mag_divrem(a.clone(), b.clone()).unwrap());
+                            std::hint::black_box(mag_divrem(a.clone(), b.clone(), TOP).unwrap());
                         });
                     },
                     || {

@@ -120,7 +120,7 @@ impl std::error::Error for PaymentTransportError {}
 /// 413 or 400 reads [`PaymentTransportError::is_size`] before converting.
 impl From<PaymentTransportError> for crate::Error {
     fn from(error: PaymentTransportError) -> Self {
-        crate::Error::AuthError(error.message.to_owned())
+        Self::AuthError(error.message.to_owned())
     }
 }
 

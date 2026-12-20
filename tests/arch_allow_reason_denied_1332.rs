@@ -198,7 +198,7 @@ fn the_scanner_finds_each_form_1332() {
         "#[allow(dead_code)]\nfn f() {}",
         "#![allow(deprecated)]",
         "#[expect(clippy::panic)]\nfn f() {}",
-        "#[cfg_attr(feature = \"a8-numbers\", allow(dead_code))]\nfn f() {}",
+        "#[cfg_attr(feature = \"tracing\", allow(dead_code))]\nfn f() {}",
         "#[cfg_attr(target_pointer_width = \"32\", allow(dead_code))]\nfn f() {}",
         "#[cfg(target_pointer_width = \"32\")]\n#[allow(dead_code)]\nfn f() {}",
         "#[allow(\n    unknown_lints,\n    clippy::manual_is_multiple_of\n)]\nfn f() {}",

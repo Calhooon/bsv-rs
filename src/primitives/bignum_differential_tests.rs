@@ -1,8 +1,7 @@
-//! #514: every public `BigNumber` operation under the UNSTABLE `a8-numbers`
-//! feature (the engine on the crate-private `Int`) against the same method
-//! built over the first engine (`bignum_oracle.rs`: `bignum.rs` and its
-//! children over `num-bigint`'s `BigInt`, the code that ships without the
-//! flag). The operands are a boundary matrix (zero; one; the `i64`, `u64` and
+//! #514: every public `BigNumber` operation (the engine on the crate-private
+//! `Int`) against the same method built over the first engine
+//! (`bignum_oracle.rs`: `bignum.rs` and its children over `num-bigint`'s
+//! `BigInt`, the code that shipped before the crate's own engine). The operands are a boundary matrix (zero; one; the `i64`, `u64` and
 //! `i128` bounds from both sides; the small form's edges at `2^127 - 1`;
 //! every byte width from 0 to 40, where the small form hands over to the
 //! large at 16; the curve's order and prime; numbers of 512 to 4096 bits)

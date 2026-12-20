@@ -33,10 +33,24 @@
 //! wins in every mode. With `None` the default mode's per-stack element
 //! STORAGE is uncapped, as the reference's `Spend` is (bsv-rs#331; the bounds
 //! that stay and the time an uncapped run costs are [`Spend::memory_limit`]'s).
-//! A single STEP's working memory — the transient an arithmetic step or a
-//! number read holds past its operands, measured ~2 to ~11 times their bytes —
-//! is charged against `Spend::step_memory_budget` before it allocates
-//! (bsv-rs#1244), the same budget: the caller's `memory_limit` where set, and
+//! A single STEP's working memory (the transient an arithmetic step or a
+//! number read holds past its operands) is charged against
+//! `Spend::step_memory_budget` before it allocates (bsv-rs#1244). An
+//! arithmetic step is charged a multiple of its operands' bytes: twice them,
+//! but 5 times for `OP_MUL` and, for `OP_DIV` and `OP_MOD`, 6 times on 64-bit
+//! pointers and 12 on 32-bit ones. A product whose shorter operand can hold
+//! the transform's threshold (8,192 bytes of magnitude on 64-bit pointers,
+//! 2,048 on 32-bit ones), or a divide whose quotient and divisor can both
+//! hold 32 KiB, takes this crate's transform only where the budget holds its
+//! whole charge: 7 times the operands for a product (the divide's own
+//! multiple for a divide) and the transform's tables beside them, 1,572,864
+//! bytes on 64-bit pointers and 786,432 on 32-bit ones; otherwise it runs on
+//! the rungs below the transform at the charge above, building no table, and
+//! so it does where the allocator refuses the whole charge's room and grants
+//! the rungs' smaller one. So
+//! no step a budget admitted under the first engine (6 times a product's
+//! operands, 12 a divide's, no tables) is declined (#1520). The budget is
+//! the same one: the caller's `memory_limit` where set, and
 //! uncapped by default, so a do-nothing caller's step follows the reference's
 //! unbounded `Spend` and no outside input is refused by default for its size.
 //! A caller on a memory-tight host that takes input from outside passes its
@@ -127,8 +141,7 @@ mod key_point;
 mod limits;
 pub use limits::LEGACY_DEFAULT_MEMORY_LIMIT;
 mod num;
-// The interpreter's number arm under the unstable `a8-numbers` (#514).
-#[cfg(feature = "a8-numbers")]
+// The interpreter's number arm (#514).
 mod num_int;
 mod pre_genesis;
 // The program a Spend runs: the parsed chunk list, or (behind the unstable
@@ -146,11 +159,11 @@ mod stack_ops;
 mod step;
 mod word;
 
-/// The differential door of the interpreter's two number engines (#514), for
-/// this crate's tests and fuzz crate alone; no part of the API.
-#[cfg(all(feature = "a8-numbers", feature = "internal-test-doors"))]
+/// The differential door of the interpreter's number engine (#514), its answers plain
+/// readings, for this crate's tests and fuzz crate alone; no part of the API.
+#[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
-pub use num_int::number_engine_agree_for_test;
+pub use num_int::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest};
 /// The build's multiple of a divide's operands that a step charges
 /// (`arithmetic_room.rs`'s `STEP_PEAK_DIV`), read by the test that measures
 /// it (`tests/number_div_peak_514.rs`) so the figure lowered below what a
@@ -158,13 +171,21 @@ pub use num_int::number_engine_agree_for_test;
 #[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub const STEP_PEAK_DIV_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_DIV;
-/// The build's multiple of a multiply's operands that a step charges
-/// (`arithmetic_room.rs`'s `STEP_PEAK_MUL`), read by the tests that measure
-/// it (`tests/number_mul_peak_514.rs`, `tests/number_mul_peak_ntt_514.rs`);
+/// The build's multiple of a multiply's operands that a step on the rungs
+/// below the transform charges (`arithmetic_room.rs`'s `STEP_PEAK_MUL`),
+/// read by the test that measures it (`tests/number_mul_peak_514.rs`);
 /// for this crate's tests alone, no part of the API.
 #[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub const STEP_PEAK_MUL_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_MUL;
+/// The build's multiple of a multiply's operands that a step taking the
+/// transform charges beside its tables (`arithmetic_room.rs`'s
+/// `STEP_PEAK_MUL_TRANSFORM`), read by the test that measures it
+/// (`tests/number_mul_peak_ntt_514.rs`); for this crate's tests alone, no
+/// part of the API.
+#[cfg(feature = "internal-test-doors")]
+#[doc(hidden)]
+pub const STEP_PEAK_MUL_TRANSFORM_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_MUL_TRANSFORM;
 /// The differential door of #601 step 3, re-exported to this repository's fuzz
 /// crate alone; no part of the API.
 #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]

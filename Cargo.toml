@@ -1,6 +1,6 @@
 [package]
 name = "bsv-rs"
-version = "0.9.13"
+version = "0.9.14"
 edition = "2021"
 # the lowest toolchain the library builds on (1.87 refuses slice::as_chunks); the gate's msrv job (bsv-stack-lean #139)
 rust-version = "1.88"
@@ -75,10 +75,8 @@ aes-gcm = { version = "0.11", default-features = false, features = ["aes", "allo
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc"] }
 
-# Big Integers
-num-bigint = "0.4"
+# The wallet substrates narrow their numbers by `num_traits::ToPrimitive`.
 num-traits = "0.2"
-num-integer = "0.1"
 
 # Randomness: read by `src/primitives/random.rs` alone (`tests/arch_one_random_source.rs`).
 # `wasm_js` on every build, so a wasm32-unknown-unknown build compiles with or without this
@@ -218,6 +216,8 @@ disallowed_methods = "allow"
 # The nursery and cargo lints are adopted by name, never as a group, each denied where it has
 # no site in any target, and the ones declined are allowed here with their reasons (#1334).
 # They were read on Clippy 1.100.1; a later toolchain can rename, add or move one.
+# Every lint of the nursery group as that toolchain lists it is denied or declined here, none
+# left out: `tests/arch_nursery_cargo_lints_1334.rs` holds the group's names.
 # `const` on a public function is a promise no later release can take back.
 missing_const_for_fn = "allow"
 # Its rewrite turns a `pub(crate)` item of a private module into the `pub` that the denied
@@ -229,6 +229,18 @@ suboptimal_flops = "allow"
 option_if_let_else = "allow"
 # A guard's scope moved by hand, with no fault behind it, and no machine fix.
 significant_drop_tightening = "allow"
+# Its rewrite names the never type `!` as a type, which the crate's `rust-version` refuses.
+empty_enums = "allow"
+# Its rewrite to a more exact method changes a floating-point answer, where the reference's arithmetic in a double is written operation for operation (`src/transaction/transaction/sign_fee.rs`).
+imprecise_flops = "allow"
+# A style with no fault behind it; its rewrite to `iter::empty()` changes the iterator's type, which its use may not take.
+iter_on_empty_collections = "allow"
+# A second lookup saved, with no fault behind it; it fires on a `contains` kept before an `insert` to spare the clone of a borrowed value.
+set_contains_or_insert = "allow"
+# A style with no fault behind it; a pattern compiled once and matched against many inputs can outrun the `str` method its rewrite names (`src/identity/client_attributes.rs`).
+trivial_regex = "allow"
+# A style with no fault behind it; it fires on a copy from a base that cannot be moved out of.
+unnecessary_struct_initialization = "allow"
 # A dependency's release would fail an unchanged tree; the `deny` step holds each duplicate
 # against `docs/duplicate-versions.txt` with its reason.
 multiple_crate_versions = "allow"
@@ -237,28 +249,50 @@ negative_feature_names = "deny"
 redundant_feature_names = "deny"
 wildcard_dependencies = "deny"
 # The nursery lints adopted.
+as_ptr_cast_mut = "deny"
 branches_sharing_code = "deny"
+clear_with_drain = "deny"
+coerce_container_to_any = "deny"
 collection_is_never_read = "deny"
+debug_assert_with_mut_call = "deny"
 derive_partial_eq_without_eq = "deny"
 doc_link_code = "deny"
 equatable_if_let = "deny"
+fallible_impl_from = "deny"
 future_not_send = "deny"
 iter_on_single_items = "deny"
 iter_with_drain = "deny"
+large_stack_frames = "deny"
 literal_string_with_formatting_args = "deny"
 needless_collect = "deny"
 needless_pass_by_ref_mut = "deny"
+needless_type_cast = "deny"
+non_send_fields_in_send_ty = "deny"
 or_fun_call = "deny"
+path_buf_push_overwrite = "deny"
+read_zero_byte_vec = "deny"
 redundant_clone = "deny"
+search_is_some = "deny"
 significant_drop_in_scrutinee = "deny"
 single_option_map = "deny"
 string_lit_as_bytes = "deny"
+suspicious_operation_groupings = "deny"
 # An item's first doc paragraph is its one-line summary in every list rustdoc makes.
 too_long_first_doc_paragraph = "deny"
+trailing_empty_array = "deny"
 trait_duplication_in_bounds = "deny"
+transmute_undefined_repr = "deny"
 tuple_array_conversions = "deny"
+type_repetition_in_bounds = "deny"
+uninhabited_references = "deny"
 unused_peekable = "deny"
+unused_rounding = "deny"
+# A type names itself `Self` inside its own impl, so a rename moves the one line that names it
+# (#1334, its sites read on 1.100.1 under every feature, slice and target).
+use_self = "deny"
 useless_let_if_seq = "deny"
+volatile_composites = "deny"
+while_float = "deny"
 # The pedantic group is denied whole, in every target (#1369); each lint of it declined is
 # allowed below once, with its reason on the line above, and every other allowance of one of
 # its lints is a site `tests/arch_pedantic_style_denied_1359.rs` lists.
@@ -296,6 +330,12 @@ too_many_lines = "allow"
 
 [dev-dependencies]
 rand = "0.10"
+# The oracle of the number engine's tests and benches (#514): the first engine of
+# `BigNumber`, read beside the crate's own. A dev-dependency alone: the differential
+# doors of `internal-test-doors` hand bytes, and their callers (the unit tests and the
+# fuzz crate, which lists it itself) hold them to it.
+num-bigint = "0.4"
+num-integer = "0.1"
 criterion = "0.5"
 tokio = { version = "1.49", features = ["rt", "rt-multi-thread", "macros", "net", "test-util"] }
 memory-stats = "1.2"
@@ -353,12 +393,9 @@ socketio = ["auth"]
 # semver guarantee and may change or be removed until the interpreter's default
 # changes, which is a separate, measured decision.
 a8-read-in-place = ["script"]
-# UNSTABLE, off by default and NOT in `full` (#514): the interpreter's script
-# numbers on one crate-private integer type with a small inline form (an i128,
-# no allocation) and a large form (the current engine behind one seam). With
-# the feature off nothing it adds is compiled and the interpreter's numbers are
-# `BigNumber`, as before. It carries no semver guarantee and may change or be
-# removed until the interpreter's default changes, a separate decision.
+# DOES NOTHING: the crate's own number engine is the default since this release (#1520); the
+# name is kept so a manifest that names it still resolves, no `cfg` reads it, and it goes
+# away at 0.10 (docs/MIGRATION-0.10.md, row 1). It turns on `script`, as it did.
 a8-numbers = ["script"]
 dhat-profiling = ["dep:dhat"]
 # A diagnostics sink, not a module, so not in `full`: `full` builds are unchanged.

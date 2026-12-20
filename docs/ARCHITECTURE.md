@@ -160,10 +160,9 @@ not call it and no required check is one of its jobs
 (`tests/arch_ci_macos_arm64_leg_792.rs`).
 A speed change's guards run in `speed-guards.yml` (#1344), started by a dispatch
 alone with the change's two commits: the conformance corpus and the node oracle on
-both (red when the two commits' pins differ), the fuzz targets whose library the
-compiler builds differently on the two commits and that a changed path can reach by the
-code they run, and the nightly's probe of the diff on
-the head, a red probe cancelling the jobs still running. It gates nothing: no pull request, push
+both (red when the two commits' pins differ) and the nightly's probe of the diff on
+the head, a red probe cancelling the jobs still running; it runs no timed fuzz, which
+runs on its own (`nightly.yml`'s `fuzz_only`, `docs/NIGHTLY.md`). It gates nothing: no pull request, push
 or tag starts it and no required check is one of its jobs
 (`tests/arch_speed_guards_1344.rs`).
 The counts of every bench row on a speed change's two commits are read by
@@ -300,8 +299,8 @@ runs twice, on the host target with every feature and on wasm32 with the
 slice a Worker builds. What it has no lint for (a retyped parameter, field
 or return) moves a line of `docs/public-surface.txt`, every item the sources
 declare `pub` with its whole signature, written by
-`.github/scripts/public_surface.py` and held to the sources by the Test
-Suite's plan step and `tests/arch_public_surface_843.rs` (#843). Every target
+`.github/scripts/public_surface.py` and held to the sources by `checks`'
+plan step and `tests/arch_public_surface_843.rs` (#843). Every target
 of the package denies `unreachable_pub` (`Cargo.toml`'s `[lints.rust]`, #1336),
 so a `pub` item is one a caller reaches, and the
 count of the text's item lines is held to a budget that a commit adding or

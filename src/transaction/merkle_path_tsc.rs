@@ -136,6 +136,6 @@ impl MerklePath {
             path.push(leaves);
             position /= 2;
         }
-        MerklePath::new(height, path)
+        Self::new(height, path)
     }
 }

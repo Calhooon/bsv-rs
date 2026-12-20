@@ -6,7 +6,7 @@
 //! - its permissions: none at the workflow's level, and in each job `contents: read`, the one
 //!   job `mutation-probe` holding `actions: write` beside it for the probe's dispatch alone; no
 //!   job names any other permission and no line reads a secret;
-//! - its guards: the four the script judges (`GUARDS` of `.github/scripts/speed_guards.py`),
+//! - its guards: the three the script judges (`GUARDS` of `.github/scripts/speed_guards.py`),
 //!   each a job of the same name whose step `id: guard` runs it and whose cell names it, and the
 //!   last job, `guards`, needing the plan and each guard, running under `always()` and writing
 //!   the verdict (`speed_guards.py verdict`) into the artifact `guards`;
@@ -14,7 +14,12 @@
 //!   `probe_head`, and no other job dispatches a workflow;
 //! - the scripts that judge: every guard job runs the dispatched commit's copy of the scripts
 //!   (`guards/.github/scripts/...`), never the copy of a commit under test;
-//! - that it gates nothing: no other workflow names it on a line of code.
+//! - that it gates nothing: no other workflow names it on a line of code;
+//! - that it runs no timed fuzz: no guard and no job of that name, and no line of code that
+//!   names `fuzz` (a target, its path under `fuzz/`, `cargo fuzz`, a dispatch of the nightly's
+//!   fuzz alone) or gives a libFuzzer flag (a target's binary run directly) (the timed fuzz
+//!   judges the line, not the change, and runs on its own, `nightly.yml`'s `fuzz_only`, since
+//!   2026-12-19).
 //!
 //! The waits' bounds are `tests/arch_nightly_cap.rs`' rules, read over every workflow, this
 //! one among them. Read at the string level; no network, no environment. Each refusal is shown
@@ -30,13 +35,20 @@ use std::fs;
 const FILE: &str = "speed-guards.yml";
 const PROBE_JOB: &str = "mutation-probe";
 
+/// The libFuzzer flags a timed run is given, each refused on a line of code of the guards.
+const LIBFUZZER_FLAGS: [&str; 5] = [
+    "-max_total_time",
+    "-runs=",
+    "-fork=",
+    "-artifact_prefix",
+    "-ignore_crashes",
+];
+
 /// Each guard's deciding line, held in its job: a guard step that no longer runs its check, or
 /// whose check no longer turns the step red, is refused by name.
 const GUARD_COMMANDS: &[(&str, &str)] = &[
     ("conformance", "bash \"$RUNNER_TEMP/vectors.sh\""),
     ("node-oracle", "--column tree/tests/sibling/column.json"),
-    ("fuzz", "-max_total_time=600"),
-    ("fuzz", "[ \"$status\" -eq 0 ] && [ \"$found\" -eq 0 ]"),
     ("mutation-probe", "if [ \"$conclusion\" != success ]; then"),
 ];
 
@@ -214,6 +226,26 @@ fn errors(files: &[(String, String)], script: &str) -> Vec<String> {
         }
     }
 
+    // it runs no timed fuzz: no guard or job of that name, no line of code that fuzzes
+    if guards.iter().any(|guard| guard.contains("fuzz")) {
+        errors.push("speed_guards.py: a fuzz guard in GUARDS".to_owned());
+    }
+    for (job, lines) in &jobs {
+        if job.contains("fuzz") {
+            errors.push(format!("{FILE}: a job `{job}`"));
+        }
+        // what a line runs, not a list of commands: every fuzz target, its path under `fuzz/`,
+        // `cargo fuzz` and the nightly's `fuzz_only` name `fuzz`, which no line of code of the
+        // guards does, and a libFuzzer flag names a binary run directly under any path
+        for line in code(lines) {
+            if line.to_ascii_lowercase().contains("fuzz")
+                || LIBFUZZER_FLAGS.iter().any(|flag| line.contains(flag))
+            {
+                errors.push(format!("{FILE} {job}: fuzzes: `{}`", line.trim()));
+            }
+        }
+    }
+
     // it gates nothing: no other workflow names it on a line of code
     for (name, other) in files.iter().filter(|(name, _)| name != FILE) {
         let lines: Vec<&str> = other.lines().collect();
@@ -244,11 +276,77 @@ fn refused(errors: &[String], needle: &str) {
 }
 
 #[test]
-fn the_speed_guards_workflow_runs_the_four_guards_under_its_permissions_1344() {
+fn the_speed_guards_workflow_runs_the_three_guards_under_its_permissions_1344() {
     assert_eq!(errors(&workflows(), &script()), Vec::<String>::new());
     assert_eq!(
         guards_of(&script()),
-        ["conformance", "node-oracle", "fuzz", "mutation-probe"]
+        ["conformance", "node-oracle", "mutation-probe"]
+    );
+}
+
+/// The timed fuzz left the guards on 2026-12-19: a fuzz guard named in the script, a fuzz job,
+/// or a step of another job that runs a fuzz target (through `cargo fuzz` or its binary
+/// directly), is refused by name.
+#[test]
+fn the_speed_guards_run_no_timed_fuzz() {
+    let fuzz_guard = script().replacen(
+        "GUARDS = (\"conformance\", \"node-oracle\", \"mutation-probe\")",
+        "GUARDS = (\"conformance\", \"node-oracle\", \"fuzz\", \"mutation-probe\")",
+        1,
+    );
+    assert_ne!(fuzz_guard, script());
+    refused(
+        &errors(&workflows(), &fuzz_guard),
+        "speed_guards.py: a fuzz guard in GUARDS",
+    );
+    let fuzz_job = "  fuzz:\n    name: fuzz\n    needs: plan\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n    steps:\n      - run: echo\n\n";
+    refused(
+        &planted(|t| {
+            t.replacen(
+                "  mutation-probe:\n",
+                &format!("{fuzz_job}  mutation-probe:\n"),
+                1,
+            )
+        }),
+        "speed-guards.yml: a job `fuzz`",
+    );
+    refused(
+        &planted(|t| {
+            rules::in_job(
+                t,
+                "conformance",
+                "        id: guard\n",
+                "        id: guard\n        run: cargo fuzz run fuzz_base58 -- -max_total_time=600\n",
+            )
+        }),
+        "speed-guards.yml conformance: fuzzes: `run: cargo fuzz run fuzz_base58 -- -max_total_time=600`",
+    );
+    // a target's binary run directly: by its path, and by a path that names no fuzz at all
+    refused(
+        &planted(|t| {
+            rules::in_job(
+                t,
+                "conformance",
+                "        id: guard\n",
+                "        id: guard\n        run: ./fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_base58 corpus\n",
+            )
+        }),
+        "speed-guards.yml conformance: fuzzes: `run: ./fuzz/target/",
+    );
+    refused(
+        &planted(|t| {
+            rules::in_job(
+                t,
+                "node-oracle",
+                "        id: guard\n",
+                "        id: guard\n        run: \"$BIN\" -max_total_time=600 \"$CORPUS\"\n",
+            )
+        }),
+        "speed-guards.yml node-oracle: fuzzes: `run: \"$BIN\" -max_total_time=600",
+    );
+    refused(
+        &planted(|t| rules::in_job(t, PROBE_JOB, "-f mode=incremental", "-f fuzz_only=true")),
+        "speed-guards.yml mutation-probe: fuzzes: `gh workflow run nightly.yml",
     );
 }
 
@@ -291,12 +389,12 @@ fn a_permission_widened_or_moved_is_refused_1344() {
         &planted(|t| {
             rules::in_job(
                 t,
-                "fuzz",
+                "conformance",
                 "    permissions:\n      contents: read\n",
                 "    permissions:\n      actions: write\n      contents: read\n",
             )
         }),
-        "fuzz: permissions [\"actions: write\", \"contents: read\"]",
+        "conformance: permissions [\"actions: write\", \"contents: read\"]",
     );
     // the probe without its write, and a write of issues beside it
     refused(
@@ -356,14 +454,14 @@ fn a_guard_dropped_or_unnamed_is_refused_1344() {
         "conformance: no step `id: guard`",
     );
     refused(
-        &planted(|t| rules::in_job(t, "fuzz", "--guard fuzz ", "--guard fuzzing ")),
-        "fuzz: no cell names the guard fuzz",
+        &planted(|t| rules::in_job(t, "node-oracle", "--guard node-oracle ", "--guard oracle ")),
+        "node-oracle: no cell names the guard node-oracle",
     );
     refused(
         &planted(|t| {
             t.replacen(
-                "needs: [plan, conformance, node-oracle, fuzz, mutation-probe]",
-                "needs: [plan, conformance, node-oracle, fuzz]",
+                "needs: [plan, conformance, node-oracle, mutation-probe]",
+                "needs: [plan, conformance, node-oracle]",
                 1,
             )
         }),
@@ -407,14 +505,6 @@ fn a_guard_step_that_no_longer_judges_is_refused_1344() {
             )
         }),
         "conformance: its guard step no longer runs",
-    );
-    refused(
-        &planted(|t| t.replacen("[ \"$status\" -eq 0 ] && [ \"$found\" -eq 0 ]", "true", 1)),
-        "fuzz: its guard step no longer runs",
-    );
-    refused(
-        &planted(|t| t.replacen("-max_total_time=600", "-max_total_time=60", 1)),
-        "fuzz: its guard step no longer runs `-max_total_time=600`",
     );
     refused(
         &planted(|t| {
@@ -470,12 +560,12 @@ fn a_dispatch_moved_or_a_script_of_the_tree_under_test_is_refused_1344() {
         &planted(|t| {
             rules::in_job(
                 t,
-                "fuzz",
-                "      - name: Install cargo-fuzz\n",
-                "      - name: Tell the probe\n        run: gh workflow run nightly.yml\n\n      - name: Install cargo-fuzz\n",
+                "conformance",
+                "      - name: Read the tree's pins\n",
+                "      - name: Tell the probe\n        run: gh workflow run nightly.yml\n\n      - name: Read the tree's pins\n",
             )
         }),
-        "fuzz: dispatches [\"nightly.yml\"]",
+        "conformance: dispatches [\"nightly.yml\"]",
     );
 }
 

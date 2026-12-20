@@ -424,10 +424,10 @@ enum Value {
 impl Value {
     fn truthy(&self) -> Option<bool> {
         match self {
-            Value::Null => Some(false),
-            Value::Bool(b) => Some(*b),
-            Value::Str(s) => Some(!s.is_empty()),
-            Value::Unknown => None,
+            Self::Null => Some(false),
+            Self::Bool(b) => Some(*b),
+            Self::Str(s) => Some(!s.is_empty()),
+            Self::Unknown => None,
         }
     }
 }

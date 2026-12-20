@@ -7,7 +7,7 @@ name: Features
 # integration tests run on a 32-bit target (#96), and the same tests run with the unstable
 # `a8-read-in-place` on (#601). Off the push run (ci.yml runs the required
 # set, nothing more; the owner's word of 2026-10-27); on demand (`gh workflow run features.yml
-# --ref <line>`, every job; `-f jobs=tests-32-bit,tests-a8-numbers` runs the jobs it names
+# --ref <line>`, every job; `-f jobs=tests-32-bit,tests-a8-read-in-place` runs the jobs it names
 # alone) and called by release.yml on every version tag before it publishes, every job.
 on:
   workflow_dispatch:
@@ -48,7 +48,7 @@ jobs:
         id: select
         env:
           REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs || '' }}
-          KNOWN: features wasm32-slices wasm32-combined-sizes tests-32-bit tests-a8-read-in-place tests-a8-numbers
+          KNOWN: features wasm32-slices wasm32-combined-sizes tests-32-bit tests-a8-read-in-place
         run: |
           set -euo pipefail
           words=$(printf '%s' "$REQUESTED" | tr ',\r\n\t' '    ')
@@ -116,6 +116,8 @@ jobs:
           RUSTFLAGS: ""
         run: cargo install cargo-hack --version 0.6.45 --locked --root "$RUNNER_TEMP/tools"
 
+      # `a8-numbers` is a name that does nothing until 0.10 (#1520): it turns on `script` alone,
+      # which `--each-feature` already builds, so it is built in no set of its own.
       # Each step of this job runs every command through `sets` (.github/scripts/feature_sets.py
       # run), which records each feature set's verdict and goes on after a red one, and
       # `cargo hack` with `--keep-going`; the step's last line names every red set in its
@@ -127,7 +129,7 @@ jobs:
           record="$RUNNER_TEMP/feature-sets-no-dev-deps.jsonl"
           rm -f "$record"
           sets() { python3 -B .github/scripts/feature_sets.py run --record "$record" -- "$@"; }
-          sets cargo hack check --each-feature --no-dev-deps --keep-going
+          sets cargo hack check --each-feature --exclude-features a8-numbers --no-dev-deps --keep-going
           python3 -B .github/scripts/feature_sets.py verdict --record "$record"
 
       # Every test, bench and example builds under each feature alone and under each slice
@@ -144,7 +146,7 @@ jobs:
           record="$RUNNER_TEMP/feature-sets-targets.jsonl"
           rm -f "$record"
           sets() { python3 -B .github/scripts/feature_sets.py run --record "$record" -- "$@"; }
-          sets cargo hack check --each-feature --clean-per-run --keep-going --tests --benches --examples
+          sets cargo hack check --each-feature --exclude-features a8-numbers --clean-per-run --keep-going --tests --benches --examples
           sets cargo check --all-features --tests --benches --examples
           sets cargo clean -p bsv-rs
           for slice in primitives block compat totp script transaction wallet full \
@@ -154,7 +156,7 @@ jobs:
                        "transaction,http" "wallet,http" \
                        "primitives,http" "script,http" "block,http" "compat,http" "totp,http" \
                        "messages,http" "overlay,http" "storage,http" "registry,http" "kvstore,http" \
-                       "full,a8-read-in-place" "full,a8-numbers"; do
+                       "full,a8-read-in-place"; do
             echo "::group::$slice"
             sets cargo check --no-default-features --features "$slice" --tests --benches --examples
             sets cargo clean -p bsv-rs
@@ -391,26 +393,28 @@ jobs:
       - name: The target's pointers are 32 bits wide
         run: rustc --print cfg --target "$TARGET_32" | grep -Fx 'target_pointer_width="32"'
 
-      # The number type of the unstable `a8-numbers` (#514) on 32 bits: its size pinned for
-      # this width at compile time and by a unit test, its unit tests, the flag's opcode arm
-      # against `num-bigint`'s own arithmetic and the engines' differential (`internal-test-doors`), and
-      # `BigNumber`'s unit tests and differential with the type as its engine. The rest of
-      # the suite runs with the feature off, below
-      - name: Run the number type's unit tests with a8-numbers on 32 bits
-        run: .github/scripts/number_flag.sh unit-32 "$TARGET_32"
+      # The number engine (#514) on 32 bits with the differential doors that
+      # `internal-test-doors` builds: the number type's unit tests, its size pinned for this
+      # width at compile time and by a unit test, the interpreter's opcode arm against
+      # `num-bigint`'s own arithmetic, the oracle and its own tests (`primitives::number_oracle`,
+      # a module of the unit-test build alone), and the engine's differential doors. The
+      # suite below runs them again under `full`, without the doors
+      - name: Run the number type's unit tests with the differential doors on 32 bits
+        run: |
+          cargo test --target "$TARGET_32" --no-default-features --features "transaction,internal-test-doors" --lib --no-fail-fast -- primitives::number:: primitives::number_oracle:: primitives::bignum script::spend::num_int::
 
       # The 32-bit transform's long rows (the design's step L4), which the unit tests above
       # leave ignored: the residue checks at every transform length from 2^17 to the longest,
       # 2^23, one limb either side, and the products at the split above it, in a release
-      # build, and with them the divide's top rung on long operands (step L5). Then, with
-      # the feature, what a multiply and a divide hold past their operands on this target
+      # build, and with them the divide's top rung on long operands (step L5). Then what a
+      # multiply and a divide hold past their operands on this target
       # (the divide's long classes in a run of their own, ignored in a plain one), and the
       # interpreter's budget on the two recorded fuzz inputs
-      - name: Run the 32-bit transform's long rows and the multiply's memory with a8-numbers
+      - name: Run the 32-bit transform's long rows and the multiply's memory
         run: |
-          cargo test --release --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --lib --no-fail-fast -- --ignored the_32_bit_residue_rows_from_2_17_to_2_23_agree_514 the_products_at_the_split_above_2_23_agree_514 the_top_rung_to_a_quarter_mebibyte_is_num_bigints_514
-          cargo test --release --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --test number_mul_peak_514 --test number_mul_peak_ntt_514 --test number_div_peak_514 --test script_budget_before_allocation_348 --no-fail-fast
-          cargo test --release --target "$TARGET_32" --no-default-features --features "transaction,a8-numbers,internal-test-doors" --test number_div_peak_514 --no-fail-fast -- --ignored a_long_divide_holds_at_most_step_peak_div_514
+          cargo test --release --target "$TARGET_32" --no-default-features --features "transaction,internal-test-doors" --lib --no-fail-fast -- --ignored the_32_bit_residue_rows_from_2_17_to_2_23_agree_514 the_products_at_the_split_above_2_23_agree_514 the_top_rung_to_a_quarter_mebibyte_is_num_bigints_514
+          cargo test --release --target "$TARGET_32" --no-default-features --features "transaction,internal-test-doors" --test number_mul_peak_514 --test number_mul_peak_ntt_514 --test number_div_peak_514 --test script_budget_before_allocation_348 --no-fail-fast
+          cargo test --release --target "$TARGET_32" --no-default-features --features "transaction,internal-test-doors" --test number_div_peak_514 --no-fail-fast -- --ignored a_long_divide_holds_at_most_step_peak_div_514
 
       - name: Run the unit and integration tests on 32 bits
         run: |
@@ -514,96 +518,3 @@ jobs:
         run: |
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm,a8-read-in-place"
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm,a8-read-in-place"
-
-  # The whole unit and integration suite with the unstable `a8-numbers` on (#514): the
-  # feature is off by default and outside `full`, so no consumer build and no other
-  # whole-suite run but --all-features compiles the interpreter's numbers on the small-form
-  # `Int`. With it on every script number of every test is an `Int`, the conformance census
-  # and the node's fixtures among them (their pinned totals are the same with the feature
-  # off), and `internal-test-doors` beside it builds the engines' differential. The corpus and
-  # the node's fixtures are checked out at the commits ci.yml's `checks` job reads them at
-  # (tests/arch_ci_a8_numbers_514.rs holds the two equal) and asserted present, since
-  # the conformance files skip without them. Then the two wasm32 slices a pull request builds,
-  # with the feature. Not a required check: it runs on a dispatch and before a tag; a pull
-  # request's guard is two commands in ci.yml (Clippy on `full,a8-numbers`, the
-  # combined wasm32 slice with the feature). No test is excluded
-  tests-a8-numbers:
-    name: tests (a8-numbers)
-    needs: select
-    if: contains(fromJSON(needs.select.outputs.jobs), 'tests-a8-numbers')
-    runs-on: ubuntu-latest
-    # A test that hangs ends the job long before a tag's run would wait six hours on it
-    timeout-minutes: 90
-    env:
-      # the warnings of a test build are the lint job's; this job judges the tests' verdicts
-      RUSTFLAGS: ""
-      BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
-      BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Check out the ts-stack conformance corpus
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: bsv-blockchain/ts-stack
-          ref: 57c5f13055b555b83c1ef368fff3650abd21b6ef
-          path: ts-stack
-          sparse-checkout: conformance
-          persist-credentials: false
-
-      - name: Check out the node's fixtures and flag sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: bitcoin-sv/bitcoin-sv
-          ref: 6504a3aff65ba97c0f6c80962b033e35ecbfed4b
-          path: bitcoin-sv
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /src/test/data/script_tests.json
-            /src/test/data/sighash.json
-            /src/test/scriptflags.cpp
-            /src/script/opcodes.h
-            /src/script/opcodes.cpp
-            /src/script/script_flags.h
-            /src/script/standard.h
-            /src/policy/policy.h
-            /src/verify_script_flags.cpp
-
-      - name: Put build output where the cache keeps it
-        run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
-
-      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
-
-      # The dependencies' build, as the `features` job's: its own key, saved from `main` alone
-      - name: Resolve dependencies when no lock is committed
-        run: test -f Cargo.lock || cargo generate-lockfile
-
-      - name: Cache the dependencies' build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: features-tests-a8-numbers
-          cache-bin: "false"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: The corpus and the node's fixtures are present
-        run: |
-          test -f "$BSV_CONFORMANCE_DIR/META.json"
-          test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
-
-      # the command ci.yml's first 32-bit shard builds with `--no-run` (#1183)
-      - name: Run the unit and integration tests with the flag
-        run: .github/scripts/number_flag.sh suite
-
-      - name: Build the wasm32 slices with the flag
-        env:
-          RUSTFLAGS: -Dwarnings
-        run: |
-          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm,a8-numbers"
-          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm,a8-numbers"

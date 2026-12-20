@@ -190,7 +190,7 @@ struct RecordingWallet {
 
 impl RecordingWallet {
     fn over(inner: &ProtoWallet, fails: bool) -> Self {
-        RecordingWallet {
+        Self {
             inner: inner.clone(),
             fails,
             asked: Mutex::new(Vec::new()),

@@ -80,17 +80,23 @@ impl PrivateKey {
     /// let key = PrivateKey::from_bytes(&bytes).unwrap();
     /// ```
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != 32 {
-            return Err(Error::InvalidKeyLength {
-                expected: 32,
-                actual: bytes.len(),
-            });
-        }
+        require_key_length(bytes)?;
 
         let inner = SecretKey::from_slice(bytes)
             .map_err(|e| Error::InvalidPrivateKey(format!("Invalid key bytes: {e}")))?;
 
         Ok(Self { inner })
+    }
+
+    /// The scalar 1, the "anyone" key (the reference's `new PrivateKey(1)`),
+    /// built with no fallible reading: the curve library's reduction into
+    /// `[1, n)`, `x mod (n - 1) + 1`, maps zero to one. The wallet's alone.
+    #[cfg(feature = "wallet")]
+    pub(crate) fn one() -> Self {
+        let one = <NonZeroScalar as Reduce<k256::U256>>::reduce(&k256::U256::ZERO);
+        Self {
+            inner: SecretKey::from(one),
+        }
     }
 
     /// Creates a private key from a hex string.
@@ -252,10 +258,7 @@ impl PrivateKey {
     /// is the explicit conversion to the secret.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; 32] {
-        let bytes = self.inner.to_bytes();
-        let mut result = [0u8; 32];
-        result.copy_from_slice(&bytes);
-        result
+        self.inner.to_bytes().into()
     }
 
     /// Exports the private key as a hex string.
@@ -381,27 +384,40 @@ impl PrivateKey {
     /// // They get the same public key
     /// assert_eq!(bob_child.public_key().to_compressed(), alice_derived_pub.to_compressed());
     /// ```
-    pub fn derive_child(
-        &self,
-        other_pubkey: &PublicKey,
-        invoice_number: &str,
-    ) -> Result<PrivateKey> {
-        // 1. Compute shared secret
-        let shared_secret = self.derive_shared_secret(other_pubkey)?;
+    pub fn derive_child(&self, other_pubkey: &PublicKey, invoice_number: &str) -> Result<Self> {
+        // 1. the shared secret's bytes, written where they are held (wiped on
+        // drop), then the arithmetic
+        let mut shared_secret = Zeroizing::new([0u8; 33]);
+        other_pubkey.write_shared_secret(self, &mut shared_secret)?;
+        self.derive_child_from_secret(&shared_secret, invoice_number)
+    }
 
-        // 2. HMAC-SHA256 with key=compressed_shared_secret, data=invoice_number
-        // This matches the Go SDK: crypto.Sha256HMAC(invoiceNumberBin, sharedSecret.Compressed())
-        // where Go's Sha256HMAC(data, key) has data first, key second
-        let hmac = sha256_hmac(&shared_secret.to_compressed(), invoice_number.as_bytes());
+    /// Steps 2 and 3 of [`derive_child`](Self::derive_child), over the 33
+    /// compressed bytes of a shared secret already derived with this key:
+    /// the one place of the derivation's arithmetic, so a deriver that keeps
+    /// a counterparty's secret derives a new key ID with no second ECDH
+    /// (#92). The HMAC, its scalar, the sum and its bytes are each held in a
+    /// wrapper that wipes it when dropped.
+    ///
+    /// # Errors
+    ///
+    /// `Error::CryptoError` (`Derived key would be zero`), as
+    /// [`derive_child`](Self::derive_child).
+    pub(crate) fn derive_child_from_secret(
+        &self,
+        shared_secret: &[u8; 33],
+        invoice_number: &str,
+    ) -> Result<Self> {
+        // 2. HMAC-SHA256 with key=compressed_shared_secret, data=invoice_number,
+        // reduced modulo n (`brc42_offset`)
+        let hmac_scalar = brc42_offset(shared_secret, invoice_number);
 
         // 3. new_key = (self + hmac) mod n, on the curve library's scalar
         // field (constant-time modular reduction). `self`'s scalar is lent
-        // through `secret_scalar` (wiped on drop) and the HMAC is reduced into
-        // the field modulo n, as `(self + hmac) mod n` reduces it.
+        // through `secret_scalar` (wiped on drop).
         let self_scalar = self.secret_scalar();
-        let hmac_scalar = <Scalar as Reduce<FieldBytes>>::reduce(&FieldBytes::from(hmac));
 
-        let new_scalar = **self_scalar + hmac_scalar;
+        let new_scalar = Zeroizing::new(**self_scalar + *hmac_scalar);
 
         // Refuse a zero result (`self + hmac == n`): a valid caller reaches it
         // only by chance and never through a chosen input at the public door, so
@@ -410,9 +426,35 @@ impl PrivateKey {
             return Err(Error::CryptoError("Derived key would be zero".to_string()));
         }
 
-        let new_bytes = new_scalar.to_bytes();
-        PrivateKey::from_bytes(new_bytes.as_slice())
+        let new_bytes = Zeroizing::new(new_scalar.to_bytes());
+        Self::from_bytes(new_bytes.as_slice())
     }
+}
+
+/// The length rule of a 32-byte secret key, the secp256k1 and the P-256 readers' one:
+/// `Error::InvalidKeyLength` for any other length.
+pub(crate) fn require_key_length(bytes: &[u8]) -> Result<()> {
+    if bytes.len() != 32 {
+        return Err(Error::InvalidKeyLength {
+            expected: 32,
+            actual: bytes.len(),
+        });
+    }
+    Ok(())
+}
+
+/// A BRC-42 child's offset: HMAC-SHA256 keyed by the shared secret's 33
+/// compressed bytes over the invoice number, reduced modulo n into the curve
+/// library's scalar field (constant time), as `hmac mod n` reduces it. This
+/// matches the Go SDK: `crypto.Sha256HMAC(invoiceNumberBin,
+/// sharedSecret.Compressed())`, where Go's `Sha256HMAC(data, key)` has data
+/// first. The HMAC's answer, its bytes and the scalar are each wiped when
+/// dropped; the HMAC's own state inside `sha256_hmac` is the hash crate's,
+/// which this function does not reach.
+pub(crate) fn brc42_offset(shared_secret: &[u8; 33], invoice_number: &str) -> Zeroizing<Scalar> {
+    let hmac = Zeroizing::new(sha256_hmac(shared_secret, invoice_number.as_bytes()));
+    let hmac_bytes = Zeroizing::new(FieldBytes::from(*hmac));
+    Zeroizing::new(<Scalar as Reduce<FieldBytes>>::reduce(&hmac_bytes))
 }
 
 impl Drop for PrivateKey {
@@ -476,13 +518,24 @@ mod tests {
         assert_eq!(key.to_bytes(), expected);
     }
 
+    /// The two readers' shared length rule (`require_key_length`), on bytes that
+    /// are not zero, so the refusal is the length's: without the rule the curve
+    /// library takes a short key.
     #[test]
-    fn test_private_key_invalid_length() {
-        let short = [0u8; 31];
-        assert!(PrivateKey::from_bytes(&short).is_err());
-
-        let long = [0u8; 33];
-        assert!(PrivateKey::from_bytes(&long).is_err());
+    fn a_secret_key_of_other_than_32_bytes_is_refused_for_its_length_by_both_readers_1328() {
+        use crate::primitives::p256::P256PrivateKey;
+        for (expected, actual) in [(32, 31usize), (32, 33), (32, 0)] {
+            let bytes = vec![1u8; actual];
+            let refusal = Error::InvalidKeyLength { expected, actual };
+            let text = format!("invalid key length: expected 32, got {actual}");
+            assert_eq!(refusal.to_string(), text);
+            assert_eq!(PrivateKey::from_bytes(&bytes).err(), Some(refusal.clone()));
+            assert_eq!(P256PrivateKey::from_bytes(&bytes).err(), Some(refusal));
+        }
+        let taken = PrivateKey::from_bytes(&[1u8; 32]).map(|key| key.to_bytes());
+        assert_eq!(taken, Ok([1u8; 32]));
+        let taken = P256PrivateKey::from_bytes(&[1u8; 32]).map(|key| key.to_bytes());
+        assert_eq!(taken, Ok([1u8; 32]));
     }
 
     #[test]

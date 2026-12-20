@@ -102,16 +102,15 @@ When a cleanup reduces a count, reduce its ceiling in the same change; remove
 the entry at 0. A ceiling above its file's count, or an entry for a file with
 no site, is red (#347). Moving a site to another file requires reviewing both entries.
 
-The executable baseline at `efe12e6` was 40 sites in 8 files; each file's ceiling today, **4 sites in 4 files**:
+The executable baseline at `efe12e6` was 40 sites in 8 files; each file's ceiling today, **3 sites in 3 files**:
 
 | File | Ceiling | Cleanup owner |
 | --- | ---: | --- |
 | `src/overlay/overlay_admin_token_template.rs` | 1 | #78 tracks the remaining cleanup (the one BRC-42 derivation, whose zero child scalar a Result would answer, #1332) |
 | `src/primitives/hash.rs` | 1 | #78 tracks the remaining cleanup (the one keyed HMAC helper, #1327) |
 | `src/primitives/p256.rs` | 1 | #78 tracks the remaining cleanup (`sign_hash`, its invariant at the site, #1327) |
-| `src/wallet/key_deriver.rs` | 1 | #78 tracks the remaining cleanup |
 
-`Transaction`'s `Clone` (`src/transaction/transaction/fields.rs`) held two sites (#134) until #1321 wrote it with the transaction being copied as a local, so its entry is gone. `src/primitives/symmetric.rs` held one site until #1338 drew its key through the crate's one random source, so its entry is gone. `src/primitives/ec/public_key.rs` held one site until #1327 read the decoded point as an `Option`, so its entry is gone. `src/transaction/beef_stream/decoder.rs` held 23 sites (24 at `efe12e6`) until #1320 typed the decoder's state, so its entry is gone.
+`Transaction`'s `Clone` (`src/transaction/transaction/fields.rs`) held two sites (#134) until #1321 wrote it with the transaction being copied as a local, so its entry is gone. `src/primitives/symmetric.rs` held one site until #1338 drew its key through the crate's one random source, so its entry is gone. `src/primitives/ec/public_key.rs` held one site until #1327 read the decoded point as an `Option`, so its entry is gone. `src/wallet/key_deriver.rs` held one site until #1328 built the anyone key's scalar 1 with no fallible reading (`PrivateKey::one`), so its entry is gone. `src/transaction/beef_stream/decoder.rs` held 23 sites (24 at `efe12e6`) until #1320 typed the decoder's state, so its entry is gone.
 
 `tests/arch_no_unwrap.rs` holds this table and its count equal to its ceilings, row for row.
 
@@ -386,7 +385,13 @@ cargo-mutants between `ci.yml` and `nightly.yml`.
 `every_scripts_test_file_is_run_by_a_job_of_a_pull_request` refuses a
 `test_*.py` under `.github/scripts` that no `unittest discover` line of a job
 a pull request runs names, so a scripts test that only a scheduled run
-runs cannot be added.
+runs cannot be added. `tests/arch_ci_runs_every_test.rs`'s
+`every_scripts_test_file_is_named_by_checks` refuses one that no line of
+`checks` names (four files named where another job runs them, each held to
+that job), and `the_suites_plan_step_runs_the_planners_own_tests_alone`
+refuses any Python test file in any step of the Test Suite's job but
+`test_affected_tests.py`, which its plan step runs, so the scripts' tests
+stay off that job's path.
 
 The deny gate (#104) also runs `.github/scripts/duplicate_versions.py` after
 its three `cargo-deny` checks: a crate held in two versions in a graph the
@@ -497,7 +502,7 @@ over both, 1 to 40 (fourteen, six and 1 to 20 at the account's twenty slots unti
 `.github/scripts/nightly_mutants.py`, owned by #675), any other a literal at
 most 6 (`tests/arch_nightly_cap.rs`; until #791 six in every hour, the
 keeper's line of 10:0xZ 2026-11-03, 14 from 06:2xZ before it,
-`docs/lanes/ci-speed-7.md`), but the speed guards' fuzz targets twenty at a time, the figure outside a run's own window, a literal held to it exactly (#1183; six until then, nine waves of a guards run of fifty-one targets where twenty take three). In the nightly no
+`docs/lanes/ci-speed-7.md`). In the nightly no
 two heavy jobs (a heavy matrix or a dispatch of `ci.yml`, a whole run of up
 to 22 jobs) can hold the runners at once: each pair is ordered by a `needs:`
 path; the tail needs the window's shards, fuzz and the score job need both,
@@ -529,8 +534,8 @@ above it or the file's own `#![cfg(test)]`) or under a `cfg` other than `test`
 (`not(test)`, `any()`, a feature alone). A form the walk does not resolve fails
 with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the four
 forms `all(test, feature = "http")`, `all(test, feature = "websocket")`,
-`all(test, feature = "a8-read-in-place")` and `all(test, feature = "a8-numbers")`
-the tree uses today, held to
+`all(test, feature = "a8-read-in-place")` and `all(test, feature = "script")` (the number
+engine's unit tests that read the script number, #1520) the tree uses today, held to
 `TEST_CFGS`, in order, by the test. It replaces the one-file
 pins each file split added for its own test files (#1187); a split adds no pin
 of its own.
@@ -724,7 +729,7 @@ of the change that writes it holds.
 
 ## 15. The guides have a ceiling and a reading order
 
-`.github/scripts/guides_check.py` (the Test Suite's plan step) holds what a
+`.github/scripts/guides_check.py` (`checks`' plan step) holds what a
 guide says against the tree: every file and item a `CLAUDE.md`,
 `docs/DIVERGENCES.md`, `docs/LAYOUT.md`, `docs/CONTRACTS.md`, `docs/RULES.md` or `docs/GLOSSARY.md` names exists, and no table states a line count.
 Every guide below the root opens with the line `# Rules` and is in the rules form (#1330),
@@ -767,7 +772,7 @@ holds the two lists named here equal to `LARGER` and `NO_GUIDE`, in order.
 ## Feature and wasm builds
 
 A dispatch of `features.yml` takes the input `jobs`: empty, every job runs; a list of job
-ids (`-f jobs=tests-32-bit,tests-a8-numbers`), exactly those; a name that is no job fails
+ids (`-f jobs=tests-32-bit,tests-a8-read-in-place`), exactly those; a name that is no job fails
 the run at its `select` job before any other starts. A tag's call and the weekly run pass no
 input and run every job. Each job restores a build cache of its own key with the action and
 pin of `ci.yml`'s Test Suite, saved from `main` alone. `tests/arch_features_jobs_input.rs`
@@ -783,11 +788,12 @@ The `features` job (`features.yml`, on dispatch, before every tag and on the wee
 lockfile into `$RUNNER_TEMP/tools`, then runs:
 
 ```sh
-cargo hack check --each-feature --no-dev-deps --keep-going
+cargo hack check --each-feature --exclude-features a8-numbers --no-dev-deps --keep-going
 ```
 
-It checks all 24 declared features (every key of `Cargo.toml`'s `[features]`
-table but `default`), plus cargo-hack's empty and all-feature cases, without
+It checks all 24 declared features but `a8-numbers` (every key of `Cargo.toml`'s
+`[features]` table but `default`; `a8-numbers` is a name that does nothing until 0.10 and
+builds what `script` builds, #1520), plus cargo-hack's empty and all-feature cases, without
 dev-dependency feature unification. Each command of the job's two build steps runs through
 `.github/scripts/feature_sets.py run`, which records each feature set's verdict and goes on
 after a red one, and each step ends with `feature_sets.py verdict`, which names every red set in
@@ -898,7 +904,7 @@ a pull request that records the ceilings again under a new compiler moves the
 pin with them. The script's own tests (`test_wasm_sizes.py`, on planted modules and
 planted runs, and the repository's ceilings held equal to the script's own
 from their records) run on every pull request, in the plan step of `ci.yml`'s
-`test` job.
+`checks` job.
 
 The probe is built by no pull request's run, so two architecture tests hold
 it from the Test Suite. `tests/arch_wasm_probe_surface_96.rs` reads the probe's

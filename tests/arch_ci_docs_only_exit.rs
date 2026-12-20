@@ -104,7 +104,7 @@ const SEMVER_CHECK: &str = "check-release --baseline-rev \"$baseline\" --all-fea
 
 /// A test-step condition that is `build` or implies it, read whole (the #688 fold: a
 /// condition read by substring passed `build == 'true' || always()`): `build`, the reached-set
-/// check's, a plan flag, or the reached step's.
+/// check's, a plan flag, the reached step's, or the test runner's install on a cache miss.
 fn implies_build(condition: &str) -> bool {
     let flag = condition
         .strip_prefix("steps.plan.outputs.")
@@ -113,6 +113,7 @@ fn implies_build(condition: &str) -> bool {
     flag || [
         "github.event_name == 'pull_request' && steps.plan.outputs.build == 'true'",
         "steps.plan.outputs.whole != 'true' && steps.plan.outputs.reached != '0'",
+        "steps.plan.outputs.build == 'true' && steps.nextest.outputs.cache-hit != 'true'",
     ]
     .contains(&condition)
 }
@@ -358,8 +359,11 @@ fn a_group_of_the_merge_queue_is_planned_over_its_own_diff() {
                 "test: the group's base not fetched before the group door"
             );
         }
-        // the line that writes the whole run without a plan is never reached by a group
-        let whole_path = if name == "test" {
+        // the line that writes the whole run without a plan is never reached by a group: the
+        // Test Suite's and `checks`' paths are keyed on both events (`checks` runs the scripts'
+        // tests between that path and the group's branch), the others' come after the branch
+        let keyed_on_both = name == "test" || name == "checks";
+        let whole_path = if keyed_on_both {
             "if [ \"$EVENT\" != pull_request ] && [ \"$EVENT\" != merge_group ]; then\n"
         } else {
             "if [ \"$EVENT\" != pull_request ]; then\n"
@@ -367,7 +371,7 @@ fn a_group_of_the_merge_queue_is_planned_over_its_own_diff() {
         let push = text
             .find(whole_path)
             .unwrap_or_else(|| panic!("{name}: no whole path keyed on the event"));
-        if name != "test" {
+        if !keyed_on_both {
             assert!(
                 group < push,
                 "{name}: the group branch after the whole path"

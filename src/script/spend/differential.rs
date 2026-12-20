@@ -376,7 +376,7 @@ impl Reading {
     fn of(spend: &Spend) -> Self {
         let empty: &[&[u8]] = &[];
         let non_forkid: &[&[u8]] = &[&[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x01]];
-        Reading {
+        Self {
             work: spend.work_spent(),
             steps: spend.executed_steps(),
             script_codes: [
@@ -386,7 +386,7 @@ impl Reading {
         }
     }
 
-    fn agrees_with(&self, chunks: &Reading, at: &str) -> Result<(), String> {
+    fn agrees_with(&self, chunks: &Self, at: &str) -> Result<(), String> {
         if self.work != chunks.work {
             return Err(format!(
                 "work differs at {at}: bytes {} chunks {}",

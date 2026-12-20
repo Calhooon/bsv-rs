@@ -264,7 +264,7 @@ const OWN_CONVERSIONS: [(&str, &str, &str); 25] = [
     ),
     (
         "script/spend/arithmetic_room.rs",
-        "usize::try_from(peak)",
+        "usize::try_from(room)",
         "a budget the interpreter computed",
     ),
     (

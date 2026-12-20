@@ -722,7 +722,7 @@ impl WalkCase {
 
     /// Every case: four unnamed positions, depth 1 to 4, every pattern of
     /// links, 2^53 nowhere or at either output of any level.
-    fn space() -> Vec<WalkCase> {
+    fn space() -> Vec<Self> {
         let mut cases = Vec::new();
         for unnamed in 0..WALK_INPUTS {
             for depth in 1..=WALK_MAX_DEPTH {
@@ -733,7 +733,7 @@ impl WalkCase {
                         ats.extend([Some((level, 0)), Some((level, 1))]);
                     }
                     for at in ats {
-                        cases.push(WalkCase {
+                        cases.push(Self {
                             unnamed,
                             depth,
                             links: links.clone(),
@@ -747,9 +747,9 @@ impl WalkCase {
     }
 
     /// A recorded sample cell's description.
-    fn from_cell(cell: &Value) -> WalkCase {
+    fn from_cell(cell: &Value) -> Self {
         let at = &cell["at"];
-        WalkCase {
+        Self {
             unnamed: cell["unnamed_input"].as_u64().unwrap() as usize,
             depth: cell["depth"].as_u64().unwrap() as usize,
             links: cell["links"]
@@ -1031,7 +1031,7 @@ impl Plan {
                 extra: None,
             })
             .collect();
-        Plan {
+        Self {
             version: 1 + rng.below(2) as u32,
             inputs,
             outputs: (0..outputs)

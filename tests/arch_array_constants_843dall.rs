@@ -314,7 +314,7 @@ fn the_two_all_tables_are_slices_843dall() {
         ),
         (
             "src/transaction/beef_stream/reason.rs",
-            "pub const ALL: &'static [Kind] = &[",
+            "pub const ALL: &'static [Self] = &[",
         ),
     ] {
         assert_eq!(

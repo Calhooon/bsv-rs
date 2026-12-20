@@ -7,7 +7,7 @@ prints the path. The file holds the entry as it reads in a section: its `### ` h
 its text, its `Migration:` paragraph and its own `### Notes` heading, if any. A change adds that
 one file and never edits `CHANGELOG.md`.
 
-`--check` in the Test Suite's plan step holds the form, `assemble` prints the section as it would
+`--check` in `checks`' plan step holds the form, `assemble` prints the section as it would
 stand, and the release pull request's `fold <version> <date>` writes the fragments under the
 release's heading and deletes them (`RELEASING.md` step 3). This file is no fragment: every
 reader of the folder skips it by its name, and the fold leaves it.

@@ -1,11 +1,15 @@
 //! #514: every place the interpreter makes, reads, writes or pushes a script
 //! number goes through its one number type, `Num` (`src/script/spend/num.rs`),
-//! so the UNSTABLE `a8-numbers` feature changes the engine at every such site.
+//! so one change of that type changes the engine at every such site.
 //! Read lexically over the interpreter's sources (`src/script/spend/`, its unit
 //! test files and its test-only items left out, every other line read):
-//! outside the files that define the two arms, no source
+//! outside the files that define the type and its arm, no source
 //! names `BigNumber` or one of `ScriptNum`'s value conversions, but the rows of
-//! `ALLOWED`, each a value that is no script number.
+//! `ALLOWED`, each a value that is no script number. Inside an `impl` a `Self`
+//! is read as the type the `impl` stands for (`use_self` is denied, so an
+//! `impl` of `ScriptNum` writes its conversions `Self::`).
+
+mod arch_support;
 
 use std::fs;
 use std::path::Path;
@@ -22,7 +26,7 @@ const ENGINE_NAMES: [&str; 7] = [
     "ScriptNum::minimally_encode",
 ];
 
-/// The interpreter's files that define the number type and its two arms.
+/// The interpreter's files that define the number type and its arm.
 const ARMS: [&str; 2] = ["num.rs", "num_int.rs"];
 
 /// A name that stays, with the reason it is no script number.
@@ -163,6 +167,32 @@ fn a_test_only_field_arm_or_variant_hides_no_line_after_it_514() {
     assert_eq!(read, vec![1, 2, 5, 6]);
 }
 
+/// Each engine name a source's code lines carry, as (line, name), a `Self`
+/// read as the type of its `impl`.
+fn engine_names(text: &str) -> Vec<(usize, &'static str)> {
+    let named = arch_support::with_self_named(text);
+    let mut found = Vec::new();
+    for (line_number, line) in code_lines(&named) {
+        for engine in ENGINE_NAMES {
+            if line.contains(engine) {
+                found.push((line_number, engine));
+            }
+        }
+    }
+    found
+}
+
+/// A conversion written `Self::` inside an `impl` of `ScriptNum` is the same
+/// site as one written with the name; another type's `Self` is none.
+#[test]
+fn a_conversion_written_with_self_in_the_types_impl_is_found_1334() {
+    let text = "impl ScriptNum {\n    fn n(b: &[u8]) -> Result<i64> {\n        Self::from_bytes(b, true)\n    }\n}\nimpl Num {\n    fn n(b: &[u8]) -> Self {\n        Self::from_bytes(b)\n    }\n}\nfn f(n: &Num) -> Vec<u8> { ScriptNum::to_bytes(n) }\n";
+    assert_eq!(
+        engine_names(text),
+        vec![(3, "ScriptNum::from_bytes"), (11, "ScriptNum::to_bytes")]
+    );
+}
+
 #[test]
 fn every_interpreter_number_site_goes_through_num_514() {
     let dir = Path::new("src/script/spend");
@@ -203,15 +233,12 @@ fn every_interpreter_number_site_goes_through_num_514() {
                 "src/script/spend/{name}: code after an inline test module is not read"
             );
         }
-        for (line_number, line) in code_lines(&text) {
-            for engine in ENGINE_NAMES {
-                if line.contains(engine)
-                    && !ALLOWED
-                        .iter()
-                        .any(|(file, allowed, _)| *file == name && *allowed == engine)
-                {
-                    found.push(format!("src/script/spend/{name}:{line_number}: `{engine}`"));
-                }
+        for (line_number, engine) in engine_names(&text) {
+            if !ALLOWED
+                .iter()
+                .any(|(file, allowed, _)| *file == name && *allowed == engine)
+            {
+                found.push(format!("src/script/spend/{name}:{line_number}: `{engine}`"));
             }
         }
     }

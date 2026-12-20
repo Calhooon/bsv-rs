@@ -24,6 +24,12 @@
 //!   beside `http`, under the workflow's `-Dwarnings`. This test holds that its
 //!   slices are the Clippy step's, and that it builds those module pairs.
 //!
+//! A fourth holds the feature `a8-numbers`, a name that does nothing until 0.10
+//! (#1520): the manifest declares it turning on `script` alone, as it did, and no
+//! file of the crate's sources, tests, benches, examples, build script or fuzz
+//! crate names it, so no `cfg` reads it and a build with it compiles what the
+//! same build without it compiles; `features.yml` builds it in no set of its own.
+//!
 //! A third holds the module pairs with `http`: `overlay` with `http` and
 //! without `auth` once failed to build while every feature alone built, and no
 //! slice held the pair. This test holds that ci.yml's Clippy step lints
@@ -428,7 +434,7 @@ fn the_features_workflow_builds_every_target_under_every_clippy_slice() {
         "Clippy slices whose targets features.yml does not build: {missing:?}"
     );
     for line in [
-        "sets cargo hack check --each-feature --clean-per-run --keep-going --tests --benches --examples\n",
+        "sets cargo hack check --each-feature --exclude-features a8-numbers --clean-per-run --keep-going --tests --benches --examples\n",
         "sets cargo check --all-features --tests --benches --examples\n",
         "sets cargo check --no-default-features --features \"$slice\" --tests --benches --examples\n",
     ] {
@@ -648,4 +654,121 @@ fn the_clippy_step_goes_on_after_a_red_slice_and_names_each_1183() {
         1,
     );
     assert!(stops_at_a_red_set(&planted).is_some());
+}
+
+/// The name the manifest keeps until 0.10, built so this file does not name it.
+fn kept_name() -> String {
+    ["a8", "numbers"].join("-")
+}
+
+/// Every file under `dir` (relative to the crate) whose name ends in `.rs` or is
+/// `Cargo.toml`, with its text.
+fn files_under(dir: &str, out: &mut Vec<(String, String)>) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let Ok(entries) = fs::read_dir(root.join(dir)) else {
+        return;
+    };
+    for entry in entries {
+        let path = entry.expect("an entry").path();
+        let name = path
+            .file_name()
+            .expect("a name")
+            .to_string_lossy()
+            .into_owned();
+        let rel = format!("{dir}/{name}");
+        if path.is_dir() {
+            if name != "target" {
+                files_under(&rel, out);
+            }
+        } else if path.extension().is_some_and(|e| e == "rs") || name == "Cargo.toml" {
+            out.push((rel.clone(), read(&rel)));
+        }
+    }
+}
+
+/// The files that name the kept feature, by any of its spellings: a `cfg`, a
+/// `cfg_attr`, a `cfg!`, a build script's `CARGO_FEATURE_` variable, a
+/// `required-features` or a fuzz crate's feature list.
+fn naming_the_kept_name(files: &[(String, String)]) -> Vec<String> {
+    let name = kept_name();
+    let spellings = [
+        name.clone(),
+        name.replace('-', "_"),
+        name.replace('-', "_").to_uppercase(),
+    ];
+    files
+        .iter()
+        .filter(|(path, text)| {
+            path != "tests/arch_feature_gated_targets.rs"
+                && spellings.iter().any(|s| text.contains(s.as_str()))
+        })
+        .map(|(path, _)| path.clone())
+        .collect()
+}
+
+#[test]
+fn the_kept_name_a8_numbers_does_nothing_1520() {
+    let name = kept_name();
+    let manifest = read("Cargo.toml");
+    let line = format!("\n{name} = [\"script\"]\n");
+    assert!(
+        manifest.contains(&line),
+        "Cargo.toml declares `{name}` turning on `script` alone, as before #1520"
+    );
+    assert_eq!(
+        features(&manifest).get(&name).map(Vec::len),
+        Some(1),
+        "`{name}` turns on one feature"
+    );
+    let mut files = Vec::new();
+    for dir in ["src", "tests", "benches", "examples", "fuzz"] {
+        files_under(dir, &mut files);
+    }
+    files.push(("build.rs".to_string(), read("build.rs")));
+    let elsewhere = manifest.replacen(&line, "\n", 1);
+    files.push(("Cargo.toml without the declaration".to_string(), elsewhere));
+    assert!(
+        files.len() > 500,
+        "the walk read the tree: {} files",
+        files.len()
+    );
+    let naming = naming_the_kept_name(&files);
+    assert!(
+        naming.is_empty(),
+        "`{name}` does nothing until 0.10 (#1520), so no file reads it: {naming:?}"
+    );
+    let features_yml = read(".github/workflows/features.yml");
+    let each = features_yml
+        .matches("cargo hack check --each-feature ")
+        .count();
+    let without = features_yml
+        .matches(&format!(
+            "cargo hack check --each-feature --exclude-features {name} "
+        ))
+        .count();
+    assert!(
+        each == 2 && without == 2,
+        "features.yml builds `{name}` in no set of its own: {without} of {each}"
+    );
+}
+
+#[test]
+fn the_kept_name_guard_sees_a_file_that_names_it_1520() {
+    let name = kept_name();
+    for planted in [
+        format!("#[cfg(feature = \"{name}\")]\nfn f() {{}}\n"),
+        format!("if cfg!(feature = \"{name}\") {{}}\n"),
+        format!(
+            "env::var(\"CARGO_FEATURE_{}\")\n",
+            name.replace('-', "_").to_uppercase()
+        ),
+        format!("features = [\"transaction\", \"{name}\"]\n"),
+    ] {
+        let files = vec![("src/planted.rs".to_string(), planted.clone())];
+        assert_eq!(
+            naming_the_kept_name(&files),
+            vec!["src/planted.rs".to_string()],
+            "unseen: {planted}"
+        );
+    }
 }

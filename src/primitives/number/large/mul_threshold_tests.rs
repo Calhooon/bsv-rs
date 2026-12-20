@@ -64,9 +64,9 @@ fn the_transforms_counted_thresholds_answer_as_num_bigint_on_every_side_514() {
                 let long = value(rng.next() & 1 == 1, &limbs(&mut rng, 2 * n, kind));
                 let want = to_bigint(&long).unwrap();
                 let by = to_bigint(&a).unwrap();
-                let q = div(long.clone(), a.clone()).unwrap();
+                let q = div(long.clone(), a.clone(), Rungs::Every).unwrap();
                 assert_eq!(to_bigint(&q).unwrap(), &want / &by, "{n} limbs");
-                let r = rem(long, a).unwrap();
+                let r = rem(long, a, Rungs::Every).unwrap();
                 assert_eq!(to_bigint(&r).unwrap(), &want % &by, "{n} limbs");
                 cases += 4;
             }

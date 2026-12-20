@@ -74,7 +74,7 @@ fn the_anyone_verifier_is_the_key_of_scalar_one_1328() {
     const ANYONE_VERIFIER: &str =
         "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
     assert_eq!(
-        IdentityClient::<ProtoWallet>::anyone_verifier_key().unwrap(),
+        IdentityClient::<ProtoWallet>::anyone_verifier_key(),
         ANYONE_VERIFIER
     );
 }

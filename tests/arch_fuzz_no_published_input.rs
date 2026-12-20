@@ -1,6 +1,6 @@
 //! A failure's input is not published by a public run.
 //!
-//! The fuzz jobs (`nightly.yml`'s and `speed-guards.yml`'s) run libFuzzer with
+//! The fuzz job (`nightly.yml`'s; the speed guards' left with the timed fuzz) runs libFuzzer with
 //! `-artifact_prefix=`, which writes every input that crashed, ran out of memory or timed out
 //! into a directory of the runner. Every run of this repository's workflows is public, its
 //! artifacts, its logs and the issues it files among it, so nothing of such an input may leave
@@ -34,8 +34,7 @@
 //! and they hold that each fuzz job still fails on a failure: the nightly's filing step counts
 //! every kind libFuzzer writes (crash, oom, timeout, leak), files one issue a target and kind
 //! with the count of the files libFuzzer wrote for it, the source commit, the toolchain, the
-//! features and the sanitizer, and exits 1 when it found one; the speed guard's step ends on
-//! its status and its count of the same kinds.
+//! features and the sanitizer, and exits 1 when it found one.
 //!
 //! Each rule is shown to refuse a copy of the workflows (or of a document) with the shape it
 //! refuses planted (the upload, the base64 block and the raw log tail the fuzz jobs carried
@@ -49,8 +48,8 @@ use std::path::Path;
 /// The one line a fuzz job prints its log through.
 const LOG_FILTER: &str = r#"{ grep -E '^(#[0-9]+|INFO: |Done [0-9])' "$RUNNER_TEMP/fuzz.log" || true; } | sed 's/ MS: .*//' | tail -n 40"#;
 
-/// The two workflows that run a fuzz target.
-const FUZZ_WORKFLOWS: [&str; 2] = ["nightly.yml", "speed-guards.yml"];
+/// The workflow that runs the timed fuzz.
+const FUZZ_WORKFLOWS: [&str; 1] = ["nightly.yml"];
 
 /// Commands that render an input's bytes as text, each matched as a word of a line.
 const RENDERINGS: [&str; 4] = ["base64", "xxd", "hexdump", "od"];
@@ -448,17 +447,6 @@ fn each_fuzz_job_still_fails_on_a_failure() {
         file.contains("Failing inputs of this kind in this run: $count (the files libFuzzer wrote, each named by its content)"),
         "the nightly's issue no longer says the count of the files libFuzzer wrote for it"
     );
-    let guards = text("speed-guards.yml");
-    assert!(
-        guards.contains("          [ \"$status\" -eq 0 ] && [ \"$found\" -eq 0 ]\n"),
-        "the speed guard's fuzz step no longer fails on a failure"
-    );
-    for kind in KINDS {
-        assert!(
-            guards.contains(&format!("-name '{kind}-*'")),
-            "the speed guard's fuzz step no longer counts `{kind}` inputs"
-        );
-    }
 }
 
 #[test]

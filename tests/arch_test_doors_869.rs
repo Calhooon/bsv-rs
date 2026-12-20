@@ -105,15 +105,15 @@ const DOORS: &[(&str, &str)] = &[
     ("src/overlay/mod.rs", "steak_answer_for_test"),
     (
         "src/primitives/mod.rs",
-        "pub use number::number_engine_mul_agree_for_test;",
+        "pub use number::number_engine_mul_for_test;",
     ),
     (
         "src/primitives/number/large.rs",
-        "pub use door::number_engine_mul_agree_for_test;",
+        "pub use door::number_engine_mul_for_test;",
     ),
     (
         "src/primitives/number/mod.rs",
-        "pub use large::number_engine_mul_agree_for_test;",
+        "pub use large::number_engine_mul_for_test;",
     ),
     (
         "src/script/cursor.rs",
@@ -128,7 +128,7 @@ const DOORS: &[(&str, &str)] = &[
     ),
     (
         "src/script/mod.rs",
-        "pub use spend::number_engine_agree_for_test;",
+        "pub use spend::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest};",
     ),
     (
         "src/script/mod.rs",
@@ -145,7 +145,11 @@ const DOORS: &[(&str, &str)] = &[
     ),
     (
         "src/script/spend/mod.rs",
-        "pub use num_int::number_engine_agree_for_test;",
+        "pub const STEP_PEAK_MUL_TRANSFORM_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_MUL_TRANSFORM;",
+    ),
+    (
+        "src/script/spend/mod.rs",
+        "pub use num_int::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest};",
     ),
     (
         "src/script/spend/mod.rs",
@@ -153,7 +157,7 @@ const DOORS: &[(&str, &str)] = &[
     ),
     (
         "src/script/spend/num_int.rs",
-        "pub use agree::number_engine_agree_for_test;",
+        "pub use agree::{number_engine_run_for_test, NumberReadingsForTest, NumberRunForTest};",
     ),
     (
         "src/script/spend/program.rs",

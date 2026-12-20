@@ -104,12 +104,7 @@ impl P256PrivateKey {
     /// let key = P256PrivateKey::from_bytes(&bytes).unwrap();
     /// ```
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != 32 {
-            return Err(Error::InvalidKeyLength {
-                expected: 32,
-                actual: bytes.len(),
-            });
-        }
+        crate::primitives::ec::private_key::require_key_length(bytes)?;
 
         let secret_key = SecretKey::from_slice(bytes)
             .map_err(|e| Error::InvalidPrivateKey(format!("invalid P-256 private key: {e}")))?;
@@ -229,10 +224,7 @@ impl P256PrivateKey {
     /// Exports the private key as raw 32 bytes.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; 32] {
-        let bytes = self.inner.to_bytes();
-        let mut result = [0u8; 32];
-        result.copy_from_slice(&bytes);
-        result
+        self.inner.to_bytes().into()
     }
 
     /// Exports the private key as a hex string.
@@ -296,11 +288,7 @@ impl P256PublicKey {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         // Refuse a SEC 1 tag 05 (the compact form the p256 reader would read as 02 || X) before
         // the reader, as Secp256r1.pointFromHex refuses every prefix but 02/03/04 (#550's P-256 sibling).
-        if bytes.first() == Some(&0x05) {
-            return Err(Error::InvalidPublicKey(
-                "Invalid public key encoding: unknown point format".to_string(),
-            ));
-        }
+        crate::primitives::ec::public_key::refuse_compact_tag(bytes)?;
         let encoded = p256::Sec1Point::from_bytes(bytes)
             .map_err(|e| Error::InvalidPublicKey(format!("invalid encoded point: {e}")))?;
         let public_key = P256InternalPublicKey::from_sec1_point(&encoded)
@@ -590,10 +578,10 @@ impl P256Signature {
     /// If S > n/2, returns a new signature with S' = n - S.
     /// Otherwise returns a clone of this signature.
     #[must_use]
-    pub fn to_low_s(&self) -> P256Signature {
+    pub fn to_low_s(&self) -> Self {
         // The signature type's own normalization: S' = n - S where S is high,
         // the signature as it is otherwise; both are valid signatures.
-        P256Signature {
+        Self {
             inner: self.inner.normalize_s(),
         }
     }

@@ -260,10 +260,10 @@ fn reciprocal_below(d: &[Limb]) -> Result<Vec<Limb>, TryReserveError> {
     // the quotient's `k + 1` limbs are a block of `k` and one of a limb, below
     // the recursive threshold, which asks no scratch: the block's figure is
     // the whole
-    let need = div_scratch(k, k).ok_or_else(too_large)?;
+    let need = div_scratch(k, k, DIV_NEWTON_THRESHOLD).ok_or_else(too_large)?;
     let mut q = zeroed(k + 1)?;
     let mut scratch = zeroed(need)?;
-    divide_blocks(&mut q, &mut a, d, &mut scratch)?;
+    divide_blocks(&mut q, &mut a, d, &mut scratch, DIV_NEWTON_THRESHOLD)?;
     Ok(q)
 }
 

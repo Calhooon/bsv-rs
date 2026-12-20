@@ -1253,7 +1253,7 @@ ALL_TARGETS = "; ".join(speed_stage1.chosen_benches(CARGO))
 # declares its own (`src/primitives/mod.rs`): the engine and a file it declares in turn.
 PRIMITIVES_MOD = """pub mod bignum;
 pub mod hash;
-#[cfg(feature = "a8-numbers")]
+#[cfg(feature = "a8-sample")]
 pub(crate) mod number;
 """
 NUMBER_MOD = "mod large;\n\npub fn int() -> u8 {\n    1\n}\n"
@@ -1547,23 +1547,25 @@ class Affected(RecordedDiffs):
 class CompiledOut(RecordedDiffs):
     """A change the counts' build compiles out reaches no target: a file every `mod` declaration
     of which stands under a `cfg` that build makes false (`#[cfg(test)]`, a feature the counts do
-    not turn on), followed from the declarations and read from no list. The two tests that name
-    the tree's own number engine fail the day its gate is lifted or the counts gain its feature."""
+    not turn on), followed from the declarations and read from no list. The test that names the
+    tree's own number engine fails the day the engine or its oracle moves out of the counts'
+    reading."""
 
-    # The files of the tree that the unstable `a8-numbers` alone compiles, and files beside them
-    # that every build compiles.
-    GATED = (
+    # The tree's number engine, which every build compiles since #514's switch, and the first
+    # engine, the unit tests' oracle alone.
+    COMPILED = (
         "src/primitives/number/mod.rs",
         "src/primitives/number/large.rs",
         "src/primitives/bignum_engine_int.rs",
         "src/script/spend/num_int.rs",
-    )
-    COMPILED = (
         "src/primitives/bignum.rs",
         "src/primitives/bignum_arith.rs",
-        "src/primitives/bignum_engine.rs",
         "src/script/script_num.rs",
         "src/script/spend/num.rs",
+    )
+    ORACLE = (
+        "src/primitives/bignum_engine.rs",
+        "src/primitives/bignum_oracle.rs",
     )
 
     def gate(self) -> None:
@@ -1588,11 +1590,11 @@ class CompiledOut(RecordedDiffs):
         for predicate, want in (
             ("test", False),
             ('feature = "wallet"', True),
-            ('feature = "a8-numbers"', False),
-            ('not(feature = "a8-numbers")', True),
+            ('feature = "a8-sample"', False),
+            ('not(feature = "a8-sample")', True),
             ('all(test, feature = "wallet")', False),
             ('all(feature = "wallet", feature = "script")', True),
-            ('all(feature = "a8-numbers", feature = "internal-test-doors")', False),
+            ('all(feature = "a8-sample", feature = "internal-test-doors")', False),
             ('any(test, feature = "internal-test-doors")', False),
             ('any(feature = "http", feature = "wallet")', True),
             # One true part decides an `any` whatever the others are, as one false part an `all`.
@@ -1618,7 +1620,7 @@ class CompiledOut(RecordedDiffs):
         # With no manifest to read, no feature is known on or off; `test` still is.
         self.assertIsNone(speed_stage1.cfg_holds('feature = "wallet"', None))
         self.assertIs(speed_stage1.cfg_holds("test", None), False)
-        self.assertTrue(speed_stage1.compiled_out('    #[cfg(feature = "a8-numbers")]', on))
+        self.assertTrue(speed_stage1.compiled_out('    #[cfg(feature = "a8-sample")]', on))
         self.assertFalse(speed_stage1.compiled_out('#[cfg(feature = "wallet")]', on))
         self.assertFalse(speed_stage1.compiled_out('#[cfg_attr(not(test), allow(dead_code))]', on))
         # A `cfg_attr` is no `cfg`, with attributes after its predicate or with none.
@@ -1652,7 +1654,7 @@ class CompiledOut(RecordedDiffs):
         self.gate()
         # The gate lifted: the declaration's line is itself a measured change, and from the next
         # commit on the engine's files map as their paths do.
-        lifted = PRIMITIVES_MOD.replace('#[cfg(feature = "a8-numbers")]\n', "")
+        lifted = PRIMITIVES_MOD.replace('#[cfg(feature = "a8-sample")]\n', "")
         self.assertNotEqual(lifted, PRIMITIVES_MOD)
         self.assertEqual(self.change({"src/primitives/mod.rs": lifted}), EVERY_OTHER_TARGET)
         self.base = self.git("rev-parse", "HEAD").strip()
@@ -1660,39 +1662,32 @@ class CompiledOut(RecordedDiffs):
 
     def test_a_feature_the_counts_gain_ends_the_exclusion(self) -> None:
         self.gate()
-        with mock.patch.object(speed_stage1, "FEATURES", "wallet,a8-numbers"):
+        with mock.patch.object(speed_stage1, "FEATURES", "wallet,a8-sample"):
             self.assertEqual(self.change({"src/primitives/number/large.rs": NUMBER_LARGE.replace("1", "5")}), ALL_TARGETS)
         # And so does the manifest's own word: a feature the counts turn on that names it.
-        gained = speed_stage1.counted_features(CARGO.replace('\nscript = ["primitives"]\n', '\nscript = ["primitives", "a8-numbers"]\n', 1))
+        gained = speed_stage1.counted_features(CARGO.replace('\nscript = ["primitives"]\n', '\nscript = ["primitives", "a8-sample"]\n', 1))
         assert gained is not None
-        self.assertIn("a8-numbers", gained)
+        self.assertIn("a8-sample", gained)
 
-    def test_the_tree_s_number_engine_is_compiled_out_while_its_feature_gates_it(self) -> None:
-        # Fails the day a module of `GATED` stops being gated: from then on a change to it is
-        # counted, on every target its subtree reaches and on the target whose row names it.
+    def test_the_tree_s_number_engine_is_counted_and_its_oracle_is_not(self) -> None:
+        # The engine is every build's since #514's switch, so a change to it is counted on every
+        # target its subtree reaches; the first engine is built in the unit tests alone.
         features = speed_stage1.counted_features(CARGO)
         assert features is not None
         out = speed_stage1.uncounted_files(self.tree(), features)
-        for path in self.GATED:
-            with self.subTest(path=path):
-                self.assertIn(path, out)
         for path in self.COMPILED:
             with self.subTest(path=path):
                 self.assertNotIn(path, out)
-        # With the feature on, the same reading compiles each of them.
-        on = speed_stage1.uncounted_files(self.tree(), features | {"a8-numbers"})
-        for path in self.GATED:
-            with self.subTest(path=path, feature="on"):
-                self.assertNotIn(path, on)
+        for path in self.ORACLE:
+            with self.subTest(path=path):
+                self.assertIn(path, out)
 
-    def test_the_counts_do_not_turn_the_number_engine_s_feature_on(self) -> None:
-        # Fails the day the counts' feature set gains `a8-numbers` (the script's `FEATURES`, or
-        # the manifest's `default` or a feature those name): from then on the engine's files are
-        # counted, and no list here or in the script names them.
+    def test_the_counts_features_are_wallet_s(self) -> None:
+        # Fails the day the counts' feature set changes (the script's `FEATURES`, or the
+        # manifest's `default` or a feature those name).
         features = speed_stage1.counted_features(CARGO)
         assert features is not None
         self.assertEqual(speed_stage1.FEATURES, "wallet")
-        self.assertNotIn("a8-numbers", features)
         self.assertLessEqual({"wallet", "transaction", "script", "block", "primitives", "default"}, features)
         for off in ("http", "auth", "internal-test-doors", "a8-read-in-place"):
             self.assertNotIn(off, features)
@@ -1701,25 +1696,25 @@ class CompiledOut(RecordedDiffs):
         on = frozenset({"wallet"})
         files = {
             "src/lib.rs": "pub mod engine;\npub mod wasm;\n",
-            "src/engine.rs": '#![cfg(feature = "a8-numbers")]\n\npub fn f() -> u8 {\n    1\n}\n',
+            "src/engine.rs": '#![cfg(feature = "a8-sample")]\n\npub fn f() -> u8 {\n    1\n}\n',
             "src/wasm.rs": '#![cfg(target_arch = "wasm32")]\n\npub fn g() -> u8 {\n    1\n}\n',
         }
         # Out though `src/lib.rs` declares it plainly; the `cfg` this cannot decide is compiled.
         self.assertEqual(speed_stage1.uncounted_files(files, on), {"src/engine.rs"})
         # With the feature on the file is compiled, and with no manifest read no feature is off.
-        self.assertEqual(speed_stage1.uncounted_files(files, on | {"a8-numbers"}), set())
+        self.assertEqual(speed_stage1.uncounted_files(files, on | {"a8-sample"}), set())
         self.assertEqual(speed_stage1.uncounted_files(files, None), set())
 
     def test_each_commit_s_code_is_read_by_its_own_manifest_s_features(self) -> None:
         # The features the counts turn on are read at each commit: where a change turns the
         # engine's feature on by default, or off again, each side's lines are read as that side
         # builds them, so code either side compiles is measured.
-        gained = CARGO.replace('default = ["primitives", "script"]', 'default = ["primitives", "script", "a8-numbers"]', 1)
+        gained = CARGO.replace('default = ["primitives", "script"]', 'default = ["primitives", "script", "a8-sample"]', 1)
         self.assertNotEqual(gained, CARGO)
 
         def room(operand: str) -> str:
             text = "pub fn peak(lens: &[usize]) -> usize {\n    let peak = lens.len();\n"
-            text += '    #[cfg(feature = "a8-numbers")]\n    let peak = peak.saturating_add(tables(' + operand + "));\n"
+            text += '    #[cfg(feature = "a8-sample")]\n    let peak = peak.saturating_add(tables(' + operand + "));\n"
             return text + "    peak.max(2)\n}\n"
 
         def head() -> str:
@@ -1744,7 +1739,7 @@ class CompiledOut(RecordedDiffs):
 
     def test_the_lines_of_an_item_under_a_false_cfg_are_found_or_read_as_compiled(self) -> None:
         on = frozenset({"wallet"})
-        gate = '#[cfg(feature = "a8-numbers")]\n'
+        gate = '#[cfg(feature = "a8-sample")]\n'
         for name, text, want in (
             # the statement of the tree's own `arithmetic_room.rs`
             ("a let", "fn f() {\n    let peak = 1;\n    " + gate + "    let peak = peak.saturating_add(g(opcode, operands));\n    if peak > 2 {\n    }\n}\n", {4}),
@@ -1796,7 +1791,7 @@ class CompiledOut(RecordedDiffs):
     def test_a_statement_under_a_false_cfg_alone_reaches_none(self) -> None:
         def room(operand: str, floor: str = "2") -> str:
             text = "pub fn peak(lens: &[usize]) -> usize {\n    let peak = lens.len();\n"
-            text += '    #[cfg(feature = "a8-numbers")]\n    let peak = peak.saturating_add(tables(' + operand + "));\n"
+            text += '    #[cfg(feature = "a8-sample")]\n    let peak = peak.saturating_add(tables(' + operand + "));\n"
             return text + "    peak.max(" + floor + ")\n}\n"
 
         self.write({"src/script/room.rs": room("lens"), "src/script/mod.rs": SCRIPT_MOD.replace("pub mod chunk;\n", "pub mod chunk;\npub mod room;\n")})
@@ -1804,16 +1799,16 @@ class CompiledOut(RecordedDiffs):
         self.assertEqual(self.from_base({"src/script/room.rs": room("operands")}), "none")
         # The line beside it is compiled, and so is the statement once the `cfg` line is gone.
         self.assertEqual(self.from_base({"src/script/room.rs": room("operands", "3")}), SCRIPT_TARGETS)
-        self.assertEqual(self.from_base({"src/script/room.rs": room("lens").replace('    #[cfg(feature = "a8-numbers")]\n', "")}), SCRIPT_TARGETS)
-        with mock.patch.object(speed_stage1, "FEATURES", "wallet,a8-numbers"):
+        self.assertEqual(self.from_base({"src/script/room.rs": room("lens").replace('    #[cfg(feature = "a8-sample")]\n', "")}), SCRIPT_TARGETS)
+        with mock.patch.object(speed_stage1, "FEATURES", "wallet,a8-sample"):
             self.assertEqual(self.from_base({"src/script/room.rs": room("operands")}), SCRIPT_TARGETS)
 
     def test_an_inline_module_the_counts_compile_out_alone_reaches_none(self) -> None:
-        gated = SCRIPT_MOD + '\n#[cfg(feature = "a8-numbers")]\nmod doors {\n    pub fn door() -> u8 {\n        1\n    }\n}\n'
+        gated = SCRIPT_MOD + '\n#[cfg(feature = "a8-sample")]\nmod doors {\n    pub fn door() -> u8 {\n        1\n    }\n}\n'
         self.write({"src/script/mod.rs": gated})
         self.base = self.commit()
         self.assertEqual(self.change({"src/script/mod.rs": gated.replace("        1\n    }\n}\n", "        2\n    }\n}\n")}), "none")
-        with mock.patch.object(speed_stage1, "FEATURES", "wallet,a8-numbers"):
+        with mock.patch.object(speed_stage1, "FEATURES", "wallet,a8-sample"):
             self.assertEqual(self.from_base({"src/script/mod.rs": gated.replace("        1\n    }\n}\n", "        3\n    }\n}\n")}), SCRIPT_TARGETS)
 
 
@@ -1825,7 +1820,7 @@ class PathTargets(RecordedDiffs):
         super().setUp()
         self.write({
             "src/lib.rs": "pub mod auth;\npub mod primitives;\npub mod script;\npub mod wallet;\n",
-            "src/primitives/mod.rs": PRIMITIVES_MOD.replace('#[cfg(feature = "a8-numbers")]\n', ""),
+            "src/primitives/mod.rs": PRIMITIVES_MOD.replace('#[cfg(feature = "a8-sample")]\n', ""),
             "src/primitives/bignum.rs": BIGNUM,
             "src/primitives/hash.rs": HASH,
             "src/primitives/number/mod.rs": NUMBER_MOD,
@@ -1905,7 +1900,7 @@ class PathTargets(RecordedDiffs):
                     todo += [m for m in re.findall(r"\bsuper::(\w+)", text) if m in declared]
         self.assertEqual(reached, {
             "src/primitives/bignum.rs", "src/primitives/bignum_arith.rs", "src/primitives/bignum_inner.rs",
-            "src/primitives/bignum_engine.rs", "src/primitives/bignum_engine_int.rs", "src/primitives/number/",
+            "src/primitives/bignum_engine_int.rs", "src/primitives/number/",
         })
         listed = PATH_TARGETS["numbers_mib"]
         for path in sorted(reached):
@@ -2225,14 +2220,14 @@ class RunVerdict(unittest.TestCase):
         self.assertTrue(self.verdict_of(refused)[0].startswith("VERDICT: UNJUDGED (refused: "))
 
     def test_a_record_run_with_a_slower_row_is_still_green(self) -> None:
-        line, code, printed = self.judged(PLANTED, [ROW], features="wallet,a8-numbers")
+        line, code, printed = self.judged(PLANTED, [ROW], features="wallet,a8-sample")
         self.assertEqual((line, code), ("VERDICT: RECORD ONLY", 0))
         self.assertIn(f"SLOWER {ROW}: instructions 1873 to 1960, blocks 2 to 3, bytes 50 to 66", printed)
 
     def test_a_record_run_with_a_row_not_exact_is_record_only(self) -> None:
         # a record judges no row, so a row not exact hides no verdict: `RECORD ONLY` is read first
         shaken = {ROW: counts(1874, 2, 50), OTHER: counts(4021, 3, 120)}
-        line, code, printed = self.judged(FASTER, [ROW], again=shaken, features="wallet,a8-numbers")
+        line, code, printed = self.judged(FASTER, [ROW], again=shaken, features="wallet,a8-sample")
         self.assertEqual((line, code), ("VERDICT: RECORD ONLY", 0))
         self.assertTrue(any(row.startswith(f"NOT EXACT {ROW}:") for row in printed))
 
@@ -2286,6 +2281,12 @@ class RunVerdict(unittest.TestCase):
             going_on = text.replace(at, at + ("        continue-on-error: true\n" if at.startswith("      -") else "    continue-on-error: true\n"))
             self.assertNotEqual(going_on, text)
             self.assertIn("the job `stage1` or a step of it continues on an error", verdict_step_refusals(going_on))
+        # a checkout's try that no later step tries again
+        # the job `stage1` comes last: its last try's condition cut
+        head, cut, tail = text.rpartition("        if: steps.checkout-1-try-2.outcome == 'failure'\n")
+        lone = head + tail
+        self.assertEqual(lone.count("checkout-1-try-2.outcome"), text.count("checkout-1-try-2.outcome") - 1)
+        self.assertIn("the job `stage1` or a step of it continues on an error", verdict_step_refusals(lone))
 
 
 def verdict_step_refusals(workflow: str) -> list[str]:
@@ -2311,8 +2312,18 @@ def verdict_step_refusals(workflow: str) -> list[str]:
         refusals.append("the verdict step does not end by the verdict command")
     if verdict != len(steps) - 1:
         refusals.append("a step follows the verdict step")
-    # a step or a job that goes on past its error ends green whatever the line said
-    if "continue-on-error" in job:
+    # a step or a job that goes on past its error ends green whatever the line said; a checkout's
+    # try alone may, when a later step tries again on its failure (the last try never does)
+    retried = [
+        step for i, step in enumerate(steps)
+        if "\n        continue-on-error: true\n" in step and "\n        uses: actions/checkout@" in step
+        and (found := re.search(r"\n        id: (\S+)\n", step)) is not None
+        and any(f"\n        if: steps.{found.group(1)}.outcome == 'failure'\n" in later for later in steps[i + 1:])
+    ]
+    rest = job
+    for step in retried:
+        rest = rest.replace(step, "")
+    if "continue-on-error" in rest:
         refusals.append("the job `stage1` or a step of it continues on an error")
     return refusals
 
@@ -2615,9 +2626,9 @@ default = ["primitives"]
 primitives = []
 script = ["primitives"]
 wallet = ["script"]
-a8-numbers = ["script"]
+a8-sample = ["script"]
 """
-FLAG = "a8-numbers"
+FLAG = "a8-sample"
 
 
 class EngineBehindItsFlag(unittest.TestCase):
@@ -2660,7 +2671,7 @@ class EngineBehindItsFlag(unittest.TestCase):
 
     def test_the_build_takes_the_side_s_features_and_wallet_alone_by_default_1519(self) -> None:
         self.assertEqual(self.built(), ["cargo", "bench", "--no-run", "--features", "wallet", "--bench", "numbers", "--message-format=json-render-diagnostics"])
-        self.assertEqual(self.built("wallet,a8-numbers")[3:5], ["--features", "wallet,a8-numbers"])
+        self.assertEqual(self.built("wallet,a8-sample")[3:5], ["--features", "wallet,a8-sample"])
         # `measure`'s own default is the same build
         args = mock.Mock()
         with mock.patch.object(speed_stage1, "cmd_measure", args):
@@ -2670,11 +2681,11 @@ class EngineBehindItsFlag(unittest.TestCase):
     def test_a_side_s_features_reach_that_side_alone_1519(self) -> None:
         code, out, _ = self.plan(f"--head-features={FLAG}")
         self.assertEqual(code, 0)
-        self.assertTrue(out.endswith("features_base=wallet\nfeatures_head=wallet,a8-numbers\n"), out)
+        self.assertTrue(out.endswith("features_base=wallet\nfeatures_head=wallet,a8-sample\n"), out)
         code, out, _ = self.plan(f"--base-features={FLAG}")
-        self.assertTrue(out.endswith("features_base=wallet,a8-numbers\nfeatures_head=wallet\n"), out)
+        self.assertTrue(out.endswith("features_base=wallet,a8-sample\nfeatures_head=wallet\n"), out)
         # each name once, `wallet` named again not doubled, any separator the input may hold
-        self.assertEqual(speed_stage1.side_features(f" {FLAG} ; wallet,{FLAG}", FLAGGED_MANIFEST), "wallet,a8-numbers")
+        self.assertEqual(speed_stage1.side_features(f" {FLAG} ; wallet,{FLAG}", FLAGGED_MANIFEST), "wallet,a8-sample")
         # the workflow hands B's set to B alone, A's to A and A', and the set to the build
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn(
@@ -2685,7 +2696,7 @@ class EngineBehindItsFlag(unittest.TestCase):
         self.assertIn('--base-features="$BASE_FEATURES" --head-features="$HEAD_FEATURES" --narrow="$NARROWED"', workflow)
 
     def test_a_feature_the_manifest_does_not_declare_is_refused_1519(self) -> None:
-        for flag in ("--head-features=a8-number", "--base-features=a8-numbers,nope"):
+        for flag in ("--head-features=a8-number", "--base-features=a8-sample,nope"):
             code, out, err = self.plan(flag)
             self.assertEqual((code, out), (1, ""))
             self.assertIn("names no feature of the manifest", err)
@@ -2724,7 +2735,7 @@ class EngineBehindItsFlag(unittest.TestCase):
             code, out, err = self.plan(f"--only={only}", f"--head-features={FLAG}", f"--narrow={narrowed}")
             self.assertEqual((code, err), (0, ""))
             self.assertTrue(out.startswith('matrix={"bench":["beef_stream"]}\n'), out)
-            self.assertTrue(out.endswith("features_base=wallet\nfeatures_head=wallet,a8-numbers\n"), out)
+            self.assertTrue(out.endswith("features_base=wallet\nfeatures_head=wallet,a8-sample\n"), out)
         # the narrowing the run uses, with a feature named, is refused in its words
         only, narrowed = self.narrowing("", "true")
         self.assertEqual((only, narrowed), ("hash_bench", "true"))
@@ -2735,7 +2746,7 @@ class EngineBehindItsFlag(unittest.TestCase):
         self.assertEqual(self.narrowing("", "false"), ("", "false"))
 
     def test_measure_builds_a_side_with_its_features_and_records_them_1519(self) -> None:
-        for side, features in (("head", "wallet,a8-numbers"), ("base", "wallet")):
+        for side, features in (("head", "wallet,a8-sample"), ("base", "wallet")):
             with self.subTest(side=side), tempfile.TemporaryDirectory() as folder:
                 tree = Path(folder)
                 (tree / "Cargo.toml").write_text('[package]\nname = "x"\n\n[[bench]]\nname = "script_bench"\n', encoding="utf-8")
@@ -2762,17 +2773,17 @@ class EngineBehindItsFlag(unittest.TestCase):
         return speed_stage1.compare(found, A, B, ["script_bench"], [])
 
     def test_a_run_with_different_features_a_side_is_a_record_judging_no_entry_1519(self) -> None:
-        result = self.compared("wallet", "wallet,a8-numbers", "wallet")
+        result = self.compared("wallet", "wallet,a8-sample", "wallet")
         self.assertEqual(result["refused"], [])
         self.assertTrue(result["record_only"])
         self.assertEqual(result["verdict"], "record")
-        self.assertEqual(result["features"], {"base": ["wallet"], "head": ["wallet,a8-numbers"], "again": ["wallet"]})
-        record = speed_stage1.RECORD_ONLY.format(base="wallet", head="wallet,a8-numbers")
+        self.assertEqual(result["features"], {"base": ["wallet"], "head": ["wallet,a8-sample"], "again": ["wallet"]})
+        record = speed_stage1.RECORD_ONLY.format(base="wallet", head="wallet,a8-sample")
         self.assertEqual(speed_stage1.verdict_lines(result)[-1], record)
         with tempfile.TemporaryDirectory() as folder:
             cells = Path(folder) / "cells"
             cells.mkdir()
-            for side, features in (("base", "wallet"), ("head", "wallet,a8-numbers"), ("again", "wallet")):
+            for side, features in (("base", "wallet"), ("head", "wallet,a8-sample"), ("again", "wallet")):
                 (cells / f"{side}.json").write_text(json.dumps(cell(side, UNCHANGED, features=features)), encoding="utf-8")
             output = Path(folder) / "stage1.json"
             out = io.StringIO()
@@ -2788,21 +2799,21 @@ class EngineBehindItsFlag(unittest.TestCase):
             self.assertIn(record, out.getvalue())
 
     def test_the_same_features_on_both_sides_are_read_as_any_run_1519(self) -> None:
-        for features in ((None, None, None), ("wallet", "wallet", "wallet"), (None, "wallet", "wallet"), ("wallet,a8-numbers",) * 3):
+        for features in ((None, None, None), ("wallet", "wallet", "wallet"), (None, "wallet", "wallet"), ("wallet,a8-sample",) * 3):
             result = self.compared(*features)
             self.assertEqual((result["refused"], result["verdict"], result["record_only"]), ([], "read", False), features)
             self.assertNotIn("RECORD ONLY", "\n".join(speed_stage1.verdict_lines(result)))
 
     def test_an_a_prime_built_with_other_features_than_a_is_refused_1519(self) -> None:
-        result = self.compared("wallet", "wallet", "wallet,a8-numbers")
+        result = self.compared("wallet", "wallet", "wallet,a8-sample")
         self.assertEqual(result["verdict"], "refused")
-        self.assertIn("A' was built with the features ['wallet,a8-numbers'], not A's ['wallet']", result["refused"])
+        self.assertIn("A' was built with the features ['wallet,a8-sample'], not A's ['wallet']", result["refused"])
         # two sets on one side, of two benches' cells
         found = [cell(side, UNCHANGED, features="wallet") for side in speed_stage1.SIDES]
-        found += [cell("head", {"other": counts(1, 1, 1)}, bench="hash_bench", features="wallet,a8-numbers")]
+        found += [cell("head", {"other": counts(1, 1, 1)}, bench="hash_bench", features="wallet,a8-sample")]
         found += [cell(side, {"other": counts(1, 1, 1)}, bench="hash_bench", features="wallet") for side in ("base", "again")]
         result = speed_stage1.compare(found, A, B, ["script_bench", "hash_bench"], [])
-        self.assertIn("the cells of head were built with more than one feature set: ['wallet', 'wallet,a8-numbers']", result["refused"])
+        self.assertIn("the cells of head were built with more than one feature set: ['wallet', 'wallet,a8-sample']", result["refused"])
 
 
 if __name__ == "__main__":

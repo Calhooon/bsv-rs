@@ -5,7 +5,7 @@
 //! plainest form (sign and magnitude over little-endian byte vectors,
 //! schoolbook addition and subtraction, shifts bit by bit, decimal by
 //! division by ten; sharing no code with either engine), and `BigNumber`'s
-//! public operations (on `Int` under the flag). The operands are generated
+//! public operations (on `Int`). The operands are generated
 //! at every byte length to 40 and one byte either side of each limb boundary
 //! to 4 KiB, of five kinds (random bytes, every bit set, every bit set but
 //! the lowest byte's `0x01`, a lone top bit, a lone low bit), each length
@@ -34,7 +34,7 @@ impl Plain {
             mag.pop();
         }
         let negative = negative && !mag.is_empty();
-        Plain { negative, mag }
+        Self { negative, mag }
     }
 }
 
@@ -531,11 +531,11 @@ fn the_multiply_and_the_divide_are_num_bigints_514() {
                 &big_a * &big_b
             );
             assert_eq!(
-                to_bigint(&div(engine(&a), engine(&b)).unwrap()).unwrap(),
+                to_bigint(&div(engine(&a), engine(&b), Rungs::Every).unwrap()).unwrap(),
                 &big_a / &big_b
             );
             assert_eq!(
-                to_bigint(&rem(engine(&a), engine(&b)).unwrap()).unwrap(),
+                to_bigint(&rem(engine(&a), engine(&b), Rungs::Every).unwrap()).unwrap(),
                 &big_a % &big_b
             );
         }
@@ -570,8 +570,8 @@ fn every_engine_reservation_refused_is_an_err_514() {
         assert!(from_bigint(&BigInt::from(u128::MAX)).is_err());
         assert!(mul(&a, &b).is_err());
         // the longer by the shorter: a dividend below the divisor asks nothing
-        assert!(div(b.clone(), a.clone()).is_err());
-        assert!(rem(b.clone(), a.clone()).is_err());
+        assert!(div(b.clone(), a.clone(), Rungs::Every).is_err());
+        assert!(rem(b.clone(), a.clone(), Rungs::Every).is_err());
     });
     // a sum that grows its operand's buffer asks for the room; one that does
     // not grow it asks nothing

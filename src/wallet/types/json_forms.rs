@@ -10,6 +10,19 @@
 use super::KeyringRevealer;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// An optional transaction id as its hex string, or as `none` writes the
+/// absence: `hex_txid_option`'s and `review_txid`'s one `serialize`.
+fn serialize_txid_or<S: Serializer>(
+    txid: Option<&crate::transaction::Txid>,
+    serializer: S,
+    none: impl FnOnce(S) -> Result<S::Ok, S::Error>,
+) -> Result<S::Ok, S::Error> {
+    match txid {
+        Some(txid) => super::hex_txid::serialize(txid, serializer),
+        None => none(serializer),
+    }
+}
+
 /// Serde helper for an optional transaction id as BRC-100's `TXIDHexString`.
 /// Use with `#[serde(with = "hex_txid_option", skip_serializing_if = "Option::is_none", default)]`.
 pub(crate) mod hex_txid_option {
@@ -26,10 +39,7 @@ pub(crate) mod hex_txid_option {
     where
         S: Serializer,
     {
-        match txid {
-            Some(txid) => hex_txid::serialize(txid, serializer),
-            None => serializer.serialize_none(),
-        }
+        super::serialize_txid_or(txid.as_ref(), serializer, S::serialize_none)
     }
 
     /// Deserializes one hex string of 32 bytes, or none, into the id.
@@ -63,10 +73,7 @@ pub(crate) mod review_txid {
     where
         S: Serializer,
     {
-        match txid {
-            Some(txid) => hex_txid::serialize(txid, serializer),
-            None => serializer.serialize_str(""),
-        }
+        super::serialize_txid_or(txid.as_ref(), serializer, |none| none.serialize_str(""))
     }
 
     /// Deserializes one hex string of 32 bytes into the id, the empty text
@@ -113,8 +120,8 @@ impl Serialize for KeyringRevealer {
         S: Serializer,
     {
         match self {
-            KeyringRevealer::Certifier => serializer.serialize_str("certifier"),
-            KeyringRevealer::PublicKey(key) => serializer.serialize_str(&key.to_hex()),
+            Self::Certifier => serializer.serialize_str("certifier"),
+            Self::PublicKey(key) => serializer.serialize_str(&key.to_hex()),
         }
     }
 }
@@ -125,7 +132,7 @@ impl<'de> Deserialize<'de> for KeyringRevealer {
         D: Deserializer<'de>,
     {
         match String::deserialize(deserializer)?.as_str() {
-            "certifier" => Ok(KeyringRevealer::Certifier),
+            "certifier" => Ok(Self::Certifier),
             // `validateKeyringRevealer` -> `validatePublicKey` (`ts-stack@edf6e03`
             // `validationHelpers.ts:1243-1246,185-191`), in its words (#582)
             key => crate::wallet::validate_public_key(key, "keyringRevealer")

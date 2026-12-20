@@ -6,11 +6,13 @@
 
 use crate::error::{Error, Result};
 use crate::primitives::encoding::{to_base58_check, to_hex};
-use crate::primitives::hash::{hash160, sha256_hmac};
+use crate::primitives::hash::hash160;
 use k256::elliptic_curve::group::CurveAffine;
 use k256::elliptic_curve::ops::Reduce;
+use k256::elliptic_curve::point::AffineCoordinates;
 use k256::elliptic_curve::sec1::{FromSec1Point, ToSec1Point};
-use k256::{AffinePoint, FieldBytes, ProjectivePoint, PublicKey as K256PublicKey, Scalar, U256};
+use k256::elliptic_curve::zeroize::Zeroizing;
+use k256::{AffinePoint, ProjectivePoint, PublicKey as K256PublicKey, Scalar, U256};
 
 use super::Signature;
 
@@ -46,11 +48,7 @@ impl PublicKey {
     /// uncompressed key (the compact `05` included), for the encoding of the point
     /// at infinity, and for a point that is not on the curve.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.first() == Some(&0x05) {
-            return Err(Error::InvalidPublicKey(
-                "Invalid public key encoding: unknown point format".to_string(),
-            ));
-        }
+        refuse_compact_tag(bytes)?;
         let encoded = k256::Sec1Point::from_bytes(bytes)
             .map_err(|e| Error::InvalidPublicKey(format!("Invalid public key encoding: {e}")))?;
 
@@ -278,37 +276,43 @@ impl PublicKey {
         &self,
         other_privkey: &super::PrivateKey,
         invoice_number: &str,
-    ) -> Result<PublicKey> {
-        // 1. Compute shared secret using ECDH
-        let shared_secret = self.derive_shared_secret(other_privkey)?;
+    ) -> Result<Self> {
+        // 1. Compute shared secret using ECDH, written where it is held
+        let mut shared_secret = Zeroizing::new([0u8; 33]);
+        self.write_shared_secret(other_privkey, &mut shared_secret)?;
+        self.derive_child_from_secret(&shared_secret, invoice_number)
+    }
 
-        // 2. Compute HMAC-SHA256 with key=compressed_shared_secret, data=invoice_number
-        // This matches the Go SDK: crypto.Sha256HMAC(invoiceNumberBin, pubKeyEncoded)
-        // where Go's Sha256HMAC(data, key) has data first, key second
-        let hmac = sha256_hmac(&shared_secret.to_compressed(), invoice_number.as_bytes());
+    /// Steps 2 to 4 of [`derive_child`](Self::derive_child), over the 33
+    /// compressed bytes of the shared secret of this key and the other
+    /// party's private key, already derived: the one place of the
+    /// derivation's arithmetic, so a deriver that keeps a counterparty's
+    /// secret derives a new key ID with no second ECDH (#92).
+    ///
+    /// # Errors
+    ///
+    /// `Error::PointAtInfinity` when the child is the point at infinity, and
+    /// `Error::InvalidPublicKey` when the curve library refuses the point,
+    /// neither reached but by chance.
+    pub(crate) fn derive_child_from_secret(
+        &self,
+        secret: &[u8; 33],
+        invoice: &str,
+    ) -> Result<Self> {
+        // 2. HMAC-SHA256 with key=compressed_shared_secret, data=invoice_number,
+        // reduced modulo n (`brc42_offset`)
+        let scalar = super::private_key::brc42_offset(secret, invoice);
 
-        // 3. Compute G * (hmac mod n) (scalar base multiplication), reducing
-        // the HMAC into the curve library's scalar field (constant-time), as
-        // `hmac mod n` reduces it. When the HMAC reduces to zero the offset is
-        // the identity and the child is the parent's public key.
-        let scalar = <Scalar as Reduce<FieldBytes>>::reduce(&FieldBytes::from(hmac));
+        // 3. Compute G * (hmac mod n) (scalar base multiplication). When the
+        // HMAC reduces to zero the offset is the identity and the child is
+        // the parent's public key.
 
         let generator = ProjectivePoint::GENERATOR;
-        let offset_point = generator * scalar;
+        let offset_point = Zeroizing::new(generator * *scalar);
 
         // 4. Add offset point to this public key
         let self_point = ProjectivePoint::from(*self.inner.as_affine());
-        let new_point = self_point + offset_point;
-
-        let new_affine = new_point.to_affine();
-        if new_affine.is_identity().into() {
-            return Err(Error::PointAtInfinity);
-        }
-
-        let new_pubkey = K256PublicKey::from_affine(new_affine)
-            .map_err(|_| Error::InvalidPublicKey("Result is invalid".to_string()))?;
-
-        Ok(Self { inner: new_pubkey })
+        Self::from_product(self_point + *offset_point)
     }
 
     /// Performs scalar multiplication on this public key.
@@ -327,7 +331,7 @@ impl PublicKey {
     ///
     /// `Error::PointAtInfinity` when the product is the point at infinity, as for a
     /// scalar of zero.
-    pub fn mul_scalar(&self, scalar_bytes: &[u8; 32]) -> Result<PublicKey> {
+    pub fn mul_scalar(&self, scalar_bytes: &[u8; 32]) -> Result<Self> {
         let scalar = bytes_to_scalar(scalar_bytes)?;
         Self::from_product(ProjectivePoint::from(*self.inner.as_affine()) * scalar)
     }
@@ -337,15 +341,53 @@ impl PublicKey {
     /// `mul_scalar(&key.to_bytes())`, with no byte copy of the scalar
     /// exported and left behind. The product is the ECDH shared secret when
     /// `self` is the other party's key.
-    pub(crate) fn mul_secret(&self, key: &super::PrivateKey) -> Result<PublicKey> {
+    pub(crate) fn mul_secret(&self, key: &super::PrivateKey) -> Result<Self> {
         let scalar = key.secret_scalar();
-        let secret: &Scalar = &scalar;
-        Self::from_product(ProjectivePoint::from(*self.inner.as_affine()) * secret)
+        Self::from_product(*self.product_with_secret(&scalar))
     }
 
-    /// The public key a scalar multiplication's product is, the identity
-    /// refused.
-    fn from_product(result: ProjectivePoint) -> Result<PublicKey> {
+    /// `this * secret`, the one multiplication of every ECDH of the crate,
+    /// the secret lent by `PrivateKey::secret_scalar` and the product held
+    /// in a wrapper that wipes it when dropped.
+    fn product_with_secret(&self, secret: &Scalar) -> Zeroizing<ProjectivePoint> {
+        #[cfg(all(test, feature = "wallet"))]
+        ecdh_count::add_one();
+        Zeroizing::new(ProjectivePoint::from(*self.inner.as_affine()) * secret)
+    }
+
+    /// Writes the ECDH shared secret `this * key` as its 33 compressed SEC1
+    /// bytes (BRC-42's HMAC key) into `out`, where the caller holds it: the
+    /// same bytes as `key.derive_shared_secret(self)?.to_compressed()`, made
+    /// with no [`SharedSecret`](super::SharedSecret) and never moved once
+    /// written (#92). The product, its affine form and its x coordinate are
+    /// each held in a wrapper that wipes it when dropped; the curve library's
+    /// own temporaries inside the multiplication are not reached.
+    ///
+    /// # Errors
+    ///
+    /// `Error::PointAtInfinity` when the product is the point at infinity,
+    /// which a valid key and a point of the curve do not give; `out` is then
+    /// left as it was.
+    pub(crate) fn write_shared_secret(
+        &self,
+        key: &super::PrivateKey,
+        out: &mut [u8; 33],
+    ) -> Result<()> {
+        let scalar = key.secret_scalar();
+        let affine = Zeroizing::new(self.product_with_secret(&scalar).to_affine());
+        if affine.is_identity().into() {
+            return Err(Error::PointAtInfinity);
+        }
+        let x = Zeroizing::new(affine.x());
+        let (prefix, rest) = out.split_at_mut(1);
+        // 0x02 for an even y, 0x03 for an odd one
+        prefix.fill(0x02 + affine.y_is_odd().unwrap_u8());
+        rest.copy_from_slice(&x);
+        Ok(())
+    }
+
+    /// The public key a point product or sum is, the identity refused.
+    fn from_product(result: ProjectivePoint) -> Result<Self> {
         let affine = result.to_affine();
         if affine.is_identity().into() {
             return Err(Error::PointAtInfinity);
@@ -403,21 +445,10 @@ impl PublicKey {
     ///
     /// `Error::PointAtInfinity` when the product is the point at infinity, as for a
     /// scalar of zero.
-    pub fn from_scalar_mul_generator(scalar_bytes: &[u8; 32]) -> Result<PublicKey> {
+    pub fn from_scalar_mul_generator(scalar_bytes: &[u8; 32]) -> Result<Self> {
         let scalar = bytes_to_scalar(scalar_bytes)?;
 
-        let generator = ProjectivePoint::GENERATOR;
-        let result = generator * scalar;
-
-        let affine = result.to_affine();
-        if affine.is_identity().into() {
-            return Err(Error::PointAtInfinity);
-        }
-
-        let pubkey = K256PublicKey::from_affine(affine)
-            .map_err(|_| Error::InvalidPublicKey("Result is invalid".to_string()))?;
-
-        Ok(Self { inner: pubkey })
+        Self::from_product(ProjectivePoint::GENERATOR * scalar)
     }
 
     /// Adds another public key to this one (elliptic curve point addition).
@@ -436,21 +467,11 @@ impl PublicKey {
     ///
     /// `Error::PointAtInfinity` when the sum is the point at infinity, as for a key
     /// and its negation.
-    pub fn add(&self, other: &PublicKey) -> Result<PublicKey> {
+    pub fn add(&self, other: &Self) -> Result<Self> {
         let self_point = ProjectivePoint::from(*self.inner.as_affine());
         let other_point = ProjectivePoint::from(*other.inner.as_affine());
 
-        let result = self_point + other_point;
-
-        let affine = result.to_affine();
-        if affine.is_identity().into() {
-            return Err(Error::PointAtInfinity);
-        }
-
-        let pubkey = K256PublicKey::from_affine(affine)
-            .map_err(|_| Error::InvalidPublicKey("Result is invalid".to_string()))?;
-
-        Ok(Self { inner: pubkey })
+        Self::from_product(self_point + other_point)
     }
 
     /// Validates that this public key represents a valid point on the secp256k1 curve.
@@ -469,6 +490,17 @@ impl PublicKey {
     pub(crate) fn from_k256(inner: K256PublicKey) -> Self {
         Self { inner }
     }
+}
+
+/// The SEC 1 tag `05` refused before a curve library's reader (#550), the
+/// secp256k1 and the P-256 readers' one rule.
+pub(crate) fn refuse_compact_tag(bytes: &[u8]) -> Result<()> {
+    if bytes.first() == Some(&0x05) {
+        return Err(Error::InvalidPublicKey(
+            "Invalid public key encoding: unknown point format".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// Helper function to convert 32 bytes to a Scalar.
@@ -552,6 +584,28 @@ impl<'de> serde::Deserialize<'de> for PublicKey {
         }
 
         deserializer.deserialize_str(PublicKeyVisitor)
+    }
+}
+
+/// The count of the ECDH multiplications this thread has made, for the
+/// tests that hold a derivation to one key exchange a counterparty (#92):
+/// the wallet's tests alone read it, so it is built where they are.
+#[cfg(all(test, feature = "wallet"))]
+pub(crate) mod ecdh_count {
+    use std::cell::Cell;
+
+    thread_local! {
+        static COUNT: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// One ECDH more.
+    pub(crate) fn add_one() {
+        COUNT.with(|count| count.set(count.get() + 1));
+    }
+
+    /// The ECDH multiplications this thread has made so far.
+    pub(crate) fn read() -> u64 {
+        COUNT.with(Cell::get)
     }
 }
 

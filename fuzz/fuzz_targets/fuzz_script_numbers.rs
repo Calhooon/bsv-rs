@@ -1,12 +1,11 @@
 #![no_main]
-//! The interpreter's two number engines on any operands (#514, behind the
-//! unstable `a8-numbers` feature): one operation on two script numbers through
-//! today's `ScriptNum` and `num-bigint`'s own arithmetic (the engine
-//! `BigNumber` holds without the flag) and through the small-form `Int`, every
+//! The interpreter's number engine and its oracle on any operands (#514): one
+//! operation on two script numbers through `ScriptNum`'s refusal and
+//! `num-bigint`'s own arithmetic (the engine `BigNumber` held before the
+//! crate's own) and through the small-form `Int`, every
 //! answer compared (the value's bytes, the width, the sign, `to_i64`,
-//! `to_u64`, the ordering, a refusal's words, the canonical form). Built under
-//! the fuzz crate's `numbers` feature alone. Never panics, save on a real
-//! difference.
+//! `to_u64`, the ordering, a refusal's words, the canonical form). Never
+//! panics, save on a real difference.
 //!
 //! Input format: the first byte names the operation, the second's low bit the
 //! minimal-encoding rule. Where the second byte's next bit is clear, the third
@@ -18,8 +17,12 @@
 //! pattern, repeated to each length (the second operand's from the pattern's
 //! middle): a divide's recursion and its top rung, and a product's transform,
 //! are reached from a few bytes.
-use bsv_rs::script::number_engine_agree_for_test;
 use libfuzzer_sys::fuzz_target;
+
+// The oracle: the interpreter's door (`script::number_engine_run_for_test`)
+// held to `num-bigint` here, in the caller.
+#[path = "../../tests/support/number_oracle_514.rs"]
+mod oracle;
 
 /// The longest operand of the long form, in bytes: a dividend of this length
 /// over a divisor of half of it has both the quotient and the divisor at the
@@ -68,7 +71,7 @@ fuzz_target!(|data: &[u8]| {
         long = built;
         (long.0.as_slice(), long.1.as_slice())
     };
-    if let Err(detail) = number_engine_agree_for_test(*op, a, b, rule & 1 == 1) {
+    if let Err(detail) = oracle::number_engine_agree(*op, a, b, rule & 1 == 1) {
         panic!("the number engines differ: {detail}");
     }
 });

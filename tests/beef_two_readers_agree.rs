@@ -66,8 +66,8 @@ enum Answer {
 impl Answer {
     fn short(&self) -> String {
         match self {
-            Answer::Valid(roots) => format!("valid ({} roots)", roots.len()),
-            Answer::Refused { kind, offset, text } => {
+            Self::Valid(roots) => format!("valid ({} roots)", roots.len()),
+            Self::Refused { kind, offset, text } => {
                 let kind = kind.map_or_else(|| format!("no kind: {text}"), |k| format!("{k:?}"));
                 match offset {
                     Some(o) => format!("{kind} at {o}"),

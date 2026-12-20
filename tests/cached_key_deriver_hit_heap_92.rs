@@ -5,6 +5,8 @@
 //! It is now written on the stack, so a hit of each cache (public, private,
 //! symmetric and the raw derivation's) is 0 blocks; that the key is today's,
 //! byte for byte, is `src/wallet/cached_key_deriver_key_tests.rs`'s.
+//! Beside it, the bytes a deriver holds as its caches fill, now that each
+//! cache's table holds a pointer where it held the key (#92).
 #![cfg(feature = "wallet")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test assertions
 
@@ -142,5 +144,117 @@ fn a_hit_of_every_cache_makes_no_heap_block_92() {
                 );
             }
         }
+    }
+}
+
+/// The bytes a deriver holds, live, after `n` new key ids filed in each of
+/// its three caches (public, private, symmetric), at the default bound.
+fn held_after(n: usize) -> usize {
+    let (counted, deriver) = heap_count::least_heap(
+        || (),
+        |()| {
+            let deriver = CachedKeyDeriver::new(Some(key(0xa0)), None);
+            let protocol = Protocol::new(SecurityLevel::App, "sign paths bench");
+            let counterparty = Counterparty::Other(key(0xc0).public_key());
+            for i in 0..n {
+                let id = format!("new {i}");
+                deriver
+                    .derive_public_key(&protocol, &id, &counterparty, false)
+                    .unwrap();
+                deriver
+                    .derive_private_key(&protocol, &id, &counterparty)
+                    .unwrap();
+                deriver
+                    .derive_symmetric_key(&protocol, &id, &counterparty)
+                    .unwrap();
+            }
+            deriver
+        },
+    );
+    drop(deriver);
+    counted.live
+}
+
+/// What a deriver holds as its caches fill: each cache's table is sized for
+/// its bound when the deriver is made and holds a pointer a slot, and each
+/// filed key adds its own block (#92). Printed beside the sizes of the three
+/// key types; the same test on the parent, whose tables held each key inline,
+/// gives that side.
+#[test]
+fn the_bytes_a_deriver_holds_as_its_caches_fill_92() {
+    let _serial = serial();
+    println!(
+        "#92 size_of PublicKey {}, PrivateKey {}, SymmetricKey {} ({} build)",
+        size_of::<bsv_rs::primitives::PublicKey>(),
+        size_of::<PrivateKey>(),
+        size_of::<bsv_rs::primitives::SymmetricKey>(),
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
+    );
+    let bound = bsv_rs::wallet::CacheConfig::default().max_size;
+    let mut last = 0;
+    for n in [0, 4, bound] {
+        let held = held_after(n);
+        println!("#92 a deriver after {n} new key ids in each cache: {held} bytes live");
+        assert!(held > last, "a deriver holds more as its caches fill");
+        last = held;
+    }
+}
+
+/// The bytes a deriver holds, live, after one private key derived for each of
+/// `key_ids` key ids of each of `counterparties` counterparties, at the
+/// default bound: as many cached keys as the product, and one kept secret a
+/// counterparty.
+fn held_after_meeting(counterparties: u16, key_ids: u16) -> usize {
+    let (counted, deriver) = heap_count::least_heap(
+        || (),
+        |()| {
+            let deriver = CachedKeyDeriver::new(Some(key(0xa0)), None);
+            let protocol = Protocol::new(SecurityLevel::App, "sign paths bench");
+            for c in 0..counterparties {
+                let mut bytes = [0x22; 32];
+                bytes[30..].copy_from_slice(&c.to_be_bytes());
+                let met = PrivateKey::from_bytes(&bytes).unwrap().public_key();
+                for i in 0..key_ids {
+                    // one name a derivation, whichever loop counts it
+                    let id = format!("new {}", usize::from(c.max(i)));
+                    deriver
+                        .derive_private_key(&protocol, &id, &Counterparty::Other(met.clone()))
+                        .unwrap();
+                }
+            }
+            deriver
+        },
+    );
+    drop(deriver);
+    counted.live
+}
+
+/// What a kept shared secret adds a counterparty (#92): two derivers file
+/// the same number of private keys under the same key ids, one for a single
+/// counterparty and one for a counterparty each, so what the second holds
+/// over the first is the secrets of the counterparties past the first, each
+/// in a block of its own, and their table's slots. Printed (the figure of
+/// the speed entry); RED with no secret kept, when the two hold the same.
+#[test]
+fn the_bytes_a_kept_secret_adds_a_counterparty_92() {
+    let _serial = serial();
+    for n in [2_u16, 1_000] {
+        let one = held_after_meeting(1, n);
+        let each = held_after_meeting(n, 1);
+        let more = usize::from(n - 1);
+        println!(
+            "#92 a deriver that met {n} counterparties holds {} bytes live over one that derived \
+             the same {n} keys for one counterparty ({one} and {each}): {} bytes a kept secret",
+            each.saturating_sub(one),
+            each.saturating_sub(one) / more
+        );
+        assert!(
+            each >= one + 33 * more,
+            "each counterparty past the first keeps its secret's 33 bytes: {one} and {each}"
+        );
     }
 }

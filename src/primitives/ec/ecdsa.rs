@@ -79,9 +79,7 @@ pub fn verify(msg_hash: &[u8; 32], signature: &Signature, public_key: &PublicKey
     };
 
     // Convert signature to k256 format
-    let mut sig_bytes = [0u8; 64];
-    sig_bytes[..32].copy_from_slice(signature.r());
-    sig_bytes[32..].copy_from_slice(signature.s());
+    let sig_bytes = signature.to_compact();
 
     let Ok(k256_sig) = k256::ecdsa::Signature::from_slice(&sig_bytes) else {
         return false;
@@ -154,9 +152,7 @@ pub fn recover_public_key(
     }
 
     // Convert signature to k256 format
-    let mut sig_bytes = [0u8; 64];
-    sig_bytes[..32].copy_from_slice(signature.r());
-    sig_bytes[32..].copy_from_slice(signature.s());
+    let sig_bytes = signature.to_compact();
 
     let k256_sig = k256::ecdsa::Signature::from_slice(&sig_bytes)
         .map_err(|e| Error::InvalidSignature(format!("Invalid signature format: {e}")))?;

@@ -29,7 +29,8 @@
 //! 4. The one call of a broadcast facilitator's `send` is the
 //!    broadcaster's, and what it returns reaches `host_acks` and
 //!    `HostResponse::success` only through `steak::judge`'s `TakenSteak`,
-//!    whose one constructor is in `judge` (the compiler holds the rest:
+//!    whose one constructor is in `judge` (a `Self(` inside an `impl` of
+//!    `TakenSteak` is counted as a `TakenSteak(`; the compiler holds the rest:
 //!    the tuple field is private to `steak.rs`, the type derives nothing).
 //!
 //! What the scan cannot see: a `Steak` built field by field from a parsed
@@ -65,6 +66,21 @@ fn joined(text: &str) -> String {
 
 fn count(haystack: &str, needle: &str) -> usize {
     haystack.matches(needle).count()
+}
+
+/// The `Self(` of a text that stand inside an `impl` of `ty`: where `use_self`
+/// is denied, the one spelling of `ty(` its own `impl` may write.
+fn built_as_self(text: &str, ty: &str) -> usize {
+    let tokens = arch_support::code_tokens(text, false);
+    let blocks = arch_support::impl_blocks(&tokens);
+    (0..tokens.len())
+        .filter(|&at| {
+            tokens[at].text == "Self"
+                && !tokens[at].literal
+                && tokens.get(at + 1).is_some_and(|t| t.text == "(")
+                && arch_support::self_type_at(&blocks, at) == Some(ty)
+        })
+        .count()
 }
 
 /// Every refusal of the tree `files` (`(path, text)`).
@@ -198,11 +214,11 @@ fn refusals(files: &[(String, String)]) -> Vec<String> {
                 "{path}: `host_acks.insert(` takes `taken.acknowledged()` alone"
             ));
         }
-        let built = count(&code, " TakenSteak ( ");
+        let built = count(&code, " TakenSteak ( ") + built_as_self(text, "TakenSteak");
         let allowed = if path == JUDGE { 2 } else { 0 };
         if built != allowed {
             out.push(format!(
-                "{path}: {built} `TakenSteak(`; the declaration and `judge`'s `Ok(TakenSteak(steak))` alone"
+                "{path}: {built} `TakenSteak(` (a `Self(` of its `impl` is one); the declaration and `judge`'s `Ok(TakenSteak(steak))` alone"
             ));
         }
     }
@@ -265,7 +281,7 @@ fn a_hosts_steak_is_judged_at_every_door_it_comes_through_815() {
 /// Each rule refuses its planted fault, by name.
 #[test]
 fn a_door_without_the_judge_is_refused_815() {
-    let cases: [(&str, &str, &str, &str); 9] = [
+    let cases: [(&str, &str, &str, &str); 11] = [
         // The finding as it stood: a typed read at the HTTPS door
         (
             FACILITATORS,
@@ -323,6 +339,19 @@ fn a_door_without_the_judge_is_refused_815() {
             "    Ok(TakenSteak(steak))",
             "expected once: `validate_steak ( & steak , sent ) ? ; Ok ( TakenSteak ( steak ) ) }`",
         ),
+        // A second constructor as the type's own `impl` writes it, where `use_self` is denied
+        (
+            JUDGE,
+            "    pub(super) fn into_steak(self) -> Steak {",
+            "    pub(super) fn unjudged(steak: Steak) -> Self {\n        Self(steak)\n    }\n\n    pub(super) fn into_steak(self) -> Steak {",
+            "3 `TakenSteak(`",
+        ),
+        (
+            BROADCASTER,
+            "match steak::judge(steak, &sent) {",
+            "impl From<Steak> for steak::TakenSteak { fn from(steak: Steak) -> Self { Self(steak) } }\n        match steak::judge(steak, &sent) {",
+            "1 `TakenSteak(`",
+        ),
     ];
     for (path, from, to, message) in cases {
         let refused = refusals(&planted(path, from, to));
@@ -331,5 +360,26 @@ fn a_door_without_the_judge_is_refused_815() {
             "planting `{to}` in {path}: no refusal holds `{message}`:\n{}",
             refused.join("\n")
         );
+    }
+    // A `Self(` is a `TakenSteak(` inside an `impl` of that type alone.
+    for (text, built) in [
+        ("impl TakenSteak { fn a(s: Steak) -> Self { Self(s) } }", 1),
+        ("impl Other { fn a(s: Steak) -> Self { Self(s) } }", 0),
+        (
+            "impl From<TakenSteak> for Other { fn from(t: TakenSteak) -> Self { Self(t.0) } }",
+            0,
+        ),
+        (
+            "impl TakenSteak { fn a(self) -> Self { self } }\nfn b() -> Other { Self(s) }",
+            0,
+        ),
+        (
+            "impl TakenSteak { fn a() -> &'static str { \"Self(steak)\" } } // Self(steak)",
+            0,
+        ),
+        // An `impl Trait` in a type's place opens no block.
+        ("fn a(judge: impl Fn(Steak) -> TakenSteak) { Self(s) }", 0),
+    ] {
+        assert_eq!(built_as_self(text, "TakenSteak"), built, "{text}");
     }
 }

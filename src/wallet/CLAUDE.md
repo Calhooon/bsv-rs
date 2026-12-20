@@ -8,8 +8,15 @@ Reference: the TypeScript SDK's wallet folder at the pin (`ProtoWallet.ts`, `val
 2. Issuance always uses the minimal-length key; a legacy tag is accepted by default as
    `HmacKeyEncoding::Legacy` and counted, and refused under `HmacVerifyPolicy::MinimalLengthOnly`
    (`tests/wallet_hmac_issuance_379.rs`, `tests/wallet_brc56_hmac_tests.rs`).
-3. Secrets (`reveal_specific_secret`, `reveal_counterparty_secret`) are never cached
-   (`tests/wallet_tests.rs`).
+3. Secrets (`reveal_specific_secret`, `reveal_counterparty_secret`) are never answered from a
+   cache (`tests/wallet_tests.rs`). Each key `CachedKeyDeriver` keeps lies in an allocation of its own
+   that a table's growth never moves; a cached private or symmetric key is wiped there on eviction
+   and on drop, and a public key, no secret, is not wiped. It keeps each counterparty's shared
+   secret the same way, at most `max_size`, filed under its public key, lent where it lies, wiped
+   there on eviction, on drop and when its key exchange is refused, never returned or printed; so a
+   counterparty seen before answers faster than a new one, and a caller that must not show which it
+   met uses a deriver of its own; a derivation's own temporaries are held in `Zeroizing`
+   (`src/wallet/cached_key_deriver_secret_tests.rs`, `tests/wallet_cached_secret_92.rs`).
 4. `ProtoWallet`'s and `KeyDeriver`'s `Debug` show the identity key alone, never the private key, and
    `AcquireCertificateArgs`' redacts its certifier URL and its field values; a certificate's
    encrypted fields, a keyring, an attribute's value, an encrypted linkage and an output's

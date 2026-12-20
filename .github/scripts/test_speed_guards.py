@@ -1,7 +1,8 @@
-"""The guards of a speed change (#1344): the plan of the fuzz targets a diff reaches, the inputs
-read from the tree's ci.yml and nightly.yml, and the verdict over the guards' cells, a red guard
-planted in each place it can be."""
+"""The guards of a speed change (#1344): the plan of the pins, the inputs read from the tree's
+ci.yml, the verdict over the guards' cells, a red guard planted in each place it can be, and the
+reach rule of the fuzz targets a diff reaches, which ci.yml's corpus replay reads."""
 
+import copy
 import io
 import json
 import os
@@ -25,6 +26,34 @@ CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 NIGHTLY = (ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
 A = "a" * 40
 B = "b" * 40
+
+# `speed_guards.reach_rule` read once a target list on this checkout, which no test writes: the
+# rule reads the whole tree (every source file, the module graph, the borrowed files), and the
+# reach, plan and shard tests ask it the same question of the same tree 142 times.
+# A tree of a test's own (a copy, a planted file) is read afresh each call; each answer is a deep
+# copy, so a caller that edits it (a planted read) edits its own.
+REACH_RULE = speed_guards.reach_rule
+REACH_OF_ROOT: dict[tuple[str, ...], dict[str, Any]] = {}
+
+
+def reach_rule_read_once(targets: list[str], root: Path) -> dict[str, Any]:
+    if Path(root).resolve() != ROOT.resolve():
+        return REACH_RULE(targets, root)
+    key = tuple(targets)
+    if key not in REACH_OF_ROOT:
+        REACH_OF_ROOT[key] = REACH_RULE(targets, root)
+    return copy.deepcopy(REACH_OF_ROOT[key])
+
+
+READ_ONCE = mock.patch.object(speed_guards, "reach_rule", reach_rule_read_once)
+
+
+def setUpModule() -> None:  # noqa: N802 (unittest's name)
+    READ_ONCE.start()
+
+
+def tearDownModule() -> None:  # noqa: N802 (unittest's name)
+    READ_ONCE.stop()
 
 
 def chosen(paths: list[str]) -> dict[str, list[str]]:
@@ -52,45 +81,19 @@ def a_tree(folder: str, edits: dict[str, tuple[str, str]] | None = None) -> str:
 
 SETTINGS = speed_guards.fuzz_settings(NIGHTLY)
 TARGETS = SETTINGS["targets"]
-NUMBER_TARGETS = ["fuzz_bignumber_readers", "fuzz_number_engine", "fuzz_script_numbers", "fuzz_script_numbers_long"]
-NUMBER_FILES = ["src/primitives/number/mod.rs", "src/primitives/number/large.rs", "src/primitives/number/large/mul.rs"]
-
-
-def lists_of_a_tree() -> dict[str, list[str]]:
-    """Planted lists of one tree, one a build set of the nightly, shaped as the compiler's are:
-    every set reads the crate root and the primitives; the `numbers` sets the engine's files
-    beside them, the `a8` sets the in-place reader."""
-    out: dict[str, list[str]] = {}
-    for sanitizer, features in speed_guards.build_sets(SETTINGS):
-        files = ["src/lib.rs", "src/primitives/mod.rs", "src/totp/core.rs", "src/compat/bip39/wordlists/english.txt",
-                 "env:CARGO_PKG_VERSION=0.9.11"]
-        if features == "numbers":
-            files += NUMBER_FILES
-        if features == "a8":
-            files += ["src/script/read_in_place.rs"]
-        out[speed_guards.set_key(sanitizer, features)] = sorted(files)
-    return out
-
-
-def same_lists() -> dict[str, Any]:
-    return {"base": lists_of_a_tree(), "head": lists_of_a_tree()}
-
-
-def run_plan(paths: str, base_tree: str | None = None, lists: dict | None = None) -> tuple[dict, dict]:
-    """`plan` over `paths` with B this tree and A `base_tree` (this tree's pins when none), the
-    compiler's lists given (`same_lists` when none): the printed outputs and plan.json."""
+def run_plan(paths: str, base_tree: str | None = None) -> dict:
+    """`plan` over `paths` with B this tree and A `base_tree` (this tree's pins when none):
+    plan.json, the plan printing nothing on stdout."""
     with tempfile.TemporaryDirectory() as out, tempfile.TemporaryDirectory() as same:
-        lists_file = Path(same) / "lists.json"
-        lists_file.write_text(json.dumps(lists if lists is not None else same_lists()), encoding="utf-8")
         stdout = io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
             code = speed_guards.main(
                 ["plan", "--base", A, "--head", B, "--output", out, "--paths", paths,
-                 "--base-tree", base_tree or a_tree(str(Path(same) / "a")), "--lists", str(lists_file)]
+                 "--base-tree", base_tree or a_tree(str(Path(same) / "a"))]
             )
         assert code == 0
-        outputs = dict(line.split("=", 1) for line in stdout.getvalue().splitlines())
-        return outputs, json.loads((Path(out) / "plan.json").read_text(encoding="utf-8"))
+        assert stdout.getvalue() == "", stdout.getvalue()
+        return json.loads((Path(out) / "plan.json").read_text(encoding="utf-8"))
 
 
 class TheFuzzTargetsADiffReaches(unittest.TestCase):
@@ -162,6 +165,20 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
             ["fuzz_http_json_responses", "fuzz_wire_decoders", "fuzz_wire_protocol"],
         )
 
+    def test_1520_a_targets_own_file_outside_the_fuzz_folder_reaches_it_alone(self) -> None:
+        # the number targets declare their oracle by `#[path]` in `tests/support/`: a change of
+        # it, or of the file it declares in turn, replays those three and no other target
+        numbers = ["fuzz_number_engine", "fuzz_script_numbers", "fuzz_script_numbers_long"]
+        fuzz_dir = ROOT / "fuzz" / "fuzz_targets"
+        for path in ("tests/support/number_oracle_514.rs", "tests/support/script_bytes_big_514.rs"):
+            holders = [t for t in speed_guards.fuzz_settings(NIGHTLY)["targets"] if path in speed_guards.target_files(t, fuzz_dir)]
+            self.assertEqual(holders, numbers, path)
+            self.assertEqual(chosen([path]), {t: [path] for t in numbers}, path)
+        # a support file no target declares reaches none, and beside the oracle it adds none
+        self.assertTrue((ROOT / "tests/support/wallet_call.rs").is_file())
+        self.assertEqual(chosen(["tests/support/wallet_call.rs"]), {})
+        self.assertEqual(sorted(chosen(["tests/support/wallet_call.rs", "tests/support/number_oracle_514.rs"])), numbers)
+
     def test_1183_the_seed_generator_reaches_no_target(self) -> None:
         # `fuzz/corpus-gen/` is a package of its own workspace that no target's build reads
         # (`NO_TARGET_UNDER`, the compiler's proof in its comment): a change of it alone, or of
@@ -220,45 +237,12 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
         with self.assertRaises(SystemExit):
             speed_guards.fuzz_settings(planted)
 
-    def test_the_plan_writes_the_matrix_and_its_count(self) -> None:
-        outputs, plan = run_plan("src/primitives/number/large.rs,README.md")
-        matrix = json.loads(outputs["fuzz_matrix"])
-        self.assertEqual(sorted(e["target"] for e in matrix["include"]), NUMBER_TARGETS)
-        self.assertEqual(outputs["fuzz_count"], "4")
-        self.assertEqual(len(plan["fuzz_left_out"]), len(TARGETS) - 4)
+    def test_the_plan_writes_the_pair_and_its_pins_and_no_fuzz_target(self) -> None:
+        plan = run_plan("src/primitives/number/large.rs,README.md")
         self.assertEqual(plan["base"], A)
         self.assertEqual(plan["paths"], ["src/primitives/number/large.rs", "README.md"])
         self.assertEqual(plan["pins_differ"], {"conformance": [], "node-oracle": []})
-
-    def test_the_plans_sanitizer_and_features_are_the_nightlys(self) -> None:
-        outputs, plan = run_plan("fuzz/corpus/fuzz_script_read_in_place/seed")
-        entry = plan["fuzz"][0]
-        self.assertEqual((entry["target"], entry["sanitizer"], entry["features"]), ("fuzz_script_read_in_place", "none", "a8"))
-        shard = speed_guards.fuzz_shards(SETTINGS, speed_guards.REPLAY_SHARDS)[("none", "a8")]
-        self.assertEqual(json.loads(outputs["fuzz_matrix"])["include"], [{"target": "fuzz_script_read_in_place", "sanitizer": "none", "features": "a8", "shard": shard}])
-        # a target the nightly names in no include: its defaults
-        _, plan = run_plan("fuzz/corpus/fuzz_base58/seed")
-        entry = plan["fuzz"][0]
-        self.assertEqual((entry["target"], entry["sanitizer"], entry["features"]), ("fuzz_base58", "address", "shipped"))
-        _, plan = run_plan("fuzz/corpus/fuzz_script_spend_default/seed")
-        self.assertEqual((plan["fuzz"][0]["sanitizer"], plan["fuzz"][0]["features"]), ("none", "shipped"))
-
-    def test_the_paths_that_reach_a_target_are_listed_five_at_most(self) -> None:
-        _, plan = run_plan("src/lib.rs,src/error.rs,fuzz/corpus/fuzz_base58/seed")
-        entry = next(e for e in plan["fuzz"] if e["target"] == "fuzz_base58")
-        self.assertEqual(entry["reached_by"], ["fuzz/corpus/fuzz_base58/seed is its own corpus", "src/lib.rs is in the list of address/shipped"])
-        many = [f"src/util/f{i}.rs" for i in range(7)]
-        lists = same_lists()
-        for side in lists.values():
-            for files in side.values():
-                files += many
-        _, plan = run_plan(",".join(many), lists=lists)
-        self.assertEqual(plan["fuzz"][0]["reached_by"], [f"{p} is in the list of {speed_guards.set_key(plan['fuzz'][0]['sanitizer'], plan['fuzz'][0]['features'])}" for p in many[:5]])
-
-    def test_an_empty_diff_plans_no_target(self) -> None:
-        outputs, _ = run_plan("")
-        self.assertEqual(outputs["fuzz_count"], "0")
-        self.assertEqual(outputs["fuzz_matrix"], '{"include":[]}')
+        self.assertEqual(sorted(plan), ["base", "head", "paths", "pins", "pins_differ"])
 
     def test_a_commit_that_is_no_full_id_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as out, redirect_stderr(io.StringIO()):
@@ -289,179 +273,66 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
             self.assertEqual(speed_guards.changed_paths(newer, git("rev-parse", "HEAD"), Path(folder)), ["wörd list.txt"])
 
 
-def select(paths: list[str], lists: dict | None = None) -> tuple[list[str], list[dict], list[dict]]:
-    run, left = speed_guards.select_by_lists(paths, SETTINGS, lists if lists is not None else same_lists())
-    return [e["target"] for e in run], run, left
-
-
 GUARDS_YML = (ROOT / ".github" / "workflows" / "speed-guards.yml").read_text(encoding="utf-8")
 
 
-class TheCompilersLists(unittest.TestCase):
-    """A fuzz target is left out only when the compiler builds the same library for it on A and
-    on B (`select_by_lists`)."""
+# the libFuzzer flags a timed run is given (`tests/arch_speed_guards_1344.rs`'s list)
+LIBFUZZER_FLAGS = ("-max_total_time", "-runs=", "-fork=", "-artifact_prefix", "-ignore_crashes")
 
-    def test_the_number_engines_pair_runs_the_four_targets_of_its_flag(self) -> None:
-        # the paths of #1695's pair: the engine's files, test files and documents
-        paths = [".cargo/mutants.d/primitives-number-large.toml", "changelog.d/x.md", "src/primitives/number/large.rs",
-                 "src/primitives/number/large/mul.rs", "src/primitives/number/number_tests.rs",
-                 "src/primitives/bignum_differential_tests.rs", "tests/number_mul_peak_514.rs"]
-        names, run, left = select(paths)
-        self.assertEqual(sorted(names), NUMBER_TARGETS)
-        self.assertEqual(len(left), len(TARGETS) - 4)
-        self.assertTrue(all("the library is the same on A and B for this set" in e["reason"] for e in left))
-        self.assertIn("src/primitives/number/large.rs is in the list of address/numbers", next(e for e in run if e["target"] == "fuzz_script_numbers")["reached_by"])
 
-    def test_test_files_alone_run_no_target(self) -> None:
-        names, _, left = select(["src/primitives/number/number_tests.rs", "src/transaction/merkle_path_603_tests.rs", "tests/x.rs", "docs/a.md"])
-        self.assertEqual(names, [])
-        self.assertEqual(sorted(e["target"] for e in left), sorted(TARGETS))
+def guards_fuzz_refusals(workflow: str, guards: tuple[str, ...]) -> list[str]:
+    """What makes the guards run a timed fuzz, each named: a guard of that name, a job of it, a
+    line that names fuzz (a run or a build of a fuzz target, a plan output naming one, a dispatch
+    of the nightly's fuzz alone, `fuzz_only`) or gives a libFuzzer flag (a target's binary run
+    directly), each read on the lines that are no comment."""
+    refusals = []
+    if "fuzz" in guards:
+        refusals.append("speed_guards.py: `fuzz` is a guard")
+    if re.search(r"^  fuzz[\w-]*:$", workflow, flags=re.MULTILINE):
+        refusals.append("speed-guards.yml: a fuzz job")
+    code = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
+    # what a line runs, not a list of commands: a target, its path under `fuzz/`, `cargo fuzz`,
+    # a plan's fuzz output and the nightly's `fuzz_only` each name fuzz, which no line of code of
+    # the guards does; a libFuzzer flag names a target's binary run directly under any path
+    if "fuzz" in code.lower():
+        refusals.append("speed-guards.yml: a line of code names fuzz")
+    for flag in LIBFUZZER_FLAGS:
+        if flag in code:
+            refusals.append(f"speed-guards.yml: `{flag}`")
+    return refusals
 
-    def test_the_switch_runs_every_target(self) -> None:
-        # the flag's cfg gone from src/primitives/mod.rs: that file is in every list, and the
-        # shipped sets' lists on B gain the engine's files
-        lists = same_lists()
-        for key, files in lists["head"].items():
-            if not key.endswith("/numbers"):
-                files += NUMBER_FILES
-        names, run, _ = select(["src/primitives/mod.rs"], lists)
-        self.assertEqual(sorted(names), sorted(TARGETS))
-        base58 = next(e for e in run if e["target"] == "fuzz_base58")["reached_by"]
-        self.assertTrue(any(r.startswith("the list of address/shipped differs between A and B") for r in base58), base58)
-        self.assertIn("src/primitives/mod.rs is in the list of address/shipped", base58)
 
-    def test_a_list_that_differs_between_a_and_b_runs_its_set(self) -> None:
-        lists = same_lists()
-        lists["base"]["address/a8"] = [f for f in lists["base"]["address/a8"] if f != "src/script/read_in_place.rs"]
-        names, _, _ = select(["docs/a.md"], lists)
-        self.assertEqual(sorted(names), sorted(t for t in TARGETS if speed_guards.target_set(SETTINGS, t) == ("address", "a8")))
+class TheGuardsWorkflow(unittest.TestCase):
+    def test_the_guards_run_no_timed_fuzz(self) -> None:
+        # the timed fuzz judges the line, not the change: it runs on its own (nightly.yml's
+        # `fuzz_only`), never as a guard (since 2026-12-19)
+        self.assertEqual(guards_fuzz_refusals(GUARDS_YML, speed_guards.GUARDS), [])
 
-    def test_an_included_file_in_a_list_runs_its_sets(self) -> None:
-        names, _, _ = select(["src/compat/bip39/wordlists/english.txt"])
-        self.assertEqual(sorted(names), sorted(TARGETS))
-
-    def test_a_file_outside_the_tree_in_a_list_runs_its_set(self) -> None:
-        lists = same_lists()
-        lists["head"]["none/numbers"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
-        lists["base"]["none/numbers"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
-        names, _, _ = select(["docs/a.md"], lists)
-        self.assertEqual(names, ["fuzz_number_engine"])
-
-    def test_a_path_that_reaches_every_build_runs_every_target(self) -> None:
-        for path in ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain", "rust-toolchain.toml", ".cargo/config",
-                     ".cargo/config.toml", ".github/workflows/nightly.yml", "fuzz/Cargo.toml",
-                     "fuzz/fuzz_targets/fuzz_base58.rs", "fuzz/corpus/no_such_target/seed"):
-            names, run, _ = select([path])
-            self.assertEqual(sorted(names), sorted(TARGETS), path)
-            self.assertEqual(run[0]["reached_by"][0], f"{path} reaches the build of every target")
-
-    def test_a_changed_file_put_into_a_left_out_sets_list_runs_its_targets(self) -> None:
-        names, _, _ = select(["src/script/new_door.rs"])
-        self.assertEqual(names, [])
-        lists = same_lists()
-        lists["head"]["none/a8"].append("src/script/new_door.rs")
-        names, _, _ = select(["src/script/new_door.rs"], lists)
-        self.assertEqual(names, ["fuzz_script_read_in_place"])
-
-    def test_a_list_that_could_not_be_made_runs_every_target(self) -> None:
-        for side in ("base", "head"):
-            lists = same_lists()
-            lists[side]["address/numbers"] = "cargo +nightly rustc exited 101: error[E0432]"
-            names, run, left = select(["docs/a.md"], lists)
-            self.assertEqual(sorted(names), sorted(TARGETS), side)
-            self.assertEqual(left, [])
-            self.assertIn("the list of address/numbers could not be made", run[0]["reached_by"][0])
-
-    def test_a_target_whose_set_has_no_list_runs_every_target(self) -> None:
-        for side in ("base", "head"):
-            lists = same_lists()
-            del lists[side]["none/shipped"]
-            names, run, _ = select(["docs/a.md"], lists)
-            self.assertEqual(sorted(names), sorted(TARGETS), side)
-            self.assertIn("has no list", run[0]["reached_by"][0])
-
-    def test_dep_info_is_read_as_rustc_writes_it(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            tree = Path(folder)
-            text = (
-                f"{folder}/out.d: src/lib.rs src/a\\ b.rs\n\n"
-                "src/lib.rs:\n"
-                "src/a\\ b.rs:\n"
-                f"{folder}/src/wordlist.txt:\n"
-                "/elsewhere/out/generated.rs:\n"
-                "src/../src/c.rs:\n\n"
-                "# env-dep:CARGO_PKG_VERSION=0.9.11\n"
-            )
-            self.assertEqual(
-                speed_guards.parse_dep_info(text, tree),
-                ["/elsewhere/out/generated.rs", "env:CARGO_PKG_VERSION=0.9.11", "src/a b.rs", "src/c.rs", "src/lib.rs", "src/wordlist.txt"],
-            )
-
-    def test_what_the_build_script_hands_the_compiler_is_in_the_list(self) -> None:
-        def message(**fields: object) -> str:
-            base: dict[str, object] = {"reason": "build-script-executed", "package_id": "path+file:///w/b#bsv-rs@0.9.11",
-                    "cfgs": [], "env": [], "linked_libs": [], "linked_paths": []}
-            base.update(fields)
-            return json.dumps(base)
-        other = json.dumps({"reason": "build-script-executed", "package_id": "registry+https://x#ring@0.17.8",
-                            "cfgs": ["x"], "env": [], "linked_libs": ["static=ring"], "linked_paths": []})
-        self.assertIsNone(speed_guards.build_script_entries(other + "\nnot json\n"))
-        self.assertEqual(speed_guards.build_script_entries(other + "\n" + message()), [])
-        self.assertEqual(
-            speed_guards.build_script_entries(message(cfgs=["engine"], env=[["K", "v"]])),
-            ["build-script:cfg=engine", "build-script:env=K=v"],
-        )
-        self.assertEqual(speed_guards.build_script_entries(message(linked_libs=["static=c"])), ["/build-script/links native code"])
-        self.assertEqual(speed_guards.build_script_entries("bsv-rs 0.9.11 (path+file:///w/b)"), None)
-        old_form = json.dumps({"reason": "build-script-executed", "package_id": "bsv-rs 0.9.11 (path+file:///w/b)",
-                               "cfgs": ["c"], "env": [], "linked_libs": [], "linked_paths": []})
-        self.assertEqual(speed_guards.build_script_entries(old_form), ["build-script:cfg=c"])
-
-    @unittest.skipUnless(shutil.which("cargo"), "no cargo")
-    def test_a_tree_cargo_cannot_read_gives_a_reason_not_a_list(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            got = speed_guards.library_list(Path(folder), "stable", "address", "shipped", Path(folder) / "t", Path(folder) / "s")
-            self.assertIsInstance(got, str)
-
-    def test_the_lists_are_made_with_the_fuzz_builds_cfg(self) -> None:
-        # the fuzz job builds with `-O` and no `-a` (debug assertions off) and no RUSTFLAGS of its
-        # own, which is what `cfg_flags` gives the compiler
-        self.assertIn('cargo fuzz build -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "$TARGET"', GUARDS_YML)
-        self.assertNotRegex(GUARDS_YML, r"cargo fuzz (build|run) [^\n]*(-a\b|--debug-assertions)")
-        fuzz_job = speed_guards.job_text(GUARDS_YML, "fuzz")
-        self.assertIn('      RUSTFLAGS: ""\n', fuzz_job)
-        self.assertEqual(speed_guards.cfg_flags("none"), ["--cfg", "fuzzing", "-C", "debug-assertions=off"])
-        self.assertEqual(speed_guards.cfg_flags("address")[-1], "-Zsanitizer=address")
-
-    def test_the_lists_are_asked_with_the_library_features_and_the_fuzz_flags(self) -> None:
-        calls: list[list[str]] = []
-
-        def fake_run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-            calls.append(cmd)
-            if cmd[2] == "tree":
-                return subprocess.CompletedProcess(cmd, 0, stdout="bsv-rs v0.9.11 (/w)|full,a8-numbers\n", stderr="")
-            dep = next(a for a in cmd if a.startswith("--emit=dep-info="))[len("--emit=dep-info="):]
-            Path(dep).write_text("out: src/lib.rs\n\nsrc/lib.rs:\n", encoding="utf-8")
-            msg = json.dumps({"reason": "build-script-executed", "package_id": "path+file:///w#bsv-rs@0.9.11",
-                              "cfgs": [], "env": [], "linked_libs": [], "linked_paths": []})
-            return subprocess.CompletedProcess(cmd, 0, stdout=msg + "\n", stderr="")
-
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(speed_guards.subprocess, "run", fake_run):
-            got = speed_guards.library_list(Path(folder), "nightly-x", "address", "numbers", Path(folder) / "t", Path(folder) / "s")
-        self.assertEqual(got, ["src/lib.rs"])
-        self.assertEqual(calls[0][:7], ["cargo", "+nightly-x", "tree", "--manifest-path", "fuzz/Cargo.toml", "--features", "numbers"])
-        rustc = calls[1]
-        self.assertEqual(rustc[:8], ["cargo", "+nightly-x", "rustc", "--lib", "--profile", "check", "--message-format=json",
-                                     "--no-default-features"])
-        self.assertEqual(rustc[8:10], ["--features", "full,a8-numbers"])
-        self.assertEqual(rustc[-5:], ["--cfg", "fuzzing", "-C", "debug-assertions=off", "-Zsanitizer=address"])
-
-    def test_the_cache_shards_are_the_replays(self) -> None:
-        self.assertIn(f"--shard \"$SHARD\" --shards {speed_guards.REPLAY_SHARDS} ", CI)
-        fuzz_job = speed_guards.job_text(GUARDS_YML, "fuzz")
-        self.assertIn("shard-${{ matrix.shard }}", fuzz_job)
-        self.assertIn("save-if: false", fuzz_job)
-        self.assertNotIn("actions/cache/save", GUARDS_YML)
+    def test_a_fuzz_guard_or_a_timed_fuzz_planted_in_the_guards_is_refused(self) -> None:
+        self.assertEqual(guards_fuzz_refusals(GUARDS_YML, (*speed_guards.GUARDS, "fuzz")),
+                         ["speed_guards.py: `fuzz` is a guard"])
+        job = ("  fuzz:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fuzz run \"$TARGET\" -- "
+               "-max_total_time=600\n\n")
+        planted = GUARDS_YML.replace("  mutation-probe:\n", job + "  mutation-probe:\n", 1)
+        self.assertNotEqual(planted, GUARDS_YML)
+        self.assertEqual(guards_fuzz_refusals(planted, speed_guards.GUARDS),
+                         ["speed-guards.yml: a fuzz job", "speed-guards.yml: a line of code names fuzz",
+                          "speed-guards.yml: `-max_total_time`"])
+        dispatched = GUARDS_YML.replace("-f mode=incremental", "-f fuzz_only=true", 1)
+        self.assertNotEqual(dispatched, GUARDS_YML)
+        self.assertEqual(guards_fuzz_refusals(dispatched, speed_guards.GUARDS),
+                         ["speed-guards.yml: a line of code names fuzz"])
+        # a target's binary run directly: by its path, and under a path that names no fuzz
+        direct = GUARDS_YML.replace("        id: guard\n", "        id: guard\n        run: "
+                                    "./fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_base58 corpus\n", 1)
+        self.assertNotEqual(direct, GUARDS_YML)
+        self.assertEqual(guards_fuzz_refusals(direct, speed_guards.GUARDS),
+                         ["speed-guards.yml: a line of code names fuzz"])
+        renamed = GUARDS_YML.replace("        id: guard\n", "        id: guard\n        run: \"$BIN\" -runs=100000 "
+                                     "-artifact_prefix=\"$OUT/\"\n", 1)
+        self.assertNotEqual(renamed, GUARDS_YML)
+        self.assertEqual(guards_fuzz_refusals(renamed, speed_guards.GUARDS),
+                         ["speed-guards.yml: `-runs=`", "speed-guards.yml: `-artifact_prefix`"])
 
     def test_a_red_probe_cancels_the_run_after_its_cell_is_uploaded(self) -> None:
         probe = speed_guards.job_text(GUARDS_YML, "mutation-probe")
@@ -472,16 +343,28 @@ class TheCompilersLists(unittest.TestCase):
         guards = speed_guards.job_text(GUARDS_YML, "guards")
         self.assertIn("if: ${{ always() && needs.plan.result == 'success' }}", guards)
 
-    def test_the_verdict_names_each_target_left_out(self) -> None:
-        the_plan = plan(["fuzz_script_numbers"])
-        the_plan["fuzz_left_out"] = [{"target": "fuzz_base58", "sanitizer": "address", "features": "shipped",
-                                      "reason": "the library is the same on A and B for this set (address/shipped) and no changed file is in its list"}]
-        code, result, out = run_verdict(the_plan, green_cells(["fuzz_script_numbers"]))
-        self.assertEqual(code, 0)
-        self.assertIn("fuzz: left out fuzz_base58: the library is the same on A and B for this set", out)
-        fuzz = next(g for g in result["guards"] if g["guard"] == "fuzz")
-        self.assertEqual(fuzz["left_out"][0]["target"], "fuzz_base58")
-
+    def test_each_attempts_cells_are_kept_apart(self) -> None:
+        guards = speed_guards.job_text(GUARDS_YML, "guards")
+        self.assertIn("          pattern: guard-*\n          path: ${{ runner.temp }}/cells\n          merge-multiple: false\n", guards)
+        self.assertNotIn("merge-multiple: true", GUARDS_YML)
+        for guard in speed_guards.GUARDS:
+            job = speed_guards.job_text(GUARDS_YML, guard)
+            # one cell call and one upload a job, each with the run's attempt and no other
+            self.assertEqual(job.count("speed_guards.py cell "), 1, guard)
+            self.assertIn("          ATTEMPT: ${{ github.run_attempt }}\n", job, guard)
+            self.assertIn(f"speed_guards.py cell --guard {guard} ", job, guard)
+            self.assertIn('--attempt "$ATTEMPT"', job, guard)
+            self.assertEqual(job.count("--attempt "), 1, guard)
+            names = re.findall(r"\n          name: (guard-[^\n]*)\n", job)
+            self.assertEqual(len(names), 1, guard)
+            self.assertTrue(names[0].endswith("-attempt-${{ github.run_attempt }}"), (guard, names[0]))
+        # the verdict is run in its own attempt with each guard's job's result in it
+        self.assertIn("          ATTEMPT: ${{ github.run_attempt }}\n", guards)
+        self.assertIn('--attempt "$ATTEMPT"', guards)
+        for guard, env in (("conformance", "CONFORMANCE"), ("node-oracle", "NODE_ORACLE"), ("mutation-probe", "PROBE")):
+            self.assertIn(f"          {env}: ${{{{ needs.{guard}.result }}}}\n", guards, guard)
+            self.assertIn(f'--result "{guard}=${env}"', guards, guard)
+        self.assertEqual(guards.count("--result "), len(speed_guards.GUARDS))
 
 class TheCorpusReplaysReach(unittest.TestCase):
     """`reach`, read by ci.yml's `fuzz corpus replay`: the selection by paths, with no pins."""
@@ -498,13 +381,12 @@ class TheCorpusReplaysReach(unittest.TestCase):
     def test_reach_selects_by_the_paths(self) -> None:
         for paths in ("src/totp/core.rs,README.md", "fuzz/fuzz_targets/fuzz_script_read_in_place.rs", "src/lib.rs", ""):
             outputs, reach = self.run_reach(paths)
-            plan_outputs, _ = run_plan(paths)
             by_paths = chosen([p for p in paths.split(",") if p])
             self.assertEqual([e["target"] for e in reach["fuzz"]], list(by_paths), paths)
             self.assertEqual([e["reached_by"] for e in reach["fuzz"]], [r[:5] for r in by_paths.values()], paths)
             self.assertEqual(outputs["fuzz_count"], str(len(by_paths)), paths)
-            self.assertEqual(outputs["fuzz_toolchain"], plan_outputs["fuzz_toolchain"])
-            self.assertEqual(outputs["cargo_fuzz"], plan_outputs["cargo_fuzz"])
+            self.assertEqual(outputs["fuzz_toolchain"], SETTINGS["toolchain"])
+            self.assertEqual(outputs["cargo_fuzz"], SETTINGS["cargo_fuzz"])
 
     def test_a_change_reaching_no_target_counts_zero(self) -> None:
         outputs, reach = self.run_reach("docs/RULES.md,tests/arch_ci_lines.rs,.github/workflows/ci.yml")
@@ -727,7 +609,7 @@ class ThePins(unittest.TestCase):
     when its pins differ between A and B, naming them."""
 
     def test_equal_pins_differ_in_nothing(self) -> None:
-        _, plan = run_plan("src/totp/core.rs")
+        plan = run_plan("src/totp/core.rs")
         self.assertEqual(plan["pins"]["base"], plan["pins"]["head"])
         self.assertEqual(plan["pins_differ"], {"conformance": [], "node-oracle": []})
         self.assertRegex(plan["pins"]["head"]["node-oracle"]["tests/sibling/PIN"], r"^[0-9a-f]{40}$")
@@ -746,24 +628,24 @@ class ThePins(unittest.TestCase):
         ]
         for edits, guard, names in cases:
             with tempfile.TemporaryDirectory() as folder:
-                _, plan = run_plan("src/totp/core.rs", a_tree(folder, edits))
+                plan = run_plan("src/totp/core.rs", a_tree(folder, edits))
             other = "node-oracle" if guard == "conformance" else "conformance"
             self.assertEqual((plan["pins_differ"][guard], plan["pins_differ"][other]), (names, []), edits)
 
     def test_a_changed_vector_or_census_file_moves_the_conformance_pins(self) -> None:
-        _, plan = run_plan("tests/vectors/sighash.json,tests/conformance_scripts.rs,tests/arch_speed_guards_1344.rs")
+        plan = run_plan("tests/vectors/sighash.json,tests/conformance_scripts.rs,tests/arch_speed_guards_1344.rs")
         self.assertEqual(plan["pins_differ"]["conformance"], ["tests/vectors/sighash.json", "tests/conformance_scripts.rs"])
         self.assertEqual(plan["pins_differ"]["node-oracle"], [])
 
     def test_a_changed_test_file_the_vectors_step_runs_moves_the_conformance_pins(self) -> None:
-        _, plan = run_plan("tests/script_vectors_tests.rs,tests/canonical_varint.rs,tests/arch_speed_guards_1344.rs")
+        plan = run_plan("tests/script_vectors_tests.rs,tests/canonical_varint.rs,tests/arch_speed_guards_1344.rs")
         self.assertEqual(plan["pins_differ"]["conformance"], ["tests/script_vectors_tests.rs", "tests/canonical_varint.rs"])
         self.assertEqual(plan["pins_differ"]["node-oracle"], [])
 
     def test_a_test_file_only_one_commits_vectors_step_runs_moves_the_conformance_pins(self) -> None:
         edits = {".github/workflows/ci.yml": ("--test canonical_varint ", "")}
         with tempfile.TemporaryDirectory() as folder:
-            _, plan = run_plan("tests/canonical_varint.rs", a_tree(folder, edits))
+            plan = run_plan("tests/canonical_varint.rs", a_tree(folder, edits))
         self.assertEqual(plan["pins_differ"]["conformance"], ["vectors step", "tests/canonical_varint.rs"])
 
     def test_the_test_files_a_vectors_step_runs_are_read_from_it(self) -> None:
@@ -777,7 +659,7 @@ class ThePins(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             a_tree(folder)
             os.remove(Path(folder) / "tests" / "sibling" / "column.json")
-            _, plan = run_plan("", folder)
+            plan = run_plan("", folder)
         self.assertEqual(plan["pins"]["base"]["node-oracle"]["tests/sibling/column.json"], "absent")
         self.assertEqual(plan["pins_differ"]["node-oracle"], ["tests/sibling/column.json"])
 
@@ -822,28 +704,32 @@ class TheTreesOwnCi(unittest.TestCase):
             speed_guards.vectors_step(twice)
 
 
-def plan(targets: list[str]) -> dict:
-    return {
-        "base": A,
-        "head": B,
-        "paths": [],
-        "fuzz": [{"target": t, "sanitizer": "address", "features": "shipped", "reached_by": ["src/lib.rs"]} for t in targets],
-        "pins_differ": {"conformance": [], "node-oracle": []},
-    }
+def plan() -> dict:
+    return {"base": A, "head": B, "paths": [], "pins_differ": {"conformance": [], "node-oracle": []}}
 
 
-def green_cells(targets: list[str]) -> list[dict]:
+def green_cells(attempt: int = 1) -> list[dict]:
     cells = []
     for guard in speed_guards.BOTH_SIDES:
         for side, sha in (("base", A), ("head", B)):
-            cells.append({"guard": guard, "side": side, "sha": sha, "outcome": "success"})
-    for target in targets:
-        cells.append({"guard": "fuzz", "side": "head", "sha": B, "outcome": "success", "target": target})
-    cells.append({"guard": "mutation-probe", "side": "head", "sha": B, "outcome": "success", "run": "1", "url": "u"})
+            cells.append({"guard": guard, "side": side, "sha": sha, "outcome": "success", "attempt": attempt})
+    cells.append({"guard": "mutation-probe", "side": "head", "sha": B, "outcome": "success", "run": "1", "url": "u",
+                  "attempt": attempt})
     return cells
 
 
-def run_verdict(the_plan: dict, cells: list, rows: str = "") -> tuple[int, dict, str]:
+def head_cell(cells: list[dict], guard: str) -> dict:
+    """The one cell of `guard` on B in `cells`."""
+    return next(c for c in cells if c["guard"] == guard and c["side"] == "head")
+
+
+def run_verdict(the_plan: dict, cells: list, rows: str = "", attempt: int | None = None,
+                results: dict | None = None) -> tuple[int, dict, str]:
+    """The verdict over `cells`, run in `attempt` (by default the highest the cells name) with
+    each guard's job's result `success` but those `results` names."""
+    if attempt is None:
+        attempt = max([c["attempt"] for c in cells if isinstance(c, dict) and type(c.get("attempt")) is int] + [1])
+    ended = dict.fromkeys(speed_guards.GUARDS, "success") | (results or {})
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         (root / "cells").mkdir()
@@ -854,48 +740,24 @@ def run_verdict(the_plan: dict, cells: list, rows: str = "") -> tuple[int, dict,
         with redirect_stdout(stdout):
             code = speed_guards.main(
                 ["verdict", "--cells", str(root / "cells"), "--plan", str(root / "plan.json"),
-                 "--rows", rows, "--output", str(root / "guards.json")]
+                 "--rows", rows, "--attempt", str(attempt),
+                 *[arg for guard, result in ended.items() for arg in ("--result", f"{guard}={result}")],
+                 "--output", str(root / "guards.json")]
             )
         return code, json.loads((root / "guards.json").read_text(encoding="utf-8")), stdout.getvalue()
 
 
-# The paths of three pairs dispatched to the guards (#1715's first runs), read from each pair's diff.
-FLAG_PAIR = [
-    ".cargo/mutants.d/primitives-number-large.toml", "changelog.d/x.md", "src/primitives/bignum_differential_tests.rs",
-    "src/primitives/number/large.rs", "src/primitives/number/large/mul.rs", "src/primitives/number/large/ntt.rs",
-    "src/primitives/number/large/ntt/field.rs", "src/primitives/number/large_tests.rs", "src/primitives/number/mod.rs",
-    "src/script/spend/arithmetic_room_tests.rs", "tests/number_mul_peak_514.rs",
-]
-MERKLE_PAIR = [
-    ".cargo/mutants.toml", "docs/DIVERGENCES.md", "src/transaction/CLAUDE.md", "src/transaction/merkle_path.rs",
-    "src/transaction/merkle_path_batch_tests.rs", "src/transaction/merkle_path_linear_tests.rs",
-    "src/transaction/merkle_path_verify.rs", "src/transaction/merkle_path_walk.rs", "src/transaction/mod.rs",
-    "src/transaction/verify.rs", "tests/transaction_verify_one_block_93.rs",
-]
 OVERLAY_FILE = "src/overlay/lookup.rs"
 
 
-def shipped_lists(paths: list[str]) -> dict[str, Any]:
-    """Planted lists of both trees where every shipped set reads the changed files a build of the
-    shipped crate compiles (the `src/` files that are no unit-test file and no document), as the
-    compiler's lists of the shipped set name every shipped file."""
-    lists = same_lists()
-    shipped = [p for p in paths if p.startswith("src/") and not p.endswith((".md", "_tests.rs"))]
-    shipped = [p for p in shipped if not p.startswith("src/primitives/number/")]
-    for side in ("base", "head"):
-        for key in lists[side]:
-            lists[side][key] = sorted(set(lists[side][key]) | set(shipped))
-    return lists
-
-
 def scratch_tree(folder: str) -> Path:
-    """A copy of what the reach rule reads: the manifest, `src/`, the fuzz targets and the module
-    graph's test."""
+    """A copy of what the reach rule reads: the manifest, `src/`, the fuzz targets, the test
+    support files a target includes by path and the module graph's test."""
     tree = Path(folder)
     shutil.copy(ROOT / "Cargo.toml", tree / "Cargo.toml")
     shutil.copytree(ROOT / "src", tree / "src")
     shutil.copytree(ROOT / "fuzz" / "fuzz_targets", tree / "fuzz" / "fuzz_targets")
-    (tree / "tests").mkdir()
+    shutil.copytree(ROOT / "tests" / "support", tree / "tests" / "support")
     shutil.copy(ROOT / speed_guards.MODULE_GRAPH_TEST, tree / speed_guards.MODULE_GRAPH_TEST)
     return tree
 
@@ -922,89 +784,6 @@ def edit(tree: Path, rel: str, old: str, new: str) -> None:
 def plant_target(tree: Path, source: str) -> list[str]:
     (tree / "fuzz" / "fuzz_targets" / "fuzz_planted.rs").write_text(source, encoding="utf-8")
     return ["fuzz_totp_validate", "fuzz_planted"]
-
-
-class BothRules(unittest.TestCase):
-    """The guards' plan runs a target when the compiler's lists select it AND the reach rule (the
-    paths that can reach the code it runs) selects it; either rule not computed runs what the
-    other selects, a list not made runs every target."""
-
-    def test_the_flag_pair_runs_the_four_targets_of_its_flag(self) -> None:
-        outputs, plan = run_plan(",".join(FLAG_PAIR), base_tree=str(ROOT))
-        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]), NUMBER_TARGETS)
-        self.assertEqual(plan["fuzz_reach"], "the reach rule was computed on A and on B")
-        self.assertEqual(outputs["fuzz_count"], "4")
-
-    def test_the_merkle_pair_runs_every_target_since_every_module_can_run_transaction(self) -> None:
-        _, plan = run_plan(",".join(MERKLE_PAIR), base_tree=str(ROOT), lists=shipped_lists(MERKLE_PAIR))
-        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]), sorted(TARGETS))
-        base58 = next(e for e in plan["fuzz"] if e["target"] == "fuzz_base58")["reached_by"]
-        self.assertTrue(any(r.startswith("the reach rule selects it too") for r in base58), base58)
-
-    def test_test_files_alone_run_none_in_the_plan_and_in_the_replay(self) -> None:
-        paths = ["src/primitives/number/number_tests.rs", "src/transaction/merkle_path_603_tests.rs",
-                 "src/transaction/beef/parse_budget/ratio_tests.rs", "src/transaction/merkle_path_unit_tests.rs"]
-        _, plan = run_plan(",".join(paths), base_tree=str(ROOT), lists=shipped_lists(paths))
-        self.assertEqual(plan["fuzz"], [])
-        self.assertEqual(chosen(paths), {})
-
-    def test_an_upper_modules_file_runs_the_targets_that_can_run_it(self) -> None:
-        _, plan = run_plan(OVERLAY_FILE, base_tree=str(ROOT), lists=shipped_lists([OVERLAY_FILE]))
-        run = sorted(e["target"] for e in plan["fuzz"])
-        self.assertEqual(run, sorted(chosen([OVERLAY_FILE])))
-        # overlay invokes a macro whose body holds the word `impl`: every target can run it
-        self.assertEqual(run, sorted(TARGETS))
-        self.assertEqual(plan["fuzz_left_out"], [])
-
-    def test_the_switch_runs_every_target(self) -> None:
-        lists = same_lists()
-        for key, files in lists["head"].items():
-            if not key.endswith("/numbers"):
-                files += NUMBER_FILES
-        _, plan = run_plan("src/primitives/mod.rs", base_tree=str(ROOT), lists=lists)
-        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]), sorted(TARGETS))
-
-    def test_a_manifest_or_a_fuzz_crate_file_runs_every_target(self) -> None:
-        for path in ("Cargo.toml", "Cargo.lock", "fuzz/Cargo.toml", "fuzz/Cargo.lock"):
-            _, plan = run_plan(path, base_tree=str(ROOT))
-            self.assertEqual(len(plan["fuzz"]), len(TARGETS), path)
-
-    def test_1183_a_seed_generator_change_runs_no_target(self) -> None:
-        # the compiler's lists alone named every path under `fuzz/` a path of every build; a
-        # file of the seed generator is none (`NO_TARGET_UNDER`), so the guard fuzzes nothing
-        for path in ("fuzz/corpus-gen/src/main.rs", "fuzz/corpus-gen/Cargo.toml"):
-            _, plan = run_plan(path, base_tree=str(ROOT))
-            self.assertEqual(plan["fuzz"], [], path)
-            self.assertEqual(len(plan["fuzz_left_out"]), len(TARGETS), path)
-        _, plan = run_plan("fuzz/corpus-gen/src/main.rs,fuzz/corpus/fuzz_base58/seed", base_tree=str(ROOT))
-        self.assertEqual([e["target"] for e in plan["fuzz"]], ["fuzz_base58"])
-        # and where the reach rule could not be computed, the lists alone decide the same
-        run, left = speed_guards.select_by_lists(["fuzz/corpus-gen/src/main.rs"], SETTINGS, same_lists(), None)
-        self.assertEqual((run, len(left)), ([], len(TARGETS)))
-        run, _ = speed_guards.select_by_lists(["fuzz/Cargo.toml"], SETTINGS, same_lists(), None)
-        self.assertEqual(len(run), len(TARGETS))
-
-    def test_a_targets_own_source_runs_it_alone(self) -> None:
-        _, plan = run_plan("fuzz/fuzz_targets/fuzz_base58.rs", base_tree=str(ROOT))
-        self.assertEqual([e["target"] for e in plan["fuzz"]], ["fuzz_base58"])
-
-    def test_a_reason_of_the_lists_no_path_explains_runs_whatever_the_reach(self) -> None:
-        lists = same_lists()
-        lists["head"]["address/shipped"].append("/runner/target/debug/build/bsv-rs-1/out/generated.rs")
-        _, plan = run_plan("docs/a.md", base_tree=str(ROOT), lists=lists)
-        self.assertEqual(sorted(e["target"] for e in plan["fuzz"]),
-                         sorted(t for t in TARGETS if speed_guards.target_set(SETTINGS, t) == ("address", "shipped")))
-
-    def test_a_reach_rule_not_computed_leaves_the_lists_to_decide(self) -> None:
-        _, plan = run_plan(OVERLAY_FILE, lists=shipped_lists([OVERLAY_FILE]))
-        self.assertEqual(len(plan["fuzz"]), len(TARGETS))
-        self.assertIn("could not be computed on A", plan["fuzz_reach"])
-
-    def test_a_list_not_made_runs_every_target_whatever_the_reach(self) -> None:
-        lists = same_lists()
-        lists["base"]["address/shipped"] = "cargo exited 101"
-        _, plan = run_plan("docs/a.md", base_tree=str(ROOT), lists=lists)
-        self.assertEqual(len(plan["fuzz"]), len(TARGETS))
 
 
 class TheReachRuleGrowsWhereCodeCanRun(unittest.TestCase):
@@ -1194,7 +973,7 @@ class TheReachRuleGrowsWhereCodeCanRun(unittest.TestCase):
 
 class TheVerdict(unittest.TestCase):
     def test_an_unchanged_pair_is_green_with_every_guard_in_guards_json(self) -> None:
-        code, result, out = run_verdict(plan(["fuzz_base58"]), green_cells(["fuzz_base58"]), "Hash/sha256; Hash/ripemd160")
+        code, result, out = run_verdict(plan(), green_cells(), "Hash/sha256; Hash/ripemd160")
         self.assertEqual(code, 0)
         self.assertEqual(result["verdict"], "pass")
         self.assertEqual([g["guard"] for g in result["guards"]], list(speed_guards.GUARDS))
@@ -1202,19 +981,12 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual(result["rows"], ["Hash/sha256", "Hash/ripemd160"])
         self.assertNotIn("::error::", out)
 
-    def test_a_pair_reaching_no_fuzz_target_keeps_the_fuzz_guard_green_and_listed(self) -> None:
-        code, result, _ = run_verdict(plan([]), green_cells([]))
-        self.assertEqual(code, 0)
-        fuzz = result["guards"][2]
-        self.assertEqual((fuzz["guard"], fuzz["verdict"], fuzz["targets"]), ("fuzz", "pass", []))
-        self.assertEqual(fuzz["reason"], "the diff reaches no fuzz target")
-
     def test_a_changed_conformance_verdict_on_b_is_red_and_names_that_guard(self) -> None:
-        cells = green_cells([])
+        cells = green_cells()
         for cell in cells:
             if cell["guard"] == "conformance" and cell["side"] == "head":
                 cell["outcome"] = "failure"
-        code, result, out = run_verdict(plan([]), cells)
+        code, result, out = run_verdict(plan(), cells)
         self.assertEqual(code, 1)
         self.assertEqual(result["red"], ["conformance"])
         self.assertEqual(result["verdict"], "fail")
@@ -1223,42 +995,36 @@ class TheVerdict(unittest.TestCase):
 
     def test_each_guard_red_on_b_is_named(self) -> None:
         for guard in speed_guards.GUARDS:
-            cells = green_cells(["fuzz_base58"])
+            cells = green_cells()
             for cell in cells:
                 if cell["guard"] == guard and cell["side"] == "head":
                     cell["outcome"] = "failure"
-            code, result, out = run_verdict(plan(["fuzz_base58"]), cells)
+            code, result, out = run_verdict(plan(), cells)
             self.assertEqual((code, result["red"]), (1, [guard]), guard)
             self.assertIn(f"::error::the guard {guard} is red", out)
 
     def test_a_missing_cell_is_red(self) -> None:
         for guard in speed_guards.GUARDS:
-            cells = [c for c in green_cells(["fuzz_base58"]) if not (c["guard"] == guard and c["side"] == "head")]
-            code, result, _ = run_verdict(plan(["fuzz_base58"]), cells)
+            cells = [c for c in green_cells() if not (c["guard"] == guard and c["side"] == "head")]
+            code, result, _ = run_verdict(plan(), cells)
             self.assertEqual((code, result["red"]), (1, [guard]), guard)
 
-    def test_a_fuzz_target_the_plan_names_with_no_cell_is_red(self) -> None:
-        cells = green_cells(["fuzz_base58"])
-        code, result, _ = run_verdict(plan(["fuzz_base58", "fuzz_bip39"]), cells)
-        self.assertEqual((code, result["red"]), (1, ["fuzz"]))
-        self.assertEqual(result["guards"][2]["reason"], "fuzz_bip39: missing")
-
     def test_a_red_a_alone_is_written_and_the_verdict_is_bs(self) -> None:
-        cells = green_cells([])
+        cells = green_cells()
         for cell in cells:
             if cell["guard"] == "node-oracle" and cell["side"] == "base":
                 cell["outcome"] = "failure"
-        code, result, _ = run_verdict(plan([]), cells)
+        code, result, _ = run_verdict(plan(), cells)
         self.assertEqual(code, 0)
         self.assertEqual((result["guards"][1]["base"], result["guards"][1]["verdict"]), ("failure", "pass"))
 
     def test_the_probes_run_is_carried(self) -> None:
-        _, result, _ = run_verdict(plan([]), green_cells([]))
-        self.assertEqual((result["guards"][3]["run"], result["guards"][3]["url"]), ("1", "u"))
+        _, result, _ = run_verdict(plan(), green_cells())
+        self.assertEqual((result["guards"][2]["run"], result["guards"][2]["url"]), ("1", "u"))
 
     def test_the_probes_guard_says_what_it_reads_and_no_clean_pass(self) -> None:
-        _, result, out = run_verdict(plan([]), green_cells([]))
-        reads = result["guards"][3]["reads"]
+        _, result, out = run_verdict(plan(), green_cells())
+        reads = result["guards"][2]["reads"]
         self.assertIn("evidence whole", reads)
         # A probe of a diff is red on a mutant its confirmations left alive, so a green
         # guard reads that none was; it is still no clean pass of the tree.
@@ -1268,43 +1034,161 @@ class TheVerdict(unittest.TestCase):
 
     def test_a_pair_whose_b_moves_a_pin_is_red_naming_it(self) -> None:
         for guard, moved in (("conformance", ["ts-stack corpus"]), ("node-oracle", ["tests/sibling/PIN", "tests/sibling/column.json"])):
-            the_plan = plan([])
+            the_plan = plan()
             the_plan["pins_differ"][guard] = moved
-            code, result, out = run_verdict(the_plan, green_cells([]))
+            code, result, out = run_verdict(the_plan, green_cells())
             self.assertEqual((code, result["verdict"], result["red"]), (1, "fail", [guard]), guard)
             entry = next(g for g in result["guards"] if g["guard"] == guard)
             self.assertEqual(entry["reason"], "the pins differ between A and B: " + ", ".join(moved))
             self.assertIn(f"::error::the guard {guard} is red: the pins differ between A and B: ", out)
 
     def test_the_rows_are_split_at_semicolons_an_id_holding_spaces_and_commas(self) -> None:
-        _, result, _ = run_verdict(plan([]), green_cells([]),
+        _, result, _ = run_verdict(plan(), green_cells(),
                                    "Encoding/from_hex (1KB); compute_sighash (5 inputs, 5 outputs);; a\nb ")
         self.assertEqual(result["rows"], ["Encoding/from_hex (1KB)", "compute_sighash (5 inputs, 5 outputs)", "a", "b"])
 
     def test_a_file_in_the_cells_that_is_no_guards_cell_is_passed_over(self) -> None:
         # written ahead of the guards' cells, so every lookup meets them
-        cells = [[1, 2], {"note": "x"}, {"guard": "bench", "side": "head", "outcome": "failure"}] + green_cells([])
-        code, result, _ = run_verdict(plan([]), cells)
+        cells = [[1, 2], {"note": "x"}, {"guard": "bench", "side": "head", "outcome": "failure"}] + green_cells()
+        code, result, _ = run_verdict(plan(), cells)
         self.assertEqual((code, result["verdict"]), (0, "pass"))
+
+
+class TheVerdictReadsTheNewestAttempt(unittest.TestCase):
+    """A re-run of a run's failed jobs uploads its cells beside the earlier attempt's (run
+    50395344295: 69 artifacts under 58 names); the verdict reads, for each guard and side,
+    the cell of the highest attempt, whichever the folder lists first."""
+
+    def stale_and_rerun(self, guard: str, old: str, new: str) -> tuple[dict, list[dict]]:
+        """`guard`'s cell on B written by attempt 1 as `old`, and every cell of attempt 2, `guard`'s on B `new`."""
+        rerun = green_cells(attempt=2)
+        head_cell(rerun, guard)["outcome"] = new
+        stale = dict(head_cell(rerun, guard), outcome=old, attempt=1)
+        return stale, rerun
+
+    def test_a_cancelled_cell_re_run_green_is_read_green_listed_first_or_last(self) -> None:
+        for guard in speed_guards.GUARDS:
+            stale, rerun = self.stale_and_rerun(guard, "cancelled", "success")
+            for cells in ([stale] + rerun, rerun + [stale]):
+                code, result, _ = run_verdict(plan(), cells)
+                self.assertEqual((code, result["red"]), (0, []), guard)
+
+    def test_a_green_cell_re_run_red_is_read_red_listed_first_or_last(self) -> None:
+        for guard in speed_guards.GUARDS:
+            stale, rerun = self.stale_and_rerun(guard, "success", "failure")
+            for cells in ([stale] + rerun, rerun + [stale]):
+                code, result, _ = run_verdict(plan(), cells)
+                self.assertEqual((code, result["red"]), (1, [guard]), guard)
+
+    def test_a_cell_not_re_run_keeps_its_first_attempt_and_counts(self) -> None:
+        # attempt 2 re-ran the probe alone; every other cell is attempt 1's
+        first = green_cells()
+        stale = dict(head_cell(first, "mutation-probe"), outcome="cancelled")
+        others = [c for c in first if c["guard"] != "mutation-probe"]
+        code, result, _ = run_verdict(plan(), [stale] + others + [dict(stale, outcome="success", attempt=2)])
+        self.assertEqual((code, result["red"]), (0, []))
+        # and a cell of the first attempt alone, red, is still red
+        code, result, _ = run_verdict(plan(), [stale] + others)
+        self.assertEqual((code, result["red"]), (1, ["mutation-probe"]))
+
+    def test_two_cells_of_the_highest_attempt_one_red_are_read_red_listed_first_or_last(self) -> None:
+        for guard in speed_guards.GUARDS:
+            cells = green_cells(attempt=2)
+            red = dict(head_cell(cells, guard), outcome="failure")
+            for listed in ([red] + cells, cells + [red]):
+                code, result, _ = run_verdict(plan(), listed)
+                self.assertEqual((code, result["red"]), (1, [guard]), guard)
+
+    def test_a_cell_naming_no_attempt_is_red_beside_a_green_one(self) -> None:
+        for guard in speed_guards.GUARDS:
+            for bad in (None, 0, "2", True):
+                cells = green_cells()
+                unread = dict(head_cell(cells, guard))
+                if bad is None:
+                    del unread["attempt"]
+                else:
+                    unread["attempt"] = bad
+                code, result, _ = run_verdict(plan(), cells + [unread])
+                self.assertEqual((code, result["red"]), (1, [guard]), (guard, bad))
+
+
+    def test_a_cell_of_an_earlier_attempt_counts_only_where_its_job_succeeded_in_this_one(self) -> None:
+        # attempt 2 re-ran `guard`'s job and it ended with no cell of `guard` on B (its upload
+        # failed, its runner was lost); attempt 1's cell reads success
+        for guard in speed_guards.GUARDS:
+            rerun = green_cells(attempt=2)
+            first = dict(head_cell(rerun, guard), attempt=1)
+            cells = [c for c in rerun if c is not head_cell(rerun, guard)] + [first]
+            for ended in ("failure", "cancelled"):
+                code, result, out = run_verdict(plan(), cells, results={guard: ended})
+                self.assertEqual((code, result["red"]), (1, [guard]), (guard, ended))
+                self.assertIn(f"no cell of attempt 2, where its job ended {ended} (attempt 1's cell: success)", out)
+            # its job not re-run (or re-run green, with every cell uploaded): the earlier cell counts
+            code, result, _ = run_verdict(plan(), cells)
+            self.assertEqual((code, result["red"]), (0, []), guard)
+
+    def test_a_cell_of_an_attempt_after_the_verdicts_is_red(self) -> None:
+        for guard in speed_guards.GUARDS:
+            cells = green_cells(attempt=2)
+            head_cell(cells, guard)["attempt"] = 3
+            code, result, _ = run_verdict(plan(), cells, attempt=2)
+            self.assertEqual((code, result["red"]), (1, [guard]), guard)
+
+
+class TheVerdictsArguments(unittest.TestCase):
+    def run_with(self, *extra: str) -> int:
+        with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            root = Path(folder)
+            (root / "cells").mkdir()
+            (root / "plan.json").write_text(json.dumps(plan()), encoding="utf-8")
+            for i, cell in enumerate(green_cells()):
+                (root / "cells" / f"{i}.json").write_text(json.dumps(cell), encoding="utf-8")
+            try:
+                return speed_guards.main(["verdict", "--cells", str(root / "cells"), "--plan", str(root / "plan.json"),
+                                          "--output", str(root / "guards.json"), *extra])
+            except SystemExit as exit_:
+                return exit_.code if isinstance(exit_.code, int) else -1
+
+    def test_an_attempt_and_one_result_a_guard_are_read_and_anything_else_refused(self) -> None:
+        every = [arg for guard in speed_guards.GUARDS for arg in ("--result", f"{guard}=success")]
+        self.assertEqual(self.run_with("--attempt", "1", *every), 0)
+        for extra in (every, ["--attempt", "0", *every], ["--attempt", "1", *every[2:]],
+                      ["--attempt", "1", *every, "--result", "conformance=failure"], ["--attempt", "1", *every[2:], "--result", "fuzz=success"], ["--attempt", "1", *every[2:], "--result", "bench=success"],
+                      ["--attempt", "1", *every[2:], "--result", "conformance="], ["--attempt", "1", *every[2:], "--result", "conformance"]):
+            self.assertEqual(self.run_with(*extra), 2, extra)
 
 
 class TheCell(unittest.TestCase):
     def test_a_cell_is_written_with_its_details(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "c" / "fuzz.json"
+            path = Path(folder) / "c" / "mutation-probe.json"
             code = speed_guards.main(
-                ["cell", "--guard", "fuzz", "--side", "head", "--sha", B, "--outcome", "success",
-                 "--detail", "target=fuzz_base58", "--output", str(path)]
+                ["cell", "--guard", "mutation-probe", "--side", "head", "--sha", B, "--outcome", "success",
+                 "--detail", "run=7", "--attempt", "2", "--output", str(path)]
             )
             self.assertEqual(code, 0)
             cell = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(cell, {"guard": "fuzz", "side": "head", "sha": B, "outcome": "success", "target": "fuzz_base58"})
+            self.assertEqual(cell, {"guard": "mutation-probe", "side": "head", "sha": B, "outcome": "success", "attempt": 2,
+                                    "run": "7"})
+
+    def test_a_cell_with_no_attempt_or_attempt_zero_is_refused(self) -> None:
+        for extra, code_wanted in (([], 2), (["--attempt", "0"], 2)):
+            with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()):
+                try:
+                    code = speed_guards.main(
+                        ["cell", "--guard", "conformance", "--side", "head", "--sha", B, "--outcome", "success",
+                         "--output", str(Path(folder) / "c.json"), *extra]
+                    )
+                except SystemExit as exit_:
+                    code = exit_.code if isinstance(exit_.code, int) else -1
+                self.assertEqual(code, code_wanted, extra)
+                self.assertFalse((Path(folder) / "c.json").exists(), extra)
 
     def test_a_guard_of_another_name_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()):
             code = speed_guards.main(
                 ["cell", "--guard", "bench", "--side", "head", "--sha", B, "--outcome", "success",
-                 "--output", str(Path(folder) / "c.json")]
+                 "--attempt", "1", "--output", str(Path(folder) / "c.json")]
             )
             self.assertEqual(code, 2)
 

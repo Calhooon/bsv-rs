@@ -10,8 +10,8 @@ use super::{Refusal, StreamError};
 impl fmt::Display for StreamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StreamError::Io(e) => write!(f, "the BEEF source failed: {e}"),
-            StreamError::Refused(r) => r.fmt(f),
+            Self::Io(e) => write!(f, "the BEEF source failed: {e}"),
+            Self::Refused(r) => r.fmt(f),
         }
     }
 }
@@ -20,12 +20,12 @@ impl std::error::Error for StreamError {}
 
 impl From<std::io::Error> for StreamError {
     fn from(e: std::io::Error) -> Self {
-        StreamError::Io(e)
+        Self::Io(e)
     }
 }
 
 impl From<Refusal> for StreamError {
     fn from(r: Refusal) -> Self {
-        StreamError::Refused(r)
+        Self::Refused(r)
     }
 }

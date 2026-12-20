@@ -1,6 +1,7 @@
-//! `BigNumber`'s engine under the UNSTABLE `a8-numbers` feature (#514): the
-//! crate-private `Int` (`src/primitives/number/`), the same functions
-//! `bignum_engine.rs` gives over `BigInt`, with the same answers.
+//! `BigNumber`'s engine (#514): the crate-private `Int`
+//! (`src/primitives/number/`), the same functions the first engine
+//! (`bignum_engine.rs`, the unit tests' oracle) gives over `BigInt`, with the
+//! same answers.
 //!
 //! An operation whose operands are all in `Int`'s small form (an `i128`
 //! inline, every value of `-(2^127 - 1) ..= 2^127 - 1`) is computed there
@@ -20,7 +21,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::number::{Int, TextRefusal};
-#[cfg(test)]
+#[cfg(all(test, feature = "script"))]
 use num_bigint::BigInt;
 use std::cmp::Ordering;
 
@@ -29,24 +30,24 @@ pub(crate) type E = Int;
 
 /// The engine's value lent as a `BigInt`, built for the call where it is
 /// held in the small form (the unit tests' reading).
-#[cfg(test)]
+#[cfg(all(test, feature = "script"))]
 pub(crate) type BigRef<'a> = std::borrow::Cow<'a, BigInt>;
 
 /// The value lent as a `BigInt` (the unit tests' reading).
-#[cfg(test)]
+#[cfg(all(test, feature = "script"))]
 pub(crate) fn as_big(value: &E) -> BigRef<'_> {
     value.bigint()
 }
 
 /// The value moved out as a `BigInt` (the unit tests' reading).
-#[cfg(test)]
+#[cfg(all(test, feature = "script"))]
 pub(crate) fn into_big(value: E) -> BigInt {
     value.into_bigint()
 }
 
 /// A `BigInt` as the engine's value, in its canonical form (the unit tests'
 /// door).
-#[cfg(test)]
+#[cfg(all(test, feature = "script"))]
 pub(crate) fn from_big(value: BigInt) -> E {
     Int::from_bigint(value)
 }
@@ -308,6 +309,7 @@ pub(crate) fn write_script(a: &E, bytes: &mut Vec<u8>) {
     a.write_script(bytes);
 }
 
-#[cfg(test)]
+// they read the value through the script number's doors (`bignum_inner.rs`)
+#[cfg(all(test, feature = "script"))]
 #[path = "bignum_engine_int_tests.rs"]
 mod tests;

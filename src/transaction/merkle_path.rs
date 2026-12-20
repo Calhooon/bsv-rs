@@ -470,7 +470,7 @@ impl MerklePath {
     /// # Errors
     ///
     /// Returns an error if the paths have different heights or roots.
-    pub fn combine(&mut self, other: &MerklePath) -> Result<()> {
+    pub fn combine(&mut self, other: &Self) -> Result<()> {
         if self.block_height != other.block_height {
             return Err(crate::Error::MerklePathError(
                 "Cannot combine paths with different block heights".to_string(),
@@ -494,7 +494,7 @@ impl MerklePath {
     /// error is left to ignore there (#817; go-sdk@2ca481c's
     /// `combineVerified`, `transaction/merklepath.go`, called from
     /// `MergeBump`, `beef.go:767-768`).
-    pub(crate) fn combine_verified(&mut self, other: &MerklePath) {
+    pub(crate) fn combine_verified(&mut self, other: &Self) {
         // Ensure path has enough levels
         while self.path.len() < other.path.len() {
             self.path.push(Vec::new());

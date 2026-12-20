@@ -137,28 +137,30 @@ counted has no verdict.
 4. The memory rows, the allocation pins, if the change allocates differently.
 5. The guards, green on B: the node-parity vectors and the conformance corpus
    with every verdict and error text unchanged, a differential against the
-   code it replaces, the fuzz targets that reach it, and the mutation pass
-   over the changed lines. One dispatch runs every guard but the
-   differential on the hosted runners,
+   code it replaces, and the mutation pass over the changed lines. One
+   dispatch runs every guard but the differential on the hosted runners,
    `gh workflow run speed-guards.yml --ref main -f base=<A> -f head=<B> -f rows='<id>; <id>'`
    (#1344; the ids separated by semicolons, as an id holds spaces and
    commas): the conformance corpus and the node's fixtures (the `vectors`
    step of each commit's own `ci.yml`) and the node oracle's harness at each
-   commit's own pin, on A and on B; the fuzz targets whose library the
-   compiler builds differently on A and on B (the files it reads for each
-   sanitizer and feature set, listed on both) and that a changed path can
-   reach by the code they run (the reach rule, read on both trees; a target
-   left out is named with its reason and the rule that left it out, a
-   list that cannot be made runs every target, and a file of the seed
-   generator `fuzz/corpus-gen/`, which no target's build reads, runs none:
-   `NO_TARGET_UNDER` of `speed_guards.py`, with the compiler's proof),
-   ten minutes each on B,
-   twenty at a time (the first red target cancels the others); and the
-   nightly's probe of the diff from A to B, dispatched and waited for, a red
-   probe cancelling the run's jobs still running. Its artifact `guards` holds
+   commit's own pin, on A and on B; and the nightly's probe of the diff from
+   A to B, dispatched and waited for, a red probe cancelling the run's jobs
+   still running. No timed fuzz is a guard (since 2026-12-19): it judges the
+   line, not the change, the same targets on the same corpus whichever pair
+   is guarded, so it runs on its own, on the line
+   once a day and on each release head (`nightly.yml`'s `fuzz_only`,
+   `docs/NIGHTLY.md`), and the change's fuzz targets are judged before it
+   lands by the required replay of their stored corpus (`ci.yml`'s `fuzz
+   corpus replay`). Each guard's cell names the
+   run's attempt, and the verdict reads the newest attempt's cell of each
+   guard and side, so a re-run of the failed jobs is judged by its
+   own cells. A cell of an earlier attempt counts only where its guard's job
+   ended `success` in the verdict's attempt: a job that ran in it and did not
+   succeed may have left no cell (its upload failed, its runner was lost), so
+   its earlier cell is red, a side of it not re-run as well (a re-run of all
+   jobs judges such a pair whole). Its artifact `guards` holds
    `guards.json`, every guard with its verdict (B's; A's outcome beside it),
-   and the run is red when a guard is, naming it. The plan reads the fuzz
-   targets from B's tree, and a guard run on both commits is red when A's and
+   and the run is red when a guard is, naming it. A guard run on both commits is red when A's and
    B's pins differ (the corpus and fixture commits `ci.yml` names, its
    `vectors` step, the shared vectors, the conformance census files and
    every test file either commit's `vectors` step runs, the node oracle's
@@ -324,6 +326,16 @@ item 4) are decided so:
   not read it. It is a timing's kind: kept when its value at B is under its
   value at A by more than 5% in both attempts of a timing taken as above, and
   stated as such.
+- The streaming reader's memory line (the allocator's peaks
+  `benches/beef_stream_memory.rs` prints, #91): not read by the counts, and
+  judged by `tools/bench-compare` in every run it compares. At a fixed count
+  of entries a row's peak, less the script bytes of the outputs the reader
+  reports as retained, may grow with the BEEF by at most its mode's factor
+  times its largest element (1 in `structure`, 2 where scripts run), one read
+  chunk and the tool's slack. A row past that fails the run. One row,
+  `bytes/scripts` at 100 MB, is past it today and is held by a named, dated
+  allowance under the growth measured when it was granted; the rule in full,
+  its figures and the allowance are `benches/README.md`, "The memory line".
 
 An entry is `KEEP` when every row it claims is kept by its own kind's line, no
 row of the counts reads `SLOWER` but a row a revert's counts acquit, and the
@@ -511,7 +523,7 @@ both empty by default, which is the build of every run before them. One
 commit given to both sides, A with no feature and B with the engine's, counts
 the engine as shipped against the engine behind its flag on the same tree:
 
-`gh workflow run speed-stage1.yml --ref main -f base=<commit> -f head=<commit> -f benches='numbers; numbers_mib' -f head_features=a8-numbers`
+`gh workflow run speed-stage1.yml --ref main -f base=<commit> -f head=<commit> -f benches='numbers; numbers_mib' -f head_features=<feature>`
 
 The plan refuses a feature the manifest does not declare, and a narrowing it
 would use with any feature named, as the narrowing reads which files the build

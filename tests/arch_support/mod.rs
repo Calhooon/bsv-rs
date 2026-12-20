@@ -495,3 +495,112 @@ pub(crate) fn attributes_before(tokens: &[Token<'_>], mut at: usize) -> Vec<Stri
     }
     names
 }
+
+/// Every `impl` block of `tokens`, as (the index of its body's `{`, the index
+/// after its `}`, the type it stands for): what `Self` names between the two.
+/// Where `use_self` is denied a type's own `impl` writes its name as `Self`
+/// alone, so a rule that reads a type's name reads its `Self` through this.
+///
+/// Lexical: an `impl` is a block's where it opens an item (after `}`, `;`,
+/// `{`, an attribute's `]` or `unsafe`, or first in the text), never the
+/// `impl Trait` of a type's place; its body is the first `{` outside every
+/// `(..)` and `[..]` of its header; its type is the last name outside every
+/// `<..>` of the header before any `where`, which in a trait's impl stands
+/// after the `for` (`Wrap` of `impl<T> From<T> for crate::a::Wrap<T> where
+/// T: X`). An `impl` written by a macro is outside it.
+pub(crate) fn impl_blocks<'a>(tokens: &[Token<'a>]) -> Vec<(usize, usize, &'a str)> {
+    let mut out = Vec::new();
+    for at in 0..tokens.len() {
+        if tokens[at].literal || tokens[at].text != "impl" {
+            continue;
+        }
+        let item = at == 0 || matches!(tokens[at - 1].text, "}" | ";" | "{" | "]" | "unsafe");
+        if !item {
+            continue;
+        }
+        let mut depth = 0usize;
+        let mut body = None;
+        for (i, token) in tokens.iter().enumerate().skip(at + 1) {
+            match token.text {
+                _ if token.literal => {}
+                "(" | "[" => depth += 1,
+                ")" | "]" => depth = depth.saturating_sub(1),
+                "{" if depth == 0 => {
+                    body = Some(i);
+                    break;
+                }
+                ";" if depth == 0 => break,
+                _ => {}
+            }
+        }
+        let Some(body) = body else { continue };
+        let header = &tokens[at + 1..body];
+        let mut angle = 0usize;
+        let mut name = "";
+        for (k, token) in header.iter().enumerate() {
+            match token.text {
+                "<" => angle += 1,
+                // The `>` of an `->` closes nothing.
+                ">" if k > 0 && header[k - 1].text == "-" => {}
+                ">" => angle = angle.saturating_sub(1),
+                "where" if angle == 0 => break,
+                text if angle == 0 && text.starts_with(|c: char| c.is_alphabetic() || c == '_') => {
+                    name = text;
+                }
+                _ => {}
+            }
+        }
+        out.push((body, group_end(tokens, body), name));
+    }
+    out
+}
+
+/// The type `Self` names at `tokens[at]`: that of the innermost block of
+/// [`impl_blocks`] the token stands in; `None` outside every `impl` (a
+/// trait's declaration, a free function).
+pub(crate) fn self_type_at<'a>(blocks: &[(usize, usize, &'a str)], at: usize) -> Option<&'a str> {
+    blocks
+        .iter()
+        .filter(|(open, end, _)| *open < at && at < *end)
+        .max_by_key(|(open, _, _)| *open)
+        .map(|(_, _, name)| *name)
+}
+
+/// The name the token at `at` stands for: its own text, or for a `Self`
+/// inside an `impl` the type that `impl` stands for ([`self_type_at`]).
+pub(crate) fn type_named<'a>(
+    tokens: &[Token<'a>],
+    blocks: &[(usize, usize, &'a str)],
+    at: usize,
+) -> &'a str {
+    match tokens[at].text {
+        "Self" => self_type_at(blocks, at).unwrap_or("Self"),
+        text => text,
+    }
+}
+
+/// `text` with each `Self` inside an `impl` written as the type that `impl`
+/// stands for ([`impl_blocks`], over every token as written): what a rule
+/// that reads a type's name in lines of text reads, so the `Self` of the
+/// type's own `impl` is its name. No line moves; a `Self` in a comment or a
+/// literal, or outside every `impl`, stays.
+pub(crate) fn with_self_named(text: &str) -> String {
+    let tokens = lex(text);
+    let blocks = impl_blocks(&tokens);
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for (at, token) in tokens.iter().enumerate() {
+        if token.literal || token.text != "Self" {
+            continue;
+        }
+        let Some(name) = self_type_at(&blocks, at).filter(|name| !name.is_empty()) else {
+            continue;
+        };
+        let start = token.text.as_ptr() as usize - text.as_ptr() as usize;
+        out.push_str(&text[from..start]);
+        out.push_str(name);
+        from = start + token.text.len();
+    }
+    out.push_str(&text[from..]);
+    out
+}

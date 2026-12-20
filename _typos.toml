@@ -1,4 +1,4 @@
-# The spelling check (`typos`, #1341): the version the Test Suite's plan step installs is
+# The spelling check (`typos`, #1341): the version checks' plan step installs is
 # pinned in `.github/typos-requirements.txt`; the command is `typos` at the repository's root,
 # which reads this file. Every entry below carries its reason.
 

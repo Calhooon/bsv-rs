@@ -149,6 +149,51 @@ fn the_key_derivers_and_proto_wallet_print_no_root_key() {
     assert_hides("ProtoWallet", &both(&ProtoWallet::new(Some(k))), &secrets);
 }
 
+/// #92: after the cached deriver and the wallet have derived for a
+/// counterparty, and so keep its shared secret, neither `Debug` prints the
+/// root key, the kept secret (its compressed bytes or its x) or a key
+/// derived from it.
+#[test]
+fn the_cached_deriver_and_proto_wallet_print_no_kept_secret_after_use_92() {
+    use bsv_rs::wallet::{
+        Counterparty, CreateSignatureArgs, KeyDeriverApi, Protocol, SecurityLevel,
+    };
+    let k = private_key();
+    let bob = PrivateKey::from_bytes(&bsv_rs::primitives::sha256(b"secret_debug #92 bob"))
+        .expect("scalar");
+    let shared = k.derive_shared_secret(&bob.public_key()).expect("ecdh");
+    let protocol = Protocol::new(SecurityLevel::Counterparty, "kept secret");
+    let counterparty = Counterparty::Other(bob.public_key());
+    let mut secrets = private_key_secrets(&k);
+    secrets.push(to_hex(&shared.to_compressed()));
+    secrets.push(to_hex(&shared.x()));
+    let deriver = CachedKeyDeriver::new(Some(k.clone()), None);
+    for key_id in ["1", "2"] {
+        let private = deriver
+            .derive_private_key(&protocol, key_id, &counterparty)
+            .expect("derives");
+        secrets.extend(private_key_secrets(&private));
+        let symmetric = deriver
+            .derive_symmetric_key(&protocol, key_id, &counterparty)
+            .expect("derives");
+        secrets.push(to_hex(symmetric.as_bytes()));
+    }
+    assert_hides("CachedKeyDeriver after use", &both(&deriver), &secrets);
+    let wallet = ProtoWallet::new(Some(k));
+    for key_id in ["1", "2"] {
+        wallet
+            .create_signature(CreateSignatureArgs {
+                hash_to_directly_sign: Some([0x5a; 32]),
+                protocol_id: protocol.clone(),
+                key_id: key_id.to_owned(),
+                counterparty: Some(counterparty.clone()),
+                ..Default::default()
+            })
+            .expect("signs");
+    }
+    assert_hides("ProtoWallet after use", &both(&wallet), &secrets);
+}
+
 /// The y coordinate of a share in every text the crate writes a `BigNumber`
 /// in, and the share's own backup string.
 fn share_secrets(p: &PointInFiniteField) -> Vec<String> {

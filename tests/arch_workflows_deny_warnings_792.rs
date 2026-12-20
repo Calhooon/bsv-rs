@@ -50,11 +50,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "features.yml",
-        "tests-a8-numbers",
-        "the tests' verdicts with the unstable feature on; ci.yml's Clippy judges its lints",
-    ),
-    (
-        "features.yml",
         "tests-a8-read-in-place",
         "the tests' verdicts with the unstable feature on; ci.yml's Clippy judges its lints",
     ),
@@ -93,12 +88,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "speed-stage1.yml",
         "plan",
         "resolves the lockfile both commits are built with and builds nothing",
-    ),
-    (
-        "speed-guards.yml",
-        "fuzz",
-        "cargo-fuzz builds under the flags of its sanitizer, as the nightly's fuzz job; the lints \
-         are the lint job's",
     ),
     (
         "release-checks.yml",

@@ -1,6 +1,6 @@
 //! The powers and the greatest common divisor on the number engine (#514,
-//! the design's step L7): `BigNumber`'s `pow`, `mod_pow` and `gcd` under the
-//! UNSTABLE `a8-numbers`, each over `Int`'s own multiply, divide and
+//! the design's step L7): `BigNumber`'s `pow`, `mod_pow` and `gcd`, each
+//! over `Int`'s own multiply, divide and
 //! remainder, with `num-bigint`'s answers (`powers_tests.rs` holds each to
 //! them). No interpreter opcode reaches them. Every value they hold is
 //! reserved fallibly through the engine, and a refusal is an `Err` the
@@ -8,8 +8,29 @@
 //! other operations do.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::{large, refused, Int, Repr};
+use super::large::LIMB_BYTES;
+use super::{large, refused, Int, Repr, Rungs};
 use std::collections::TryReserveError;
+
+/// The fewest bits a power `exp` of a magnitude of `base_bits` bits can
+/// have: a magnitude of `b` bits is at least `2^(b-1)`, so its power `e` is
+/// at least `2^(e(b-1))`, of `e(b-1) + 1` bits; zero's power is zero
+/// (bits 0) and any power 0 is one. Counted in a `u128`, which holds every
+/// such count, past what a `u64` of bits can name.
+pub(super) fn least_power_bits(base_bits: u64, exp: u32) -> u128 {
+    match (base_bits, exp) {
+        (_, 0) => 1,
+        (0, _) => 0,
+        (bits, exp) => u128::from(exp) * u128::from(bits - 1) + 1,
+    }
+}
+
+/// Whether a magnitude of `bits` bits, held in whole limbs of `limb_bytes`,
+/// needs more than `reach` bytes.
+pub(super) fn past_reach(bits: u128, limb_bytes: u64, reach: u64) -> bool {
+    let limb_bytes = u128::from(limb_bytes);
+    bits.div_ceil(limb_bytes * 8) * limb_bytes > u128::from(reach)
+}
 
 impl Int {
     /// Whether bit `at` of the magnitude is set (a bit past the top is clear).
@@ -27,13 +48,24 @@ impl Int {
     /// negative. Left to right over the exponent's bits, at most 32 turns:
     /// the power so far squared, then times the base where the bit is set.
     /// It holds the power and its product, the square read from the power
-    /// itself.
+    /// itself. A result whose fewest bits, judged before any power is
+    /// computed, are past what one vector can hold is refused as a size past
+    /// a vector's reach (`large::too_large`), as `shl_bits` and the byte
+    /// forms refuse theirs, with nothing reserved; a result past that reach
+    /// whose fewest bits are within it (its true size is at most `e·b` bits;
+    /// the bound is exact for a power of two and a lower bound otherwise) is
+    /// refused at the reservation that passes it, after the powers below it
+    /// (#1520).
     pub(crate) fn try_pow(&self, exp: u32) -> Result<Self, TryReserveError> {
+        let least = least_power_bits(self.bits(), exp);
+        if past_reach(least, LIMB_BYTES as u64, large::vector_reach()) {
+            return Err(large::too_large());
+        }
         let mut power = Self::small(1);
         for at in (0..u32::BITS - exp.leading_zeros()).rev() {
-            power = power.try_mul(&power)?;
+            power = power.try_mul(&power, Rungs::Every)?;
             if (exp >> at) & 1 == 1 {
-                power = power.try_mul(self)?;
+                power = power.try_mul(self, Rungs::Every)?;
             }
         }
         Ok(power)
@@ -53,15 +85,15 @@ impl Int {
     /// product reduced before the next, so nothing held passes twice the
     /// modulus's length beside the operands.
     pub(crate) fn try_modpow(&self, exp: &Self, modulus: &Self) -> Result<Self, TryReserveError> {
-        let reduce = |value: Self, by: &Self| value.try_rem(by.try_clone()?);
+        let reduce = |value: Self, by: &Self| value.try_rem(by.try_clone()?, Rungs::Every);
         let m = modulus.try_clone()?.abs();
         let base = reduce(self.try_clone()?.abs(), &m)?;
         // one, reduced: zero where `|modulus|` is one
         let mut power = reduce(Self::small(1), &m)?;
         for at in (0..exp.bits()).rev() {
-            power = reduce(power.try_mul(&power)?, &m)?;
+            power = reduce(power.try_mul(&power, Rungs::Every)?, &m)?;
             if exp.magnitude_bit(at) {
-                power = reduce(power.try_mul(&base)?, &m)?;
+                power = reduce(power.try_mul(&base, Rungs::Every)?, &m)?;
             }
         }
         if power.is_zero() {
@@ -90,7 +122,7 @@ impl Int {
         let mut a = self.try_clone()?.abs();
         let mut b = other.try_clone()?.abs();
         while !b.is_zero() {
-            let rest = a.try_rem(b.try_clone()?)?;
+            let rest = a.try_rem(b.try_clone()?, Rungs::Every)?;
             a = b;
             b = rest;
         }

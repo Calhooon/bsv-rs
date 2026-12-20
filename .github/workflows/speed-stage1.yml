@@ -20,7 +20,9 @@ run-name: speed-stage1 ${{ inputs.base }} to ${{ inputs.head }}
 # script with one environment written whole, address-space randomization off and one fixed
 # entropy stream, so a bench that draws a key or a seed draws the same one on every side. A is
 # counted twice, as `base` and as `again` (A'), each on a runner of its own: a count A and A'
-# read differently is not exact for that row on this run.
+# read differently is not exact for that row on this run. Each checkout is tried three times,
+# the third failing its job. A cell is uploaded only when its counts step succeeds, so no cell
+# of a failed counts step is there for a re-run's comparison to read.
 #
 # The record is the artifact `stage1`, one file, stage1.json: every row's counts on A, B and
 # A', the rows whose counts moved (and those of them the `rows` input does not claim), the rows
@@ -159,7 +161,26 @@ jobs:
       features_base: ${{ steps.plan.outputs.features_base }}
       features_head: ${{ steps.plan.outputs.features_head }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the repository
+        id: checkout-1-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the repository, try 2 of 3
+        id: checkout-1-try-2
+        if: steps.checkout-1-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the repository, try 3 of 3
+        if: steps.checkout-1-try-2.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -253,6 +274,26 @@ jobs:
       BSV_SCRIPT_CORPUS: ${{ github.workspace }}/corpus/corpus/seed
     steps:
       - name: Check out the commit
+        id: checkout-1-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the commit, try 2 of 3
+        id: checkout-1-try-2
+        if: steps.checkout-1-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          path: tree
+          persist-credentials: false
+
+      - name: Check out the commit, try 3 of 3
+        if: steps.checkout-1-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
@@ -260,6 +301,28 @@ jobs:
           persist-credentials: false
 
       - name: Check out the dispatched scripts
+        id: checkout-2-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 2 of 3
+        id: checkout-2-try-2
+        if: steps.checkout-2-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 3 of 3
+        if: steps.checkout-2-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -268,6 +331,30 @@ jobs:
           persist-credentials: false
 
       - name: Check out the seed corpus at B's pin
+        id: checkout-3-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Calhooon/bsv-script-lean
+          ref: ${{ needs.plan.outputs.corpus }}
+          path: corpus
+          persist-credentials: false
+          sparse-checkout: corpus/seed
+
+      - name: Check out the seed corpus at B's pin, try 2 of 3
+        id: checkout-3-try-2
+        if: steps.checkout-3-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Calhooon/bsv-script-lean
+          ref: ${{ needs.plan.outputs.corpus }}
+          path: corpus
+          persist-credentials: false
+          sparse-checkout: corpus/seed
+
+      - name: Check out the seed corpus at B's pin, try 3 of 3
+        if: steps.checkout-3-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Calhooon/bsv-script-lean
@@ -357,6 +444,28 @@ jobs:
       contents: read
     steps:
       - name: Check out the dispatched scripts
+        id: checkout-1-try-1
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 2 of 3
+        id: checkout-1-try-2
+        if: steps.checkout-1-try-1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: guards
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the dispatched scripts, try 3 of 3
+        if: steps.checkout-1-try-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}

@@ -185,8 +185,8 @@ impl Element {
     #[must_use]
     pub fn offset(&self) -> u64 {
         match self {
-            Element::Bump(b) => b.offset,
-            Element::Tx { offset, .. } | Element::TxidOnly { offset, .. } => *offset,
+            Self::Bump(b) => b.offset,
+            Self::Tx { offset, .. } | Self::TxidOnly { offset, .. } => *offset,
         }
     }
 
@@ -194,9 +194,9 @@ impl Element {
     #[must_use]
     pub fn wire_len(&self) -> u64 {
         match self {
-            Element::Bump(b) => b.wire_len,
-            Element::Tx { body, .. } => body.raw.len() as u64,
-            Element::TxidOnly { .. } => 32,
+            Self::Bump(b) => b.wire_len,
+            Self::Tx { body, .. } => body.raw.len() as u64,
+            Self::TxidOnly { .. } => 32,
         }
     }
 }

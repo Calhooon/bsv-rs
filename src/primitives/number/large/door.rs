@@ -1,20 +1,20 @@
 //! The engine's own differential door (#514, the design's section 3.1, the
 //! second fuzz target `fuzz_number_engine`): one input names an operation
-//! and two magnitudes, the engine and `num-bigint` answer, any difference in a
-//! limb or an `Err` is reported. It reaches the multiply's thresholds and the
-//! divide's (step L5: the recursive one and Newton's, the top rung past it
-//! on either pointer width) directly, without the interpreter's opcode
-//! costs. NO PART OF THE API:
-//! built only with `internal-test-doors` beside the unstable `a8-numbers`,
-//! for this repository's tests and fuzz crate alone.
+//! and two magnitudes, the engine answers, and the door hands the operands
+//! and the answer back as bytes, so the caller holds them to `num-bigint`
+//! (`tests/support/number_oracle_514.rs`): no build of the
+//! library names it. It reaches the multiply's thresholds and the divide's
+//! (step L5: the recursive one and Newton's, the top rung past it on either
+//! pointer width) directly, without the interpreter's opcode costs. NO PART
+//! OF THE API: built only with `internal-test-doors`, for this repository's
+//! tests and fuzz crate alone.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::div::DIV_NEWTON_THRESHOLD;
-use super::{div, from_bigint, mul, rem, to_bigint, Large, Limb};
-use num_bigint::{BigInt, Sign};
+use super::{abs, add, div, from_i128, mul, rem, Large, Limb, Rungs};
 
 /// The longest operand the door builds, in limbs: past the transform's
-/// threshold and several of its lengths, short enough for `num-bigint`'s
+/// threshold and several of its lengths, short enough for the oracle's
 /// answer to be quick.
 const DOOR_MAX_LIMBS: usize = 4096;
 
@@ -164,10 +164,14 @@ fn decode(input: &[u8]) -> Option<Case> {
 }
 
 /// Runs the operation `input` names ([`decode`]) through the engine and
-/// `num-bigint` and answers `Ok(())` where they agree, `Err` naming the
-/// difference. A short input is no case.
+/// answers its values, each as [`door_bytes`] writes it: none for no case (a
+/// short input, a zero divisor); the two operands and the product for a
+/// multiply; the two operands, the dividend, the quotient and the remainder
+/// for a divide, the dividend the left operand, or `x y + |y| - 1` of `x`'s
+/// sign (bit 6 clear) or `x y` alone (bit 6 set) for a divide of code 1, each
+/// built by the engine. An `Err` is the engine's refusal, named.
 #[doc(hidden)]
-pub fn number_engine_mul_agree_for_test(input: &[u8]) -> Result<(), String> {
+pub fn number_engine_mul_for_test(input: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     let Some(Case {
         op,
         la,
@@ -177,79 +181,71 @@ pub fn number_engine_mul_agree_for_test(input: &[u8]) -> Result<(), String> {
         form,
     }) = decode(input)
     else {
-        return Ok(());
+        return Ok(Vec::new());
     };
+    let refused = |e| format!("op {op}: {la} x {lb} limbs refused: {e}");
     let got = match form {
-        Form::Divide => return divide_agrees(op, la, lb, &x, &y),
+        Form::Divide => return divide(&x, &y, &x).map_err(refused),
         Form::DivideFull => {
-            return divide_agrees(op, la, lb, &full_dividend(&x, &y, true)?, &y);
+            let d = full_dividend(&x, &y, true).map_err(refused)?;
+            return divide(&x, &y, &d).map_err(refused);
         }
         Form::DivideExact => {
-            return divide_agrees(op, la, lb, &full_dividend(&x, &y, false)?, &y);
+            let d = full_dividend(&x, &y, false).map_err(refused)?;
+            return divide(&x, &y, &d).map_err(refused);
         }
         Form::Ladder => mul(&x, &y),
         Form::Transform(max_log) => transform(&x, &y, max_log),
         Form::Transform32(max_log) => transform_32(&x, &y, max_log),
     }
-    .map_err(|e| format!("op {op}: {la} x {lb} limbs refused: {e}"))?;
-    if big(&got)? == big(&x)? * big(&y)? {
-        Ok(())
-    } else {
-        Err(format!(
-            "op {op}: {la} x {lb} limbs: the engine's product differs from num-bigint's"
-        ))
-    }
+    .map_err(refused)?;
+    Ok(vec![door_bytes(&x), door_bytes(&y), door_bytes(&got)])
 }
 
-/// `value` as `num-bigint`'s, a refusal as its text.
-fn big(value: &Large) -> Result<BigInt, String> {
-    to_bigint(value).map_err(|e| format!("{e}"))
+/// A value as the door hands it: byte 0 its sign (1 negative, 0 not), then
+/// its magnitude's limbs, little-endian, the lowest first.
+fn door_bytes(value: &Large) -> Vec<u8> {
+    let mut out = vec![u8::from(value.negative)];
+    out.extend(value.mag.iter().flat_map(|limb| limb.to_le_bytes()));
+    out
 }
 
 /// `x y + |y| - 1`, of `x`'s sign: a dividend whose remainder by `y` is the
 /// largest, `|y| - 1`, each quotient limb `x`'s (`x y` alone where `y` is
-/// zero, and where `largest` is not asked: no remainder).
-fn full_dividend(x: &Large, y: &Large, largest: bool) -> Result<Large, String> {
-    let (bx, by) = (big(x)?, big(y)?);
-    let rest: BigInt = if largest {
-        (BigInt::from(by.magnitude().clone()) - 1u32).max(BigInt::ZERO)
-    } else {
-        BigInt::ZERO
-    };
-    let rest = if x.negative { -rest } else { rest };
-    from_bigint(&(bx * by + rest)).map_err(|e| format!("{e}"))
+/// zero, and where `largest` is not asked: no remainder), by the engine.
+fn full_dividend(
+    x: &Large,
+    y: &Large,
+    largest: bool,
+) -> Result<Large, std::collections::TryReserveError> {
+    let product = mul(x, y)?;
+    if !largest || y.mag.is_empty() {
+        return Ok(product);
+    }
+    let mut rest = add(abs(y.try_clone()?), &from_i128(1)?, true)?;
+    rest.negative = x.negative && !rest.mag.is_empty();
+    add(product, &rest, false)
 }
 
-/// The engine's quotient and remainder of `x` by `y`, judged by
-/// [`judge_divide`]. A zero divisor is no case.
-fn divide_agrees(op: u8, la: usize, lb: usize, x: &Large, y: &Large) -> Result<(), String> {
+/// The engine's quotient and remainder of `dividend` by `y`, the door's five
+/// values; none for a zero divisor.
+fn divide(
+    x: &Large,
+    y: &Large,
+    dividend: &Large,
+) -> Result<Vec<Vec<u8>>, std::collections::TryReserveError> {
     if y.mag.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
-    let refused = |e| format!("op {op}: {la} by {lb} limbs refused: {e}");
-    let q = div(x.clone(), y.clone()).map_err(refused)?;
-    let r = rem(x.clone(), y.clone()).map_err(refused)?;
-    let (x, y, q, r) = (big(x)?, big(y)?, big(&q)?, big(&r)?);
-    judge_divide(&x, &y, &q, &r).map_err(|what| format!("op {op}: {la} by {lb} limbs: {what}"))
-}
-
-/// A quotient and remainder of `x` by `y` (not zero) held to the definition,
-/// each part apart, then to `num-bigint`'s (truncated toward zero, the
-/// remainder of the dividend's sign): the first part it fails, named.
-fn judge_divide(x: &BigInt, y: &BigInt, q: &BigInt, r: &BigInt) -> Result<(), &'static str> {
-    if q * y + r != *x {
-        return Err("x is not q y + r");
-    }
-    if r.magnitude() >= y.magnitude() {
-        return Err("the remainder is not below the divisor");
-    }
-    if !(r.sign() == Sign::NoSign || r.sign() == x.sign()) {
-        return Err("the remainder is not of the dividend's sign");
-    }
-    if (q, r) != (&(x / y), &(x % y)) {
-        return Err("the quotient or remainder differs from num-bigint's");
-    }
-    Ok(())
+    let q = div(dividend.try_clone()?, y.try_clone()?, Rungs::Every)?;
+    let r = rem(dividend.try_clone()?, y.try_clone()?, Rungs::Every)?;
+    Ok(vec![
+        door_bytes(x),
+        door_bytes(y),
+        door_bytes(dividend),
+        door_bytes(&q),
+        door_bytes(&r),
+    ])
 }
 
 /// The product by the transform alone, its longest length `max_log`.

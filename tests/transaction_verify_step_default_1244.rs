@@ -16,10 +16,10 @@
 //! the rule holds in every build: a step whose charge passes the bound of
 //! 32,000,000 bytes by 160,000 is declined under `Some(32_000_000)` before
 //! the division allocates (no abort, no 32 MB held), a step charged just under
-//! it is taken, and a do-nothing `verify` does not decline it. Without the
-//! unstable `a8-numbers` the multiple is 12 and the operand 1,340,000 bytes,
-//! 12 * 2,680,000 = 32,160,000; under it on 64-bit pointers the operand is
-//! twice that, its charge the same.
+//! it is taken, and a do-nothing `verify` does not decline it. On 32-bit
+//! pointers the multiple is 12 and the operand 1,340,000 bytes,
+//! 12 * 2,680,000 = 32,160,000; on 64-bit pointers the multiple is 6 and the
+//! operand twice that, its charge the same.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

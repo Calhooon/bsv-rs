@@ -1,13 +1,12 @@
 //! `Int`'s unit tests: the canonical rule at the small range's bounds, the
 //! script encoding at every length to 33 bytes, and every operation against
 //! `num-bigint`'s own arithmetic on generated values, each value read from its
-//! bytes and each answer read as a `BigInt` alone (this file is built with
-//! `a8-numbers` alone, where `BigNumber` is on `Int`, so no `BigNumber` and no
-//! `Int` sits on today's side).
+//! bytes and each answer read as a `BigInt` alone (`BigNumber` is on `Int`,
+//! so no `BigNumber` and no `Int` sits on the oracle's side).
 #![cfg(test)]
 
-use super::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use super::Int;
+use crate::primitives::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use crate::script::script_num::ScriptNum;
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
@@ -49,7 +48,7 @@ fn agree(v: &BigInt, y: &Int) {
 }
 
 /// The size is compared with the dependency's `BigInt`, today's value, and
-/// never with `BigNumber`, which under the flag holds `Int` itself and so
+/// never with `BigNumber`, which holds `Int` itself and so
 /// grows with any fault of its size (#514's fold).
 #[test]
 fn the_type_is_the_size_of_todays_number_on_64_bit_targets_514() {
@@ -286,7 +285,9 @@ fn a_small_result_past_the_small_range_takes_one_reservation_514() {
             let cases: [(BigInt, Op); 3] = [
                 (&xa + &xb, Int::try_add),
                 (&xa - &xb, Int::try_sub),
-                (&xa * &xb, |p, q| p.try_mul(&q)),
+                (&xa * &xb, |p, q| {
+                    p.try_mul(&q, crate::primitives::number::Rungs::Every)
+                }),
             ];
             for (want, op) in cases {
                 let held = with_engine_grants(1, || op(ya.clone(), yb.clone()));

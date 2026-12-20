@@ -125,9 +125,7 @@ fn the_default_mode_spend_target_is_fuzzed_without_a_sanitizer() {
          (#601 step 3: two evaluations per mode under the node's 100 MB policy figure)"
     );
     assert!(
-        job.contains(
-            "          - target: fuzz_number_engine\n            features: numbers\n            sanitizer: none\n"
-        ),
+        job.contains("          - target: fuzz_number_engine\n            sanitizer: none\n"),
         "the nightly's fuzz matrix builds fuzz_number_engine with `sanitizer: none` \
          (#514 step L5: ASan's accounting passes libFuzzer's RSS limit on a legitimate run)"
     );

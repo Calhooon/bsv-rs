@@ -118,9 +118,12 @@ fn every_ef_door_is_listed_and_reads_through_the_one_reader() {
 /// repeat `vec![TransactionOutput::..; n]` (a `;` inside the brackets) or a
 /// `resize` with an output (an empty output written
 /// `TransactionOutput::new(0, LockingScript::new())` builds the same run as
-/// `TransactionOutput::default()`, so both spellings are caught).
+/// `TransactionOutput::default()`, so both spellings are caught). Inside an
+/// `impl` of `TransactionOutput` the name is written `Self` (`use_self` is
+/// denied), so each `Self` is read as the type its `impl` stands for.
 fn output_runs(code: &str) -> Vec<usize> {
     let mut lines = Vec::new();
+    let code = arch_support::with_self_named(code);
     for (line, text) in code.lines().enumerate() {
         let squeezed: String = text.split_whitespace().collect();
         let repeat = squeezed
@@ -163,4 +166,27 @@ fn no_site_builds_a_run_of_outputs_in_any_spelling() {
         sites.is_empty(),
         "no site builds a run of default outputs; the spent output is held aside: {sites:?}"
     );
+}
+
+/// The run is found in each spelling, the one a `TransactionOutput`'s own
+/// `impl` writes among them (`Self`, where `use_self` is denied); a `Self`
+/// of another type, and a list that is no run, are passed.
+#[test]
+fn a_run_of_outputs_is_found_in_each_spelling_1334() {
+    for refused in [
+        "let outs = vec![TransactionOutput::default(); n];",
+        "outs.resize(n, TransactionOutput::new(0, LockingScript::new()));",
+        "impl TransactionOutput { fn run(n: usize) -> Vec<Self> { vec![Self::default(); n] } }",
+        "impl Default for TransactionOutput { fn pad(o: &mut Vec<Self>) { o.resize(3, Self::default()) } }",
+    ] {
+        assert_eq!(output_runs(refused), [1], "{refused}");
+    }
+    for passed in [
+        "let outs = vec![TransactionOutput::default(), TransactionOutput::default()];",
+        "impl Other { fn run(n: usize) -> Vec<Self> { vec![Self::default(); n] } }",
+        "impl From<TransactionOutput> for Other { fn pad(o: &mut Vec<Self>) { o.resize(3, Self::default()) } }",
+        "trait Run: Sized { fn run(n: usize) -> Vec<Self> { vec![Self::default(); n] } }",
+    ] {
+        assert_eq!(output_runs(passed), [0usize; 0], "{passed}");
+    }
 }

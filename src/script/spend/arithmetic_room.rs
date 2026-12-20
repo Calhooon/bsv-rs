@@ -1,10 +1,9 @@
 //! The room an arithmetic result needs, judged before it is allocated
-//! (bsv-rs#374). `BigNumber`'s operations allocate infallibly (num-bigint has
-//! no fallible form), and `OP_MUL`'s result is as long as its two operands
+//! (bsv-rs#374). The engine asks for every buffer fallibly and its refusal is
+//! a decline (#514), but `OP_MUL`'s result is as long as its two operands
 //! together: uncapped (the default mode's `memory_limit: None`, bsv-rs#331)
-//! two operands near the 1 GiB element bound ask about 2 GiB, which an
-//! allocator that refuses it turns into an abort (on `wasm32` one nobody
-//! catches). Every other arithmetic result is at most one byte longer than
+//! two operands near the 1 GiB element bound ask about 2 GiB, which a host
+//! may grant and then be killed for when the pages are touched. Every other arithmetic result is at most one byte longer than
 //! its longest operand (`OP_ADD`, `OP_SUB`, `OP_1ADD`, `OP_1SUB`, `OP_2MUL`)
 //! or no longer (`OP_DIV`, `OP_MOD`, `OP_2DIV`, `OP_NEGATE`, `OP_ABS`,
 //! `OP_MIN`, `OP_MAX`, the booleans and comparisons).
@@ -13,9 +12,10 @@
 //! reads judge them (their verdicts first), then, in the default mode, a
 //! result whose least possible length passes the element bound is declined
 //! from the operands' bytes alone. Then the most the step holds past its
-//! operands (`step_peak`, a multiple of their bytes, `STEP_PEAK_*`: the
+//! operands (`step_charge`, a multiple of their bytes, `STEP_PEAK_*`: the
 //! decode, the arithmetic's scratch, the result and its encoding, not the
-//! result alone) is charged against the step memory budget
+//! result alone; and, for a step that takes the transform, its tables) is
+//! charged against the step memory budget
 //! ([`Spend::step_memory_budget`], bsv-rs#1244): a plain comparison, before
 //! any allocation, so where the budget is finite (a caller's `memory_limit`,
 //! or the node's count under a word) a host that would grant the memory then
@@ -23,8 +23,10 @@
 //! caller budget the default-mode budget is `u64::MAX`, uncapped as the
 //! reference's `Spend` is (bsv-rs#331), so a do-nothing caller's step is
 //! never declined for its size. Under the budget the allocator is still asked
-//! with `try_reserve_exact`, then released, for the same room, its refusal a
-//! decline too. After the arithmetic the default mode declines a result
+//! with `try_reserve_exact`, then released, for the same room; where the room
+//! refused is the transform's whole charge, the rungs below the transform's
+//! smaller room is asked in its place (`reserve_step`), and only that room's
+//! refusal is a decline. After the arithmetic the default mode declines a result
 //! longer than the bound by its exact length (at most two bytes past it).
 //!
 //! Under a word the element bound does not apply (an element after Genesis is
@@ -42,6 +44,7 @@ use super::limits::MAX_SCRIPT_ELEMENT_SIZE;
 use super::num::{Num, Number};
 use super::reference_read::{self, magnitude_bits};
 use super::Spend;
+use crate::primitives::number::Rungs;
 #[cfg(test)]
 use std::cell::Cell;
 use std::collections::TryReserveError;
@@ -56,39 +59,34 @@ const RESERVATION_FLOOR: u64 = 1 << 16;
 /// one operand's digits (`+`, `-`, `<< 1`, `/ 2`, negation owned), then
 /// encoded beside them; measured 1.0 times the operands' bytes.
 const STEP_PEAK_LINEAR: u64 = 2;
-/// `OP_MUL`: the product's digits (both operands' length) and the multiply's
-/// scratch (num-bigint 0.4.8's Toom-3: the six parts, the four sums, the five
-/// point products, a third the size at each level of its recursion). Measured
-/// at the multiply's worst operand shape (the longer operand one limb under
-/// twice the shorter) by `tests/number_mul_peak_514.rs` run on a copy whose
-/// step reservation was lowered under the arithmetic (the test as it stands
-/// reads the reservation, this constant, past the floor): `num-bigint`, the
-/// default build's engine, at most 5.15 times the operands' bytes. Under the
-/// unstable `a8-numbers` the figure below is the step's.
-#[cfg(not(feature = "a8-numbers"))]
-pub(super) const STEP_PEAK_MUL: u64 = 6;
-/// `OP_MUL` under the unstable `a8-numbers`, where a product past
-/// `MUL_NTT_THRESHOLD` takes this crate's transform (#514, the design's
-/// steps L3 and L4): its buffers at most five times the operands' limbs
-/// (`NTT_BUFFER_CEILING`, past which the rungs below the transform compute
-/// it on 64-bit pointers and the split on 32-bit ones), beside the operands'
-/// copies and the product; on 64-bit pointers measured at most 6.62
-/// times the operands' bytes over the transform's length classes
-/// (`tests/number_mul_peak_ntt_514.rs`), 7 by construction. The twiddle
-/// tables are charged beside it (`num_int::transform_tables`).
-#[cfg(feature = "a8-numbers")]
-pub(super) const STEP_PEAK_MUL: u64 = 7;
-/// `OP_DIV`, `OP_MOD`: num-bigint 0.4.8's Burnikel-Ziegler division, which
-/// pads the dividend to a power of two of digits (doubled once when its top
-/// block is not below the divisor) and recurses on copies of those blocks;
-/// measured at most 10.0 times the operands' bytes, a dividend just past a
-/// power of two over a divisor just past its 64-digit threshold. Under the
-/// unstable `a8-numbers` on 32-bit pointers, where the engine's divide has
-/// not been measured on a 32-bit target, the same figure.
-#[cfg(not(all(feature = "a8-numbers", target_pointer_width = "64")))]
+/// `OP_MUL` on the rungs below the transform (#514, the design's step L2;
+/// #1520): the product's digits (both operands' length) and the multiply's
+/// scratch, the basecase and Karatsuba's split at every length, no table
+/// built. Measured at their worst operand shapes by
+/// `tests/number_mul_peak_514.rs` within the figure, the operands' decode,
+/// the product, the scratch and the result's encoding together. At or under
+/// the 6 the first engine's product was charged, so a step a caller's budget
+/// admitted before #1520 is admitted on these rungs.
+pub(super) const STEP_PEAK_MUL: u64 = 5;
+/// `OP_MUL` where a product past `MUL_NTT_THRESHOLD` takes this crate's
+/// transform (#514, the design's steps L3 and L4): its buffers at most five
+/// times the operands' limbs (`NTT_BUFFER_CEILING`, past which the rungs
+/// below the transform compute it on 64-bit pointers and the split on
+/// 32-bit ones), beside the operands' copies and the product; on 64-bit
+/// pointers measured at most 6.62 times the operands' bytes over the
+/// transform's length classes (`tests/number_mul_peak_ntt_514.rs`), 7 by
+/// construction. The twiddle tables are charged beside it
+/// (`num_int::transform_tables`), and the transform is taken only where the
+/// budget holds both (`step_charge`).
+pub(super) const STEP_PEAK_MUL_TRANSFORM: u64 = 7;
+/// `OP_DIV`, `OP_MOD` on 32-bit pointers, where the engine's divide has not
+/// been measured on a 32-bit target: the figure kept from the first engine
+/// (`num-bigint` 0.4.8's Burnikel-Ziegler division, measured at most 10.0
+/// times the operands' bytes), on every rung; the tables beside it where the
+/// divide takes the top rung.
+#[cfg(not(target_pointer_width = "64"))]
 pub(super) const STEP_PEAK_DIV: u64 = 12;
-/// `OP_DIV`, `OP_MOD` under the unstable `a8-numbers` on 64-bit pointers
-/// (#514, the design's step L6): this crate's own divide at every length,
+/// `OP_DIV`, `OP_MOD` on 64-bit pointers (#514, the design's step L6): this crate's own divide at every length,
 /// the basecase, the recursive division and, where the engine's rule on the
 /// operands' magnitudes takes the top rung, the reciprocal and Barrett's
 /// quotient, whose transform's tables are charged beside the multiple
@@ -96,21 +94,26 @@ pub(super) const STEP_PEAK_DIV: u64 = 12;
 /// operands' bytes over every length class of those rungs to a dividend of
 /// 8 MiB, an interpreter step's own peak with its reservation lifted
 /// (`tests/number_div_peak_514.rs` reads the same classes); its worst at the
-/// least length of the top rung, a balanced divide. A zero-padded dividend
+/// least length of the top rung, a balanced divide. The recursive division
+/// past the top rung's threshold, the rung a divide takes where a caller's
+/// budget does not hold the tables (#1520), within the same figure
+/// (`tests/number_div_peak_514.rs`). A zero-padded dividend
 /// or divisor, or both, read no more than the minimal operands': the divide
 /// works on the magnitudes and the multiple is of the encodings' bytes.
-#[cfg(all(feature = "a8-numbers", target_pointer_width = "64"))]
+#[cfg(target_pointer_width = "64")]
 pub(super) const STEP_PEAK_DIV: u64 = 6;
 
 impl Spend {
     /// Room for `opcode`'s result on `operands` (in stack order, the deepest
     /// first), before any is decoded; their encodings judged from the top, as
-    /// the reference reads them (`bn2` first, `Spend.ts:1560-1561`).
+    /// the reference reads them (`bn2` first, `Spend.ts:1560-1561`). The
+    /// rungs the step was charged for are the ones the engine takes
+    /// (`step_charge`).
     pub(super) fn arithmetic_room<const N: usize>(
         &self,
         opcode: u8,
         operands: &[&[u8]; N],
-    ) -> Result<(), ScriptEvaluationError> {
+    ) -> Result<Rungs, ScriptEvaluationError> {
         for operand in operands.iter().rev() {
             self.check_number(operand)?;
         }
@@ -125,9 +128,7 @@ impl Spend {
                 return Err(self.result_declined(opcode, &lens, least, "at least "));
             }
         }
-        let peak = step_peak(opcode, &lens);
-        #[cfg(feature = "a8-numbers")]
-        let peak = peak.saturating_add(super::num_int::transform_tables(opcode, operands));
+        let (peak, rungs) = step_charge(opcode, operands, self.step_memory_budget());
         if peak >= RESERVATION_FLOOR {
             // The step's working memory is charged against the step memory
             // budget before the allocator is asked (bsv-rs#1244). The budget
@@ -140,10 +141,14 @@ impl Spend {
                 let in_hand: u64 = lens.iter().map(|&l| l as u64).sum();
                 return Err(self.step_over_budget(opcode, &lens, in_hand, peak));
             }
-            let room = usize::try_from(peak).unwrap_or(usize::MAX);
-            reserve(room).map_err(|_| self.room_refused(opcode, &lens, peak))?;
+            let total: u64 = lens.iter().map(|&l| l as u64).sum();
+            let below = rungs_charge(opcode, total, STEP_PEAK_DIV);
+            return reserve_step(peak, rungs, below, |room| {
+                reserve(usize::try_from(room).unwrap_or(usize::MAX)).is_ok()
+            })
+            .map_err(|refused| self.room_refused(opcode, &lens, refused));
         }
-        Ok(())
+        Ok(rungs)
     }
 
     /// Room for a step outside the arithmetic opcodes that allocates at most
@@ -326,16 +331,100 @@ fn least_result_bits(opcode: u8, bits: &[u64]) -> u64 {
     }
 }
 
-/// The most bytes `opcode`'s step holds past its operands' own, from their
-/// lengths: a multiple of their sum (`STEP_PEAK_*`).
+/// The most bytes `opcode`'s step holds past its operands' own on the rungs
+/// below the transform, from their lengths: a multiple of their sum
+/// (`STEP_PEAK_*`); the unit tests' reading of it.
+#[cfg(test)]
 fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
     let total: u64 = lens.iter().map(|&len| len as u64).sum();
-    let multiple = match opcode {
+    total.saturating_mul(rungs_multiple(opcode))
+}
+
+/// The multiple of its operands' bytes `opcode`'s step holds past them on
+/// the rungs below the transform (`STEP_PEAK_*`).
+fn rungs_multiple(opcode: u8) -> u64 {
+    match opcode {
         OP_MUL => STEP_PEAK_MUL,
         OP_DIV | OP_MOD => STEP_PEAK_DIV,
         _ => STEP_PEAK_LINEAR,
+    }
+}
+
+/// What `opcode`'s step on operands of `total` bytes holds past them on the
+/// rungs below the transform, a divide's multiple `div` (`STEP_PEAK_DIV`,
+/// the target's; a unit test names the other target's).
+fn rungs_charge(opcode: u8, total: u64, div: u64) -> u64 {
+    let multiple = match opcode {
+        OP_DIV | OP_MOD => div,
+        _ => rungs_multiple(opcode),
     };
     total.saturating_mul(multiple)
+}
+
+/// What `opcode`'s step on `operands` is charged under a step memory budget
+/// of `budget`, and the rungs that charge pays for (#1520). A step that can
+/// reach the transform (`num_int::transform_tables`: a product whose shorter
+/// operand can hold its threshold, a divide that can take the top rung) is
+/// charged the transform's multiple and its tables together, on every rung,
+/// where the budget holds that whole charge; otherwise, and for every other
+/// step, the multiple of the rungs below the transform (`rungs_multiple`), no
+/// table built. That multiple is at or under the one the first engine was
+/// charged (6 for a product, 12 for a divide), so a step a budget admitted
+/// before the switch is admitted after it. With no caller budget (the
+/// default, and under a word) a step that can reach the transform takes it,
+/// unless the allocator refuses its whole room (`reserve_step`).
+pub(super) fn step_charge(opcode: u8, operands: &[&[u8]], budget: u64) -> (u64, Rungs) {
+    let total: u64 = operands.iter().map(|o| o.len() as u64).sum();
+    let tables = super::num_int::transform_tables(opcode, operands);
+    charge_of(opcode, total, tables, budget, STEP_PEAK_DIV)
+}
+
+/// [`step_charge`] from the operands' `total` bytes, the transform's
+/// `tables` (zero where the step cannot reach it) and a divide's multiple
+/// `div`: the target's figures are `step_charge`'s, and a unit test names the
+/// other target's.
+fn charge_of(opcode: u8, total: u64, tables: u64, budget: u64, div: u64) -> (u64, Rungs) {
+    if tables > 0 {
+        let multiple = if opcode == OP_MUL {
+            STEP_PEAK_MUL_TRANSFORM
+        } else {
+            div
+        };
+        let whole = total.saturating_mul(multiple).saturating_add(tables);
+        if whole <= budget {
+            return (whole, Rungs::Every);
+        }
+    }
+    (rungs_charge(opcode, total, div), Rungs::TableFree)
+}
+
+/// The rooms a step charged `peak` for `rungs` asks the allocator for
+/// (`ask`, granted or not), in turn, and the rungs the step then takes:
+/// first `peak`; where that is the transform's whole charge and is refused
+/// (by the allocator, or because it is past what one allocation can hold,
+/// `isize::MAX` bytes), the rungs below the transform's smaller room,
+/// `below`, as a budget that held the whole holds it, so no step a budget
+/// or a host admitted before #1520 is declined. The first room is not held
+/// past its ask (`reserve` gives back what it is granted, and here it was
+/// granted nothing), so the second is asked alone, never beside it. The
+/// room refused last is the `Err`.
+fn reserve_step(
+    peak: u64,
+    rungs: Rungs,
+    below: u64,
+    mut ask: impl FnMut(u64) -> bool,
+) -> Result<Rungs, u64> {
+    if ask(peak) {
+        return Ok(rungs);
+    }
+    if rungs == Rungs::TableFree {
+        return Err(peak);
+    }
+    if below < RESERVATION_FLOOR || ask(below) {
+        Ok(Rungs::TableFree)
+    } else {
+        Err(below)
+    }
 }
 
 /// The default mode's element bound on an arithmetic result.
@@ -344,9 +433,9 @@ fn element_bound() -> usize {
     MAX_SCRIPT_ELEMENT_SIZE
 }
 
-/// Asks the allocator for `len` bytes and gives them back: num-bigint's own
-/// allocations are infallible, so the room is asked of the allocator first,
-/// and its refusal is a decline where the arithmetic's would be an abort.
+/// Asks the allocator for `len` bytes and gives them back: the room is asked
+/// of the allocator before the arithmetic begins, and its refusal is a
+/// decline, as the engine's own refusal is (#514).
 /// Never inlined, so the frame keeps its name in the symbol table of a build
 /// without debug info: `tests/script_budget_before_allocation_348.rs` finds
 /// the reservation by it in dhat's backtraces where the build names frames
@@ -371,7 +460,15 @@ fn element_bound() -> usize {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// Every room the unit tests' allocator was asked for on this thread, in
+    /// turn.
+    static ASKED: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
 fn reserve(len: usize) -> Result<(), TryReserveError> {
+    ASKED.with(|a| a.borrow_mut().push(len));
     let asked = if len > ALLOCATOR_CEILING.with(Cell::get) {
         usize::MAX
     } else {

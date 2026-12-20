@@ -1,7 +1,7 @@
 # The TOML layout check (#1341): taplo, at the version `.github/taplo-requirements.txt` pins,
 # runs `taplo lint --no-schema` (every file parses, no key written twice) and
 # `taplo fmt --check` (every file in the layout below) over the tracked TOML files, in the
-# Test Suite's plan step of `ci.yml`. Each choice keeps the layout the files are written in,
+# plan step of `ci.yml`'s job checks. Each choice keeps the layout the files are written in,
 # where every comment explains the row under it or beside it.
 
 # The fixtures copy files as a release wrote them; a fixture keeps its bytes.

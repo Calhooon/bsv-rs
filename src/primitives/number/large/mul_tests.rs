@@ -3,7 +3,7 @@
 //! oracle the conformance corpus judges), a product written here in its
 //! plainest form (base-256 schoolbook over little-endian bytes, sharing no
 //! code with either engine; up to a few KiB), and `BigNumber`'s public
-//! multiply (on `Int` under the flag). The lengths: every limb count to 80
+//! multiply (on `Int`). The lengths: every limb count to 80
 //! for products and squares, and at EVERY threshold of the file
 //! (`MUL_KARATSUBA_THRESHOLD`, `SQR_KARATSUBA_THRESHOLD`,
 //! `MUL_NTT_THRESHOLD`, and the unbalanced form's edge where the shorter
@@ -473,9 +473,9 @@ fn one_level_under_the_depth_bound_splits_once_514() {
 
 /// The engine's own buffers (the product and the scratch) as a multiple of
 /// the operands' limbs, at each length class of the rungs: the peak this
-/// step adds past the operands, read beside `STEP_PEAK_MUL` (6), which
-/// bounds every class. Every reading is held under the constant and the
-/// worst is printed; the step's whole peak is the integration test's.
+/// step adds past the operands, held here under 6, the default build's
+/// `STEP_PEAK_MUL` before #1520 (5 since, to which the integration test
+/// holds the step's whole peak). The worst reading is printed.
 #[test]
 fn the_rungs_buffers_stay_under_step_peak_mul_514() {
     let mut worst: f64 = 0.0;
@@ -597,7 +597,7 @@ fn least(rounds: usize, mut f: impl FnMut()) -> u128 {
 /// The sweep: each rung timed against the one below it at lengths from
 /// below to above the threshold, two attempts; the record is
 /// `docs/a8/sweep-514-l2.md`. Run with
-/// `cargo test --release --lib --features "full,a8-numbers" sweep_514_l2 -- --ignored --nocapture`.
+/// `cargo test --release --lib --features full sweep_514_l2 -- --ignored --nocapture`.
 #[test]
 #[ignore = "a timing, run by hand in a release build"]
 fn sweep_514_l2() {
@@ -741,7 +741,10 @@ fn the_number_types_multiply_below_the_transform_is_this_files_514() {
         crate::primitives::number::Int::from_large(b.clone()),
     );
     let mut product = None;
-    assert_eq!(reservations(|| product = x.try_mul(&y).ok()), 2);
+    assert_eq!(
+        reservations(|| product = x.try_mul(&y, Rungs::Every).ok()),
+        2
+    );
     assert_eq!(product.map(|p| p.bigint().into_owned()), Some(want));
     let (x, y) = (bn(&a), bn(&b));
     assert_eq!(reservations(|| drop(x.mul(&y))), 2);
@@ -752,7 +755,7 @@ fn the_number_types_multiply_below_the_transform_is_this_files_514() {
 #[cfg(feature = "internal-test-doors")]
 #[test]
 fn the_engine_door_agrees_on_its_seed_shapes_514() {
-    use super::super::number_engine_mul_agree_for_test as door;
+    use crate::primitives::number_oracle::number_engine_mul_agree as door;
     let input = |op: u8, la: u16, lb: u16, kinds: u8| {
         let mut v = vec![op];
         v.extend_from_slice(&la.to_le_bytes());
@@ -782,5 +785,7 @@ fn the_engine_door_agrees_on_its_seed_shapes_514() {
 #[path = "mul_threshold_tests.rs"]
 mod threshold;
 
+// they read `BigNumber`'s value through the script number's doors
+#[cfg(all(test, feature = "script"))]
 #[path = "mul_copy_tests.rs"]
 mod copies;

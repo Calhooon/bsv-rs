@@ -6,7 +6,9 @@
 //! This file holds what that rests on and nothing the compiler holds: the table names each
 //! declined lint once at `"allow"` with its reason on the comment line above it, denies the
 //! cargo lints but the one declined, names the Clippy toolchain its lints were read on and no
-//! group of either kind; every lint `ADOPTED` names is denied there; and no source file lowers
+//! group of either kind; every lint `ADOPTED` names is denied there; every lint of the nursery
+//! group as that toolchain lists it (`NURSERY`) is adopted or declined, none left out and none
+//! in both lists; and no source file lowers
 //! a lint the table denies by name (`ADOPTED` and the cargo lints) or either group, by an
 //! `allow(..)` or an `expect(..)`, plain or inside a `cfg_attr`, outer or inner, over one line
 //! or several, but at a site `ALLOWED` names, by an `expect(..)` with its reason, which the
@@ -37,8 +39,17 @@ const DECLINED: &[&str] = &[
     "suboptimal_flops",
     "option_if_let_else",
     "significant_drop_tightening",
+    "empty_enums",
+    "imprecise_flops",
+    "iter_on_empty_collections",
+    "set_contains_or_insert",
+    "trivial_regex",
+    "unnecessary_struct_initialization",
     "multiple_crate_versions",
 ];
+
+/// The one cargo lint declined: every other name of `DECLINED` is a lint of the nursery group.
+const CARGO_DECLINED: &str = "multiple_crate_versions";
 
 /// The cargo lints the table denies: the cargo group less `multiple_crate_versions`, declined.
 const CARGO_DENIED: &[&str] = &[
@@ -48,30 +59,109 @@ const CARGO_DENIED: &[&str] = &[
     "wildcard_dependencies",
 ];
 
-/// The nursery lints adopted so far, each denied in the table: a lint is added here in the
-/// change that leaves it no site in any target.
+/// The nursery lints adopted, each denied in the table.
 const ADOPTED: &[&str] = &[
+    "as_ptr_cast_mut",
     "branches_sharing_code",
+    "clear_with_drain",
+    "coerce_container_to_any",
     "collection_is_never_read",
+    "debug_assert_with_mut_call",
     "derive_partial_eq_without_eq",
     "doc_link_code",
     "equatable_if_let",
+    "fallible_impl_from",
     "future_not_send",
     "iter_on_single_items",
     "iter_with_drain",
+    "large_stack_frames",
     "literal_string_with_formatting_args",
     "needless_collect",
     "needless_pass_by_ref_mut",
+    "needless_type_cast",
+    "non_send_fields_in_send_ty",
     "or_fun_call",
+    "path_buf_push_overwrite",
+    "read_zero_byte_vec",
     "redundant_clone",
+    "search_is_some",
     "significant_drop_in_scrutinee",
     "single_option_map",
     "string_lit_as_bytes",
+    "suspicious_operation_groupings",
     "too_long_first_doc_paragraph",
+    "trailing_empty_array",
     "trait_duplication_in_bounds",
+    "transmute_undefined_repr",
     "tuple_array_conversions",
+    "type_repetition_in_bounds",
+    "uninhabited_references",
     "unused_peekable",
+    "unused_rounding",
+    "use_self",
     "useless_let_if_seq",
+    "volatile_composites",
+    "while_float",
+];
+
+/// The nursery group as Clippy `TOOLCHAIN` lists it: the row `clippy::nursery` of
+/// `clippy-driver -W help`. The names are pinned here beside the version, not asked of the tool:
+/// the suite also runs where another Clippy is installed (the matrix's `beta`), or none, and the
+/// tool's answer there would fail an unchanged tree or pass a changed one. Whoever moves
+/// `TOOLCHAIN` reads the row again on the new toolchain and moves these names with it.
+const NURSERY: &[&str] = &[
+    "as_ptr_cast_mut",
+    "branches_sharing_code",
+    "clear_with_drain",
+    "coerce_container_to_any",
+    "collection_is_never_read",
+    "debug_assert_with_mut_call",
+    "derive_partial_eq_without_eq",
+    "doc_link_code",
+    "empty_enums",
+    "equatable_if_let",
+    "fallible_impl_from",
+    "future_not_send",
+    "imprecise_flops",
+    "iter_on_empty_collections",
+    "iter_on_single_items",
+    "iter_with_drain",
+    "large_stack_frames",
+    "literal_string_with_formatting_args",
+    "missing_const_for_fn",
+    "needless_collect",
+    "needless_pass_by_ref_mut",
+    "needless_type_cast",
+    "non_send_fields_in_send_ty",
+    "option_if_let_else",
+    "or_fun_call",
+    "path_buf_push_overwrite",
+    "read_zero_byte_vec",
+    "redundant_clone",
+    "redundant_pub_crate",
+    "search_is_some",
+    "set_contains_or_insert",
+    "significant_drop_in_scrutinee",
+    "significant_drop_tightening",
+    "single_option_map",
+    "string_lit_as_bytes",
+    "suboptimal_flops",
+    "suspicious_operation_groupings",
+    "too_long_first_doc_paragraph",
+    "trailing_empty_array",
+    "trait_duplication_in_bounds",
+    "transmute_undefined_repr",
+    "trivial_regex",
+    "tuple_array_conversions",
+    "type_repetition_in_bounds",
+    "uninhabited_references",
+    "unnecessary_struct_initialization",
+    "unused_peekable",
+    "unused_rounding",
+    "use_self",
+    "useless_let_if_seq",
+    "volatile_composites",
+    "while_float",
 ];
 
 /// The lints rustc leaves off that `Cargo.toml`'s `[lints.rust]` denies by name (#1336), each
@@ -185,6 +275,30 @@ fn rustc_refusals(table: &str, adopted: &[&str]) -> Vec<String> {
     errors
 }
 
+/// The refusals of the group: each lint of it adopted or declined, never both and never
+/// neither, no name of it written twice, and no lint adopted or declined that it does not hold.
+fn group_refusals(group: &[&str], adopted: &[&str], declined: &[&str]) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (i, lint) in group.iter().enumerate() {
+        if group[..i].contains(lint) {
+            errors.push(format!("{lint} is written twice in the group"));
+        }
+        match (adopted.contains(lint), declined.contains(lint)) {
+            (true, true) => errors.push(format!("{lint} is both adopted and declined")),
+            (false, false) => errors.push(format!(
+                "{lint} of the nursery group is neither adopted nor declined"
+            )),
+            _ => {}
+        }
+    }
+    for lint in adopted.iter().chain(declined) {
+        if !group.contains(lint) {
+            errors.push(format!("{lint} is no lint of the nursery group"));
+        }
+    }
+    errors
+}
+
 /// The refusals of the table's form: no key written twice, no group, the toolchain named once.
 fn form_refusals(table: &str, toolchain: &str) -> Vec<String> {
     let rows = rows(table);
@@ -292,6 +406,22 @@ fn the_cargo_lints_and_every_adopted_lint_are_denied_by_name_1334() {
 }
 
 #[test]
+fn every_lint_of_the_nursery_group_is_adopted_or_declined_1334() {
+    let declined: Vec<&str> = DECLINED
+        .iter()
+        .copied()
+        .filter(|lint| *lint != CARGO_DECLINED)
+        .collect();
+    let errors = group_refusals(NURSERY, ADOPTED, &declined);
+    assert!(
+        errors.is_empty(),
+        "every lint of the nursery group on Clippy {TOOLCHAIN} is adopted or declined, and no \
+         other lint is listed as one of it:\n{}",
+        errors.join("\n")
+    );
+}
+
+#[test]
 fn the_lint_table_names_its_toolchain_and_no_group_1334() {
     let manifest = fs::read_to_string("Cargo.toml").expect("Cargo.toml");
     let errors = form_refusals(lint_table(&manifest), TOOLCHAIN);
@@ -319,8 +449,8 @@ fn the_toolchain_the_table_names_is_the_gates_stable_1334() {
     let stable = gates_stable(&gates).expect("tools/gates/gates.toml names CI's stable");
     assert_eq!(
         stable, TOOLCHAIN,
-        "CI's stable moved: read the nursery and cargo lints again on it, then move TOOLCHAIN \
-         and the table's comment"
+        "CI's stable moved: read the nursery and cargo lints again on it (the nursery group's \
+         row into NURSERY), then move TOOLCHAIN and the table's comment"
     );
 }
 
@@ -374,6 +504,9 @@ const GOOD: &str = "\nunwrap_used = \"deny\"\n# read on Clippy 1.100.1\n\
 # a\nmissing_const_for_fn = \"allow\"\n# b\nredundant_pub_crate = \"allow\"\n\
 # c\nsuboptimal_flops = \"allow\"\n# d\noption_if_let_else = \"allow\"\n\
 # e\nsignificant_drop_tightening = \"allow\"\n# f\nmultiple_crate_versions = \"allow\"\n\
+# h\nempty_enums = \"allow\"\n# i\nimprecise_flops = \"allow\"\n\
+# j\niter_on_empty_collections = \"allow\"\n# k\nset_contains_or_insert = \"allow\"\n\
+# l\ntrivial_regex = \"allow\"\n# m\nunnecessary_struct_initialization = \"allow\"\n\
 cargo_common_metadata = \"deny\"\nnegative_feature_names = \"deny\"\n\
 redundant_feature_names = \"deny\"\nwildcard_dependencies = \"deny\"\n";
 
@@ -451,6 +584,35 @@ fn the_table_reader_refuses_each_planted_fault_1334() {
         Some("1.100.1")
     );
     assert_eq!(gates_stable("[toolchains]\n"), None);
+}
+
+#[test]
+fn the_group_reader_refuses_each_planted_fault_1334() {
+    let group = ["a", "b", "c"];
+    assert_eq!(
+        group_refusals(&group, &["a", "b"], &["c"]),
+        <[String; 0]>::default()
+    );
+    assert_eq!(
+        group_refusals(&group, &["a"], &["c"]),
+        ["b of the nursery group is neither adopted nor declined"]
+    );
+    assert_eq!(
+        group_refusals(&group, &["a", "b", "c"], &["c"]),
+        ["c is both adopted and declined"]
+    );
+    assert_eq!(
+        group_refusals(&group, &["a", "b", "z"], &["c"]),
+        ["z is no lint of the nursery group"]
+    );
+    assert_eq!(
+        group_refusals(&group, &["a", "b"], &["c", "z"]),
+        ["z is no lint of the nursery group"]
+    );
+    assert_eq!(
+        group_refusals(&["a", "b", "c", "a"], &["a", "b"], &["c"]),
+        ["a is written twice in the group"]
+    );
 }
 
 /// `[lints.rust]` as this change writes it, for the plants below.

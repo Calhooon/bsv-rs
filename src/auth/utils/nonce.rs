@@ -85,11 +85,11 @@ enum NonceInputs {
 impl NonceInputs {
     fn protocol_and_key_id(self, random: &[u8]) -> (Protocol, String) {
         match self {
-            NonceInputs::Reference => (
+            Self::Reference => (
                 Protocol::new(SecurityLevel::Counterparty, NONCE_PROTOCOL),
                 reference_key_id(random),
             ),
-            NonceInputs::Older => (
+            Self::Older => (
                 Protocol::new(SecurityLevel::App, NONCE_PROTOCOL),
                 to_base64(random),
             ),

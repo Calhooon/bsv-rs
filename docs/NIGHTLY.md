@@ -466,7 +466,28 @@ probe-diff`), after the plan's refusals of the dispatch (`probe_file` and
 `probe_base` together, `probe_base` with the complete mode, a base that names
 no commit); a diff that adds or changes no line of a file a probe measures
 says so in the summary and skips every later step and job, so the run ends
-green there with nothing built. Otherwise the plan (`--probe-base`, mode `probe`) writes
+green there with nothing built. So does a diff whose every changed line under
+`src/`, added or deleted, is inside a test-only item (#514, `test_only_lines`): a
+`#[cfg(test)]` or `#[cfg(all(test, ...))]` attribute, the comments and
+attributes right above it, and the one item it stands on to that item's own
+end (`item_end`: a statement's `;`, the `,` of a field or an arm, the closing
+`}` of a module, a function or a block); its line says
+`no line outside a test-only item`. Each side is read with its own test-only
+items taken out, the merge base's text for what the diff deletes and the
+commit's for what it adds, and the diff is test-only where the lines left are
+the same on both (`shipped_lines`). So two shapes are not test-only and are
+measured as before, every file of the diff: a line deleted outside a
+test-only item, the attribute alone among them (its item then ships); and the
+code that follows a test-only field, arm or statement, which that attribute
+does not cover. An item whose end the reading cannot tell (a last field or
+arm with no comma, code after the closing brace on its line, a source that
+ends inside a string) is no test-only item: a probe too many costs minutes, a
+probe skipped costs the gate. One changed line outside them and the diff
+is measured as before, every file of it. The diff
+`c0616b3872..51f6918d5a59` (four `#[cfg(test)]` made
+`#[cfg(all(test, feature = "wallet"))]`, and two doc lines above two of them)
+had been planned 5 `rest` mutants, the replacements of the two functions
+whose test-only statements it changed; it plans none. Otherwise the plan (`--probe-base`, mode `probe`) writes
 the diff beside `plan.json` with its digest and counts each surface's mutants
 on it (and the `rest` surface's, below) by the shard's own command with
 `--in-diff` and `--list` alone, nothing built (about two seconds a surface),
@@ -483,6 +504,45 @@ them records it). The plan reads
 each surface's listing for it (`probe_slots`): shard `i` of `n` holds the
 listing's positions `i`, `i + n`, ..., so a shard's sets are counted, not
 assumed.
+
+**A probe's shard runs one stage-one set (#514).** Where a surface's mutants
+on the diff span two stage-one sets or more, the plan gives each set's mutants
+round-robin shards of their own, as many as `probe_count` gives that set
+alone, the sets in the order the listing first names them, and writes each
+listed mutant's shard beside the listing's names (`probe_shard_of`,
+`probe_assignment`); a shard then runs one pass and one baseline (a second
+only for a mutant the tool lists twice). It does so only where that runs fewer
+stage-one passes in all than the surface's round-robin shards would, so a diff
+whose mutants fit one shard is one job, as before. The shard lists the
+surface's whole listing, refuses it unless it names the plan's mutants in the
+plan's order, and takes the ones the plan gave it (`assigned_candidates`); its
+command, its files and its record are the surface's, as every other shard's. A
+cut by the runner bound keeps an assigned surface's leading shards, the sets
+the listing names first, and names every mutant it leaves out by the plan's
+shards. Why: runs 50440739541 and 50457975173, the probes of #1763's head
+(`0033fc4e29`), planned `rest`'s 56 mutants (`bignum_arith.rs` 9,
+`sighash.rs` 16, `dispatch.rs` 31, each file its own set) in 7 round-robin
+shards of 8, and every shard ran three passes, each beginning with a baseline
+of the whole `--lib` at opt-level 0: 151 to 398 seconds of tests a baseline,
+and a shard's mean mutant 147 to 300 seconds (each pass's `outcomes.json`),
+where the plan charged 171 and 73. Two shards of each run reached the 50-minute stop in their third
+pass and left 3 mutants (50457975173) and 1 (50440739541) not judged. The
+`rest` row of `PROBE_RECORDED_SECONDS` is those runs' worst since: a shard's
+mean mutant 300 seconds and its dearest 303 (50457975173's `rest` 4/7), a
+shard's mean baseline 355 (50457975173's `rest` 1/7); the number surface's
+timeout is 188 (50457975173's `numbers` 1/5, 68 seconds to build and 120 to
+its limit), past the 131 of run 49717096033. The same diff plans `rest` in 20
+shards of at most 3, one pass each, its stage one 23 minutes at most by those
+figures (the number surface's 5 shards, 25), inside half the job and 25
+minutes before the stop; at the worst shard's seconds the 7 shards of 8 and
+three passes would take 59 minutes of stage one each. A surface with no record of a cost
+is not charged `rest`'s row, whose `--lib` is the whole crate's while every
+surface's shard skips the unit tests of the modules outside its root
+(`test_skips`), the number engine's sweeps among them: it takes the dearest at
+its level among the surfaces' rows and `PROBE_UNRECORDED_SECONDS`, the `rest`
+figures of 2026-12-09 (73, 171, 150, 314, 623, 565), as it did. A large
+`rest` diff costs what was measured: the three probes of 2026-12-09 replayed plan their
+`rest` mutants (134 over four sets, 378 over five) in 46 and 127 shards.
 
 **The number surface's tests run at opt-level 1 (#1183).** A shard of the
 number surface gives cargo `CARGO_PROFILE_TEST_OPT_LEVEL=1` in its own
@@ -518,7 +578,8 @@ shards, each ended, all 105 mutants of the diff judged, 7.6 to 14.7 minutes
 a job and 19.5 minutes of wall clock, where run 49652527968 at opt-level 0
 took 38.9 to 51.9 minutes a job and left 26 unjudged. Each figure is the
 measured seconds rounded up to a whole second (`stage_one` 61 s, `baseline`
-201, `pass` 91, `timeout` 131, `whole_baseline` 24, `survivor` 24). They plan
+201, `pass` 91, `timeout` 131, `whole_baseline` 24, `survivor` 24); the
+timeout is 188 since run 50457975173 (#514, above). At 131 they planned
 that diff in 6 shards of at most 18, budgeted 147 of the default 720
 runner-minutes. No other surface is charged a figure of this row: a figure
 measured at one level is no charge of a surface whose tests run at another.
@@ -586,9 +647,10 @@ its stage one ran `--lib` and 303 rows a mutant, the unmutated baseline alone
 took 9 to 12 minutes of the 50-minute stop, and `--lib` alone catches each of
 three of the 16 in about 22 seconds. No row names that file, so its capped
 stage one is `--lib` alone. A surface holding a capped file is charged no less
-than `rest`'s recorded stage-one figures (`probe_seconds`): 171 seconds a
+than `rest`'s stage-one figures of 2026-12-09 (`probe_seconds`,
+`PROBE_UNRECORDED_SECONDS` since #514 refreshed `rest`'s own row): 171 seconds a
 pass's baseline, 73 a mutant, 314 a timeout. Those figures and the bound live
-in `nightly_mutants.py` (`PROBE_RECORDED_SECONDS`, `PROBE_STAGE_ONE_ROWS_MOST`),
+in `nightly_mutants.py` (`PROBE_UNRECORDED_SECONDS`, `PROBE_STAGE_ONE_ROWS_MOST`),
 drawn from `.github/scripts/fixtures/nightly_mutants/probe_replay.json`, the
 three probes of 2026-12-09, not from `docs/census/`. Every `rest` mutant those
 probes timed sits in a file whose stage one holds at most 21 rows on the tree
@@ -909,7 +971,8 @@ leaves such code not judged: the probe is red and names each mutant): a share
 of each one's round-robin shards from shard 0 (one each
 to begin with, then each surface's share of the minutes left by the minutes its
 other shards are budgeted, then a shard more wherever one still fits), so what
-it keeps of such a surface is a uniform sample of its mutants, and
+it keeps of such a surface is a uniform sample of its mutants (of an assigned
+surface, #514, the sets its listing names first), and
 `probe_left_out` names every mutant it leaves out by the tool's own listing
 (the i-th mutant listed is shard i mod n's), printed `NOT JUDGED: left out by
 the bound` on the scoreboard with the dispatch that runs those shards alone and
@@ -1106,15 +1169,15 @@ on it (its `count_from`, `push_only` and the interpreter's `Bytes` program still
 need it), so under `full,http` its mutants then
 read `missed` (0 caught of 106 on its pull request's probe); its kills are the
 library's own tests, which `--lib` runs. The number surface's word is
-`full,http,a8-numbers,internal-test-doors` (#514): `src/primitives/number/`,
+`full,http,internal-test-doors` (#514): `src/primitives/number/`,
 `src/primitives/bignum_engine_int.rs` (`BigNumber`'s engine on the number type)
-and `src/script/spend/num_int.rs` are compiled only under that unstable feature, and
-the interpreter runs one engine at a time, so the script surface keeps its word
-for the shipped arm and leaves `num_int.rs` to the number surface
+and `src/script/spend/num_int.rs` are the engine every build runs since #514's
+switch, its differential doors built with `internal-test-doors`; the script surface
+leaves `num_int.rs` to the number surface so one file is measured once
 (`SURFACE_EXCLUDES`, a `--exclude` on its command); the number surface's tests are
-the library's unit tests alone (`LIB_ONLY_SURFACES`: the type's own, the flag's
-opcode arm against `num-bigint`'s own arithmetic, the engines' differential and `BigNumber`'s
-differential against its first engine). The other three
+the library's unit tests alone (`LIB_ONLY_SURFACES`: the type's own, the
+interpreter's opcode arm against `num-bigint`'s own arithmetic, the engine's
+differential and `BigNumber`'s differential against its first engine). The other three
 surfaces keep `full,http`. The same target selection
 applies to `cargo test --no-run`. The library commits no `Cargo.lock`, so each
 mutation job runs `cargo generate-lockfile` in its checkout before cargo-mutants
@@ -1268,8 +1331,7 @@ their twelve binaries in the `identity`, `kvstore`, `registry` and `storage` set
 a row naming fewer, a shared row without a part per file and a stem named in
 two rows (#712: every reader keys by the stem and keeps the last copy);
 `.github/scripts/rows_from_sources.py` writes the cells, and its `--check`, the
-guard's refusals in Python, runs in the Test Suite's plan step beside the plan's
-own tests. That clause moves no selection: `Tree.uses` reads the source already.
+guard's refusals in Python, runs in `checks`' plan step. That clause moves no selection: `Tree.uses` reads the source already.
 What moves one is the caller clause, a module the binary reaches only through a
 caller named where the row's description says the binary exercises it. It is a
 judgment, applied once by the writer's word list (`CALLER_WORDS`; a shared row
@@ -1372,8 +1434,16 @@ panics=0`.
 
 The **Mutation score floor** job writes the per-file table to the job summary.
 The `mutation-summary` artifact holds the same table as Markdown and
-`mutation-summary.json`. The `mutants-SURFACE-SHARD` artifacts hold the generated
-candidate list, source commit, exact command, outcomes and diffs. Retention is
+`mutation-summary.json`. The `mutants-SURFACE-SHARD-attempt-N` artifacts hold the generated
+candidate list, source commit, exact command, outcomes and diffs, N the run's
+attempt (`github.run_attempt`). The score job downloads each into a folder of its
+own and reads of each shard its highest attempt's artifact alone
+(`shard_manifests`, as `timing` and `mutants_record.py` do): a re-run of a shard
+is judged by its own record, a shard not re-run keeps its first, and a highest
+attempt that holds no record reads as a shard with no evidence, red, with no
+earlier attempt standing in. A re-run that uploaded nothing is read by the last
+attempt that did: the matrix's one result cannot say which shard ran, and that
+record names its commit and whether it finished. Retention is
 30 days. They omit `lock.json`, debug logs and arbitrary test output, which can
 carry host metadata or test values; since #781 they keep each lone re-run's
 `rerun/<n>/outcomes.json` and `line.diff` and no log of any mutant: what a
@@ -1678,6 +1748,9 @@ gh workflow run nightly.yml --ref main -f mode=complete
 gh workflow run nightly.yml --ref main -f mode=complete -f surface=beef -f heavy_max_parallel=20
 # The Sunday night: the night, then the bench, then main's full set (#683).
 gh workflow run nightly.yml --ref main -f weekly=true
+# The fuzz alone (once a day on the line, and on each release head before its tag): every fuzz target, its budget each; no mutant, no bench, no full set.
+gh workflow run nightly.yml --ref main -f fuzz_only=true
+gh workflow run nightly.yml --ref main -f fuzz_only=true -f commit=<the release's commit>
 ```
 
 ### A complete run's shards from measured minutes (the six-hour finding of #705)
@@ -2073,15 +2146,17 @@ The fuzz job files its own crashes (below).
 
 ## Fuzz (#82)
 
-**What runs.** One job per target of `fuzz/Cargo.toml` (each pinned to the matrix by `tests/arch_fuzz_targets_dispatched.rs`; their rules are `fuzz/fuzz_targets/CLAUDE.md`), each built with `cargo fuzz build -O --features "$FUZZ_FEATURES"` (`a8` for the targets of the unstable `a8-read-in-place`, #601 step 3, `numbers` for those of the unstable `a8-numbers`, #514, `shipped`, which turns nothing on, for every other) on the pinned nightly (AddressSanitizer, but `-s none` for `fuzz_script_spend_default`, whose 128 MiB budget ASan's resident set takes past the 2,048 MB RSS limit, #398, for `fuzz_script_read_in_place`, two evaluations per mode under the node's 100 MB policy figure, #601 step 3, and for `fuzz_number_engine`, whose divides to three times Newton's threshold ASan's accounting takes past the same limit where a run without it holds under 60 MB, #514 step L5) (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for a fixed budget from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60))`): a crash is recorded and the run goes on. The budget is `FUZZ_MINUTES`, 10 minutes per target by default, set by the repository variable `NIGHTLY_FUZZ_MINUTES` (at most 30, under the job's 45-minute timeout); until cut 7 it was an hour (run 41347058507: 19 targets of 60 to 63 minutes each, six at a time, 4h07m of the night). The targets run at the plan's `max_parallel_fuzz`: the shards' figure by window (#791: 14 inside 01:00Z to 09:00Z, 6 outside, the dispatch input over both; a literal 6 until then), six after a tail (#791's fold). Every target runs every night within the budget. Each target is built from source on every run: the job restores and saves no cache, since it needs no saved state between runs (held by the same test).
+**What runs.** One job per target of `fuzz/Cargo.toml` (each pinned to the matrix by `tests/arch_fuzz_targets_dispatched.rs`; their rules are `fuzz/fuzz_targets/CLAUDE.md`), each built with `cargo fuzz build -O --features "$FUZZ_FEATURES"` (`a8` for the targets of the unstable `a8-read-in-place`, #601 step 3, `shipped`, which turns nothing on, for every other) on the pinned nightly (AddressSanitizer, but `-s none` for `fuzz_script_spend_default`, whose 128 MiB budget ASan's resident set takes past the 2,048 MB RSS limit, #398, for `fuzz_script_read_in_place`, two evaluations per mode under the node's 100 MB policy figure, #601 step 3, and for `fuzz_number_engine`, whose divides to three times Newton's threshold ASan's accounting takes past the same limit where a run without it holds under 60 MB, #514 step L5) (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for a fixed budget from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60))`): a crash is recorded and the run goes on. The budget is `FUZZ_MINUTES`, 10 minutes per target by default, set by the repository variable `NIGHTLY_FUZZ_MINUTES` (at most 30, under the job's 45-minute timeout); until cut 7 it was an hour (run 41347058507: 19 targets of 60 to 63 minutes each, six at a time, 4h07m of the night). The targets run at the plan's `max_parallel_fuzz`: the shards' figure by window (#791: 14 inside 01:00Z to 09:00Z, 6 outside, the dispatch input over both; a literal 6 until then), six after a tail (#791's fold). Every target runs every night within the budget. Each target is built from source on every run: the job restores and saves no cache, since it needs no saved state between runs (held by the same test).
+
+**The fuzz alone (`fuzz_only`).** The timed fuzz has a run of its own since 2026-12-19, when it left the speed guards (`docs/SPEED-LOOP.md`, item 5): what it judges is the line, not a change, the same targets on the same corpus whichever pair was guarded. `gh workflow run nightly.yml --ref main -f fuzz_only=true` runs this job, every target and its budget, at the dispatched commit (or `-f commit=<sha>`, a commit on the line), and nothing else of the workflow: the `source` job pins the commit and reads the fuzz stage's slots (`nightly_mutants.py fuzz-alone`: the window's figure, or `heavy_max_parallel`) and skips its every later step, and the mutant jobs, the score, the bench and the full-set dispatch are skipped (each `if:` holds `!inputs.fuzz_only`); a dispatch that also names another run's work (`mode: complete`, `weekly`, `surface`, a probe's input, any input but `commit` and `heavy_max_parallel` set from its default) is refused in that step. It is dispatched on the line once a day and on each release head before its tag (`RELEASING.md` step 4), never on a schedule; its concurrency group carries ` fuzz <commit>`, so it neither waits behind a night nor displaces one. Its summary says, a line a target, the runs made (the count of the last stat line the log's filter printed) and whether the target ended clean (libFuzzer exited 0 and wrote no failing input: a file named `crash-`, `oom-`, `timeout-` or `leak-`, the four kinds the guards' step counted; a file of another kind, a slow unit's, is named in the line and fails nothing); a failing input is filed and fails the job, and a libFuzzer exit other than 0 with no input written fails it too with nothing filed, on a night as on this run: the fuzz step ends on `nightly_mutants.py fuzz-verdict`, the speed guards' fuzz rule carried whole, red on a status other than 0 with an input or without one, the target's summary line saying which (`TheFuzzVerdict`). `.github/scripts/test_nightly_mutants.py`'s `TheFuzzAlone` holds that the run covers every target `fuzz/Cargo.toml` builds, that every other job and step is skipped under it (a step that reads a probe's input exempt by its name and its one condition), and that the fuzz step prints its log through the filter and ends on the verdict. Before a change lands, its fuzz targets are judged by the required replay of their stored corpus (`ci.yml`'s `fuzz corpus replay`), not by a timed run.
 
 **Where the results land.**
 
 | What | Where |
 |---|---|
 | New corpus entries | the artifact `corpus-<target>` (14 days). The repository does not let a workflow open a pull request ("Allow GitHub Actions to create and approve pull requests" is off), so no PR is opened: an artifact is merged by hand (below). A night on which the target wrote a failing input uploads no corpus: a failure's input is not published by a public run. |
-| Crash, OOM, timeout and leak inputs | not published: they stay on the runner. A failure's input is not published by a public run, so no artifact holds one, the issue names each by its kind, SHA-256 and length, and the log is printed through a filter that keeps libFuzzer's stat and INFO lines alone (held by `tests/arch_fuzz_no_published_input.rs`, which reads `speed-guards.yml`'s fuzz job by the same rules) |
-| The count of new entries, whether a failure was found, and each failing input's kind, SHA-256, length and target | the job summary |
+| Crash, OOM, timeout and leak inputs | not published: they stay on the runner. A failure's input is not published by a public run, so no artifact holds one, the issue names each by its kind, SHA-256 and length, and the log is printed through a filter that keeps libFuzzer's stat and INFO lines alone (held by `tests/arch_fuzz_no_published_input.rs`) |
+| A line a target, its runs made and whether it ended clean; the count of new entries, whether a failure was found, and each failing input's kind, SHA-256, length and target | the job summary |
 
 **What a crash becomes.** An issue, one per target and kind, titled `fuzz: <target>: crash` (or `oom`, `timeout`, `leak`), with the source commit, the toolchain, the cargo-fuzz version, the features and the sanitizer on one line, the count of the files libFuzzer wrote for it (each named by its content), and one line per failing input: its kind, SHA-256, length in bytes and target. Inputs of separate causes are lines of that one issue, not issues of their own. No input, no rendering of one and no report of the target's run on one is in it: a failure's input is not published by a public run. A fork-mode run draws its own seeds, so a failure is found again by running the same target on the same commit with the same toolchain and cargo-fuzz until it stops, and no run's seed promises it; the SHA-256 tells whether an input found is one the issue names. A kind that already has an open issue gets a comment with the night's lines instead. The job then fails, so the night is red until the issue is closed by a fix and its regression test (CLAUDE.md rule 2), never by editing the target. A target may skip one known case while a decision is pending, with the issue's number at the skip (`fuzz_ecies`: #109; `fuzz_auth_messages`: #110). A panic inside the crate is never skipped (#108).
 

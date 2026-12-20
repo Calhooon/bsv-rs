@@ -29,9 +29,7 @@ pub(super) fn hex(
     length: Option<usize>,
 ) -> Result<String> {
     let text = string(raw, call, field, 0, None)?;
-    if text.len() % 2 != 0 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid(call, field, "an even-length hex string"));
-    }
+    even_hex(&text, call, field)?;
     if length.is_some_and(|len| text.len() != len * 2) {
         return Err(invalid(
             call,
@@ -91,14 +89,27 @@ pub(super) fn outpoint(raw: Option<&RawValue>, call: &str, field: &str) -> Resul
     parse_outpoint(&text).ok_or_else(|| invalid(call, field, "a canonical transaction outpoint"))
 }
 
+/// The hex rule of a result's text and of a request's: an even number of
+/// hexadecimal digits (`WalletResultValidation.ts:908-925`).
+pub(super) fn even_hex(text: &str, call: &str, field: &str) -> Result<()> {
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid(call, field, "an even-length hex string"));
+    }
+    Ok(())
+}
+
+/// A canonical decimal index: digits, and no leading zero but `0` itself;
+/// an outpoint's output index, a spend's input index and a revocation
+/// outpoint's alike.
+pub(super) fn canonical_index(index: &str) -> bool {
+    !index.is_empty()
+        && (index.len() == 1 || !index.starts_with('0'))
+        && index.bytes().all(|b| b.is_ascii_digit())
+}
+
 pub(super) fn parse_outpoint(text: &str) -> Option<(String, u32)> {
     let (txid, index) = text.split_once('.')?;
-    if txid.len() != 64
-        || !txid.bytes().all(|b| b.is_ascii_hexdigit())
-        || index.is_empty()
-        || (index.len() > 1 && index.starts_with('0'))
-        || !index.bytes().all(|b| b.is_ascii_digit())
-    {
+    if txid.len() != 64 || !txid.bytes().all(|b| b.is_ascii_hexdigit()) || !canonical_index(index) {
         return None;
     }
     Some((txid.to_ascii_lowercase(), index.parse().ok()?))
