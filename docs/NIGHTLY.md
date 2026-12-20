@@ -352,7 +352,17 @@ reaching rows: the binaries of the file's direct set (and its surface's
 or whose source names one of the file's own items (a top-level `pub` item, or
 the file's module name) in a `bsv_rs::` path or a `bsv_rs::...::{...}` group
 (`stage_one`, the plan's `stage_one` member; 0 to 227 binaries a file at
-`5d26f6c6`, median 0, so most files' stage one is `--lib` alone). The shard's
+`5d26f6c6`, median 0, so most files' stage one is `--lib` alone). In a probe
+(#1780), a file that no binary reaches this way also counts as its own items
+the types its top-level `impl` blocks are for, wherever the type is declared:
+`src/transaction/beef_stream/stream_error.rs`, the `Display` and conversions of
+a `StreamError` declared beside it, reached no binary and now reaches the 7
+that name `StreamError`. A file of the probe's `rest` is read the same way
+(`rest_refusal`): on `main`'s tree at `a2a7bcefc` 36 `rest` files ran `--lib`
+alone, 22 of them of `impl` blocks and no `pub` item, and each now runs 2 to 21
+rows; a crate-root file of `impl` blocks, whose set is the binaries naming it,
+is measured by the binaries naming its type where it was refused. A night's and
+a complete run's sets are unchanged. The shard's
 mutants are grouped by their file's stage-one set, one pass a group (`stage/1/<n>/`;
 at most 25 on a script shard, 4 BEEF, 2 Merkle, 8 wire and 10 substrates, the
 distinct sets of each surface at `5d26f6c6`). Stage two runs only when stage
@@ -634,8 +644,22 @@ timeouts not re-run and not judged.
 rows number more than 21 (`PROBE_STAGE_ONE_ROWS_MOST`), stage one runs the
 library's unit tests (`--lib`) and the rows that name the file, and of those
 at most 21: where more name it, the first 21 by their binaries' names in byte
-order, the same on every run of one tree. So no capped stage one holds more
-than `--lib` and 21 rows, for any file. Every mutant stage one does not catch
+order. Where no row names it (#1780), stage one runs `--lib` and the 21
+reaching rows whose sources write the file's names (its own items, the types
+of its `impl` blocks among them) most often, each counted as a whole word, a
+tie broken by the binary's name in byte order (`most_naming`). Either way the
+set is the same on every run of one tree, and no capped stage one holds more
+than `--lib` and 21 rows, for any file. Run 50593690890 (#1780) cut the 49
+rows reaching `src/transaction/beef_stream/verdict.rs` to none and left the
+mutant of `Verdict::is_decline` that `beef_stream_memory_bound_91` kills not
+confirmed when the shard's stop reached its stage two; by this count that
+binary is the second of the 49, and one pass of `--lib` and the 21 took 144
+to 158 seconds on the tree of 7c8706ef50, `--lib` alone about 110. Of the
+rules weighed on that case, the rows naming the mutated item hold a killer
+of the `Display` of `StreamError` only because one test writes the word
+`fmt`, and would need a set for each mutant where stage one keeps one for
+each file; the 21 binaries holding the fewest tests leave the killer of
+`Verdict::is_decline` out. Every mutant stage one does not catch
 still runs against the shard's whole set in stage two before it is called
 missed, so a row left out of stage one can only move a catch from stage one to
 stage two. `caught` still means a test failed on the mutant, and `missed` still
@@ -646,7 +670,8 @@ complete run's sets are never capped. Run
 its stage one ran `--lib` and 303 rows a mutant, the unmutated baseline alone
 took 9 to 12 minutes of the 50-minute stop, and `--lib` alone catches each of
 three of the 16 in about 22 seconds. No row names that file, so its capped
-stage one is `--lib` alone. A surface holding a capped file is charged no less
+stage one was `--lib` alone until #1780, and is now `--lib` and the 21 rows
+writing its names most often. A surface holding a capped file is charged no less
 than `rest`'s stage-one figures of 2026-12-09 (`probe_seconds`,
 `PROBE_UNRECORDED_SECONDS` since #514 refreshed `rest`'s own row): 171 seconds a
 pass's baseline, 73 a mutant, 314 a timeout. Those figures and the bound live
@@ -860,7 +885,8 @@ of a top module `src/lib.rs` declares without `pub` (`src/outward_client.rs`,
 `src/public_address.rs`, `src/util/`), which no test can name, takes the
 binaries of the modules calling it (`Tree.users`, the callers' level, #1752);
 any other crate-root file (`src/lib.rs`) is no module the tests' graph keys
-by, so its set is the binaries naming it, by its row or one of its items. A
+by, so its set is the binaries naming it, by its row or one of its items (or,
+where none does, by a type its `impl` blocks are for, #1780). A
 `rest` file whose set holds no binary (no test names its module, its row or
 one of its items, nor, for a module the crate does not make public, uses a
 module calling it: `src/send_rule.rs`) is refused by name, in the pin job and
