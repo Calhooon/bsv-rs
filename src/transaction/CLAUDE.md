@@ -27,3 +27,7 @@ Reference: `~/bsv/ts-stack/packages/sdk/src/transaction/` (Transaction.ts, Beef.
 
 16. A transaction's id is the hash of its current fields: every write goes through `Fields::write`, and a read never goes through a `_mut` door. Held by `tests/transaction_identity_843.rs` and `tests/arch_field_writes_843.rs`.
 17. `fee` and `get_fee` refuse what the reference refuses, in its words and its order of checks, and leave the transaction unchanged on `Err`; the default rate and `get_fee`'s answer where the outputs exceed the inputs part from it, a row of `docs/DIVERGENCES.md`. Held by `tests/transaction_fee_refusals_871.rs`.
+
+## The node's verdict
+
+18. A change to what `judge_input` answers follows rule 16 of `src/script/CLAUDE.md` (no test: that rule is a duty of whoever changes it, and no machine reads it).
