@@ -3,7 +3,7 @@ name: proof
 # The proofs a lint slice or a function cut is judged by before a reader reads it (#1187):
 # P2, the per-lint cell check, and P3, the mutant listing check, for the label `lint`; P3, with
 # the cut's two kinds, and the extraction check for the label `cut`. P2 and P3 are scripts under
-# .github/scripts with their own tests (test_proof_*.py, run by checks' plan step on
+# .github/scripts with their own tests (test_proof_*.py, run by checks (scripts' tests) on
 # every pull request); the extraction check is the tool tools/extract-check (#1317), whose own
 # tests the lint job's ratchet step runs. It puts each function a cut adds back at its call and
 # compares every changed function under src/ with the base's as token trees: PASS where the

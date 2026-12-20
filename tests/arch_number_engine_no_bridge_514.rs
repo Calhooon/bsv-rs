@@ -350,11 +350,13 @@ fn the_build() -> Vec<Read> {
     let mut queue = vec![root.join("src/lib.rs")];
     let mut out = Vec::new();
     while let Some(file) = queue.pop() {
+        // the name written with `/`, as every name of the build is
         let text = arch_support::read(
-            file.strip_prefix(&root)
+            &file
+                .strip_prefix(&root)
                 .expect("inside the crate")
-                .to_str()
-                .expect("a path"),
+                .to_string_lossy()
+                .replace('\\', "/"),
         );
         let Reading { tokens, refused } = compiled(&arch_support::raw_text_tokens(&text));
         if tokens.is_empty() && refused.is_empty() {

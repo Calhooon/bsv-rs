@@ -618,7 +618,9 @@ def measured(source, tag, run_id):
         return f"- {label}: {found}."
 
     out.append(from_job(
-        ["CI / vectors", "CI / checks"],
+        # the gates' job is `checks (gates)` since #1773 (`checks` reads its verdict and the
+        # scripts' tests'); a run before it named the gates' job `checks`
+        ["CI / vectors", "CI / checks (gates)", "CI / checks"],
         lambda log: (lambda line: f"`{line}`" if line else None)(corpus_line(log)),
         "The ts-stack corpus (`tests/conformance_scripts.rs`, every vector run or counted under a named reason)",
         "not recorded (no vectors job in this run)",
@@ -649,7 +651,7 @@ def measured(source, tag, run_id):
         match = re.fullmatch(r"(?:CI|Features) / wasm32 \((.+)\)", job["name"])
         if match:
             (passed if job.get("conclusion") == "success" else other).append(match.group(1))
-    checks = by_name.get("CI / checks")
+    checks = by_name.get("CI / checks (gates)") or by_name.get("CI / checks")
     if checks is not None and "combined" not in passed + other:
         log, why = log_of(checks)
         if log is None:
@@ -657,7 +659,7 @@ def measured(source, tag, run_id):
         elif any(line.strip() == "PASS wasm32 (combined)" for line in clean(log)):
             passed.append("combined")
         else:
-            other.append("combined: no `PASS wasm32 (combined)` line in `CI / checks`")
+            other.append(f"combined: no `PASS wasm32 (combined)` line in `{checks['name']}`")
     slices = ", ".join(passed) if passed else "none recorded"
     out.append(f"- wasm32 slices that passed: {slices}" + (f"; not passed or not recorded: {', '.join(other)}" if other else "") + ".")
 

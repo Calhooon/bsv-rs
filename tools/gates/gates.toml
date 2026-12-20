@@ -1,6 +1,7 @@
 # The gates `tools/gates/run` runs on a contributor's machine: every `run:` step of the jobs of
 # `.github/workflows/ci.yml` named by `jobs` below (`test`, the Test Suite's Linux stable cell;
-# `lint`; `checks`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
+# `lint`; `checks-verdict`, which reports `checks`, and the two jobs it needs, `checks` and
+# `scripts-tests`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
 # with its reason. Every other required check of the line is a `[[left-to-ci]]` row with its
 # reason: `dependents` builds other repositories against the tree on hosted runners, and
 # `sibling-judge` is another workflow's. `tests/arch_gates_table.rs` holds both classes, the
@@ -27,9 +28,9 @@
 # The line a change is judged against.
 line = "main"
 
-# The jobs of `ci.yml` that report a required check of the line and whose `run:` steps this
-# table covers, each step a gate or a not-local row.
-jobs = ["test", "lint", "checks", "semver"]
+# The jobs of `ci.yml` that report a required check of the line, or that such a job needs, and
+# whose `run:` steps this table covers, each step a gate or a not-local row.
+jobs = ["test", "lint", "checks", "scripts-tests", "checks-verdict", "semver"]
 
 # The number of the toolchain CI installs as `stable` (read from the newest run of `ci.yml` on
 # the line: the `Install Rust` step's log). A gate of a job whose toolchain is `stable` runs
@@ -72,6 +73,34 @@ source = "lines"
 match = ["python3 -B "]
 # the plan itself is the gate `plan`
 drop = ["python3 -B .github/scripts/affected_tests.py plan "]
+
+# the scripts' own tests, beside `checks` (#1773): every `python3 -B ` line of the step, the
+# spelling and TOML checks' tests each under its tool below
+[[gate]]
+name = "scripts-tests"
+job = "scripts-tests"
+step = "Run the scripts' own tests"
+cargo = false
+source = "lines"
+match = ["python3 -B "]
+
+[[gate]]
+name = "typos-tests"
+job = "scripts-tests"
+step = "Run the scripts' own tests"
+cargo = false
+source = "lines"
+match = ["TYPOS="]
+needs = ["venv typos .github/typos-requirements.txt"]
+
+[[gate]]
+name = "taplo-tests"
+job = "scripts-tests"
+step = "Run the scripts' own tests"
+cargo = false
+source = "lines"
+match = ["TAPLO="]
+needs = ["venv taplo .github/taplo-requirements.txt"]
 
 [[gate]]
 name = "typos"
@@ -424,6 +453,11 @@ check = "sibling-judge"
 reason = "another workflow's check, the node oracle judge's; its file-class rule runs here as the gate judge-class"
 
 # -- the steps no machine but a hosted runner can run ------------------------------------------
+
+[[not-local]]
+job = "checks-verdict"
+step = "Both parts passed"
+reason = "reads the results of `checks` and `scripts-tests`, which a hosted run alone has; each part's steps are gates here"
 
 [[not-local]]
 job = "semver"
