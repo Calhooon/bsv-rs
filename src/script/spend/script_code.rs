@@ -14,7 +14,7 @@
 //! `findAndDelete`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::script::evaluation_error::ExecutionContext;
+use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError};
 use crate::script::op::{OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4};
 use crate::script::{Script, ScriptFlags};
 
@@ -22,6 +22,24 @@ use super::crypto::has_forkid_bit;
 use super::Spend;
 
 impl Spend {
+    /// The scriptCode base: the active script's bytes from the byte after the
+    /// last executed `OP_CODESEPARATOR`, with the locking script appended
+    /// inside the unlocking script under a word carrying `CHRONICLE` (and in
+    /// the default mode at every version), before any `FindAndDelete`. The
+    /// chunk path derives the offset from the chunk index, the Bytes path keeps
+    /// it directly (`program.rs`, design row 17). One copy.
+    fn script_code_base(&self) -> Vec<u8> {
+        let (bytes, offset) = self.active_script_code_base();
+        let mut code = bytes.get(offset..).unwrap_or_default().to_vec();
+        let appends = self
+            .flags
+            .is_none_or(|word| word.contains(ScriptFlags::CHRONICLE));
+        if self.context == ExecutionContext::UnlockingScript && appends {
+            code.extend_from_slice(&self.locking_code_bytes());
+        }
+        code
+    }
+
     /// The scriptCode of the signature check executing now, with the push of
     /// each signature in `sigs` that lacks `SIGHASH_FORKID` deleted, in order.
     ///
@@ -32,26 +50,45 @@ impl Spend {
     /// (`Spend.ts:1688-1690`). The node's `CleanupScriptCode` also deletes a
     /// FORKID signature's push under a word without `SIGHASH_FORKID`
     /// (`interpreter.cpp:260-261`); no such word runs here (`ScriptFlags::check`).
-    pub(super) fn script_code(&self, sigs: &[&[u8]]) -> Script {
-        // The active script's bytes and the byte offset the scriptCode starts
-        // at (the byte after the last executed OP_CODESEPARATOR), from the
-        // program in force: the chunk path derives the offset from the chunk
-        // index, the Bytes path keeps it directly (`program.rs`, design row 17).
-        let (bytes, offset) = self.active_script_code_base();
-        let mut code = bytes.get(offset..).unwrap_or_default().to_vec();
-        let appends = self
-            .flags
-            .is_none_or(|word| word.contains(ScriptFlags::CHRONICLE));
-        if self.context == ExecutionContext::UnlockingScript && appends {
-            code.extend_from_slice(&self.locking_code_bytes());
+    ///
+    /// Building the scriptCode reads the base once, then runs one
+    /// `FindAndDelete` pass over it per signature without `SIGHASH_FORKID` (an
+    /// empty signature among them). Both are whole-base reads, so a configured
+    /// `work_limit` charges the base length once plus one scan per such
+    /// signature, before either runs, keeping the budget a bound on the whole
+    /// check, as the module contract ("one unit per opcode plus bytes hashed")
+    /// requires. A signature carrying the bit is kept and its digest is charged
+    /// by `verify_signature`; the base read is this check's, whether or not any
+    /// digest follows. Without a budget the charge is a no-op and the default
+    /// mode is unchanged.
+    pub(super) fn script_code(&mut self, sigs: &[&[u8]]) -> Result<Script, ScriptEvaluationError> {
+        let code = self.script_code_base();
+        if self.work_limit.is_some() {
+            let scans = sigs.iter().filter(|sig| !has_forkid_bit(sig)).count() as u64;
+            let reads = scans.saturating_add(1); // one base build, then one scan per signature
+            self.charge_work((code.len() as u64).saturating_mul(reads))?;
         }
-        for sig in sigs {
-            if !has_forkid_bit(sig) {
-                code = find_and_delete(&code, &push_of(sig));
-            }
-        }
-        Script::from_binary(&code).unwrap_or_default()
+        Ok(Script::from_binary(&delete_non_forkid_sig_pushes(code, sigs)).unwrap_or_default())
     }
+
+    /// The scriptCode `script_code` builds, without the work charge, for the
+    /// differential's byte comparison (`script_code_bytes_for_test`).
+    #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+    pub(super) fn script_code_unbudgeted(&self, sigs: &[&[u8]]) -> Script {
+        Script::from_binary(&delete_non_forkid_sig_pushes(self.script_code_base(), sigs))
+            .unwrap_or_default()
+    }
+}
+
+/// `CleanupScriptCode`'s `FindAndDelete` for the push of each signature without
+/// `SIGHASH_FORKID`, in order (`interpreter.cpp:255-263`).
+fn delete_non_forkid_sig_pushes(mut code: Vec<u8>, sigs: &[&[u8]]) -> Vec<u8> {
+    for sig in sigs {
+        if !has_forkid_bit(sig) {
+            code = find_and_delete(&code, &push_of(sig));
+        }
+    }
+    code
 }
 
 /// `CScript() << vchSig` (`script.h:104-130`): the minimal push of `data`,
@@ -145,3 +182,7 @@ pub(super) fn find_and_delete(script: &[u8], b: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 #[path = "script_code_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "scriptcode_work_1793_tests.rs"]
+mod scriptcode_work_1793_tests;
