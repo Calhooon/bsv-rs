@@ -12,7 +12,13 @@ name: weekly
 # (#792), which no tag's run calls and which gates nothing: its wait gives up at 75 minutes, a
 # red run of it or a runner that never arrives is a line of the summary, and it opens no issue.
 # A last job opens one issue, `weekly: <line>`, when any of the six is red, rewrites it while one
-# stays red, and closes it after a week in which the six are green.
+# stays red, and closes it after a week in which the six are green. A run whose wait gave up
+# (`in progress` at its budget's end) is read again by that job, so a run that ended green after
+# its wait is counted green, one that ended any other way red, and one still unfinished red with
+# the minutes since its dispatch said (#1787: features.yml ended green 62 minutes after its
+# dispatch, past a 55-minute wait, and the week was counted red). Each wait is at least the
+# longest of its workflow's last twenty dispatched runs on main (bench.yml's of its build-only
+# runs, the only form the week dispatches) and a fifth more.
 #
 # A scheduled or dispatched workflow runs from the default branch's file alone (GitHub's
 # events page: "This event will only trigger a workflow run if the workflow file exists on
@@ -22,8 +28,8 @@ name: weekly
 # the issue is titled `weekly: main`.
 # Its load: one run a week, at the cost of one tag's six calls and one run of the suite on a
 # hosted arm64 macOS runner (macos-arm64.yml, which gates nothing). Its token dispatches and reads
-# runs (`actions: write` on the seven waiting jobs) and writes issues (the last job); it holds no
-# secret, and ci.yml and bench.yml read their own on their dispatched runs.
+# runs (`actions: write` on the seven waiting jobs), and reads runs and writes issues (the last
+# job, `actions: read` and `issues: write`); it holds no secret, and ci.yml and bench.yml read their own on their dispatched runs.
 # tests/arch_ci_weekly_1025.rs pins its shape.
 on:
   schedule:
@@ -261,8 +267,10 @@ jobs:
     needs: [msrv]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # the wait gives up at 55 minutes, inside the job's 60, and the next job follows anyway
-    timeout-minutes: 60
+    # the wait gives up at 75 minutes, inside the job's 80, and the next job follows anyway: the
+    # longest of its last twenty dispatched runs on main took 62 minutes 21 seconds (run
+    # 50613667974), and the wait is that and a fifth more, rounded up to five
+    timeout-minutes: 80
     permissions:
       actions: write # the dispatch of features.yml and the watch of its run
     outputs:
@@ -304,7 +312,7 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "${LINE_REF}'s features.yml run: $run"
-          budget="$((55 * 60 - SECONDS))"
+          budget="$((75 * 60 - SECONDS))"
           [ "$budget" -gt 0 ] || budget=1
           watched=0
           timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
@@ -322,7 +330,7 @@ jobs:
           case "$conclusion" in
             success) ;;
             "")
-              echo "::error::${LINE_REF}'s features.yml run $run was still in progress at 55 minutes"
+              echo "::error::${LINE_REF}'s features.yml run $run was still in progress at 75 minutes"
               exit 1 ;;
             *)
               echo "::error::${LINE_REF}'s features.yml run $run concluded $conclusion"
@@ -407,7 +415,8 @@ jobs:
     needs: [ci]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # the wait gives up at 55 minutes, inside the job's 60, and the next job follows anyway
+    # the wait gives up at 55 minutes, inside the job's 60, and the next job follows anyway: the
+    # longest of its build-only runs took 5 minutes 1 second (run 50622272649)
     timeout-minutes: 60
     permissions:
       actions: write # the dispatch of bench.yml and the watch of its run
@@ -563,6 +572,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read # the step reads again a run whose wait gave up
       issues: write # the step opens, rewrites or closes the weekly issue
     steps:
       - name: Open, rewrite or close the issue of the line
@@ -575,6 +585,26 @@ jobs:
           title="weekly: ${LINE_REF}"
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           runs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs"
+          # A run whose wait gave up (its job's conclusion `in progress`) is read again here
+          # (#1787): its line says what became of it and its exit says whether it is green, 0
+          # for `success` alone; a run completed any other way, a run still unfinished (said
+          # with the minutes since its dispatch) and a read that failed are each 1.
+          reread() {
+            local state status concluded minutes
+            if ! state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1" \
+              --jq '[.status, (.conclusion // "none"), ((now - (.created_at | fromdateiso8601)) / 60 | floor | tostring)] | join(" ")')"; then
+              echo "in progress at its wait's end, and its state could not be read at the report"
+              return 1
+            fi
+            read -r status concluded minutes <<<"$state"
+            if [ "$status" != "completed" ]; then
+              echo "still in progress at the report, ${minutes} minutes after it was dispatched"
+              return 1
+            fi
+            echo "${concluded}, after its wait gave up"
+            [ "$concluded" = "success" ]
+          }
+
           # one line per workflow, in the order the jobs ran; a job that did not reach its
           # conclusion is named by its result
           lines=""
@@ -583,7 +613,11 @@ jobs:
             result="$(jq -r --arg j "$job" '.[$j].result' <<<"$NEEDS")"
             run="$(jq -r --arg j "$job" '.[$j].outputs.run // ""' <<<"$NEEDS")"
             conclusion="$(jq -r --arg j "$job" '.[$j].outputs.conclusion // ""' <<<"$NEEDS")"
-            [ "$result" = "success" ] || red=1
+            green="$result"
+            if [ "$result" != "success" ] && [ -n "$run" ] && [ "$conclusion" = "in progress" ]; then
+              if conclusion="$(reread "$run")"; then green=success; fi
+            fi
+            [ "$green" = "success" ] || red=1
             where="${run:+$runs/$run}"
             lines="${lines}- \`$job.yml\`: ${conclusion:-$result}${where:+ ($where)}"$'\n'
           done
@@ -595,6 +629,9 @@ jobs:
           result="$(jq -r '.["macos-arm64"].result' <<<"$NEEDS")"
           run="$(jq -r '.["macos-arm64"].outputs.run // ""' <<<"$NEEDS")"
           conclusion="$(jq -r '.["macos-arm64"].outputs.conclusion // ""' <<<"$NEEDS")"
+          if [ "$result" != "success" ] && [ -n "$run" ] && [ "$conclusion" = "in progress" ]; then
+            conclusion="$(reread "$run")" || :
+          fi
           where="${run:+$runs/$run}"
           leg="- \`macos-arm64.yml\` (the arm64 macOS leg, gates nothing): ${conclusion:-$result}${where:+ ($where)}"
           printf '%s\n' "$leg"
