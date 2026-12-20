@@ -59,7 +59,7 @@ on:
         default: ''
 
       probe_runner_hours:
-        description: With probe_file or probe_base (#1183) - the probe's bound in runner-hours for this run alone, an integer from 12 to 96 (empty for the default, 12); a shard is charged the minutes the shards of its surface measured and half again (.github/scripts/probe_minutes, the plan's line says them), its job's 60 where none measured it; a probe whose shards pass its bound is cut, keeping every shard of the money groups (refused, the hours they need named, where they alone pass it) and a share of each other surface's round-robin shards and running no other, and its plan and score name every mutant it left out as not judged, with the dispatch that runs it (a diff's by probe_shards, a file's the file whole), the probe red; a bound that holds no shard is refused; a probe's shard jobs run at most 12 at once whatever the bound
+        description: With probe_file or probe_base (#1183) - the probe's bound in runner-hours for this run alone, an integer from 12 to 96 (empty for the default, 12); a shard is charged the minutes the shards of its surface measured and half again (.github/scripts/probe_minutes, the plan's line says them), its job's 60 where none measured it; a probe whose shards pass its bound is cut, keeping every shard of the money groups (refused, the hours they need named, where they alone pass it) and a share of each other surface's shards and running no other, and its plan and score name every mutant it left out as not judged, with the dispatch that runs it (a diff's by probe_shards, a file's the file whole), the probe red; a bound that holds no shard is refused; a probe's shard jobs run at most 12 at once whatever the bound
         required: false
         default: ''
 

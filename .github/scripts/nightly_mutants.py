@@ -738,12 +738,33 @@ PROBE_RECORDED_SECONDS = {
     "beef": {"stage_one": 30, "baseline": 137, "pass": 46, "timeout": 314,
              "whole_baseline": 608},
     # #1183: measured at opt-level 1 on hosted runners in run 49717096033 (11 shards, each
-    # ended, all 105 mutants judged), the level the surface's shards run their tests at.
-    "numbers": {"stage_one": 61, "baseline": 201, "pass": 91, "timeout": 131,
+    # ended, all 105 mutants judged), the level the surface's shards run their tests at; the
+    # timeout is run 50457975173's `numbers` 1/5 (188 seconds, 68 to build and 120 to its
+    # limit), past the 131 that run recorded.
+    "numbers": {"stage_one": 61, "baseline": 201, "pass": 91, "timeout": 188,
                 "whole_baseline": 24, "survivor": 24},
-    PROBE_REST: {"stage_one": 73, "baseline": 171, "pass": 150, "timeout": 314,
+    # #514: `stage_one`, `baseline` and `pass` are the probes of #1763's head (runs
+    # 50440739541 and 50457975173, 14 `rest` shards at opt-level 0, read from each pass's
+    # `outcomes.json`): the dearest shard's mean mutant 300 seconds and its dearest mutant
+    # 303 (50457975173's `rest` 4/7), the dearest shard's mean baseline 355
+    # (50457975173's `rest` 1/7: 333, 324 and 408). Every pass of theirs runs the whole
+    # `--lib` at opt-level 0 (151 to 398 seconds of tests a baseline), the number engine's
+    # seeded sweeps among it, and a caught mutant takes about as long: the 73, 171 and 150
+    # the probes of 2026-12-09 measured held the plan to 7 shards of 8 mutants, and two of
+    # them reached their deadline. The others are the probes of 2026-12-09; no `rest`
+    # mutant of these two runs timed out or reached stage two.
+    PROBE_REST: {"stage_one": 300, "baseline": 355, "pass": 303, "timeout": 314,
                  "whole_baseline": 623, "survivor": 565},
 }
+# #514: what a surface with no record of a cost is charged beside the dearest record at its
+# own opt-level (`probe_seconds`), and the least a capped stage one is charged: the `rest`
+# shards of the probes of 2026-12-09, `--lib` at opt-level 0 before the number engine's
+# seeded sweeps joined it. `rest`'s own row no longer stands for them: its `--lib` is the
+# whole crate's, while every surface's shard skips the unit tests of the modules outside its
+# root (`test_skips`), the number engine's among them, so the refreshed row would charge a
+# surface a cost its shards do not run.
+PROBE_UNRECORDED_SECONDS = {"stage_one": 73, "baseline": 171, "pass": 150, "timeout": 314,
+                            "whole_baseline": 623, "survivor": 565}
 # The worst recorded share of a shard's mutants that timed out in stage one (2 of 18, a
 # `rest` shard; 2 of 21 on BEEF): a diff's hangs are its tests', not its surface's, so every
 # surface takes it.
@@ -996,12 +1017,17 @@ def run_shard(args, metadata):
         # exit 0, before the listing): no candidate.
         (root / "candidates.json").write_text("[]\n")
     candidates = json.loads((root / "candidates.json").read_text())
-    if (night is not None and night.get("mode") == PROBE_MODE and candidates
-            and stages == CONFIRMATION_STAGES):
+    assigned = (night or {}).get("probe_shard_of", {}).get(args.surface)
+    if assigned is not None and stages != CONFIRMATION_STAGES:
+        raise SystemExit("a probe's plan that assigns its shards' mutants runs two stages")
+    if assigned is not None or (night is not None and night.get("mode") == PROBE_MODE
+                                and candidates and stages == CONFIRMATION_STAGES):
         # #1183: a mutant the tool lists twice (one source under two module paths) is judged
-        # once, in the shard that holds its first copy.
-        candidates, twin_names, dropped = drop_twins(command, args.shard, candidates,
-                                                     environment)
+        # once, in the shard that holds its first copy. #514: where the plan assigns each
+        # mutant its shard, the shard's are the plan's, one stage-one set's.
+        candidates, twin_names, dropped = (
+            drop_twins(command, args.shard, candidates, environment) if assigned is None
+            else assigned_candidates(command, args.shard, assigned, environment))
         write_json(root / "candidates.json", candidates)
         if dropped:
             metadata["duplicates_dropped"] = dropped
@@ -1093,17 +1119,7 @@ def drop_twins(command, shard, candidates, environment):
     as no duplicate."""
     if "--shard" not in command:
         return candidates, [], []
-    whole = list(command)
-    whole[whole.index("--shard") + 1] = "0/1"
-    with tempfile.TemporaryFile("w+") as dest:
-        listed = subprocess.run(with_config(whole) + ["--list", "--json"], stdout=dest,
-                                check=False, env=environment)
-        dest.seek(0)
-        text = dest.read()
-    try:
-        entries = json.loads(text) if listed.returncode == 0 and text.strip() else []
-    except ValueError:
-        entries = []
+    entries = whole_listing(command, environment) or []
     index, count = (int(x) for x in shard.split("/"))
     positions = list(range(index, len(entries), count))
     if [entries[i]["name"] for i in positions] != [m["name"] for m in candidates]:
@@ -1115,6 +1131,43 @@ def drop_twins(command, shard, candidates, environment):
     kept = [entries[i] for i in positions if i not in gone]
     return (kept, sorted({m["name"] for m in kept if mutant_key(m) in doubled}),
             [entries[i]["name"] for i in positions if i in gone])
+
+
+def whole_listing(command, environment):
+    """The surface's whole listing for a shard's `command` (`--shard 0/1`, nothing built), or
+    None where the tool lists nothing readable."""
+    whole = list(command)
+    whole[whole.index("--shard") + 1] = "0/1"
+    with tempfile.TemporaryFile("w+") as dest:
+        listed = subprocess.run(with_config(whole) + ["--list", "--json"], stdout=dest,
+                                check=False, env=environment)
+        dest.seek(0)
+        text = dest.read()
+    try:
+        return json.loads(text) if listed.returncode == 0 and text.strip() else None
+    except ValueError:
+        return None
+
+
+def assigned_candidates(command, shard, assigned, environment):
+    """A probe's shard's candidates where its plan assigns each listed mutant its shard
+    (#514, `probe_assignment`): the surface's whole listing (`whole_listing`), refused unless
+    it names the plan's mutants in the plan's order, then the entries the plan gives this
+    shard. A later copy of a mutant the tool lists twice is in no shard; it is named dropped
+    by the shard holding its first copy, and that copy is among the shard's `twins`
+    (`drop_twins`). Returns the candidates, the twins and the names dropped."""
+    entries = whole_listing(command, environment)
+    if entries is None or [m["name"] for m in entries] != assigned["names"]:
+        raise SystemExit("the surface's listing is not the one the plan assigned its shards "
+                         "by (#514): no shard of it can take its mutants")
+    index = int(shard.split("/")[0])
+    shards, doubled, first = assigned["shards"], twins(entries), {}
+    for i, mutant in enumerate(entries):
+        first.setdefault(mutant_key(mutant), i)
+    kept = [m for m, k in zip(entries, shards) if k == index]
+    dropped = [m["name"] for m, k in zip(entries, shards)
+               if k is None and shards[first[mutant_key(m)]] == index]
+    return kept, sorted({m["name"] for m in kept if mutant_key(m) in doubled}), dropped
 
 
 def shard_environment(surface, base=None):
@@ -1929,8 +1982,11 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
             # surface has no complete figure; the judge says why rather than "unfinished".
             errors.append(f"{label}: incomplete by time: the shard reached its "
                           f"{incomplete.get('deadline_minutes')}-minute deadline in "
-                          f"{incomplete.get('reached_in')}; a complete run needs more shards "
-                          f"of {label[0]} (`derived_shards`)")
+                          f"{incomplete.get('reached_in')}; "
+                          + (f"a probe's plan needs more shards of {label[0]} (`probe_count` "
+                             f"by PROBE_RECORDED_SECONDS)" if probe_record else
+                             f"a complete run needs more shards of {label[0]} "
+                             f"(`derived_shards`)"))
             invalid_surfaces.add(label[0])
             if not probe_record:
                 continue
@@ -3627,7 +3683,8 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, 
     at most COMPLETE_SHARDS; a probe's by each surface's mutants (`probe_mutants`, the
     diff's or the file's, the tool's duplicates dropped), cut so each shard's stage one ends
     within PROBE_STAGE_ONE_SHARE of its job by the worst recorded stage-one costs
-    (`probe_count`): by each surface's listing (`probe_listing`, `probe_slots`) where given,
+    (`probe_count`), each stage-one set's mutants in shards of their own where a surface's
+    span two sets or more (`probe_assignment`): by each surface's listing (`probe_listing`, `probe_slots`) where given,
     else by its count and its distinct stage-one sets (`probe_passes`). A surface with none
     is given no shard; each row's estimate is its shard's stage one in minutes, and its
     budget what the runner bound charges it (`probe_budget_minutes`, by `probe_measured`,
@@ -3644,9 +3701,10 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, 
                 slots = uniform_slots(probe_mutants.get(surface, 0),
                                       (probe_passes or {}).get(surface))
             capped = surface in probe_capped
-            count = probe_count(surface, slots, capped)
+            count, shard_of = probe_assignment(surface, slots, capped)
             for i in range(count):
-                mutants, passes = shard_load(slots, i, count)
+                mutants, passes = (shard_load(slots, i, count) if shard_of is None
+                                   else assigned_load(slots, shard_of, i))
                 matrix.append({"surface": surface, "shard": f"{i}/{count}",
                                "label": f"{surface}-{i}-{count}", "mutants": mutants,
                                "estimated_minutes": math.ceil(
@@ -3736,9 +3794,181 @@ def probe_diff(repo, base, commit, measured=None):
                "--src-prefix=a/", "--dst-prefix=b/", merge_base, commit, "--", "src/"]
     src_files = sorted(git(repo, "diff", "--name-only", *options).split())
     measured = probe_files(repo) if measured is None else measured
+    diff = git(repo, "diff", *options)
+    files = [f for f in src_files if f in measured]
+    # #514: a diff that leaves each measured file's shipped lines as they stood measures
+    # nothing: each side is read with its own test-only items taken out (`shipped_lines`),
+    # the base's text for what the diff deletes and the commit's for what it adds, so a
+    # deleted line outside a test-only item, or a deleted attribute whose item now ships,
+    # is a change like an added one. One such line and every file is measured, as before.
+    test_only = bool(files) and all(
+        shipped_lines(source_at(repo, merge_base, f)) == shipped_lines(source_at(repo, commit, f))
+        for f in files)
     return {"ref": base, "base_commit": base_commit, "merge_base": merge_base,
-            "src_files": src_files, "files": [f for f in src_files if f in measured],
-            "diff": git(repo, "diff", *options)}
+            "src_files": src_files, "files": [] if test_only else files,
+            "test_only": files if test_only else [], "diff": diff}
+
+
+def source_at(repo, commit, path):
+    """The text of `path` in `commit`'s tree, the empty text where the tree holds none (a
+    file the diff adds has no line on its base's side)."""
+    found = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=repo, text=True,
+                           capture_output=True, check=False)
+    return found.stdout if found.returncode == 0 else ""
+
+
+def shipped_lines(source):
+    """The lines of `source` outside every test-only item (`test_only_lines`), in order: what
+    a build outside the crate's tests is made of, as far as the reading can tell."""
+    inside = test_only_lines(source)
+    return [text for number, text in enumerate(source.split("\n"), 1) if number not in inside]
+
+
+# An attribute that builds what it stands on in the crate's tests alone: `cfg(test)`, or
+# `cfg(all(...))` with `test` among its own terms.
+TEST_ONLY_ATTRIBUTE = re.compile(r"#\[cfg\((?:test|all\((?:[^()]|\([^()]*\))*\))\)\]")
+# A line that is one attribute whole, as `code_lines` gives it.
+ATTRIBUTE_LINE = re.compile(r"#\[.*\]")
+# A character literal, and the opening of a raw string with its hashes.
+CHARACTER_LITERAL = re.compile(r"'(?:\\(?:u\{[0-9a-fA-F_]{1,8}\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'")
+RAW_STRING_OPENING = re.compile(r'r(#*)"')
+
+
+def test_only_attribute(text):
+    """Whether `text` (a line, stripped) is a test-only attribute (TEST_ONLY_ATTRIBUTE)."""
+    if not TEST_ONLY_ATTRIBUTE.fullmatch(text.replace(" ", "")):
+        return False
+    inner = text.replace(" ", "")[len("#[cfg("):-len(")]")]
+    if inner == "test":
+        return True
+    depth, term, terms = 0, "", []
+    for char in inner[len("all("):-1]:
+        if char == "," and depth == 0:
+            terms.append(term)
+            term = ""
+            continue
+        depth += (char == "(") - (char == ")")
+        term += char
+    return "test" in [*terms, term]
+
+
+def code_lines(source):
+    """`source`'s lines with what is no code blanked: a comment whole, and what stands
+    between the two quotes of a string or a character literal (a raw string's `r` and hashes
+    too), so a brace, a quote or an attribute's text inside one is none. None where the
+    source ends inside a string or a block comment: the reading cannot place its lines."""
+    pieces, i, size = [], 0, len(source)
+    while i < size:
+        char, pair = source[i], source[i:i + 2]
+        raw = RAW_STRING_OPENING.match(source, i) if char == "r" else None
+        literal = CHARACTER_LITERAL.match(source, i) if char == "'" else None
+        if pair == "//":
+            end = source.find("\n", i)
+            end = size if end < 0 else end
+            quoted = False
+        elif pair == "/*":
+            depth, end = 1, i + 2
+            while depth and end < size:
+                step = source[end:end + 2]
+                depth += (step == "/*") - (step == "*/")
+                end += 2 if step in ("/*", "*/") else 1
+            if depth:
+                return None
+            quoted = False
+        elif char == '"':
+            end = i + 1
+            while end < size and source[end] != '"':
+                end += 2 if source[end] == "\\" else 1
+            if end >= size:
+                return None
+            end, quoted = end + 1, True
+        elif raw:
+            close = source.find('"' + raw[1], raw.end())
+            if close < 0:
+                return None
+            end, quoted = close + 1 + len(raw[1]), True
+        elif literal:
+            end, quoted = literal.end(), True
+        else:
+            pieces.append(char)
+            i += 1
+            continue
+        blank = re.sub(r"[^\n]", " ", source[i:end])
+        pieces.append('"' + blank[1:-1] + '"' if quoted else blank)
+        i = end
+    return "".join(pieces).split("\n")
+
+
+def test_only_lines(source):
+    """The 1-based lines of `source` inside a test-only item (#514): a test-only attribute
+    (`test_only_attribute`), the comment lines and the one-line attributes standing right
+    above it with no blank line between, the attributes after it, and the one item it is on
+    to that item's own end (`item_end`): a field, an arm or a statement under the attribute
+    is that one item, and what follows it is outside. Strings, characters and comments are
+    read as no code (`code_lines`). A line the reading cannot place is outside: an item whose
+    end it cannot tell is no test-only item, attribute and all."""
+    code = code_lines(source)
+    if code is None:
+        return set()
+    lines = source.split("\n")
+    inside = set()
+    for at, text in enumerate(code):
+        if not test_only_attribute(text.strip()):
+            continue
+        start = at
+        while start > 0 and lines[start - 1].strip() and (
+                not code[start - 1].strip()
+                or ATTRIBUTE_LINE.fullmatch(code[start - 1].strip())):
+            start -= 1
+        end = item_end(code, at + 1)
+        if end is not None:
+            inside.update(range(start + 1, end + 2))
+    return inside
+
+
+def item_end(code, at):
+    """The index of the line where the one item beginning at line index `at` of `code`
+    (`code_lines`; after any more attributes or comments) ends: at the first `;`, `,` or
+    closing `}` that stands outside every brace, parenthesis and bracket the item opened (a
+    statement's `;`, the `,` of a field, an arm or an element, the `}` of a block or a body),
+    where nothing but a `;` or a `,` after a `}` follows it on its line; a `,` between a
+    type's angle brackets on one line is passed (`in_angles`). None where the reading cannot
+    tell the end: the source or the enclosing item closes first (a last field or arm with no
+    comma), or code follows the end on its line (`} else {`, a pattern's braces before its
+    arm's `=>`, two fields on one line). An end read too early (a `,` ending a line of a
+    `where` clause) leaves lines outside, never a shipped line inside."""
+    depth = nest = 0
+    for index in range(at, len(code)):
+        text = code[index]
+        if depth == 0 and nest == 0 and (
+                not text.strip() or ATTRIBUTE_LINE.fullmatch(text.strip())):
+            continue
+        for i, char in enumerate(text):
+            if char in "([":
+                nest += 1
+            elif char in ")]":
+                nest -= 1
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+            if depth < 0 or nest < 0:
+                return None
+            if depth == 0 and nest == 0 and char in "};,":
+                rest = text[i + 1:].strip()
+                if char == "," and rest and in_angles(text[:i]):
+                    continue
+                return index if not rest or (char == "}" and rest in (";", ",")) else None
+    return None
+
+
+def in_angles(before):
+    """Whether a `,` with code after it on its line stands between a type's angle brackets
+    (`Result<A, B>`), by what is `before` it on the line: more `<` than `>`, an arrow's `>`
+    aside. Such a comma ends no item; any other with code after it is an end the reading
+    cannot tell (`item_end`)."""
+    text = before.replace("->", "  ").replace("=>", "  ")
+    return text.count("<") > text.count(">")
 
 
 def probe_diff_text(found):
@@ -3747,6 +3977,11 @@ def probe_diff_text(found):
     if not found["src_files"]:
         return (f"Mode: a probe of {against}: it adds or changes no line of `src/` (a deleted "
                 f"file is left out): nothing to mutate, no shard runs.")
+    if found.get("test_only"):
+        named = ", ".join(f"`{f}`" for f in found["test_only"])
+        return (f"Mode: a probe of {against}: it changes {named}, no line outside a test-only "
+                f"item (`#[cfg(test)]` or `#[cfg(all(test, ...))]` and the item under it): "
+                f"nothing to mutate, no shard runs.")
     if not found["files"]:
         named = ", ".join(f"`{f}`" for f in found["src_files"])
         return (f"Mode: a probe of {against}: it changes {named}, no file a probe measures "
@@ -3759,21 +3994,25 @@ def probe_seconds(surface, fate, capped=False):
     """The worst recorded seconds of `fate` on a probe's surface (PROBE_RECORDED_SECONDS); a
     surface with no record of it takes the dearest recorded at its own test opt-level
     (`surface_test_opt_level`, #1183: a figure measured at one level is no charge of a surface
-    run at another), the dearest of every level where none of its own records it. A `capped`
-    stage one (#1639, `capped_stage_one`: `--lib` and at most PROBE_STAGE_ONE_ROWS_MOST of the
-    file's own rows) is charged no less than `rest`'s figures, recorded on stage ones of
-    `--lib` and at most PROBE_STAGE_ONE_ROWS_MOST rows."""
+    run at another) among the surfaces' rows and PROBE_UNRECORDED_SECONDS (at the test
+    profile's own level), the dearest of every level where none of its own records it;
+    `rest`'s row is no peer (#514: its `--lib` is the whole crate's). A `capped` stage one
+    (#1639, `capped_stage_one`: `--lib` and at most PROBE_STAGE_ONE_ROWS_MOST of the file's own
+    rows) is charged no less than PROBE_UNRECORDED_SECONDS, recorded on stage ones of `--lib`
+    and at most PROBE_STAGE_ONE_ROWS_MOST rows."""
     recorded = PROBE_RECORDED_SECONDS.get(surface, {})
     if fate in recorded:
         seconds = recorded[fate]
     else:
         level = surface_test_opt_level(surface)
-        rows = [row for row in PROBE_RECORDED_SECONDS.values() if fate in row]
-        peers = [row[fate] for name, row in PROBE_RECORDED_SECONDS.items()
-                 if fate in row and surface_test_opt_level(name) == level]
-        seconds = max(peers or [row[fate] for row in rows])
-    if capped and fate in PROBE_RECORDED_SECONDS[PROBE_REST]:
-        seconds = max(seconds, PROBE_RECORDED_SECONDS[PROBE_REST][fate])
+        rows = [(surface_test_opt_level(name), row) for name, row
+                in PROBE_RECORDED_SECONDS.items() if name != PROBE_REST and fate in row]
+        if fate in PROBE_UNRECORDED_SECONDS:
+            rows.append((TEST_OPT_LEVEL_DEFAULT, PROBE_UNRECORDED_SECONDS))
+        peers = [row[fate] for at, row in rows if at == level]
+        seconds = max(peers or [row[fate] for _, row in rows])
+    if capped and fate in PROBE_UNRECORDED_SECONDS:
+        seconds = max(seconds, PROBE_UNRECORDED_SECONDS[fate])
     return seconds
 
 
@@ -3933,6 +4172,47 @@ def probe_count(surface, slots, capped=False):
     return len(slots)
 
 
+def probe_assignment(surface, slots, capped=False):
+    """A surface's shards in a probe and, where its mutants span two stage-one sets or more,
+    the shard of each listed mutant (#514): each set's mutants (in the tool's order) in
+    round-robin shards of their own, as many as `probe_count` gives that set alone, the sets
+    in the order the listing first names them, so every shard runs one stage-one pass and
+    one baseline (a second only for a mutant the tool lists twice), wherever that runs fewer
+    stage-one passes in all than the surface's round-robin shards (`probe_count`) would.
+    Returns the count and the list of each listed position's shard (None for a dropped later
+    copy), or the round-robin count and None where one set holds every mutant or the
+    round-robin shards run no more passes (a diff whose mutants fit one shard: its sets'
+    shards would run as many baselines, each in a job of its own), as before.
+
+    Why: a shard of round-robin positions over a listing of several sets holds a mutant of
+    nearly every set, and runs a pass and a baseline for each. The probes of #1763's head
+    (runs 50440739541 and 50457975173) ran three passes in each of their 14 `rest` shards,
+    each pass's baseline the whole `--lib` at opt-level 0 (151 to 398 seconds of tests),
+    and two shards of each reached their deadline in their third."""
+    keys = list(dict.fromkeys(slot[0] for slot in slots if slot is not None))
+    count = probe_count(surface, slots, capped)
+    if len(keys) < 2:
+        return count, None
+    shard_of, base = [None] * len(slots), 0
+    for key in keys:
+        positions = [i for i, slot in enumerate(slots) if slot is not None and slot[0] == key]
+        own = probe_count(surface, [slots[i] for i in positions], capped)
+        for j, i in enumerate(positions):
+            shard_of[i] = base + j % own
+        base += own
+    if (sum(assigned_load(slots, shard_of, i)[1] for i in range(base))
+            >= sum(shard_load(slots, i, count)[1] for i in range(count))):
+        return count, None
+    return base, shard_of
+
+
+def assigned_load(slots, shard_of, index):
+    """Shard `index`'s mutants and stage-one passes where the plan assigns each listed mutant
+    its shard (`probe_assignment`), as `shard_load` counts them."""
+    mine = [slot for slot, shard in zip(slots, shard_of) if shard == index]
+    return len(mine), len({(key, twin) for key, twin in mine})
+
+
 def probe_runner_bound(text=None):
     """A probe's runner bound in minutes and why (#1183): PROBE_RUNNER_MINUTES, or the
     dispatch's `probe_runner_hours`, an integer from the default's hours to
@@ -4036,7 +4316,7 @@ def shard_label(surface, shard):
     return f"{surface}-{shard.replace('/', '-')}"
 
 
-def probe_cut(matrix, names=None, bound=PROBE_RUNNER_MINUTES, in_parts=True):
+def probe_cut(matrix, names=None, bound=PROBE_RUNNER_MINUTES, in_parts=True, shard_of=None):
     """A probe's matrix within its runner bound, and what it leaves out: the shards whose
     budgeted minutes (`shard_budget`) fit inside `bound`. The money groups
     (PROBE_MONEY_SURFACES) are funded whole before any other, every shard of theirs kept; the
@@ -4051,7 +4331,8 @@ def probe_cut(matrix, names=None, bound=PROBE_RUNNER_MINUTES, in_parts=True):
     the matrix's order; the cut before the budget compared floats, and such a tie could fall
     to either. `names` each surface's listing in the tool's order, None at a dropped
     duplicate; a left-out mutant is named by it (round-robin: the i-th listed is shard
-    i mod n's). `in_parts` whether the plan's shards can be dispatched in parts by
+    i mod n's; for a surface in `shard_of`, the shard the plan assigned it, `probe_assignment`,
+    whose leading shards hold the sets the listing names first). `in_parts` whether the plan's shards can be dispatched in parts by
     `probe_shards` (a diff's can, a file's cannot), for the refusal's words.
 
     Refuses (`SystemExit`, `money_refusal`'s words) a matrix whose money groups' shards alone
@@ -4108,9 +4389,10 @@ def probe_cut(matrix, names=None, bound=PROBE_RUNNER_MINUTES, in_parts=True):
         out["shards"].append(row["shard"])
         out["mutants"] += row.get("mutants", 0)
         listed = (names or {}).get(row["surface"])
+        assigned = (shard_of or {}).get(row["surface"])
         if listed is not None:
-            out["names"] += [n for i, n in enumerate(listed)
-                             if i % count == index and n is not None]
+            out["names"] += [n for i, n in enumerate(listed) if n is not None and (
+                i % count == index if assigned is None else assigned[i] == index)]
     for out in left_out.values():
         out["names"].sort()
     return within, left_out
@@ -4624,6 +4906,9 @@ def plan(args):
         result["probe"] = None
         result["probe_base"] = {**{k: found[k] for k in ("ref", "base_commit", "merge_base",
                                                           "src_files", "files")},
+                                # #514: the files of a diff whose lines are all test-only.
+                                **({"test_only": found["test_only"]} if found["test_only"]
+                                   else {}),
                                 "diff": PROBE_DIFF,
                                 "diff_sha256": hashlib.sha256(found["diff"].encode()).hexdigest()}
         files = set(found["files"])
@@ -4714,6 +4999,13 @@ def plan(args):
         dropped = {s: len(kept_entries(e)[1]) for s, e in entries.items()
                    if kept_entries(e)[1]}
         probe_slots_by = {s: probe_slots(e, result["stage_one"]) for s, e in entries.items()}
+        # #514: where a surface's mutants span two stage-one sets or more, each listed
+        # mutant's shard, so a shard runs one set's pass; the runner takes its own by it.
+        assigned = {s: probe_assignment(s, slots, s in capped_surfaces)[1]
+                    for s, slots in probe_slots_by.items()}
+        result["probe_shard_of"] = {s: {"names": [m["name"] for m in entries[s]],
+                                        "shards": shard_of}
+                                    for s, shard_of in assigned.items() if shard_of is not None}
         # What the runner bound charges each surface's shards: the measures kept beside this
         # script, the dispatched commit's whatever head is probed.
         probe_measured = probe_measures()
@@ -4748,7 +5040,8 @@ def plan(args):
             result["probe_only_shards"] = {"named": [row["label"] for row in result["matrix"]],
                                            "not_named": others}
         result["matrix"], result["probe_left_out"] = probe_cut(
-            result["matrix"], names, bound, in_parts=probe_base is not None)
+            result["matrix"], names, bound, in_parts=probe_base is not None,
+            shard_of={s: v["shards"] for s, v in result["probe_shard_of"].items()})
         result["probe_runner_minutes"] = {
             "job_minutes": PROBE_JOB_TIMEOUT_MINUTES,
             "deadline_minutes": PROBE_SHARD_DEADLINE_MINUTES,
@@ -4843,7 +5136,9 @@ def selection_line(the_plan):
 def stage_line(the_plan):
     """The plan's line on #705's stage one: its sizes per measured file against the sets."""
     sizes = sorted(len(the_plan["stage_one"][f]) for f in the_plan["measured"])
-    groups = {s: len({tuple(the_plan["stage_one"][f]) for f in files})
+    # #514: a surface whose shards the plan assigns runs one set's pass a shard.
+    assigned = the_plan.get("probe_shard_of") or {}
+    groups = {s: 1 if s in assigned else len({tuple(the_plan["stage_one"][f]) for f in files})
               for s, files in the_plan["files"].items()}
     passes = ", ".join(f"{s} {n}" for s, n in groups.items())
     median = sizes[len(sizes) // 2] if sizes else 0
@@ -5446,7 +5741,7 @@ def not_judged_lines(result):
         lines.append(f"- {runner_minutes_text(cost, tick='`')}")
     for surface, out in (result.get("probe_left_out") or {}).items():
         lines.append(f"- {LEFT_OUT_WORDS}: {plural(out['mutants'], 'mutant')} of `{surface}` "
-                     f"(round-robin shards {', '.join(out['shards'])}), not run:"
+                     f"(shards {', '.join(out['shards'])}), not run:"
                      + "".join(f"\n  - `{name}`" for name in out.get("names") or ()))
     if result.get("probe_left_out") and result.get("commit") and result.get("probe_base"):
         hours = whole_plan_hours(cost)

@@ -466,7 +466,28 @@ probe-diff`), after the plan's refusals of the dispatch (`probe_file` and
 `probe_base` together, `probe_base` with the complete mode, a base that names
 no commit); a diff that adds or changes no line of a file a probe measures
 says so in the summary and skips every later step and job, so the run ends
-green there with nothing built. Otherwise the plan (`--probe-base`, mode `probe`) writes
+green there with nothing built. So does a diff whose every changed line under
+`src/`, added or deleted, is inside a test-only item (#514, `test_only_lines`): a
+`#[cfg(test)]` or `#[cfg(all(test, ...))]` attribute, the comments and
+attributes right above it, and the one item it stands on to that item's own
+end (`item_end`: a statement's `;`, the `,` of a field or an arm, the closing
+`}` of a module, a function or a block); its line says
+`no line outside a test-only item`. Each side is read with its own test-only
+items taken out, the merge base's text for what the diff deletes and the
+commit's for what it adds, and the diff is test-only where the lines left are
+the same on both (`shipped_lines`). So two shapes are not test-only and are
+measured as before, every file of the diff: a line deleted outside a
+test-only item, the attribute alone among them (its item then ships); and the
+code that follows a test-only field, arm or statement, which that attribute
+does not cover. An item whose end the reading cannot tell (a last field or
+arm with no comma, code after the closing brace on its line, a source that
+ends inside a string) is no test-only item: a probe too many costs minutes, a
+probe skipped costs the gate. One changed line outside them and the diff
+is measured as before, every file of it. The diff
+`c0616b3872..51f6918d5a59` (four `#[cfg(test)]` made
+`#[cfg(all(test, feature = "wallet"))]`, and two doc lines above two of them)
+had been planned 5 `rest` mutants, the replacements of the two functions
+whose test-only statements it changed; it plans none. Otherwise the plan (`--probe-base`, mode `probe`) writes
 the diff beside `plan.json` with its digest and counts each surface's mutants
 on it (and the `rest` surface's, below) by the shard's own command with
 `--in-diff` and `--list` alone, nothing built (about two seconds a surface),
@@ -483,6 +504,45 @@ them records it). The plan reads
 each surface's listing for it (`probe_slots`): shard `i` of `n` holds the
 listing's positions `i`, `i + n`, ..., so a shard's sets are counted, not
 assumed.
+
+**A probe's shard runs one stage-one set (#514).** Where a surface's mutants
+on the diff span two stage-one sets or more, the plan gives each set's mutants
+round-robin shards of their own, as many as `probe_count` gives that set
+alone, the sets in the order the listing first names them, and writes each
+listed mutant's shard beside the listing's names (`probe_shard_of`,
+`probe_assignment`); a shard then runs one pass and one baseline (a second
+only for a mutant the tool lists twice). It does so only where that runs fewer
+stage-one passes in all than the surface's round-robin shards would, so a diff
+whose mutants fit one shard is one job, as before. The shard lists the
+surface's whole listing, refuses it unless it names the plan's mutants in the
+plan's order, and takes the ones the plan gave it (`assigned_candidates`); its
+command, its files and its record are the surface's, as every other shard's. A
+cut by the runner bound keeps an assigned surface's leading shards, the sets
+the listing names first, and names every mutant it leaves out by the plan's
+shards. Why: runs 50440739541 and 50457975173, the probes of #1763's head
+(`0033fc4e29`), planned `rest`'s 56 mutants (`bignum_arith.rs` 9,
+`sighash.rs` 16, `dispatch.rs` 31, each file its own set) in 7 round-robin
+shards of 8, and every shard ran three passes, each beginning with a baseline
+of the whole `--lib` at opt-level 0: 151 to 398 seconds of tests a baseline,
+and a shard's mean mutant 147 to 300 seconds (each pass's `outcomes.json`),
+where the plan charged 171 and 73. Two shards of each run reached the 50-minute stop in their third
+pass and left 3 mutants (50457975173) and 1 (50440739541) not judged. The
+`rest` row of `PROBE_RECORDED_SECONDS` is those runs' worst since: a shard's
+mean mutant 300 seconds and its dearest 303 (50457975173's `rest` 4/7), a
+shard's mean baseline 355 (50457975173's `rest` 1/7); the number surface's
+timeout is 188 (50457975173's `numbers` 1/5, 68 seconds to build and 120 to
+its limit), past the 131 of run 49717096033. The same diff plans `rest` in 20
+shards of at most 3, one pass each, its stage one 23 minutes at most by those
+figures (the number surface's 5 shards, 25), inside half the job and 25
+minutes before the stop; at the worst shard's seconds the 7 shards of 8 and
+three passes would take 59 minutes of stage one each. A surface with no record of a cost
+is not charged `rest`'s row, whose `--lib` is the whole crate's while every
+surface's shard skips the unit tests of the modules outside its root
+(`test_skips`), the number engine's sweeps among them: it takes the dearest at
+its level among the surfaces' rows and `PROBE_UNRECORDED_SECONDS`, the `rest`
+figures of 2026-12-09 (73, 171, 150, 314, 623, 565), as it did. A large
+`rest` diff costs what was measured: the three probes of 2026-12-09 replayed plan their
+`rest` mutants (134 over four sets, 378 over five) in 46 and 127 shards.
 
 **The number surface's tests run at opt-level 1 (#1183).** A shard of the
 number surface gives cargo `CARGO_PROFILE_TEST_OPT_LEVEL=1` in its own
@@ -518,7 +578,8 @@ shards, each ended, all 105 mutants of the diff judged, 7.6 to 14.7 minutes
 a job and 19.5 minutes of wall clock, where run 49652527968 at opt-level 0
 took 38.9 to 51.9 minutes a job and left 26 unjudged. Each figure is the
 measured seconds rounded up to a whole second (`stage_one` 61 s, `baseline`
-201, `pass` 91, `timeout` 131, `whole_baseline` 24, `survivor` 24). They plan
+201, `pass` 91, `timeout` 131, `whole_baseline` 24, `survivor` 24); the
+timeout is 188 since run 50457975173 (#514, above). At 131 they planned
 that diff in 6 shards of at most 18, budgeted 147 of the default 720
 runner-minutes. No other surface is charged a figure of this row: a figure
 measured at one level is no charge of a surface whose tests run at another.
@@ -586,9 +647,10 @@ its stage one ran `--lib` and 303 rows a mutant, the unmutated baseline alone
 took 9 to 12 minutes of the 50-minute stop, and `--lib` alone catches each of
 three of the 16 in about 22 seconds. No row names that file, so its capped
 stage one is `--lib` alone. A surface holding a capped file is charged no less
-than `rest`'s recorded stage-one figures (`probe_seconds`): 171 seconds a
+than `rest`'s stage-one figures of 2026-12-09 (`probe_seconds`,
+`PROBE_UNRECORDED_SECONDS` since #514 refreshed `rest`'s own row): 171 seconds a
 pass's baseline, 73 a mutant, 314 a timeout. Those figures and the bound live
-in `nightly_mutants.py` (`PROBE_RECORDED_SECONDS`, `PROBE_STAGE_ONE_ROWS_MOST`),
+in `nightly_mutants.py` (`PROBE_UNRECORDED_SECONDS`, `PROBE_STAGE_ONE_ROWS_MOST`),
 drawn from `.github/scripts/fixtures/nightly_mutants/probe_replay.json`, the
 three probes of 2026-12-09, not from `docs/census/`. Every `rest` mutant those
 probes timed sits in a file whose stage one holds at most 21 rows on the tree
@@ -909,7 +971,8 @@ leaves such code not judged: the probe is red and names each mutant): a share
 of each one's round-robin shards from shard 0 (one each
 to begin with, then each surface's share of the minutes left by the minutes its
 other shards are budgeted, then a shard more wherever one still fits), so what
-it keeps of such a surface is a uniform sample of its mutants, and
+it keeps of such a surface is a uniform sample of its mutants (of an assigned
+surface, #514, the sets its listing names first), and
 `probe_left_out` names every mutant it leaves out by the tool's own listing
 (the i-th mutant listed is shard i mod n's), printed `NOT JUDGED: left out by
 the bound` on the scoreboard with the dispatch that runs those shards alone and
