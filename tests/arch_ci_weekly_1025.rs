@@ -31,7 +31,18 @@
 //!   dispatches that no tag's run calls, dispatched last of the chain, and `release.yml` does not
 //!   call it; the issue's job counts the six red and never the leg, writes the leg's line into the
 //!   run's summary and the issue's body in words that say it gates nothing, and step 14 says the
-//!   same. The leg's own file is `arch_ci_macos_arm64_leg_792.rs`'.
+//!   same. The leg's own file is `arch_ci_macos_arm64_leg_792.rs`';
+//! - the re-read (#1787): a run whose wait gave up (its job's conclusion `in progress`) is
+//!   asked again by the issue's job, one GET of the run, and counted by what it finds: green
+//!   on `success` alone, red when it completed any other way, red and said `still in progress
+//!   at the report` with its minutes since the dispatch when unfinished, red when the read
+//!   fails; the leg's line read again the same way and never counted. The function and the
+//!   lines that count it are pinned byte for byte, and the job's permissions are
+//!   `actions: read` and `issues: write` alone;
+//! - each wait sized from what the runs take (#1787): the budget of each of the six at least
+//!   the longest of its workflow's last twenty dispatched runs on `main` (`bench.yml`'s of its
+//!   build-only runs, the only form the week dispatches) and a fifth more (`LONGEST`, each
+//!   figure with the run it was read from).
 //!
 //! The wait's own rules (its budget under its timeout, its watch bounded, its list equal to its
 //! dispatch) are `support/nightly_cap_rules.rs`' over every workflow, with `weekly.yml`'s six
@@ -59,6 +70,51 @@ const BUILD_ONLY: &str = "bench_build_only";
 const BESIDE: &str = "macos-arm64.yml";
 /// The words the leg's line carries wherever it is written.
 const LEG_LINE: &str = "(the arm64 macOS leg, gates nothing)";
+/// The re-read of a run whose wait gave up (#1787), byte for byte: one GET of the run; its
+/// line and its exit, 0 on `success` alone.
+const REREAD: &str = r#"          reread() {
+            local state status concluded minutes
+            if ! state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1" \
+              --jq '[.status, (.conclusion // "none"), ((now - (.created_at | fromdateiso8601)) / 60 | floor | tostring)] | join(" ")')"; then
+              echo "in progress at its wait's end, and its state could not be read at the report"
+              return 1
+            fi
+            read -r status concluded minutes <<<"$state"
+            if [ "$status" != "completed" ]; then
+              echo "still in progress at the report, ${minutes} minutes after it was dispatched"
+              return 1
+            fi
+            echo "${concluded}, after its wait gave up"
+            [ "$concluded" = "success" ]
+          }
+"#;
+/// The count of each of the six: green on its job's success, or on a re-read that says green.
+const COUNTED: &str = r#"            green="$result"
+            if [ "$result" != "success" ] && [ -n "$run" ] && [ "$conclusion" = "in progress" ]; then
+              if conclusion="$(reread "$run")"; then green=success; fi
+            fi
+            [ "$green" = "success" ] || red=1
+"#;
+/// The leg's line, read again the same way and never counted.
+const LEG_REREAD: &str = r#"          if [ "$result" != "success" ] && [ -n "$run" ] && [ "$conclusion" = "in progress" ]; then
+            conclusion="$(reread "$run")" || :
+          fi
+"#;
+/// The issue's job's permissions: the re-read's and the issue's, no other.
+const REPORT_GRANTS: [&str; 2] = ["actions: read", "issues: write"];
+/// The longest of each workflow's last twenty dispatched runs on `main`, in seconds from the
+/// run's creation to its last update, read on 2026-12-20 (#1787), with that run. `bench.yml`'s
+/// figure is of its build-only runs (the comparison skipped), the only form the week dispatches:
+/// nine of the last hundred dispatches, the others comparisons it never starts.
+const LONGEST: [(&str, u32, u64); 6] = [
+    ("docs", 200, 50_451_852_354),
+    ("machete", 136, 43_314_244_829),
+    ("msrv", 154, 43_314_234_648),
+    ("features", 3741, 50_613_667_974),
+    ("ci", 3928, 48_405_085_896),
+    ("bench", 301, 50_622_272_649),
+];
+
 fn releasing() -> String {
     fs::read_to_string(root().join("RELEASING.md")).expect("RELEASING.md")
 }
@@ -244,7 +300,27 @@ fn weekly_errors(
                 needs_of(lines)
             ));
         }
+        // the wait sized from what the runs take (#1787): the longest and a fifth more
+        if let Some((_, longest, run)) = LONGEST.iter().find(|(name, _, _)| name == job) {
+            match figures(lines).budget {
+                Some(budget) if u64::from(budget) * 60 * 5 >= u64::from(*longest) * 6 => {}
+                budget => errors.push(format!(
+                    "weekly.yml {job}: its wait gives up at {budget:?} minutes, under the longest of its last twenty runs ({longest} s, run {run}) and a fifth more"
+                )),
+            }
+        }
         started.extend(targets);
+    }
+    let sized: Vec<&str> = dispatchers
+        .iter()
+        .map(|(n, _)| n.as_str())
+        .filter(|n| *n != "macos-arm64")
+        .collect();
+    let measured: Vec<&str> = LONGEST.iter().map(|(n, _, _)| *n).collect();
+    if sized != measured {
+        errors.push(format!(
+            "weekly.yml: the waits measured are {measured:?}, not the six it dispatches {sized:?}"
+        ));
     }
     // covered: dispatched, or called on the dispatch path of a dispatched workflow
     let mut covered = started.clone();
@@ -361,6 +437,39 @@ fn weekly_errors(
             }
             if !text.contains("      issues: write") {
                 errors.push(format!("weekly.yml {ISSUE_JOB}: no `issues: write`"));
+            }
+            // the re-read (#1787): the function, the count that calls it, the leg's line, each
+            // once, and the job's grants the read's and the issue's alone
+            for (needle, what) in [
+                (REREAD, "the re-read of a run whose wait gave up"),
+                (COUNTED, "the count of a re-read run"),
+                (LEG_REREAD, "the re-read of the leg's line"),
+            ] {
+                if text.matches(needle).count() != 1 {
+                    errors.push(format!(
+                        "weekly.yml {ISSUE_JOB}: lacks {what}, byte for byte once"
+                    ));
+                }
+            }
+            if text.matches("reread ").count() != 2
+                || text.matches("green=").count() != 2
+                || text.matches("red=0").count() != 1
+            {
+                errors.push(format!(
+                    "weekly.yml {ISSUE_JOB}: calls the re-read or sets a count outside the pinned lines"
+                ));
+            }
+            let grants: Vec<&str> = lines
+                .iter()
+                .skip_while(|l| **l != "    permissions:")
+                .skip(1)
+                .take_while(|l| l.starts_with("      ") && !l.starts_with("       "))
+                .map(|l| l.split_once(" #").map_or(*l, |(v, _)| v).trim())
+                .collect();
+            if grants != REPORT_GRANTS {
+                errors.push(format!(
+                    "weekly.yml {ISSUE_JOB}: its permissions are {grants:?}, not {REPORT_GRANTS:?} alone"
+                ));
             }
             for (needle, what) in [
                 (TITLE, "the title `weekly: <line>`"),
@@ -486,7 +595,7 @@ fn everything_a_tags_run_calls_is_dispatched_on_the_line_every_week_1025() {
 #[test]
 fn a_planted_weekly_or_release_change_is_refused_1025() {
     let (weekly, release, releasing, all) = tree();
-    let plants: [(&str, &str, &str, &str); 37] = [
+    let plants: [(&str, &str, &str, &str); 47] = [
         ("weekly", "  schedule:\n    - cron: \"41 4 * * 0\"\n", "", "not a schedule and a dispatch alone"),
         ("weekly", "\"41 4 * * 0\"", "\"41 4 * * *\"", "not one cron that fires once a week"),
         ("weekly", "  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n    branches: [beta]\n", "not a schedule and a dispatch alone"),
@@ -532,6 +641,20 @@ fn a_planted_weekly_or_release_change_is_refused_1025() {
         ("release", "  docs:\n", "  arm:\n    uses: ./.github/workflows/macos-arm64.yml\n  docs:\n", "a tag's run calls macos-arm64.yml"),
         ("weekly", "gh workflow run macos-arm64.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE_REF\"", "echo macos-arm64.yml", "once and last of the chain"),
         ("releasing", "gates nothing", "gates", "does not name `gates nothing`"),
+        // the re-read (#1787): removed, every unfinished run called green, a completed red run
+        // never failing, the count made blind to it, a second call, the leg counted, the
+        // permission widened or a grant added, and a wait put back under its longest
+        ("weekly", "              if conclusion=\"$(reread \"$run\")\"; then green=success; fi\n", "", "lacks the count of a re-read run"),
+        ("weekly", "still in progress at the report, ${minutes} minutes after it was dispatched\"\n              return 1", "still in progress at the report, ${minutes} minutes after it was dispatched\"\n              return 0", "lacks the re-read of a run whose wait gave up"),
+        ("weekly", "            [ \"$concluded\" = \"success\" ]\n", "            true\n", "lacks the re-read of a run whose wait gave up"),
+        ("weekly", "            [ \"$green\" = \"success\" ] || red=1\n", "            [ \"$result\" = \"success\" ] || red=1\n", "lacks the count of a re-read run"),
+        ("weekly", "            where=\"${run:+$runs/$run}\"\n", "            reread \"$run\" && green=success\n            where=\"${run:+$runs/$run}\"\n", "outside the pinned lines"),
+        ("weekly", "            conclusion=\"$(reread \"$run\")\" || :\n", "            conclusion=\"$(reread \"$run\")\" || red=1\n", "counts the arm64 leg red"),
+        ("weekly", "      actions: read # the step reads again a run whose wait gave up\n", "      actions: write # the step reads again a run whose wait gave up\n", "not [\"actions: read\", \"issues: write\"] alone"),
+        ("weekly", "      issues: write # the step opens, rewrites or closes the weekly issue\n", "      issues: write # the step opens, rewrites or closes the weekly issue\n      contents: read\n", "not [\"actions: read\", \"issues: write\"] alone"),
+        // the earliest `75 * 60` is the features job's (the leg's comes after it)
+        ("weekly", "budget=\"$((75 * 60 - SECONDS))\"", "budget=\"$((55 * 60 - SECONDS))\"", "weekly.yml features: its wait gives up at Some(55) minutes"),
+        ("weekly", "budget=\"$((25 * 60 - SECONDS))\"", "budget=\"$((3 * 60 - SECONDS))\"", "weekly.yml docs: its wait gives up at Some(3) minutes"),
     ];
     for (file, from, to, needle) in plants {
         let (mut w, mut r, mut s) = (weekly.clone(), release.clone(), releasing.clone());
