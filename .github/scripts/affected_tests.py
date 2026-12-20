@@ -20,16 +20,19 @@ a symbolic link, a submodule, a document a tracked link points at, or a document
 reads the whole suite. Which documents a compilation reads is not guessed from the sources: the
 compiler says it, in the dep-info of a build, and the build script in what it tells cargo; and
 `documents` (the third operation) keeps the record of them, `docs/compiled-documents.txt`, equal
-to that over every build the Test Suite makes.
+to that over every build the Test Suite makes; `slice-reads` (the fourth) holds every file the
+slices' builds of `tests-feature-sets` read to what this plan counts as compiled.
 """
 
 import argparse
+import functools
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import tomllib
 
 # The modules beside this file are found in its own folder, searched ahead of every other,
@@ -38,6 +41,7 @@ import tomllib
 # pointed at to read or measure.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli_paths  # noqa: E402
+import feature_sets  # noqa: E402
 import nightly_mutants as nightly  # noqa: E402
 
 # A change to these can move any test's verdict.
@@ -66,6 +70,23 @@ MEMORY = ("memory_profiling", "script_read_in_place_peak_601")
 # step 3's differential, gated on the unstable `a8-read-in-place` that feature set carries.
 TRACING = ("wire_tracing_sink", "wire_error_frames", "fixtures_replay",
            "script_read_in_place_differential_601")
+# The trees a compilation of the package reads besides its documents and the paths that reach
+# everything: its targets' sources and the fuzz tree, whose corpus and generator's sources tests
+# and unit tests take in by `include_bytes!` and `#[path]`. A change of a file that is no
+# document outside them, of no document a compilation reads (the record) and of none of
+# `BUILD_JOB_SCRIPTS` moves no build (`compiles`). What a build reads is the compiler's word,
+# never a reading of the sources: `documents` refuses a file outside them that the builds of
+# `SUITE_BUILDS` or the build script read, and `slice-reads` one that a slice's build of
+# `tests-feature-sets` reads (`slice_reads_command`, which holds the argument).
+COMPILED_TREES = ("src/", "tests/", "benches/", "examples/", "fuzz/")
+# The scripts the job `tests-feature-sets` runs beside this plan, and this plan's own modules:
+# each can move what that job builds or how it reads the verdict (held to their imports by
+# test_affected_tests.py).
+BUILD_JOB_SCRIPTS = (".github/scripts/feature_sets.py", ".github/scripts/cli_paths.py",
+                     ".github/scripts/nightly_mutants.py", ".github/scripts/mutants_entries.py")
+# The files a build reads that no build of `tests-feature-sets` reads, each with why: its
+# builds are `cargo check`, and Clippy's configuration is read by `clippy-driver` alone.
+LINT_ONLY = {"clippy.toml": "Clippy's configuration: `clippy-driver` reads it, `rustc` never"}
 # Names too common to stand for one file when a source names them alone.
 GENERIC_NAMES = {"CLAUDE.md", "README.md", "mod.rs", "main.rs", "lib.rs", "Cargo.toml"}
 LABEL = "full-suite"
@@ -381,8 +402,7 @@ def reach(changed, root=Path("."), base_rows=None, tree=None):
 
     moved = None
     for path in sorted(changed):
-        whole = EVERYTHING.get(path) or next(
-            (why for prefix, why in EVERYTHING_UNDER.items() if path.startswith(prefix)), None)
+        whole = whole_reason(path)
         if whole:
             plan["everything"] = path
             plan["reasons"][path] = {"reaches": "everything", "why": whole}
@@ -440,7 +460,35 @@ def reach(changed, root=Path("."), base_rows=None, tree=None):
         plan.update(lib=True, doc=True, binaries={b: [f"{plan['everything']}: everything"]
                                                   for b in tree.binaries})
     plan["all_binaries"] = tree.binaries
+    plan["compiles"] = compiles(root, changed)
     return plan
+
+
+def whole_reason(path):
+    """Why a change of `path` reaches every target (`EVERYTHING`, `EVERYTHING_UNDER`), or None."""
+    return EVERYTHING.get(path) or next(
+        (why for prefix, why in EVERYTHING_UNDER.items() if path.startswith(prefix)), None)
+
+
+def compiles(root, changed):
+    """Whether a change of the paths `changed` can move a build of the package (#1772's job
+    `tests-feature-sets`): a path under `COMPILED_TREES` that is no document, a document a
+    compilation reads (a line of the record of the tree at `root`, either part), the record
+    itself (a line taken out of it is judged by that job's `slice-reads`), or one of
+    `BUILD_JOB_SCRIPTS`. A record that cannot be read is not read as an empty one."""
+    try:
+        recorded = set(record_lines((Path(root) / RECORD).read_text(encoding="utf-8")))
+    except (OSError, UnicodeError):
+        return True
+    return any(p in recorded if is_documentation(p)
+               else p.startswith(COMPILED_TREES) or p in BUILD_JOB_SCRIPTS or p == RECORD
+               for p in changed)
+
+
+def counted(root, path):
+    """Whether a change of `path` alone plans the build of `tests-feature-sets`: the plan's own
+    two answers that say so, a path that reaches everything (`finish`) and `compiles`."""
+    return whole_reason(path) is not None or compiles(root, [path])
 
 
 def finish(plan, changed, whole_reason=None):
@@ -462,6 +510,7 @@ def finish(plan, changed, whole_reason=None):
         "tracing": any(b in reached for b in TRACING),
         "src_changed": any(p.startswith("src/") and not nightly.is_doc(p) for p in changed),
         "build": plan["everything"] is not None or plan["lib"] or plan["doc"] or bool(reached),
+        "compiles": plan["everything"] is not None or plan.get("compiles", True),
         "reached": {b: plan["binaries"][b] for b in reached},
         "total": len(plan["all_binaries"]),
         "reasons": plan["reasons"],
@@ -696,7 +745,8 @@ def write_plan(args, result, changed, runs):
           f"tracing: {result['tracing']}")
     print(f"integration binaries reached: {len(result['integration'])} of "
           f"{result['total'] - len(APART)}")
-    print(f"build: {result['build']}; docs only: {docs_only(result, runs)}")
+    print(f"build: {result['build']}; compiles: {result['compiles']}; "
+          f"docs only: {docs_only(result, runs)}")
     for path, why in result["reasons"].items():
         print(f"  {path}: {why['why']}")
     if os.environ.get("GITHUB_OUTPUT"):
@@ -751,8 +801,28 @@ RECORD_HEADER = """\
 # `python3 -B .github/scripts/affected_tests.py documents --dep-info <target dir> --write`
 # after the builds its `SUITE_BUILDS` names (the Test Suite's two feature sets of every target,
 # and the library of the two wasm32 slices), and held equal to them by the same command without
-# `--write`, the last line of `lint`'s Clippy step. Never edited by hand.
+# `--write`, the last line of `lint`'s Clippy step. Never edited by hand, but for its last part.
 """
+# The record's last part: the documents only a slice's build of `tests-feature-sets` reads.
+SLICE_PART = """\
+# Read by the build of a slice of `tests (feature sets)` alone, under a `cfg` the builds above
+# leave out: a line is added here by hand when `slice-reads`, that job's last step, names its
+# document, and taken out when it names the line as read by no slice. `--write` keeps this part.
+"""
+
+
+def record_parts(text):
+    """The record's two parts, each its paths: the builds of `SUITE_BUILDS`' (`documents`) and
+    the slices' alone (`SLICE_PART`, `slice-reads`). A record with no `SLICE_PART` is all the
+    first part."""
+    first, _, last = text.partition(SLICE_PART)
+    return record_lines(first), record_lines(last)
+
+
+def record_text(first, last):
+    """The record as `documents --write` writes it, its two parts' paths sorted."""
+    return (RECORD_HEADER + "".join(f"{p}\n" for p in sorted(first)) + SLICE_PART
+            + "".join(f"{p}\n" for p in sorted(last)))
 # A site that takes a file into a compilation, and the forms its path is read in: one literal,
 # from the source's folder, or one literal joined to the manifest's folder or to the build's
 # own (`OUT_DIR`, outside the tree).
@@ -760,7 +830,6 @@ SITE = re.compile(r"\binclude(?:_str|_bytes)?!\s*[(\[{]")
 STRING = r'"((?:[^"\\]|\\.)*)"'
 CLOSED = re.compile(rf'\s*(?:{STRING}|concat!\s*\(\s*env!\s*\(\s*"(CARGO_MANIFEST_DIR|OUT_DIR)"\s*,?\s*\)\s*,'
                     rf'\s*{STRING}\s*,?\s*\))\s*,?\s*[)\]}}]')
-
 
 def dep_info_names(text):
     """The files a dep-info file names: rustc writes each as a rule of its own with nothing
@@ -791,21 +860,41 @@ def target_files(target, pattern):
     return sorted(p for p in Path(target).rglob(pattern) if p.is_file())
 
 
-def dep_info_documents(root, target, tracked):
-    """The tracked documents the dep-info files under `target` name, each to the files that
-    name it. A file that names a file that is not there is left out whole: it is a build's
-    of another tree (a state of this one that is gone, or a crate built in a folder of its
-    own, whose names are from that folder)."""
-    found = {}
+def dep_info_paths(root, target):
+    """Each path of the tree the dep-info files under `target` name, with the file naming it.
+    A file that names a file that is not there is left out whole: it is a build's of another
+    tree (a state of this one that is gone, or a crate built in a folder of its own, whose
+    names are from that folder)."""
     for file in target_files(target, "*.d"):
         names = dep_info_names(file.read_text(errors="replace"))
         if not all(os.path.exists(os.path.join(root, name)) for name in names):
             continue
         for name in names:
             for path in tree_paths(root, name):
-                if path in tracked and is_documentation(path):
-                    found.setdefault(path, set()).add(str(file))
+                yield path, str(file)
+
+
+def dep_info_documents(root, target, tracked):
+    """The tracked documents the dep-info files under `target` name, each to the files that
+    name it (`dep_info_paths`)."""
+    found = {}
+    for path, file in dep_info_paths(root, target):
+        if path in tracked and is_documentation(path):
+            found.setdefault(path, set()).add(file)
     return found
+
+
+def read_unseen(path):
+    """Whether `path`, a file a build reads, is one `compiles` would not see: no document
+    (the record holds those), under none of `COMPILED_TREES` and no path that reaches
+    everything, nor one of `LINT_ONLY`."""
+    return not (is_documentation(path) or path.startswith(COMPILED_TREES) or path in EVERYTHING
+                or path.startswith(tuple(EVERYTHING_UNDER)) or path in LINT_ONLY)
+
+
+def unseen_refusal(path, where):
+    return (f"{where}: reads {path}, outside {', '.join(COMPILED_TREES)} and every path that "
+            "reaches everything: a change of it alone would plan no build (`compiles`)")
 
 
 # The builds whose compilations the record covers, each a command of `lint`'s Clippy step (a
@@ -901,6 +990,8 @@ def build_script_documents(root, target, tracked):
             continue
         for name in named:
             for path in tree_paths(root, name):
+                refusals += [unseen_refusal(path, output)] if path in tracked and read_unseen(
+                    path) else []
                 under = "" if path == "." else path.rstrip("/") + "/"
                 for document in (p for p in tracked if p == path or p.startswith(under)):
                     if is_documentation(document):
@@ -937,6 +1028,8 @@ def site_documents(root, tracked, compiled):
                 continue
             paths = (tree_paths(root, plain, os.path.dirname(source)) if joined is None
                      else tree_paths(root, joined.lstrip("/")))
+            refusals += [unseen_refusal(p, where) for p in sorted(paths)
+                         if p in tracked and read_unseen(p)]
             named = sorted(p for p in paths if is_documentation(p))
             for path in named:
                 if path in tracked:
@@ -966,35 +1059,132 @@ def documents_command(args):
     compiled = {p for n in names for p in tree_paths(root, n) if p in tracked} | set(scripted)
     sites, refused_sites = site_documents(root, tracked, compiled)
     refusals += refused + refused_sites
+    unseen = {}
+    for path, file in dep_info_paths(root, args.dep_info):
+        if path in tracked and read_unseen(path):
+            unseen.setdefault(path, set()).add(file)
+    refusals += [unseen_refusal(path, f"{min(unseen[path])} (and {len(unseen[path]) - 1} more)")
+                 for path in sorted(unseen)]
     for path, where in [*scripted.items(), *sites.items()]:
         found.setdefault(path, set()).update(where)
     for path in sorted(found):
         print(f"{path}: read by {', '.join(sorted(found[path]))}")
+    try:
+        text = (root / RECORD).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        text = None
+    # the slices' part is `slice-reads`' to judge, and a document in it stays there
+    first, last = record_parts(text) if text is not None else ([], [])
+    expected = set(found) - set(last)
     if args.write:
-        (root / RECORD).write_text(RECORD_HEADER + "".join(f"{p}\n" for p in sorted(found)),
-                                   encoding="utf-8")
-        print(f"{RECORD}: {len(found)} documents written")
-    else:
-        try:
-            text = (root / RECORD).read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            text = None
-            refusals.append(f"{RECORD} could not be read")
-        if text is not None and text != RECORD_HEADER + "".join(
-                f"{p}\n" for p in sorted(found)):
-            recorded = set(record_lines(text))
-            refusals += [f"{p}: a compilation reads it and {RECORD} has no line for it"
-                         for p in sorted(set(found) - recorded)]
-            refusals += [f"{p}: a line of {RECORD} that no compilation reads"
-                         for p in sorted(recorded - set(found))]
-            if recorded == set(found):
-                refusals.append(f"{RECORD} is not as `documents --write` writes it")
+        (root / RECORD).write_text(record_text(expected, last), encoding="utf-8")
+        print(f"{RECORD}: {len(expected)} documents written, {len(last)} kept in the slices' part")
+    elif text is None:
+        refusals.append(f"{RECORD} could not be read")
+    elif text != record_text(expected, last):
+        recorded = set(first) | set(last)
+        refusals += [f"{p}: a compilation reads it and {RECORD} has no line for it"
+                     for p in sorted(set(found) - recorded)]
+        refusals += [f"{p}: a line of {RECORD} that no compilation reads"
+                     for p in sorted(set(first) - set(found))]
+        if not set(found) - recorded and not set(first) - set(found):
+            refusals.append(f"{RECORD} is not as `documents --write` writes it")
     for refusal in refusals:
         print(f"::error::{refusal}")
     if refusals:
         print(f"mend: python3 -B .github/scripts/affected_tests.py documents --dep-info "
               f"{args.dep_info} --write (after each of: "
               + "; ".join(f"`{command}`" for command, _, _, _ in SUITE_BUILDS) + ")")
+    return 1 if refusals else 0
+
+
+def slice_units(target):
+    """Each unit of the package the target folder holds, as (its features, its dep-info files),
+    read from the folder cargo keeps a unit in (`build/<package>/<unit>/`: the fingerprint's
+    `features`, the dep-info under `out/`; the form 1.100.1 writes)."""
+    units = []
+    for fingerprint in target_files(target, f"build/{PACKAGE}/*/fingerprint/*.json"):
+        try:
+            features = frozenset(json.loads(json.loads(fingerprint.read_text())["features"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        units.append((features, target_files(fingerprint.parent.parent, "*.d")))
+    return units
+
+
+def slice_reads(root, target, workflow):
+    """The refusals of `slice-reads` over the target folder `target`, the slices the Clippy
+    step of the workflow text `workflow` names (`feature_sets.clippy_slices`), and the count of
+    the files of the tree their builds read."""
+    tracked = {p.decode("utf-8", "backslashreplace") for p in git_bytes(
+        root, "ls-files", "-z").split(b"\0") if p}
+    slices = {frozenset(feature_set(root, ("--no-default-features", "--features", s))): s
+              for s in feature_sets.clippy_slices(workflow)}
+    if not slices:
+        return ["the Clippy step names no slice: no build to read"], 0
+    try:
+        _, last = record_parts((root / RECORD).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        return [f"{RECORD} could not be read"], 0
+    exists = functools.cache(lambda name: os.path.exists(os.path.join(root, name)))
+    paths = functools.cache(lambda name: tree_paths(root, name))
+    built, read = set(), {}
+    for features, files in slice_units(target):
+        name = slices.get(features)
+        if name is None:
+            continue
+        built.add(name)
+        for file in files:
+            names = dep_info_names(file.read_text(errors="replace"))
+            # a file that names a file that is not there is a build of another tree
+            if all(exists(n) for n in names):
+                for path in (p for n in names for p in paths(n) if p in tracked):
+                    read.setdefault(path, {}).setdefault(name, str(file))
+    refusals = [f"no build of the slice `{s}` under {target}: what it reads is unseen"
+                for s in slices.values() if s not in built]
+    scripted, refused = build_script_documents(root, target, tracked)
+    refusals += refused
+    for path, outputs in scripted.items():
+        read.setdefault(path, {}).setdefault("the build script", min(outputs))
+    for path in sorted(p for p in read if not counted(root, p)):
+        (name, file), *more = sorted(read[path].items())
+        where = f"`{name}` ({file}{f', and {len(more)} more' if more else ''})"
+        refusals.append(
+            f"{path}: read by the build of the slice {where}, and {RECORD} has no line for it: "
+            f"a change of it alone would plan no build; add it under the record's last part"
+            if is_documentation(path) else
+            f"{path}: read by the build of the slice {where}, outside "
+            f"{', '.join(COMPILED_TREES)} and every path that reaches everything: a change of "
+            "it alone would plan no build (`compiles`)")
+    refusals += [f"{p}: a line of the last part of {RECORD} that no slice's build reads"
+                 for p in sorted(set(last) - set(read))]
+    return refusals, len(read)
+
+
+def slice_reads_command(args):
+    """`slice-reads`: what the builds of `tests-feature-sets` read, by the compiler's own
+    account (the dep-info of each unit of the package under `--dep-info`, named by the slice
+    whose features it was built with, and what the build script names), against what the plan
+    counts as compiled (`counted`). A file of the tree that a slice's build reads and a change
+    of which alone plans no build fails, by its name and its slice, and so does a line of the
+    record's last part no slice reads and a slice with no build.
+
+    Why this holds `compiles` whole, the builds no reading of the sources can see (a `cfg` only
+    a slice turns on, a path built by a macro, a module's path under any form) among them: a
+    document can come to be read by a build only through a change of a file a build already
+    reads (a Rust source, a manifest, the build script), every such file is counted, and a
+    counted change plans the build of every slice, so this step runs on the very change that
+    makes a document read, and refuses it until the record has its line. After that a change
+    of that document alone plans the build because it is listed, and a change that takes its
+    line out of the record plans it because the record is counted too."""
+    root = args.repo
+    started = time.monotonic()
+    refusals, count = slice_reads(
+        root, args.dep_info, (root / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    for refusal in refusals:
+        print(f"::error::{refusal}")
+    print(f"slice-reads: {count} files of the tree read by the slices' builds, "
+          f"{len(refusals)} refused, in {time.monotonic() - started:.1f} s")
     return 1 if refusals else 0
 
 
@@ -1024,9 +1214,14 @@ def main():
                           help="the target folder of the builds `SUITE_BUILDS` names")
     recorder.add_argument("--repo", type=Path, default=Path("."), help="the tree the record is of")
     recorder.add_argument("--write", action="store_true", help="write the record")
+    slicer = subs.add_parser("slice-reads", help="the files the slices' builds read, against "
+                                                 "what the plan counts as compiled")
+    slicer.add_argument("--dep-info", type=Path, required=True,
+                        help="the target folder of the builds of `tests-feature-sets`")
+    slicer.add_argument("--repo", type=Path, default=Path("."), help="the tree that was built")
     args = parser.parse_args()
-    return {"plan": plan_command, "check": check_command,
-            "documents": documents_command}[args.operation](args)
+    return {"plan": plan_command, "check": check_command, "documents": documents_command,
+            "slice-reads": slice_reads_command}[args.operation](args)
 
 
 if __name__ == "__main__":

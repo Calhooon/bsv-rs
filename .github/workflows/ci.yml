@@ -1240,7 +1240,10 @@ jobs:
   # `feature_sets.py slices`, under the workflow's -Dwarnings: the Clippy step lints each
   # slice's library alone, and a unit-test build with no `wallet` once refused an unused test
   # door in 22 feature sets that only features.yml, on a dispatch and before a tag, builds. A
-  # change that reaches no target ends green after the plan. On features.yml's run 50519142388
+  # change that no compilation reads (the plan's `compiles`: no file under its compiled trees,
+  # no document the record holds, none of the scripts of this job) ends green after the plan,
+  # a document's or a script's alone among them; after the builds, a file they read that such a
+  # change could hold is refused. On features.yml's run 50519142388
   # these fifteen slices took 378 s of its step; `lint` (754 s on the merge queue's run
   # 50560985562, beside the Test Suite's 790 s) has no room for them, so they are a job of their
   # own, whose cache a push to main and the scheduled run on main save. Its context is
@@ -1260,7 +1263,8 @@ jobs:
           persist-credentials: false
 
       # the plan of the Test Suite's step over the same diff, read for whether the change
-      # reaches any target (a group's base fetched beside the two commits checked out, a base
+      # moves a compilation (`compiles`; a test that reads a file at run time is the suite's,
+      # not a build's) (a group's base fetched beside the two commits checked out, a base
       # that cannot be fetched planning the whole suite); a push and the scheduled run on main
       # build every slice and save the cache
       - name: Plan whether the change reaches a target
@@ -1287,7 +1291,7 @@ jobs:
           python3 -B - "$plan" >> "$GITHUB_OUTPUT" <<'PLAN'
           import json, sys
           plan = json.load(open(sys.argv[1], encoding="utf-8"))
-          print(f"run={'true' if plan['build'] else 'false'}")
+          print(f"run={'true' if plan['compiles'] else 'false'}")
           PLAN
 
       - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
@@ -1333,9 +1337,17 @@ jobs:
           done
           python3 -B .github/scripts/feature_sets.py verdict --record "$record"
 
+      # What the slices' builds read, by the compiler's own account: each unit's dep-info, named
+      # by the slice it was built under. A file of the tree a change of which alone would plan
+      # no build is refused by its name and its slice (`affected_tests.py slice-reads`, which
+      # holds why that covers every form a source reads a file by)
+      - name: Refuse a file a slice's build read that the plan does not count
+        if: steps.reach.outputs.run == 'true'
+        run: python3 -B .github/scripts/affected_tests.py slice-reads --dep-info "${CARGO_TARGET_DIR:-target}"
+
       - name: Nothing to build
         if: steps.reach.outputs.run != 'true'
-        run: echo "the change reaches no target, so no slice's tests are built"
+        run: echo "the change moves no compilation, so no slice's tests are built"
 
   # The tests a change reaches, run on Windows (#1772): a test that finds a file of the tree by a
   # path written with `/`, or reads a symbol's name as one platform writes it, passes on every
@@ -1906,7 +1918,8 @@ jobs:
           # on wasm32, the tests under both of the Test Suite's sets, the examples, the
           # benches), the build script's saved output names what it reads (one that names
           # nothing fails), and the record the plan's docs-only rule reads,
-          # docs/compiled-documents.txt, equals it, no line missing, none stale, and a build of
+          # docs/compiled-documents.txt, equals it but for its last part (what a slice alone
+          # reads, judged by `tests (feature sets)`), no line missing, none stale, and a build of
           # `SUITE_BUILDS` not found failing by name.
           sets python3 -B .github/scripts/affected_tests.py documents --dep-info "${CARGO_TARGET_DIR:-target}"
           python3 -B .github/scripts/feature_sets.py verdict --record "$record"

@@ -1750,7 +1750,7 @@ const REACH_PLANS: &[(&str, &str, &str, &str, &str)] = &[
         "Plan whether the change reaches a target",
         "affected-feature-sets",
         "every slice",
-        "          print(f\"run={'true' if plan['build'] else 'false'}\")\n",
+        "          print(f\"run={'true' if plan['compiles'] else 'false'}\")\n",
     ),
     (
         "tests-windows-plan",

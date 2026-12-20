@@ -6,5 +6,8 @@
 # `python3 -B .github/scripts/affected_tests.py documents --dep-info <target dir> --write`
 # after the builds its `SUITE_BUILDS` names (the Test Suite's two feature sets of every target,
 # and the library of the two wasm32 slices), and held equal to them by the same command without
-# `--write`, the last line of `lint`'s Clippy step. Never edited by hand.
+# `--write`, the last line of `lint`'s Clippy step. Never edited by hand, but for its last part.
 src/wallet/types/one_txid_843w1.md
+# Read by the build of a slice of `tests (feature sets)` alone, under a `cfg` the builds above
+# leave out: a line is added here by hand when `slice-reads`, that job's last step, names its
+# document, and taken out when it names the line as read by no slice. `--write` keeps this part.

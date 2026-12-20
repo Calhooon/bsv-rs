@@ -29,7 +29,9 @@
 //!   the step's loop is the one list. This test holds the job's step whole
 //!   (`TESTS_UNDER_SLICES_STEP`): the read, the build of each slice it read, the
 //!   verdict, no list of its own, and nothing added that ends it green unbuilt (its
-//!   plan is held by `arch_ci_pr_runs_the_required_set.rs`).
+//!   plan is held by `arch_ci_pr_runs_the_required_set.rs`), and the step after it
+//!   whole (`SLICE_READS_STEP`): what those builds read, by their dep-info, refused
+//!   where a change of it alone would plan no build (`affected_tests.py slice-reads`).
 //!
 //! A fourth holds the feature `a8-numbers`, a name that does nothing until 0.10
 //! (#1520): the manifest declares it turning on `script` alone, as it did, and no
@@ -482,20 +484,49 @@ const TESTS_UNDER_SLICES_STEP: &str = r#"      - name: Build every test, bench a
           python3 -B .github/scripts/feature_sets.py verdict --record "$record"
 "#;
 
+/// The step of `ci.yml`'s job `tests-feature-sets` that reads what the slices' builds read.
+const SLICE_READS: &str = "Refuse a file a slice's build read that the plan does not count";
+
+/// The command of [`SLICE_READS_STEP`], after the scripts' folder.
+const SLICE_READS_COMMAND: &str =
+    r#"affected_tests.py slice-reads --dep-info "${CARGO_TARGET_DIR:-target}""#;
+
+/// That step whole, after the builds: the dep-info of the target folder the builds wrote,
+/// read by `affected_tests.py slice-reads`, which fails on a file of the tree a slice's build
+/// read and a change of which alone would plan no build, and on a slice it finds no build of.
+/// Taken on the same output as the builds; an `exit 0`, a `|| true`, a
+/// `continue-on-error` or another folder would let such a file through.
+const SLICE_READS_STEP: &str = r#"      - name: Refuse a file a slice's build read that the plan does not count
+        if: steps.reach.outputs.run == 'true'
+        run: python3 -B .github/scripts/affected_tests.py slice-reads --dep-info "${CARGO_TARGET_DIR:-target}"
+"#;
+
 /// What keeps the job's step from building the Clippy step's slices, warnings as errors, or
-/// `None`: the step is [`TESTS_UNDER_SLICES_STEP`] byte for byte and the job sets no `RUSTFLAGS`
-/// of its own (its plan is held by `tests/arch_ci_pr_runs_the_required_set.rs`).
+/// from reading what they read, or `None`: the step is [`TESTS_UNDER_SLICES_STEP`] byte for
+/// byte, [`SLICE_READS_STEP`] after it byte for byte, and the job sets no `RUSTFLAGS` of its
+/// own (its plan is held by `tests/arch_ci_pr_runs_the_required_set.rs`).
 fn slices_job_refusal(ci: &str) -> Option<String> {
     let job = ci
         .split("\n  tests-feature-sets:\n")
         .nth(1)
         .map(|rest| rest.split("\n\n  # ").next().unwrap_or(rest))?;
     let head = format!("      - name: {TESTS_UNDER_SLICES}\n");
-    let step = job.split(&head).nth(1)?;
-    let step = step.split("\n\n      - ").next().unwrap_or(step);
+    let (_, after_head) = job.split_once(&head)?;
+    let step = after_head.split("\n\n      ").next().unwrap_or(after_head);
     if format!("{head}{step}\n") != TESTS_UNDER_SLICES_STEP {
         return Some(format!(
             "tests-feature-sets: the step `{TESTS_UNDER_SLICES}` is not TESTS_UNDER_SLICES_STEP byte for byte"
+        ));
+    }
+    let reads_head = format!("      - name: {SLICE_READS}\n");
+    let reads = after_head
+        .split_once(&reads_head)
+        .map(|(_, rest)| rest.split("\n\n      ").next().unwrap_or(rest));
+    if reads.map(|r| format!("{reads_head}{r}\n")).as_deref() != Some(SLICE_READS_STEP)
+        || job.matches(&reads_head).count() != 1
+    {
+        return Some(format!(
+            "tests-feature-sets: no step `{SLICE_READS}` after the builds, SLICE_READS_STEP byte for byte"
         ));
     }
     if job.contains("RUSTFLAGS") {
@@ -533,10 +564,15 @@ fn every_pull_request_builds_every_target_under_each_clippy_slice_1772() {
     let loop_line = "for slice in \"${slices[@]}\"; do";
     let open = format!("      - name: {TESTS_UNDER_SLICES}\n");
     for (what, from, to) in [
-        ("a list of its own", loop_line.to_owned(), "for slice in primitives block; do".to_owned()),
+        (
+            "a list of its own",
+            loop_line.to_owned(),
+            "for slice in primitives block; do".to_owned(),
+        ),
         (
             "the read gone",
-            "listed=$(python3 -B .github/scripts/feature_sets.py slices .github/workflows/ci.yml)".to_owned(),
+            "listed=$(python3 -B .github/scripts/feature_sets.py slices .github/workflows/ci.yml)"
+                .to_owned(),
             "listed=primitives".to_owned(),
         ),
         (
@@ -546,8 +582,8 @@ fn every_pull_request_builds_every_target_under_each_clippy_slice_1772() {
         ),
         (
             "no verdict",
-            "python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"\n\n      - name: Nothing to build".to_owned(),
-            "true\n\n      - name: Nothing to build".to_owned(),
+            "python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"\n".to_owned(),
+            "true\n".to_owned(),
         ),
         (
             "an exit 0 before the work",
@@ -575,6 +611,71 @@ fn every_pull_request_builds_every_target_under_each_clippy_slice_1772() {
         assert_eq!(
             slices_job_refusal(&faulty).as_deref(),
             Some(pinned.as_str()),
+            "{what}"
+        );
+    }
+    // the planted faults of the step that reads what the builds read: gone whole, before the
+    // builds, an exit 0, a failure let through at the step or at the command, the step skipped,
+    // and another folder read
+    let reads_pinned = format!(
+        "tests-feature-sets: no step `{SLICE_READS}` after the builds, SLICE_READS_STEP byte for byte"
+    );
+    let reads_open = format!("      - name: {SLICE_READS}\n");
+    let reads_run = format!("        run: python3 -B .github/scripts/{SLICE_READS_COMMAND}\n");
+    let moved_before = job
+        .replacen(&format!("\n{SLICE_READS_STEP}"), "", 1)
+        .replacen(&open, &format!("{SLICE_READS_STEP}\n{open}"), 1);
+    for (what, faulty_job) in [
+        ("gone whole", job.replacen(SLICE_READS_STEP, "", 1)),
+        ("before the builds", moved_before),
+        (
+            "an exit 0",
+            job.replacen(
+                &reads_run,
+                &format!(
+                    "        run: exit 0 && python3 -B .github/scripts/{SLICE_READS_COMMAND}\n"
+                ),
+                1,
+            ),
+        ),
+        (
+            "continue-on-error",
+            job.replacen(
+                &reads_open,
+                &format!("{reads_open}        continue-on-error: true\n"),
+                1,
+            ),
+        ),
+        (
+            "|| true",
+            job.replacen(
+                &format!("{SLICE_READS_COMMAND}\n"),
+                &format!("{SLICE_READS_COMMAND} || true\n"),
+                1,
+            ),
+        ),
+        (
+            "the step skipped",
+            job.replacen(
+                &format!("{reads_open}        if: steps.reach.outputs.run == 'true'\n"),
+                &format!("{reads_open}        if: false\n"),
+                1,
+            ),
+        ),
+        (
+            "another folder",
+            job.replacen(
+                SLICE_READS_COMMAND,
+                "affected_tests.py slice-reads --dep-info empty",
+                1,
+            ),
+        ),
+    ] {
+        assert_ne!(faulty_job, job, "{what}");
+        let faulty = ci.replacen(job, &faulty_job, 1);
+        assert_eq!(
+            slices_job_refusal(&faulty).as_deref(),
+            Some(reads_pinned.as_str()),
             "{what}"
         );
     }

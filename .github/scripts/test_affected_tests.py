@@ -265,7 +265,7 @@ class ReachTests(unittest.TestCase):
             subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                             "-c", "commit.gpgsign=false", *args], cwd=self.root, check=True,
                            capture_output=True)
-        (self.root / affected.RECORD).write_text(affected.RECORD_HEADER)
+        (self.root / affected.RECORD).write_text(affected.record_text([], []))
         git("init", "-q")
         git("add", "-A")
         git("commit", "-q", "-m", "the rows, one a file")
@@ -570,7 +570,7 @@ class PlanRepository(unittest.TestCase):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text)
         put_rows(self.root, ROWS)
-        (self.root / affected.RECORD).write_text(affected.RECORD_HEADER)
+        (self.root / affected.RECORD).write_text(affected.record_text([], []))
         self.git("init", "-q")
         self.base = self.commit("the line's tip")
 
@@ -766,7 +766,7 @@ class NarrowedReadCases:
                 self.assertEqual(self.git("diff", "--name-only", base, head), "docs/notes.md")
                 plan, keys = self.read(base, head)
                 self.assert_whole(plan, keys, affected.DIFF_COMPILED)
-                self.commit("the record emptied", (affected.RECORD, affected.RECORD_HEADER))
+                self.commit("the record emptied", (affected.RECORD, affected.record_text([], [])))
 
     def test_a_document_compiled_in_through_a_link_is_recorded_under_both_names(self):
         # the compiler names the link; the record holds the link and the file it comes to
@@ -815,12 +815,12 @@ class NarrowedReadCases:
                 head = self.commit("the document", ("docs/notes.md", f"words, {how}\n"))
                 plan, keys = self.read(base, head)
                 self.assert_whole(plan, keys, affected.DIFF_RECORD_UNREAD)
-                self.commit("the record back", (affected.RECORD, affected.RECORD_HEADER))
+                self.commit("the record back", (affected.RECORD, affected.record_text([], [])))
 
     def test_a_change_of_the_record_beside_a_document_is_not_docs_only(self):
         self.assertFalse(affected.is_documentation(affected.RECORD))
         head = self.commit("a line taken out of the record beside a document's words",
-                           (affected.RECORD, affected.RECORD_HEADER + "docs/other.md\n"),
+                           (affected.RECORD, affected.record_text(["docs/other.md"], [])),
                            ("docs/notes.md", "other words\n"))
         plan, keys = self.read(self.base, head)
         self.not_documents(plan, keys, [affected.RECORD, "docs/notes.md"])
@@ -1037,24 +1037,22 @@ class DocumentsTests(PlanRepository):
 
     def test_the_record_equals_what_the_build_names(self):
         target = self.build("src/../docs/notes.md", "src/script/CLAUDE.md.txt", "/dev/null",
-                            "src/../CHANGELOG.md", "src/../README.md")
+                            "src/../CHANGELOG.md")
         (self.root / "src/script/CLAUDE.md.txt").write_text("no document\n")
-        (self.root / "README.md").write_text("# the measured page, no document\n")
         self.commit("the files the build names")
         status, printed, lines = self.documents(target)
         self.assertEqual((status, lines), (1, []))
         for path in ("CHANGELOG.md", "docs/notes.md"):
             self.assertIn(f"::error::{path}: a compilation reads it and {affected.RECORD} has "
                           "no line for it", printed)
-        self.assertNotIn("README.md: a compilation", printed)
         status, printed, lines = self.documents(target, write=True)
         self.assertEqual((status, lines), (0, ["CHANGELOG.md", "docs/notes.md"]))
         self.assertEqual(self.documents(target)[0], 0)
         self.assertEqual((self.root / affected.RECORD).read_text(),
-                         affected.RECORD_HEADER + "CHANGELOG.md\ndocs/notes.md\n")
+                         affected.record_text(["CHANGELOG.md", "docs/notes.md"], []))
 
     def test_a_line_no_compilation_reads_fails(self):
-        (self.root / affected.RECORD).write_text(affected.RECORD_HEADER + "docs/notes.md\n")
+        (self.root / affected.RECORD).write_text(affected.record_text(["docs/notes.md"], []))
         status, printed, _ = self.documents(self.build())
         self.assertEqual(status, 1)
         self.assertIn(f"::error::docs/notes.md: a line of {affected.RECORD} that no "
@@ -1098,7 +1096,7 @@ class DocumentsTests(PlanRepository):
             status, printed, _ = self.documents(target, write=True)
             self.assertEqual(status, 1)
             self.assertIn("names src/lib.rs: no build to read", printed)
-        self.assertEqual((self.root / affected.RECORD).read_text(), affected.RECORD_HEADER)
+        self.assertEqual((self.root / affected.RECORD).read_text(), affected.record_text([], []))
 
     def test_a_folder_under_the_target_named_as_a_build_file_is_no_file_of_a_build(self):
         target = self.build("src/../docs/notes.md", script="cargo:rerun-if-changed=build.rs\n")
@@ -1172,6 +1170,245 @@ class DocumentsTests(PlanRepository):
         self.assertIn("::error::docs/notes.md:2: an `include` form", printed)
 
 
+class CompilesTests(PlanRepository):
+    """`compiles`, the plan's answer to whether a change can move a build of the package, which
+    the job `tests-feature-sets` builds by: a change of a file no compilation reads plans no
+    build, and every other change plans one. Each case is a pull request's diff, read by the
+    door the job's plan step reads it by (`--range`)."""
+
+    def case(self, *changes):
+        for path, _ in changes:
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        self.commit("the case", *changes)
+        plan, _ = self.run_plan("")
+        return plan["compiles"]
+
+    def test_a_change_no_compilation_reads_plans_no_build(self):
+        for what, changes in (
+                ("a document", [("docs/notes.md", "other words\n")]),
+                ("a script", [(".github/scripts/public_text.py", "print()\n")]),
+                ("a script and a document", [(".github/scripts/a.py", "\n"),
+                                             ("CHANGELOG.md", "# more\n")]),
+                ("a tool's own tree", [("tools/ratchet/src/main.rs", "fn main() {}\n")]),
+                ("a test's document no build reads", [("tests/CLAUDE.md", "# more\n")])):
+            with self.subTest(case=what):
+                self.assertFalse(self.case(*changes), what)
+
+    def test_a_change_a_compilation_reads_plans_a_build(self):
+        (self.root / affected.RECORD).write_text(affected.record_text(["docs/notes.md"], []))
+        self.commit("a record that holds a document")
+        for what, changes in (
+                ("a source", [("src/script/spend.rs", "pub fn run() { }\n")]),
+                ("a test binary", [("tests/tx_b.rs", "#[test]\nfn b() { }\n")]),
+                ("a test's support file", [("tests/support/helper.rs", "pub fn h() { }\n")]),
+                ("a vector a test takes in", [("tests/vectors/e.json", "[]\n")]),
+                ("a bench", [("benches/b.rs", "fn main() {}\n")]),
+                ("an example", [("examples/e.rs", "fn main() {}\n")]),
+                ("a fuzz seed a unit test takes in", [("fuzz/corpus/t/seed", "x")]),
+                ("the manifest", [("Cargo.toml", "[package]\nname = \"bsv-rs\"\n\n")]),
+                ("the workflow, which holds the slices", [(".github/workflows/ci.yml", "on: push\n")]),
+                ("a recorded document beside a script", [("docs/notes.md", "more\n"),
+                                                         (".github/scripts/a.py", "\n\n")]),
+                ("the job's own script", [(".github/scripts/feature_sets.py", "\n")]),
+                ("a module of this plan", [(".github/scripts/nightly_mutants.py", "\n")]),
+                ("the record, a line taken out of it", [(affected.RECORD,
+                                                         affected.record_text([], []))])):
+            with self.subTest(case=what):
+                self.assertTrue(self.case(*changes), what)
+
+    def test_a_whole_plan_plans_a_build(self):
+        self.assertTrue(affected.whole_plan(self.root, "a push to main")["compiles"])
+        self.link("docs/link.md", "notes.md")
+        self.commit("a link named as a document")
+        plan, _ = self.run_plan("")
+        self.assertEqual((plan["why_everything"], plan["compiles"]), (affected.DIFF_LINK, True))
+
+    def test_a_record_that_cannot_be_read_plans_a_build(self):
+        (self.root / affected.RECORD).unlink()
+        self.assertTrue(self.case((".github/scripts/a.py", "\n")))
+
+    def test_the_job_scripts_are_the_modules_its_scripts_import(self):
+        folder = Path(affected.__file__).resolve().parent
+        todo, seen = ["feature_sets", "affected_tests"], set()
+        while todo:
+            name = todo.pop()
+            if name in seen or not (folder / f"{name}.py").is_file():
+                continue
+            seen.add(name)
+            text = (folder / f"{name}.py").read_text()
+            todo += re.findall(r"^\s*import ([a-z_]+)", text, re.MULTILINE)
+            todo += re.findall(r"^\s*from ([a-z_]+) import", text, re.MULTILINE)
+        self.assertEqual(set(affected.BUILD_JOB_SCRIPTS),
+                         {f".github/scripts/{n}.py" for n in seen - {"affected_tests"}})
+
+    def test_a_build_that_reads_a_file_compiles_cannot_see_is_refused(self):
+        (self.root / "docs/data.txt").write_text("read by a build\n")
+        (self.root / "README.md").write_text("# the measured page, no document\n")
+        (self.root / "build.rs").write_text("fn main() {}\n")
+        self.commit("a file outside the compiled trees")
+        rule = "a change of it alone would plan no build (`compiles`)"
+        status, printed, _ = self.documents(self.build(
+            "src/../README.md", script="cargo:rerun-if-changed=build.rs\n"))
+        self.assertEqual(status, 1)
+        self.assertIn("reads README.md, outside", printed)
+        self.assertNotIn("README.md: a compilation reads it and", printed)
+        for what, target in (
+                ("a dep-info name", self.build("src/../docs/data.txt",
+                                               script="cargo:rerun-if-changed=build.rs\n")),
+                ("a build script's name", self.build(script="cargo:rerun-if-changed=docs/data.txt\n"))):
+            with self.subTest(way=what):
+                status, printed, _ = self.documents(target)
+                self.assertEqual(status, 1, what)
+                self.assertIn(f"reads docs/data.txt, outside {', '.join(affected.COMPILED_TREES)}",
+                              printed)
+                self.assertIn(rule, printed)
+        self.commit("an include of it", ("src/wallet/mod.rs",
+                                         'pub const D: &str = include_str!("../../docs/data.txt");\n'))
+        status, printed, _ = self.documents(self.build(script="cargo:rerun-if-changed=build.rs\n"))
+        self.assertEqual(status, 1)
+        self.assertIn("src/wallet/mod.rs:1: reads docs/data.txt", printed)
+        (self.root / "fuzz/corpus/t").mkdir(parents=True)
+        self.commit("the include gone, a seed beside", ("src/wallet/mod.rs", "pub fn w() {}\n"),
+                    ("fuzz/corpus/t/seed", "x"))
+        (self.root / "clippy.toml").write_text("msrv = \"1.88\"\n")
+        self.commit("Clippy's configuration")
+        status, printed, _ = self.documents(self.build(
+            "tests/vectors/e.json", "src/../fuzz/corpus/t/seed", "Cargo.toml", "clippy.toml",
+            script="cargo:rerun-if-changed=build.rs\n"))
+        self.assertNotIn(rule, printed)
+        self.assertEqual(printed.count("reads docs/data.txt"), 0)
+        self.assertEqual(self.documents(self.build("docs/data.txt", stem="a-1"))[1].count(
+            "reads docs/data.txt"), 1)
+
+
+class SliceReadsTests(PlanRepository):
+    """`slice-reads`, the last step of `tests-feature-sets`: what each slice's build read, by
+    the dep-info cargo keeps in each unit's folder, against what the plan counts as compiled
+    (`counted`). The forms a source reads a file by are the compiler's to resolve, so each case
+    is a dep-info naming the file, as a build of any form would."""
+
+    MANIFEST = FILES["Cargo.toml"] + '[features]\na = []\nb = ["a"]\n'
+    WORKFLOW = ("jobs:\n  lint:\n    steps:\n      - name: Clippy\n        run: |\n"
+                "          for slice in a b; do\n            cargo clippy\n          done\n")
+
+    def setUp(self):
+        super().setUp()
+        (self.root / ".github/workflows").mkdir(parents=True)
+        (self.root / "docs").mkdir(exist_ok=True)
+        self.commit("a manifest and slices", ("Cargo.toml", self.MANIFEST),
+                    (".github/workflows/ci.yml", self.WORKFLOW),
+                    ("docs/plant.md", "// a note\n"))
+
+    def slice_build(self, *units):
+        """A target folder holding one unit of the package for each (slice, names): its
+        fingerprint with the slice's features and its dep-info naming `names`, in the folder
+        and the form cargo 1.100.1 writes (`debug/build/<package>/<unit>/{fingerprint,out}`)."""
+        target = Path(tempfile.mkdtemp(dir=self.root.parent))
+        self.addCleanup(shutil.rmtree, target, True)
+        for number, (name, names) in enumerate(units):
+            unit = target / "debug" / "build" / affected.PACKAGE / f"{number:016x}"
+            (unit / "fingerprint").mkdir(parents=True)
+            (unit / "out").mkdir()
+            features = sorted(affected.feature_set(
+                self.root, ("--no-default-features", "--features", name)))
+            (unit / "fingerprint" / "test-integration-test-t.json").write_text(
+                json.dumps({"rustc": 1, "features": json.dumps(features)}))
+            (unit / "out" / f"t-{number:016x}.d").write_text(
+                f"{unit}/out/t.rmeta: {' '.join(names)}\n\n" + "".join(f"{n}:\n" for n in names))
+        return target
+
+    def reads(self, *units):
+        """The refusals of `slice-reads` over a build of `units`, the slices both built."""
+        units = units or (("a", ["tests/tx_b.rs"]),)
+        built = {name for name, _ in units}
+        units += tuple((n, ["tests/tx_b.rs"]) for n in ("a", "b") if n not in built)
+        return affected.slice_reads(self.root, self.slice_build(*units), self.WORKFLOW)[0]
+
+    def test_a_clean_build_passes(self):
+        named = ["src/lib.rs", "tests/tx_b.rs", "tests/vectors/e.json", "Cargo.toml",
+                 ".github/workflows/ci.yml"]
+        target = self.slice_build(("a", named), ("b", ["tests/tx_b.rs"]))
+        self.assertEqual(affected.slice_reads(self.root, target, self.WORKFLOW), ([], 5))
+
+    def test_a_document_a_slice_reads_with_no_line_is_refused_by_its_name_and_slice(self):
+        refusals = self.reads(("b", ["tests/tx_b.rs", "tests/../docs/plant.md"]))
+        self.assertEqual(len(refusals), 1, refusals)
+        self.assertTrue(refusals[0].startswith(
+            "docs/plant.md: read by the build of the slice `b` ("), refusals)
+        self.assertIn(f"and {affected.RECORD} has no line for it", refusals[0])
+        for first, last in ((["docs/plant.md"], []), ([], ["docs/plant.md"])):
+            with self.subTest(first=first, last=last):
+                (self.root / affected.RECORD).write_text(affected.record_text(first, last))
+                self.assertEqual(self.reads(("b", ["tests/tx_b.rs", "docs/plant.md"])), [])
+
+    def test_a_file_outside_the_counted_paths_is_refused_whatever_it_is(self):
+        (self.root / "tools").mkdir()
+        self.commit("a tool's source", ("tools/x.rs", "pub fn x() {}\n"))
+        refusals = self.reads(("a", ["tests/../tools/x.rs"]))
+        self.assertEqual(len(refusals), 1, refusals)
+        self.assertIn("tools/x.rs: read by the build of the slice `a`", refusals[0])
+        self.assertIn("outside src/, tests/", refusals[0])
+
+    def test_a_slice_with_no_build_and_an_empty_folder_are_refused(self):
+        target = self.slice_build(("a", ["tests/tx_b.rs"]))
+        refusals = affected.slice_reads(self.root, target, self.WORKFLOW)[0]
+        self.assertEqual(refusals, [f"no build of the slice `b` under {target}: what it reads "
+                                    "is unseen"])
+        empty = Path(tempfile.mkdtemp(dir=self.root.parent))
+        self.addCleanup(shutil.rmtree, empty, True)
+        self.assertEqual(len(affected.slice_reads(self.root, empty, self.WORKFLOW)[0]), 2)
+        self.assertEqual(affected.slice_reads(self.root, target, "jobs:\n")[0],
+                         ["the Clippy step names no slice: no build to read"])
+
+    def test_a_line_of_the_last_part_no_slice_reads_is_refused(self):
+        (self.root / affected.RECORD).write_text(affected.record_text([], ["docs/plant.md"]))
+        self.assertEqual(self.reads(), [f"docs/plant.md: a line of the last part of "
+                                        f"{affected.RECORD} that no slice's build reads"])
+
+    def test_a_dep_info_file_of_another_tree_and_a_unit_of_no_slice_are_not_read(self):
+        self.assertEqual(self.reads(("a", ["src/gone.rs", "docs/plant.md"]),
+                                    ("", ["docs/plant.md"])), [])
+
+    def test_documents_keeps_the_last_part_and_judges_the_first(self):
+        (self.root / affected.RECORD).write_text(affected.record_text([], ["docs/plant.md"]))
+        self.commit("a slice's line")
+        target = self.build()
+        self.assertEqual(self.documents(target)[0], 0)
+        self.assertEqual(self.documents(target, write=True)[:3:2], (0, ["docs/plant.md"]))
+        self.assertEqual((self.root / affected.RECORD).read_text(),
+                         affected.record_text([], ["docs/plant.md"]))
+
+    def test_the_argument_every_file_a_read_comes_through_plans_the_build(self):
+        # a document comes to be read by a build only through a change of a file a build
+        # reads: each such file is counted, and its change alone plans the build of every slice
+        for path in ("src/script/spend.rs", "src/lib.rs", "tests/tx_b.rs", "tests/support/mod.rs",
+                     "benches/b.rs", "examples/e.rs", "fuzz/fuzz_targets/f.rs", "Cargo.toml",
+                     "Cargo.lock", "build.rs", ".cargo/config.toml", "rust-toolchain.toml",
+                     ".github/workflows/ci.yml", affected.RECORD):
+            with self.subTest(path=path):
+                self.assertTrue(affected.counted(self.root, path), path)
+                self.assertEqual(self.reads(("a", [path])) if (self.root / path).exists()
+                                 else [], [])
+        # and a listed document's change alone plans it, by the plan's own door
+        (self.root / affected.RECORD).write_text(affected.record_text([], ["docs/plant.md"]))
+        self.commit("its line")
+        self.commit("its words", ("docs/plant.md", "// more\n"))
+        self.assertTrue(self.run_plan("")[0]["compiles"])
+        self.assertFalse(affected.counted(self.root, "docs/notes.md"))
+
+    def test_the_command_reads_the_tree_s_workflow_and_fails_on_a_refusal(self):
+        target = self.slice_build(("a", ["tests/tx_b.rs", "docs/plant.md"]),
+                                  ("b", ["tests/tx_b.rs"]))
+        for listed, want in (([], 1), (["docs/plant.md"], 0)):
+            (self.root / affected.RECORD).write_text(affected.record_text([], listed))
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                status = affected.slice_reads_command(
+                    argparse.Namespace(repo=self.root, dep_info=target))
+            self.assertEqual(status, want, printed.getvalue())
+            self.assertEqual(printed.getvalue().count("::error::docs/plant.md: read by"), want)
+
+
 class BuildsTests(PlanRepository):
     """What no dep-info names: the build script's inputs, which are what it tells cargo, and
     the builds the record is the union of, each of which must be found."""
@@ -1193,7 +1430,7 @@ class BuildsTests(PlanRepository):
             with self.subTest(script=script):
                 status, printed, written = self.documents(self.build(script=script), write=True)
                 self.assertEqual((status, written), (0, lines), printed)
-        (self.root / affected.RECORD).write_text(affected.RECORD_HEADER)
+        (self.root / affected.RECORD).write_text(affected.record_text([], []))
         status, printed, _ = self.documents(self.build(
             script="cargo:rerun-if-changed=docs/gen.md\n"))
         self.assertEqual(status, 1)
@@ -1264,7 +1501,7 @@ class RecordOfThisTreeTests(unittest.TestCase):
     def test_the_record_is_in_the_tools_form_and_every_line_a_tracked_document(self):
         text = (self.ROOT / affected.RECORD).read_text()
         lines = affected.record_lines(text)
-        self.assertEqual(text, affected.RECORD_HEADER + "".join(f"{p}\n" for p in sorted(lines)))
+        self.assertEqual(text, affected.record_text(*affected.record_parts(text)))
         tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *lines],
                                           cwd=self.ROOT).decode().split("\0")
         for path in lines:
@@ -1395,6 +1632,73 @@ if [ "$1" = -m ] && [ "$2" = venv ]; then
 fi
 exit 0
 """
+
+
+class FeatureSetsStepTests(PlanRepository):
+    """The plan step of `tests-feature-sets` itself, its shell taken from ci.yml and run for a
+    pull request with the real planner in a repository the test builds: `run=false` for a
+    change no compilation reads, `run=true` for one a compilation reads, and the build steps
+    taken on that output alone."""
+
+    STEP_ID = "        id: reach\n"
+
+    def step_output(self, text, *changes):
+        step = next(s for s in re.split(r"^      - ", jobs(text)["tests-feature-sets"],
+                                        flags=re.MULTILINE) if self.STEP_ID in s)
+        scripts = self.root / ".github" / "scripts"
+        if not scripts.is_dir():
+            shutil.copytree(CI_YML.parents[1] / "scripts", scripts,
+                            ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+            self.commit("the planner")
+        for path, _ in changes:
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        self.commit("the case", *changes)
+        output = self.root.parent / f"{self.root.name}-step-output"
+        self.addCleanup(lambda: output.unlink(missing_ok=True))
+        output.write_text("")
+        env = {"PATH": os.environ["PATH"], "EVENT": "pull_request", "GITHUB_OUTPUT": str(output),
+               "RUNNER_TEMP": str(self.root.parent), "GROUP_BASE": "", "GROUP_HEAD": ""}
+        done = subprocess.run(["bash", "-c", textwrap.dedent(step.split("        run: |\n", 1)[1])],
+                              cwd=self.root, env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return output.read_text()
+
+    def refusals(self, text):
+        """What the job gets wrong in the workflow's `text`: a case it builds that no compilation
+        reads, a case a compilation reads that it skips, a build step not taken on the output."""
+        errors = []
+        for case, want in (([("docs/notes.md", "other words\n")], "false"),
+                           ([(".github/scripts/public_text.py", "print()\n")], "false"),
+                           ([("tests/tx_b.rs", "#[test]\nfn b() { }\n")], "true"),
+                           ([("src/script/spend.rs", "pub fn run() { }\n")], "true"),
+                           ([("Cargo.toml", "[package]\nname = \"bsv-rs\"\n\n")], "true")):
+            got = self.step_output(text, *case)
+            if got != f"run={want}\n":
+                errors.append(f"{case[0][0]}: the step wrote {got!r}, not run={want}")
+        job = jobs(text)["tests-feature-sets"]
+        build = next((s for s in re.split(r"^      - ", job, flags=re.MULTILINE)
+                      if s.startswith("name: Build every test, bench and example")), "")
+        if "        if: steps.reach.outputs.run == 'true'\n" not in build:
+            errors.append("the build step is not taken on the plan's output")
+        return errors
+
+    def test_the_step_builds_what_a_compilation_reads_and_nothing_else(self):
+        text = CI_YML.read_text()
+        self.assertEqual(self.refusals(text), [])
+        for what, before, after in (
+                ("a gate that never skips", "plan['compiles']", "plan['build']"),
+                ("a gate that never skips, by its word", "if plan['compiles'] else 'false'",
+                 "if True else 'false'"),
+                ("a gate that always skips", "if plan['compiles'] else 'false'",
+                 "if False else 'false'"),
+                ("the build untied from the gate",
+                 "      - name: Build every test, bench and example under each Clippy slice\n"
+                 "        if: steps.reach.outputs.run == 'true'\n",
+                 "      - name: Build every test, bench and example under each Clippy slice\n"
+                 "        if: always()\n")):
+            with self.subTest(plant=what):
+                self.assertEqual(text.count(before), 1, what)
+                self.assertNotEqual(self.refusals(text.replace(before, after)), [], what)
 
 
 class PlanStepRoutingTests(unittest.TestCase):
