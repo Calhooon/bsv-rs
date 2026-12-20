@@ -339,3 +339,97 @@ fn plan_refusals(ci: &str) -> Vec<String> {
         )],
     }
 }
+
+/// Whether the file's code declares a `pub` item: read through the shared scanner, which skips
+/// each item under `#[cfg(test)]` to its end and reads on after it, so a public item after a
+/// gated `use` or a test module is seen.
+fn declares_pub_item(source: &arch_support::Source) -> bool {
+    const ITEMS: &[&str] = &[
+        "fn", "async", "const", "struct", "enum", "trait", "type", "static", "unsafe", "mod",
+        "use", "union", "extern",
+    ];
+    source
+        .tokens()
+        .windows(2)
+        .any(|w| !w[0].literal && w[0].text == "pub" && ITEMS.contains(&w[1].text))
+}
+
+fn normalize_rel(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}
+
+fn unlisted_pub_file_refusals(snapshot: &str, sources: &[arch_support::Source]) -> Vec<String> {
+    let listed: std::collections::BTreeSet<String> = lines(snapshot)
+        .into_iter()
+        .map(|cells| normalize_rel(cells[0]))
+        .collect();
+    let mut errors = Vec::new();
+    for src in sources {
+        let Some(rel) = src.path.strip_prefix("src/") else {
+            continue;
+        };
+        if rel.ends_with("_tests.rs") || rel.starts_with("send_rule") {
+            continue;
+        }
+        if !listed.contains(rel) && declares_pub_item(src) {
+            errors.push(format!(
+                "src/{rel} declares public items not recorded in {SNAPSHOT}; run `{REGENERATE}`"
+            ));
+        }
+    }
+    errors
+}
+
+/// Every production `src/` file declaring `pub` items is recorded in `docs/public-surface.txt`:
+/// closes the blind spot where a newly added `src/` file was missed by the per-listed-file scan.
+#[test]
+fn every_src_file_declaring_public_items_is_in_the_snapshot_843() {
+    let snapshot = arch_support::read(SNAPSHOT);
+    let errors = unlisted_pub_file_refusals(&snapshot, &arch_support::sources());
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+
+    // Planted: each a new src/ file whose one public item is unrecorded, which must be refused.
+    let plants = [
+        ("plain", "pub trait PlantedPublicDoor {}\n"),
+        (
+            "after a gated module declared by name",
+            "#[cfg(test)]\nmod t;\npub trait PlantedPublicDoor {}\n",
+        ),
+        (
+            "after a gated `use`",
+            "#[cfg(test)]\nuse std::fmt;\npub fn planted_door() {}\n",
+        ),
+        (
+            "after a test module",
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\npub struct PlantedDoor;\n",
+        ),
+        ("a static", "pub static PLANTED: u8 = 0;\n"),
+    ];
+    let mut passed = Vec::new();
+    for (what, text) in plants {
+        let planted = [arch_support::Source {
+            path: "src/auth/utils/planted_new_pub_surface.rs".to_owned(),
+            text: text.to_owned(),
+        }];
+        let planted_errors = unlisted_pub_file_refusals(&snapshot, &planted);
+        if !(planted_errors.len() == 1
+            && planted_errors[0].contains("src/auth/utils/planted_new_pub_surface.rs"))
+        {
+            passed.push(what);
+        }
+    }
+    assert!(
+        passed.is_empty(),
+        "plants the check did not refuse: {passed:?}"
+    );
+}

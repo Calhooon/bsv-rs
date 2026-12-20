@@ -47,6 +47,14 @@ this script checks them:
    as on any guide. A guide below the root whose first line is not `# Rules` is refused,
    naming it; the root guide and the pages are read by the checks above alone.
 
+5. A citation resolves. A file of the tree outside the records (`RECORDS`: the changelog, the
+   briefs under `docs/lanes/`, the design and census records) that cites a guide's rule by its number
+   (`CLAUDE.md` and the word `rule` and a number) or its section by a `## ` heading or by a
+   heading's words in double quotes (`CLAUDE.md`, "Checking a change") names a
+   guide the tree holds and a rule or heading it holds; the root guide's rules are those of
+   its `## Rules` section. A rule a guide gave up to the test that holds it is cited by that
+   test, so the pointer cannot outlive what it points at.
+
 `ELSEWHERE` is held too: an entry no guide names any more is a fault, so the list only holds
 what a guide still says.
 
@@ -169,6 +177,14 @@ REFERENCE = "Reference:"
 # An issue or pull request number: `#843`, `bsv-rs#86`, the word `PR` or `PRs`.
 ISSUE = re.compile(r"(?<![\w&])#\d|bsv-rs#|\bPRs?\b")
 NO_TEST = re.compile(r"no test:\s*\S")
+# 5. A citation of a guide's rule by number or of its section by heading: the guide's path, then
+# the word `rule` and a number, a `## ` heading, or a heading's words in double quotes.
+CITATION = re.compile(r"(?<![\w./-])(?P<guide>(?:[\w.-]+/)*(?:CLAUDE|RULES)\.md)`?(?:'s)?`?,?\s*`?"
+                      r"(?:rule\s+(?P<rule>\d+)|(?P<heading>#{2,6} [^`)\"\n;,]+)|\"(?P<quoted>[A-Z][^\"\n]{0,80})\")")
+RULE_NUMBER = re.compile(r"^(\d+)\. \S")
+# The records: what was so when each was written, never re-pointed.
+RECORDS = ("CHANGELOG.md", "changelog.d/", "HANDOFF.md", "docs/lanes/", "docs/design/", "docs/census/",
+           "docs/releases/", "docs/CHECKPOINT-")
 # A file that holds a test: a test binary or a test file under `tests/`, a `src/**/*_tests.rs`
 # file, a script test, a test of a tool's own crate, a fuzz target.
 TEST_FILE = re.compile(r"^(?:tests/(?!support/|arch_support/|common/)[A-Za-z0-9_/]+\.rs"
@@ -446,6 +462,55 @@ def form_faults(tree):
             and not is_rules_form(g, (tree.root / g).read_text())]
 
 
+def cited_guide(tree, named):
+    """The guide of the tree a citation's path names (the path itself, else the one file whose
+    path ends in it), or None."""
+    if named in tree.file_set:
+        return named
+    found = [f for f in tree.file_set if f.endswith("/" + named)]
+    return found[0] if len(found) == 1 else None
+
+
+def rule_numbers(text):
+    """The numbers of a guide's rules: those of its `## Rules` section where it has one (the
+    root guide's reading order is numbered too), else of every numbered line."""
+    lines = text.splitlines()
+    if "## Rules" in lines:
+        start = lines.index("## Rules") + 1
+        end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+        lines = lines[start:end]
+    return {int(m.group(1)) for m in (RULE_NUMBER.match(line) for line in lines) if m}
+
+
+def citation_faults(tree):
+    """A fault for each citation of a guide's rule by its number or of its section by its
+    heading, outside the records, that the guide does not hold, as `path:line: message`."""
+    faults = []
+    for f in tree.files:
+        path = f.as_posix()
+        if (f.suffix not in CODE_EXTS and f.suffix != ".md") or path.startswith(RECORDS) \
+                or f.name == "test_guides_check.py":
+            continue
+        text = (tree.root / f).read_text(errors="replace")
+        for m in CITATION.finditer(text):
+            line = text.count("\n", 0, m.start()) + 1
+            guide = cited_guide(tree, m.group("guide"))
+            if guide is None:
+                faults.append(f"{path}:{line}: cites `{m.group('guide')}`, a guide the tree does not hold")
+                continue
+            body = (tree.root / guide).read_text()
+            if m.group("rule") is not None and int(m.group("rule")) not in rule_numbers(body):
+                faults.append(f"{path}:{line}: cites rule {m.group('rule')} of `{guide}`, which has "
+                              f"no rule of that number: cite the test that holds it")
+            heading = m.group("heading") or m.group("quoted")
+            if heading is not None:
+                held = {h.group(1).strip() for h in (HEADING.match(x) for x in body.splitlines()) if h}
+                if heading.lstrip("#").strip() not in held:
+                    faults.append(f"{path}:{line}: cites `{heading.strip()}` of `{guide}`, which has "
+                                  f"no such heading: cite the test that holds it")
+    return faults
+
+
 def run(root, elsewhere=None):
     """Every fault of every guide under `root`, as `path:line: message`; `elsewhere` the
     spans no guide's fact is (`ELSEWHERE` by default), each of which a guide must still name."""
@@ -456,6 +521,7 @@ def run(root, elsewhere=None):
         found = check_guide(tree, guide, used, elsewhere)
         faults.extend(f"{guide.as_posix()}:{number}: {message}" for number, message in found)
     faults.extend(form_faults(tree))
+    faults.extend(citation_faults(tree))
     for span in sorted(set(elsewhere) - used):
         faults.append(f"guides_check.py: ELSEWHERE lists `{span}`, which no guide names: remove it")
     return faults

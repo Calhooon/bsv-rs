@@ -1,0 +1,1 @@
+| `schnorr_non_transferable.rs` | 2 | `primitives` | `primitives` | Pins that a Schnorr proof for `(A, B, S)` is non-transferable: bound to prover key `A`, counterparty key `B`, their role order, and shared secret `S` |

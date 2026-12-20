@@ -11,7 +11,7 @@
 //!
 //! The rule, read from the tokens the compiler lexes (comments and literals opaque, so a name in
 //! a comment or a string is no site, and a renamed binding is still followed): a function of a
-//! file under `tests/` *makes a path text* where it calls `display`, `to_string_lossy` or
+//! file under `tests/` or `src/` *makes a path text* where it calls `display`, `to_string_lossy` or
 //! `to_str` on a path of more than one part and does not, in the same statement, write the
 //! separator as `/` (`.replace('\\', "/")`, or `MAIN_SEPARATOR` replaced); a call through a
 //! single part (`file_name`, `file_stem`, `extension`) holds no separator, and one inside a
@@ -64,6 +64,11 @@ const SPLITS: &[&str] = &[
     "split_terminator",
 ];
 
+/// The keywords a receiver chain can stand after, each of which ends the walk back to it.
+const KEYWORDS: &[&str] = &[
+    "if", "else", "while", "match", "return", "in", "let", "mut", "move", "break",
+];
+
 /// The macros and methods whose arguments are a message a person reads.
 const MESSAGES: &[&str] = &[
     "panic",
@@ -80,7 +85,7 @@ const MESSAGES: &[&str] = &[
     "unwrap_or_else",
 ];
 
-/// Every `.rs` file under `tests/`, as `(path from the crate's root written with /, text)`.
+/// Every `.rs` file under `tests/` and `src/`, as `(path from the crate's root written with /, text)`.
 fn test_files() -> Vec<(String, String)> {
     fn visit(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
         let mut entries: Vec<PathBuf> = fs::read_dir(dir)
@@ -105,6 +110,8 @@ fn test_files() -> Vec<(String, String)> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut out = Vec::new();
     visit(&root, &root.join("tests"), &mut out);
+    // a unit test under `src/` walks the tree the same way
+    visit(&root, &root.join("src"), &mut out);
     out
 }
 
@@ -217,6 +224,8 @@ fn chain_start(tokens: &[Token<'_>], at: usize) -> usize {
                 i = j;
             }
             "." | "::" | "?" | "&" => i -= 1,
+            // a keyword begins no receiver: `if rel.starts_with(..)` reads `rel`
+            text if KEYWORDS.contains(&text) => break,
             text if text.chars().all(|c| c.is_alphanumeric() || c == '_') => i -= 1,
             _ => break,
         }
@@ -333,15 +342,19 @@ fn path_comparisons(tokens: &[Token<'_>], from: usize, to: usize) -> Vec<(usize,
             tokens[at + 2..to.min(at + 7)]
                 .iter()
                 .find(|a| a.literal || !matches!(a.text, "&" | "format" | "!" | "("))
-        } else if matches!(t.text, "==" | "!=") {
+        } else if t.text == "==" {
             tokens.get(at + 1)
+        } else if t.text == "!" && tokens.get(at + 1).is_some_and(|n| n.text == "=") {
+            // the lexer writes `!=` as `!` and `=`
+            tokens.get(at + 2)
         } else {
             None
         };
         if argument.is_some_and(|a| a.literal && holds_a_path(a.text)) {
             // the receiver of a method, the left side of an equality
             let start = chain_start(tokens, at - usize::from(tokens[at - 1].text == "."));
-            out.push((t.line, t.text.to_owned(), start.max(from)));
+            let how = if t.text == "!" { "!=" } else { t.text };
+            out.push((t.line, how.to_owned(), start.max(from)));
         }
     }
     out
@@ -484,7 +497,7 @@ fn refusals(path: &str, text: &str) -> Vec<String> {
             let end = (start..*to)
                 .find(|i| {
                     tokens[*i].line == line
-                        && (matches!(tokens[*i].text, "==" | "!=")
+                        && (matches!(tokens[*i].text, "==" | "!")
                             || COMPARISONS.contains(&tokens[*i].text)
                             || SPLITS.contains(&tokens[*i].text))
                 })
@@ -536,6 +549,7 @@ fn the_former_windows_shape_and_its_siblings_are_refused_1772() {
         "fn a(p: &Path) -> bool {\n    let s = p.to_string_lossy();\n    s.starts_with(\"src/wallet/\")\n}\n",
         "fn b(p: &Path) -> bool {\n    p.join(\"x\").to_str().unwrap().strip_suffix(\"x/y.rs\").is_some()\n}\n",
         "fn c(p: &Path) -> bool {\n    let n = p.display().to_string();\n    n == \".github/workflows/ci.yml\"\n}\n",
+        "fn c2(p: &Path) -> bool {\n    let n = p.display().to_string();\n    n != \".github/workflows/ci.yml\"\n}\n",
         // the binding renamed, the call reached through two callers
         "fn d(p: &Path) -> String { p.display().to_string() }\nfn e(p: &Path) -> String { d(p) }\nfn f(p: &Path) -> bool {\n    let renamed = e(p);\n    renamed.strip_prefix(\"tests/support/\").is_some()\n}\n",
         // the same, the callers written ahead of what they call
@@ -546,6 +560,9 @@ fn the_former_windows_shape_and_its_siblings_are_refused_1772() {
         "fn i(p: &Path) -> Option<String> {\n    let n = p.display().to_string();\n    n.split('/').last().map(str::to_owned)\n}\n",
         "fn j(p: &Path) -> bool {\n    p.to_string_lossy().split_once(\"/\").is_some()\n}\n",
         "fn k(p: &Path) -> usize {\n    p.display().to_string().rsplitn(2, '/').count()\n}\n",
+        // a unit test's path made text in a closure's `format!`, then compared (the former
+        // line of `src/send_rule.rs`)
+        "fn w(src: &Path, path: &Path) -> bool {\n    let rel = path.strip_prefix(src).map_or_else(\n        |_| path.display().to_string(),\n        |p| format!(\"src/{}\", p.display()),\n    );\n    if rel.starts_with(\"src/send_rule/\") {\n        return true;\n    }\n    false\n}\n",
     ];
     for text in siblings {
         assert_eq!(refusals("t.rs", text).len(), 1, "{text}");

@@ -1,0 +1,5 @@
+# The ts-stack commit every workflow checks the conformance corpus out at, and git's id of
+# that commit's `conformance` tree (`git rev-parse <commit>:conformance`). The conformance
+# tests and `tools/gates/run` refuse any other corpus (`tests/conformance_corpus_pin.rs`).
+commit 57c5f13055b555b83c1ef368fff3650abd21b6ef
+tree 4e4698c04e8a5ace404838c173abb59d485490c5

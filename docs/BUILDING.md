@@ -12,7 +12,8 @@ cargo fmt --all -- --check
 
 `tools/gates/run` runs on a contributor's machine the gates of `ci.yml`'s
 `test`, `lint`, `checks`, `scripts-tests` and `semver` jobs, each by its step's own command
-(`--fast` for the gates that need no cargo; `CLAUDE.md`, "Checking a
+(`--fast` for the gates that build nothing, rustfmt among them, which every
+run takes before the gates that build; `CLAUDE.md`, "Checking a
 change"); the required checks it cannot run, `dependents`,
 `tests (32-bit, affected)`, `fuzz corpus replay` and `sibling-judge`, it names with `--list`.
 

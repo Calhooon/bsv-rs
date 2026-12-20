@@ -1,0 +1,1 @@
+| `kvstore_global_key_lock_serialization.rs` | 2 | `kvstore` | `kvstore`, `wallet` | Hermetic per-key lock serialization pins for `GlobalKVStore`: concurrent mutations on the same key run in turn and release the lock on error, while mutations on distinct keys proceed concurrently; the wait for a caller's entry is registered before the count is read, so no wakeup is lost |

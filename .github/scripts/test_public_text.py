@@ -296,8 +296,74 @@ class PublicText(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             code = pt.main(["check", "--base", self.repo.base, "--root", self.repo.root])
         self.assertEqual(code, 1)
-        self.assertIn("public text: 1 refusal(s) (dash 1, closing-keyword 0, dependent 0)",
+        self.assertIn("public text: 1 refusal(s) (dash 1, closing-keyword 0, dependent 0, ordinal 0, parity 0)",
                       out.getvalue())
+
+    FRAGMENT = "changelog.d/20261219T000000Z-a-change.md"
+    ROW = "- A row of the divergence list.\n"
+
+    def test_a_fragment_with_a_changed_divergence_list_and_no_parity_note_is_refused(self):
+        self.repo.write(self.FRAGMENT, "### Fixed: a change\n\n- **What changed.** It.\n")
+        self.repo.write(pt.DIVERGENCES, self.ROW)
+        self.repo.commit(MESSAGE)
+        found = self.repo.check()
+        self.assert_refused(found, f"{self.FRAGMENT}: parity: ", pt.DIVERGENCES)
+        self.assertEqual(len(found), 1, found)
+
+    def test_a_fragment_holding_the_parity_note_or_no_fragment_passes(self):
+        self.repo.write(pt.DIVERGENCES, self.ROW)
+        self.assertEqual(self.repo.check(), [], "a change to the list alone")
+        self.repo.write(self.FRAGMENT, f"### Fixed: a change\n\n{pt.PARITY}\n\nThe reference.\n")
+        self.assertEqual(self.repo.check(), [], "a fragment with the note, untracked")
+        self.repo.commit(MESSAGE)
+        self.assertEqual(self.repo.check(), [], "a fragment with the note, committed")
+
+    def test_a_fragment_with_no_change_to_the_divergence_list_passes(self):
+        self.repo.write(self.FRAGMENT, "### Fixed: a change\n")
+        self.repo.commit(MESSAGE)
+        self.assertEqual(self.repo.check(), [])
+
+    # The ordinal formed from the word for one, spelled apart here so this file's own lines
+    # carry none of it.
+    ONE = "fir" + "st"
+
+    def test_the_ordinal_added_in_prose_is_refused_in_each_case(self):
+        self.repo.append("README.md", f"the {self.ONE} step\n{self.ONE.capitalize()}ly, this\n")
+        found = self.repo.check()
+        self.assert_refused(found, "README.md:2: ordinal")
+        self.assert_refused(found, "README.md:3: ordinal")
+        self.assertEqual(len(found), 2, found)
+
+    def test_the_ordinal_in_a_code_span_a_fence_or_code_is_not_refused(self):
+        self.repo.append("README.md", f"`v.{self.ONE}()` reads it\n```rust\nlet a = v.{self.ONE}();\n```\n"
+                         f"a {self.ONE}hand word and an un{self.ONE} one\n")
+        self.repo.write("src/a.rs", f"let a = v.{self.ONE}(); // the opening one\n"
+                        f"let u = \"https://x.invalid/{self.ONE}\";\n")
+        self.repo.write("tools/a.py", f"x = \"see #5 {self.ONE}\"\n")
+        self.assertEqual(self.repo.check(), [])
+
+    def test_the_ordinal_in_a_comment_of_code_is_refused(self):
+        self.repo.write("src/b.rs", f"let b = 1; // the {self.ONE} one\n/// The {self.ONE} item.\n")
+        self.repo.write("tools/b.py", f"y = 2  # the {self.ONE} one\n")
+        self.repo.write("tools/b.toml", f"# the {self.ONE} key\nkey = \"{self.ONE}\"\n")
+        found = self.repo.check()
+        self.assertEqual(sorted(found), ["src/b.rs:1: ordinal: 'fir" + "st': write \"opening\" or \"earliest\"",
+                                         "src/b.rs:2: ordinal: 'fir" + "st': write \"opening\" or \"earliest\"",
+                                         "tools/b.py:1: ordinal: 'fir" + "st': write \"opening\" or \"earliest\"",
+                                         "tools/b.toml:1: ordinal: 'fir" + "st': write \"opening\" or \"earliest\""])
+
+    def test_the_ordinal_in_a_recorded_vector_is_not_refused(self):
+        self.repo.write("tests/vectors/x.json", f'{{"note": "the {self.ONE} row"}}\n')
+        self.assertEqual(self.repo.check(), [])
+
+    def test_a_message_and_a_body_are_read_for_the_ordinal_but_a_bots_are_not(self):
+        self.repo.commit(f"docs: the {self.ONE} change\n\n```\n{self.ONE}\n```\n\n" + TRAILER)
+        body = self.write_body(f"the {self.ONE} body\n`{self.ONE}` quoted\n")
+        found = self.repo.check(body)
+        self.assert_refused(found, "message line 1: ordinal")
+        self.assert_refused(found, f"{body}:1: ordinal")
+        self.assertEqual(len(found), 2, found)
+        self.assertEqual(self.repo.check(body, bot=True), [])
 
 
 # The lines of the `public text` step of `ci.yml` that choose, for each event, the base the
