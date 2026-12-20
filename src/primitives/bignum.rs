@@ -286,29 +286,9 @@ impl BigNumber {
     /// let n = BigNumber::from_hex("1234").unwrap();
     /// assert_eq!(n.to_bytes_be(4), vec![0x00, 0x00, 0x12, 0x34]);
     /// ```
-    #[allow(
-        clippy::panic,
-        reason = "#134: the documented `# Panics` contract; a Result here is a breaking change"
-    )]
     #[must_use]
     pub fn to_bytes_be(&self, len: usize) -> Vec<u8> {
-        let bytes = engine::magnitude_bytes(&self.inner, true);
-        let byte_len = bytes.len();
-
-        // Handle zero case (returns [0] but we might want empty or padding)
-        if self.is_zero() {
-            return vec![0u8; len];
-        }
-
-        let mut result = vec![0u8; len];
-        let Some(tail) = len
-            .checked_sub(byte_len)
-            .and_then(|start| result.get_mut(start..))
-        else {
-            panic!("BigNumber requires {byte_len} bytes, but only {len} requested");
-        };
-        tail.copy_from_slice(&bytes);
-        result
+        self.to_bytes_padded(len, true)
     }
 
     /// Converts the magnitude to big-endian bytes, padded to `len`, as
@@ -370,25 +350,37 @@ impl BigNumber {
     /// let n = BigNumber::from_hex("1234").unwrap();
     /// assert_eq!(n.to_bytes_le(4), vec![0x34, 0x12, 0x00, 0x00]);
     /// ```
+    #[must_use]
+    pub fn to_bytes_le(&self, len: usize) -> Vec<u8> {
+        self.to_bytes_padded(len, false)
+    }
+
+    /// The magnitude in `len` bytes, big-endian at the tail or little-endian
+    /// at the head: `to_bytes_be`'s and `to_bytes_le`'s one frame, and their
+    /// one panic for a magnitude past `len`.
     #[allow(
         clippy::panic,
         reason = "#134: the documented `# Panics` contract; a Result here is a breaking change"
     )]
-    #[must_use]
-    pub fn to_bytes_le(&self, len: usize) -> Vec<u8> {
-        let bytes = engine::magnitude_bytes(&self.inner, false);
+    fn to_bytes_padded(&self, len: usize, big_endian: bool) -> Vec<u8> {
+        let bytes = engine::magnitude_bytes(&self.inner, big_endian);
         let byte_len = bytes.len();
 
-        // Handle zero case
+        // Zero frames to `len` zero bytes, whatever its magnitude's bytes are
         if self.is_zero() {
             return vec![0u8; len];
         }
 
         let mut result = vec![0u8; len];
-        let Some(head) = result.get_mut(..byte_len) else {
+        let start = if big_endian {
+            len.checked_sub(byte_len)
+        } else {
+            Some(0)
+        };
+        let Some(place) = start.and_then(|start| result.get_mut(start..start + byte_len)) else {
             panic!("BigNumber requires {byte_len} bytes, but only {len} requested");
         };
-        head.copy_from_slice(&bytes);
+        place.copy_from_slice(&bytes);
         result
     }
 

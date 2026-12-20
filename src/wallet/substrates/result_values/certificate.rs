@@ -94,10 +94,7 @@ fn revocation_index(value: &str) -> Option<u32> {
         return None;
     }
     let index = parts.next().unwrap_or("0");
-    if parts.next().is_some() || (index.len() > 1 && index.starts_with('0')) {
-        return None;
-    }
-    if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+    if parts.next().is_some() || !super::scalars::canonical_index(index) {
         return None;
     }
     index.parse().ok()

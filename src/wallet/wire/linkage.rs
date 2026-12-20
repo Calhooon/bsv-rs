@@ -45,8 +45,9 @@ fn read_key(reader: &mut WireReader<'_>, what: &str) -> Result<PublicKey, Error>
     PublicKey::from_bytes(bytes)
 }
 
-/// The bytes behind a `readVarIntNumStrict(false)` length.
-fn read_bytes(reader: &mut WireReader<'_>) -> Result<Vec<u8>, Error> {
+/// The bytes behind a `readVarIntNumStrict(false)` length; the request
+/// readers' too.
+pub(super) fn read_bytes(reader: &mut WireReader<'_>) -> Result<Vec<u8>, Error> {
     let length = reader.read_length()?;
     Ok(reader.read_bytes(length)?.to_vec())
 }
