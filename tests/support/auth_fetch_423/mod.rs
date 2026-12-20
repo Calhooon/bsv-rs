@@ -294,7 +294,7 @@ impl Environment {
         });
         let state = Arc::new(ServerState {
             row: row.clone(),
-            nonce: Mutex::new(String::new()),
+            sessions: Mutex::new(Vec::new()),
             general: AtomicUsize::new(0),
             body,
             status,
@@ -416,7 +416,11 @@ fn normalize_payment_nonce(actual: &mut [u8], expected: &[u8]) {
 
 struct ServerState {
     row: Value,
-    nonce: Mutex<String>,
+    /// Each handshake's session, in the order they opened: the server nonce
+    /// minted for it and the client's session nonce it answers (#1496). A
+    /// request names its session by the server nonce it carries, so one
+    /// client's two sessions in flight are each answered as their own.
+    sessions: Mutex<Vec<(String, String)>>,
     general: AtomicUsize,
     body: Option<Vec<u8>>,
     status: Option<u16>,
@@ -514,7 +518,12 @@ impl ServerState {
                 .into()
         };
         headers.insert("x-bsv-auth-request-id".into(), request_id.clone().into());
-        let ours = self.nonce.lock().unwrap().clone();
+        let ours = self.client_nonce(
+            request
+                .headers
+                .get("x-bsv-auth-your-nonce")
+                .and_then(|v| v.to_str().ok()),
+        );
         headers.insert("x-bsv-auth-your-nonce".into(), ours.clone().into());
         // A scripted answer is a message of its own: the row's frame keeps
         // its recorded nonce, which a second use of the frame would replay.
@@ -586,6 +595,19 @@ impl ServerState {
         response
     }
 
+    /// The client's session nonce of the session whose server nonce a
+    /// message names; a name no handshake minted is the test's fault.
+    fn client_nonce(&self, theirs: Option<&str>) -> String {
+        let sessions = self.sessions.lock().unwrap();
+        let Some((_, client)) = sessions
+            .iter()
+            .find(|(server, _)| Some(server.as_str()) == theirs)
+        else {
+            panic!("no handshake minted the server nonce {theirs:?}");
+        };
+        client.clone()
+    }
+
     fn handshake(&self, request: &Request) -> ResponseTemplate {
         let message: AuthMessage = serde_json::from_slice(&request.body).unwrap();
         let field = match message.message_type {
@@ -601,10 +623,22 @@ impl ServerState {
             .find_map(|r| r.get(field))
             .unwrap();
         let mut response: AuthMessage = serde_json::from_value(template.clone()).unwrap();
-        if message.message_type == MessageType::InitialRequest {
-            *self.nonce.lock().unwrap() = message.initial_nonce.unwrap();
-        }
-        let ours = self.nonce.lock().unwrap().clone();
+        let ours = if message.message_type == MessageType::InitialRequest {
+            let ours = message.initial_nonce.unwrap();
+            let mut sessions = self.sessions.lock().unwrap();
+            // The first session keeps the row's recorded server nonce; each
+            // later one a nonce of its own, the recorded one with its last
+            // byte changed by the session's number.
+            let recorded = response.initial_nonce.as_ref().unwrap();
+            let mut theirs = from_base64(recorded).unwrap();
+            *theirs.last_mut().unwrap() ^= sessions.len() as u8;
+            let theirs = to_base64(&theirs);
+            sessions.push((theirs.clone(), ours.clone()));
+            response.initial_nonce = Some(theirs);
+            ours
+        } else {
+            self.client_nonce(message.your_nonce.as_deref())
+        };
         response.your_nonce = Some(ours.clone());
         let (data, key_id) = if field == "handshake" {
             let theirs = response.initial_nonce.as_ref().unwrap();
