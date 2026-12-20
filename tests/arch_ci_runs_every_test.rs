@@ -663,29 +663,61 @@ const CHANGELOG_PLAN_LINES: [&str; 3] = [
     "python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'",
 ];
 
-/// The plan step's name in ci.yml.
+/// The Test Suite's plan step's name in ci.yml.
 const PLAN_STEP: &str = "- name: Plan the targets the change reaches";
+
+/// The plan step of the job `checks`, where the checks of the tree's documents and the scripts'
+/// own tests run ahead of that job's docs-only exit (the name is the one `lint` and `semver` give
+/// their plan steps too, so it is found inside the job).
+const CHECKS_PLAN_STEP: &str = "- name: Plan whether the change is docs only";
+
+/// The text of a job of `ci` (`  <id>:` to the next job), or `None`.
+fn job_text<'a>(ci: &'a str, id: &str) -> Option<&'a str> {
+    let at = ci.find(&format!("\n  {id}:\n"))? + 1;
+    let rest = &ci[at..];
+    let end = rest
+        .match_indices('\n')
+        .map(|(i, _)| i + 1)
+        .find(|&i| {
+            let line = rest[i..].lines().next().unwrap_or_default();
+            line.len() > 3
+                && line.starts_with("  ")
+                && !line.starts_with("   ")
+                && line.trim_end().ends_with(':')
+        })
+        .unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+/// The text of the step named `name` (`- name: ...` to the next step) inside the job `job`.
+fn step_text<'a>(ci: &'a str, job: &str, name: &str) -> Option<&'a str> {
+    let job = job_text(ci, job)?;
+    let step = &job[job.find(name)?..];
+    Some(
+        step.match_indices("\n      - name:")
+            .next()
+            .map_or(step, |(end, _)| &step[..end]),
+    )
+}
 
 /// A pull request that adds a changelog fragment alone is docs only: the plan it gets builds
 /// nothing and every later step and gate is skipped. So the three lines that judge a fragment
-/// (its form, the script's own tests, a break's migration) stand in the plan step itself, as
-/// commands of their own, after the `fi` that ends the path of a run that is no pull request
-/// and ahead of the plan (`affected_tests.py plan`), where every pull request runs them. A line
-/// the workflow holds elsewhere (behind the plan, in another step or job, in a comment) is
-/// refused by name; a line the workflow does not hold at all is the needle loop's refusal.
+/// (its form, the script's own tests, a break's migration) stand in `checks`' plan step itself,
+/// as commands of their own, after the `fi` that ends the path of a run that is neither a pull
+/// request nor a group of the merge queue and ahead of the plan (`affected_tests.py plan`),
+/// where every pull request and every group runs them. A line the workflow holds elsewhere
+/// (behind the plan, in another step or job, in a comment) is refused by name; a line the
+/// workflow does not hold at all is the needle loop's refusal.
 fn changelog_place_refusals(ci: &str) -> Vec<String> {
-    let Some(at) = ci.find(PLAN_STEP) else {
-        return vec![format!("ci.yml: no step `{PLAN_STEP}`")];
+    let Some(step) = step_text(ci, "checks", CHECKS_PLAN_STEP) else {
+        return vec![format!(
+            "ci.yml: no step `{CHECKS_PLAN_STEP}` in the job `checks`"
+        )];
     };
-    let step = &ci[at..];
-    let step = step
-        .match_indices("\n      - name:")
-        .next()
-        .map_or(step, |(end, _)| &step[..end]);
     let raw: Vec<&str> = step.lines().collect();
     let lines: Vec<&str> = raw.iter().map(|l| l.trim()).collect();
     // a command of the step itself stands at the depth of the event's `fi`: one nested in a
-    // later branch (the full-suite label's, ahead of its plan line) runs for some pull requests
+    // later branch (the merge queue's group's, ahead of its plan line) runs for some events
     let depth = |i: usize| raw[i].len() - raw[i].trim_start().len();
     let event = lines
         .iter()
@@ -754,14 +786,9 @@ const TOML_PLAN_LINES: [&str; 6] = [
 /// event's `fi` and the plan, at the `fi`'s depth, `who` naming the pull request that would
 /// pass unchecked. A missing step or bound is `changelog_place_refusals`' refusal already.
 fn docs_place_refusals(ci: &str, needles: &[&str], who: &str) -> Vec<String> {
-    let Some(at) = ci.find(PLAN_STEP) else {
+    let Some(step) = step_text(ci, "checks", CHECKS_PLAN_STEP) else {
         return Vec::new();
     };
-    let step = &ci[at..];
-    let step = step
-        .match_indices("\n      - name:")
-        .next()
-        .map_or(step, |(end, _)| &step[..end]);
     let raw: Vec<&str> = step.lines().collect();
     let lines: Vec<&str> = raw.iter().map(|l| l.trim()).collect();
     let depth = |i: usize| raw[i].len() - raw[i].trim_start().len();
@@ -836,10 +863,10 @@ fn docs_lines_stand_in_the_plan_step(needles: &[&str], who: &str) {
         assert!(reached_refusals(&dropped, &table)
             .iter()
             .any(|e| e.starts_with(&format!("ci.yml: no `{needle}`"))));
-        // moved behind the plan, after the label's `fi`
+        // moved behind the plan, after its last line
         let moved = dropped.replace(
-            "          fi\n      - name: Check",
-            &format!("          fi\n          {needle}\n      - name: Check"),
+            CHECKS_PLAN_LINE,
+            &format!("{CHECKS_PLAN_LINE}          {needle}\n"),
         );
         assert_ne!(moved, dropped);
         assert_eq!(
@@ -847,6 +874,235 @@ fn docs_lines_stand_in_the_plan_step(needles: &[&str], who: &str) {
             [format!("ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): {who} is docs only and runs nothing after its plan")]
         );
     }
+}
+
+/// The Python test lines the Test Suite's plan step runs: the planner's own tests, ahead of
+/// the plan whose reached set the job then trusts. Every other test of the scripts runs in
+/// `checks`, which no step of the suite waits on: in the suite's plan step they stood ahead of
+/// its Rust, 287 to 425 seconds of it on three hosted runs (jobs 155879821154, 155930174652,
+/// 155911234144).
+const SUITE_PLAN_TESTS: [&str; 1] =
+    ["python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'"];
+
+/// Whether a file name has the `.py` extension.
+fn is_python(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .is_some_and(|ext| ext == "py")
+}
+
+/// Whether a line of a step runs a Python test file: a `unittest` run, or a word naming a
+/// `test_*.py` file.
+fn runs_a_python_test(line: &str) -> bool {
+    line.contains("unittest")
+        || line
+            .split(|c: char| c.is_whitespace() || c == '\'' || c == '"')
+            .filter_map(|word| word.rsplit('/').next())
+            .any(|name| name.starts_with("test_") && is_python(name))
+}
+
+/// The lines of `text` that are no comment, each trimmed, a step's one-line `run:` read as its
+/// command.
+fn command_lines(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| l.strip_prefix("- ").unwrap_or(l))
+        .map(|l| l.strip_prefix("run: ").unwrap_or(l))
+        .collect()
+}
+
+/// No step of the Test Suite's job runs a Python test file but `SUITE_PLAN_TESTS`, and its plan
+/// step runs each of them. The whole job is read, so a test of the scripts written into a step
+/// of its own, beside the plan step, is refused as one written into the plan step is. Each
+/// refusal one line.
+fn suite_plan_test_refusals(ci: &str) -> Vec<String> {
+    let (Some(job), Some(step)) = (job_text(ci, "test"), step_text(ci, "test", PLAN_STEP)) else {
+        return vec![format!("ci.yml: no step `{PLAN_STEP}` in the job `test`")];
+    };
+    let mut errors = Vec::new();
+    for line in command_lines(job).iter().filter(|l| runs_a_python_test(l)) {
+        if !SUITE_PLAN_TESTS.contains(line) {
+            errors.push(format!(
+                "ci.yml: the Test Suite job runs `{line}`: a test of the scripts runs in `checks`, off the suite's path"
+            ));
+        }
+    }
+    let commands = command_lines(step);
+    for needle in SUITE_PLAN_TESTS {
+        if !commands.contains(&needle) {
+            errors.push(format!(
+                "ci.yml: the Test Suite's plan step does not run `{needle}` (the planner's own tests, ahead of its plan)"
+            ));
+        }
+    }
+    errors
+}
+
+/// The scripts' test files that another job runs, each with that job: the planner's own tests in
+/// the Test Suite's plan step, ahead of the plan they prove, and three a job of their own runs
+/// on every pull request into `main` and every group of the merge queue. Every other file runs in
+/// `checks`.
+const RUN_BY_ANOTHER_JOB: [(&str, &str); 4] = [
+    ("test_affected_tests.py", "test"),
+    ("test_dependents.py", "dependents-plan"),
+    ("test_duplicate_versions.py", "lint"),
+    ("test_public_text.py", "lint"),
+];
+
+/// Whether a line of `text` that is no comment runs `unittest discover -s <folder> -p '<p>'`
+/// with a pattern `p` that matches `file` (`*` standing for any run of characters, once).
+fn discovers(text: &str, folder: &str, file: &str) -> bool {
+    let head = format!("unittest discover -s {folder} -p '");
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter_map(|l| l.split(head.as_str()).nth(1))
+        .filter_map(|rest| rest.split('\'').next())
+        .any(|pattern| match pattern.split_once('*') {
+            Some((start, end)) => {
+                file.len() >= start.len() + end.len()
+                    && file.starts_with(start)
+                    && file.ends_with(end)
+            }
+            None => pattern == file,
+        })
+}
+
+/// Every `test_*.py` under `.github/scripts` is named by a line of `checks` or is a row of
+/// `RUN_BY_ANOTHER_JOB` whose job names it, and `tools/gates/test_gates.py` is named by a line of
+/// `checks`. Each refusal one line.
+fn scripts_tests_in_checks_refusals(ci: &str, files: &[String]) -> Vec<String> {
+    let Some(checks) = job_text(ci, "checks") else {
+        return vec!["ci.yml: no job `checks`".to_owned()];
+    };
+    let mut errors = Vec::new();
+    for file in files {
+        match RUN_BY_ANOTHER_JOB.iter().find(|(name, _)| name == file) {
+            Some((_, job)) => {
+                if !job_text(ci, job).is_some_and(|text| discovers(text, ".github/scripts", file)) {
+                    errors.push(format!(
+                        "ci.yml: `{file}` is run by the job `{job}` by its row, and no line of that job names it"
+                    ));
+                }
+            }
+            None => {
+                if !discovers(checks, ".github/scripts", file) {
+                    errors.push(format!(
+                        "ci.yml: no line of `checks` runs `.github/scripts/{file}`"
+                    ));
+                }
+            }
+        }
+    }
+    if !discovers(checks, "tools/gates", "test_gates.py") {
+        errors.push("ci.yml: no line of `checks` runs `tools/gates/test_gates.py`".to_owned());
+    }
+    errors
+}
+
+/// The scripts' own test files: every `test_*.py` under `.github/scripts`, sorted.
+fn scripts_test_files() -> Vec<String> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".github/scripts");
+    let mut found: Vec<String> = fs::read_dir(&root)
+        .expect("read .github/scripts")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("test_") && is_python(name))
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn the_suites_plan_step_runs_the_planners_own_tests_alone() {
+    // RED on 629bbcaae5, whose plan step ran eighteen more test lines ahead of the suite's Rust
+    let (ci, _, _) = tree();
+    let errors = suite_plan_test_refusals(&ci);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // a test of the scripts written back into the plan step, ahead of the plan
+    let own = format!("          {}\n", SUITE_PLAN_TESTS[0]);
+    assert_eq!(ci.matches(&own).count(), 1);
+    let speed = "python3 -B -m unittest discover -s .github/scripts -p 'test_speed_guards.py'";
+    let back = ci.replace(&own, &format!("{own}          {speed}\n"));
+    assert_eq!(
+        suite_plan_test_refusals(&back),
+        [format!("ci.yml: the Test Suite job runs `{speed}`: a test of the scripts runs in `checks`, off the suite's path")]
+    );
+    // the same line in a step of its own, beside the plan step: the whole job is read
+    let job_at = ci.find("\n  test:\n").expect("the job `test`");
+    let install = "      - name: Install Rust";
+    for run in [
+        format!("        run: {speed}\n"),
+        format!("        run: |\n          {speed}\n"),
+    ] {
+        let new_step = ci[..job_at].to_owned()
+            + &ci[job_at..].replacen(
+                install,
+                &format!("      - name: Scripts\n{run}{install}"),
+                1,
+            );
+        assert_ne!(new_step, ci, "the job `test` has a step `Install Rust`");
+        assert!(
+            job_text(&new_step, "test").is_some_and(|job| job.contains("- name: Scripts\n")),
+            "the new step stands in the job `test`"
+        );
+        assert_eq!(
+            suite_plan_test_refusals(&new_step),
+            [format!("ci.yml: the Test Suite job runs `{speed}`: a test of the scripts runs in `checks`, off the suite's path")]
+        );
+    }
+    // written by the file's path, or through another runner, still a test of the scripts
+    let direct = "python3 -B .github/scripts/test_toml.py";
+    let by_path = ci.replace(&own, &format!("{own}          {direct}\n"));
+    assert_eq!(suite_plan_test_refusals(&by_path).len(), 1);
+    // the planner's own tests dropped
+    let dropped = ci.replace(&own, "");
+    assert_eq!(
+        suite_plan_test_refusals(&dropped),
+        [format!("ci.yml: the Test Suite's plan step does not run `{}` (the planner's own tests, ahead of its plan)", SUITE_PLAN_TESTS[0])]
+    );
+}
+
+#[test]
+fn every_scripts_test_file_is_named_by_checks() {
+    // RED on 629bbcaae5, where `checks` named seven of the thirty-one files
+    let (ci, _, _) = tree();
+    let files = scripts_test_files();
+    assert!(files.len() > 20, "{files:?}");
+    let errors = scripts_tests_in_checks_refusals(&ci, &files);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // a new file nobody names, or one whose line leaves `checks`
+    let mut grown = files.clone();
+    grown.push("test_new_tool.py".to_owned());
+    assert_eq!(
+        scripts_tests_in_checks_refusals(&ci, &grown),
+        ["ci.yml: no line of `checks` runs `.github/scripts/test_new_tool.py`"]
+    );
+    let line =
+        "          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_guards.py'\n";
+    assert_eq!(ci.matches(line).count(), 1);
+    assert_eq!(
+        scripts_tests_in_checks_refusals(&ci.replace(line, ""), &files),
+        ["ci.yml: no line of `checks` runs `.github/scripts/test_speed_guards.py`"]
+    );
+    // written as a comment of the step it is no line of it
+    let commented = ci.replace(line, &line.replacen("python3", "# python3", 1));
+    assert_eq!(
+        scripts_tests_in_checks_refusals(&commented, &files).len(),
+        1
+    );
+    // a row of another job whose job no longer names it
+    let public_text = "python3 -B -m unittest discover -s .github/scripts -p 'test_public_text.py'";
+    assert_eq!(ci.matches(public_text).count(), 1);
+    assert_eq!(
+        scripts_tests_in_checks_refusals(&ci.replace(public_text, "true"), &files),
+        ["ci.yml: `test_public_text.py` is run by the job `lint` by its row, and no line of that job names it"]
+    );
+    let gates = "python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'";
+    assert_eq!(ci.matches(gates).count(), 1);
+    assert_eq!(
+        scripts_tests_in_checks_refusals(&ci.replace(gates, "true"), &files),
+        ["ci.yml: no line of `checks` runs `tools/gates/test_gates.py`"]
+    );
 }
 
 /// Speed loop three (#672): in the Test Suite job exactly one step runs the lib's unit tests (the
@@ -1362,6 +1618,34 @@ const REACHED_CI: &str = r#"
             printf '%s\n' whole=true lib=true doc=true memory=true tracing=true >> "$GITHUB_OUTPUT"
           fi
           python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'
+          labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
+          if [[ ",$labels," == *",full-suite,"* ]]; then
+            python3 -B .github/scripts/affected_tests.py plan --whole "the landing run" --output "$plan"
+          else
+            python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
+          fi
+      - name: Check the reached set within the whole
+        run: python3 -B .github/scripts/affected_tests.py check --plan p --metadata m
+      - name: Run unit tests
+        if: steps.plan.outputs.lib == 'true'
+        run: cargo nextest run --lib --all-features
+      - name: Run every integration test
+        if: steps.plan.outputs.whole == 'true'
+        run: cargo nextest run --features "full,http" --tests --no-fail-fast
+      - name: Run the integration tests the change reaches
+        if: steps.plan.outputs.whole != 'true' && steps.plan.outputs.reached != '0'
+        run: cargo nextest run --features "full,http" $REACHED_TESTS --no-fail-fast
+      - name: Run the memory profiling tests
+        if: steps.plan.outputs.memory == 'true'
+        run: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features
+  checks:
+    steps:
+      - name: Plan whether the change is docs only
+        run: |
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           python3 -B .github/scripts/rows_from_sources.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
           python3 -B .github/scripts/public_surface.py --check
@@ -1385,26 +1669,12 @@ const REACHED_CI: &str = r#"
           python3 -B .github/scripts/changelog_fragments.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
           python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
-          labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
-          if [[ ",$labels," == *",full-suite,"* ]]; then
-            python3 -B .github/scripts/affected_tests.py plan --whole "the landing run" --output "$plan"
-          else
-            python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
+          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+          if [ "$EVENT" = merge_group ]; then
+            python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --runs "$runs" --output "$RUNNER_TEMP/affected.json"
+            exit 0
           fi
-      - name: Check the reached set within the whole
-        run: python3 -B .github/scripts/affected_tests.py check --plan p --metadata m
-      - name: Run unit tests
-        if: steps.plan.outputs.lib == 'true'
-        run: cargo nextest run --lib --all-features
-      - name: Run every integration test
-        if: steps.plan.outputs.whole == 'true'
-        run: cargo nextest run --features "full,http" --tests --no-fail-fast
-      - name: Run the integration tests the change reaches
-        if: steps.plan.outputs.whole != 'true' && steps.plan.outputs.reached != '0'
-        run: cargo nextest run --features "full,http" $REACHED_TESTS --no-fail-fast
-      - name: Run the memory profiling tests
-        if: steps.plan.outputs.memory == 'true'
-        run: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features
+          python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
       - name: front-pages
         run: |
           python3 -B -m unittest discover -s .github/scripts -p 'test_front_pages.py'
@@ -1531,9 +1801,12 @@ fn a_landing_or_a_push_that_could_run_a_subset_is_refused() {
         .any(|e| e.contains("a landing runs a subset")));
 }
 
-/// The plan step's own copy of the breaks' test, as `REACHED_CI` writes it (the front-pages
-/// gate's copy is the same line eight spaces deeper in a `run: |` of its own).
-const PLAN_BREAKS_LINE: &str = "          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'\n          labels=";
+/// `checks`' plan step's own copy of the breaks' test, as `REACHED_CI` writes it (the
+/// front-pages gate's copy is the same line in a `run: |` of its own, after the plan).
+const PLAN_BREAKS_LINE: &str = "          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'\n          runs=";
+
+/// The last line of `checks`' plan step in `REACHED_CI`: the plan of a pull request.
+const CHECKS_PLAN_LINE: &str = "          python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs \"$runs\" --output \"$RUNNER_TEMP/affected.json\"\n";
 
 #[test]
 fn the_changelogs_lines_stand_in_the_plan_step_ahead_of_the_plan() {
@@ -1546,12 +1819,12 @@ fn the_changelogs_lines_stand_in_the_plan_step_ahead_of_the_plan() {
     // the breaks' test left to the front-pages gate alone, which a docs-only change skips: the
     // workflow still holds the line, so its presence in the file says nothing
     assert!(REACHED_CI.contains(PLAN_BREAKS_LINE));
-    let gate_only = REACHED_CI.replace(PLAN_BREAKS_LINE, "          labels=");
+    let gate_only = REACHED_CI.replace(PLAN_BREAKS_LINE, "          runs=");
     assert_eq!(gate_only.matches(breaks).count(), 1);
     assert_eq!(reached_refusals(&gate_only, &table), [refusal(breaks)]);
     // each of the three moved behind the plan: the place held is ahead of the docs-only exit,
     // where no outcome of the plan and no later edit of its exit can skip the line
-    let plan_line = "            python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output \"$plan\"\n          fi\n";
+    let plan_line = CHECKS_PLAN_LINE;
     for needle in CHANGELOG_PLAN_LINES {
         let line = format!("          {needle}\n");
         let moved = REACHED_CI
@@ -1568,20 +1841,22 @@ fn the_changelogs_lines_stand_in_the_plan_step_ahead_of_the_plan() {
             "{needle}"
         );
     }
-    // moved into the path of a run that is no pull request, ahead of its `fi`
+    // moved into the path of a run that is neither a pull request nor a group, ahead of its `fi`
+    let exit = "            echo \"docs_only=false\" >> \"$GITHUB_OUTPUT\"\n";
+    assert_eq!(REACHED_CI.matches(exit).count(), 1);
     let pushed = REACHED_CI
         .replacen(&format!("          {check}\n"), "", 1)
-        .replace("          fi\n          python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'", &format!("            {check}\n          fi\n          python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'"));
+        .replace(exit, &format!("            {check}\n{exit}"));
     assert_ne!(pushed, REACHED_CI);
     assert_eq!(reached_refusals(&pushed, &table), [refusal(check)]);
     // moved into a later step of the job, which a plan that builds nothing skips
     let later = REACHED_CI
         .replacen(&format!("          {tests}\n"), "", 1)
-        .replace("      - name: Run unit tests\n", &format!("      - name: Check the fragments\n        if: steps.plan.outputs.build == 'true'\n        run: {tests}\n      - name: Run unit tests\n"));
+        .replace("      - name: front-pages\n", &format!("      - name: Check the fragments\n        if: steps.plan.outputs.docs_only != 'true'\n        run: {tests}\n      - name: front-pages\n"));
     assert_ne!(later, REACHED_CI);
     assert_eq!(reached_refusals(&later, &table), [refusal(tests)]);
-    // nested in the branch of the full-suite label, ahead of its plan line: run under the label alone
-    let branch = "          if [[ \",$labels,\" == *\",full-suite,\"* ]]; then\n";
+    // nested in the branch of a group of the merge queue, ahead of its plan line: run for a group alone
+    let branch = "          if [ \"$EVENT\" = merge_group ]; then\n";
     assert!(REACHED_CI.contains(branch));
     let labelled = REACHED_CI
         .replacen(&format!("          {breaks}\n"), "", 1)
@@ -1608,10 +1883,10 @@ fn the_changelogs_lines_stand_in_the_plan_step_ahead_of_the_plan() {
     assert!(reached_refusals(&unplanned, &table)
         .iter()
         .any(|e| e.contains("no `fi` of the event's path or no `affected_tests.py plan` line")));
-    let unnamed = REACHED_CI.replace(PLAN_STEP, "- name: Plan");
+    let unnamed = REACHED_CI.replace(CHECKS_PLAN_STEP, "- name: Plan");
     assert!(reached_refusals(&unnamed, &table)
         .iter()
-        .any(|e| e == &format!("ci.yml: no step `{PLAN_STEP}`")));
+        .any(|e| e == &format!("ci.yml: no step `{CHECKS_PLAN_STEP}` in the job `checks`")));
 }
 
 #[test]

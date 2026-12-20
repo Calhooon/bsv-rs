@@ -54,7 +54,7 @@ python3 -B .github/scripts/affected_tests.py plan $GATES_PLAN_RANGE --runs "$GAT
 '''
 
 [[gate]]
-name = "plan-checks"
+name = "plan-tests"
 job = "test"
 step = "Plan the targets the change reaches"
 cargo = false
@@ -64,9 +64,19 @@ match = ["python3 -B "]
 drop = ["python3 -B .github/scripts/affected_tests.py plan "]
 
 [[gate]]
+name = "plan-checks"
+job = "checks"
+step = "Plan whether the change is docs only"
+cargo = false
+source = "lines"
+match = ["python3 -B "]
+# the plan itself is the gate `plan`
+drop = ["python3 -B .github/scripts/affected_tests.py plan "]
+
+[[gate]]
 name = "typos"
-job = "test"
-step = "Plan the targets the change reaches"
+job = "checks"
+step = "Plan whether the change is docs only"
 cargo = false
 source = "lines"
 match = ['"$RUNNER_TEMP/typos/', "TYPOS="]
@@ -75,8 +85,8 @@ needs = ["venv typos .github/typos-requirements.txt"]
 
 [[gate]]
 name = "taplo"
-job = "test"
-step = "Plan the targets the change reaches"
+job = "checks"
+step = "Plan whether the change is docs only"
 cargo = false
 source = "lines"
 match = ["mapfile -t toml", '"$RUNNER_TEMP/taplo/', "TAPLO="]

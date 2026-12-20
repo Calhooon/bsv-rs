@@ -328,8 +328,8 @@ jobs:
       # whatever the pull request removed (#886). A pull request into `beta` is held to `--release-type minor` (an addition
       # passes; a break the tool has a lint for fails, and one it has no lint for, a changed
       # parameter or return type among them, passes it: a green check is no evidence for such a
-      # change, which docs/public-surface.txt shows instead, held to the sources by the Test
-      # Suite's plan step, #843) against the commit it is tested on, `HEAD^1` of the merge ref (the
+      # change, which docs/public-surface.txt shows instead, held to the sources by checks'
+      # plan step, #843) against the commit it is tested on, `HEAD^1` of the merge ref (the
       # last tag would keep one labelled break red on every later pull request until the next
       # tag), unless it carries the `api-break` label: then the same commands run, their lints are
       # printed and the step ends green. The label is read live here, never from the event's
@@ -534,7 +534,10 @@ jobs:
       # call, when the plan says everything (the manifest, the crate root, this workflow, the
       # plan's script), and once per landing: the sequencer labels the PR `full-suite` before it
       # pushes the rebased head, and the label is read live here, never by a `labeled` trigger
-      # (a second run per label, the toolbox's twin runs). The plan's own tests run before it.
+      # (a second run per label, the toolbox's twin runs). The plan's own tests run before it;
+      # the checks of the documents and the scripts' other tests run in `checks`' plan step, off
+      # this job's path (on 12-19 they took 287 to 425 s of this step, jobs 155879821154,
+      # 155930174652 and 155911234144; tests/arch_ci_runs_every_test.rs keeps them out).
       # Speed round 2 (#668, docs/lanes/ci-speed-loop2-docs-only.md): a plan that reaches
       # nothing (no unit, doc or integration target: `build` false) restores no cache, installs
       # nothing and builds nothing; every step after this one carries `build` or a flag that
@@ -560,97 +563,6 @@ jobs:
             exit 0
           fi
           python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'
-          # the rows' Python reading on the tree, the twin of the Rust guard
-          # tests/arch_tests_claude_rows_name_modules_706.rs, so the two cannot drift unnoticed;
-          # here, before the docs-only exit, on every pull request, before the plan and its docs-only exit, with no build (#708)
-          python3 -B .github/scripts/rows_from_sources.py --check
-          # the writer held to the identity: run without --check on a copy of the tree it
-          # changes no byte (a `|` inside a code span is text; the rows lane, 2026-11-12)
-          python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
-          # the public surface's snapshot held to the sources (#843): a parameter, a field or a
-          # return retyped moves a line of docs/public-surface.txt in the same pull request,
-          # which the semver tool has no lint for; the check names the lines and the one
-          # command that writes the file; here, on every pull request, with no build
-          python3 -B .github/scripts/public_surface.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
-          # the release's changelog section carries every break of its line with a migration
-          # and every advisory its prerelease sections name (line_summary.py's block, held to
-          # its sources and to the Release page's reader); here, a changelog-only pull request
-          # being docs only, before that exit
-          python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
-          # an entry of the changelog is a file of its own under changelog.d/, folded into
-          # CHANGELOG.md by the release commit (changelog_fragments.py): every fragment an
-          # entry named in the form, [Unreleased] holding the generated block alone, the
-          # manifest's version with its section; here, a fragment being docs only, before
-          # that exit
-          python3 -B .github/scripts/changelog_fragments.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
-          # the breaks' reader too: a pull request that adds a fragment alone is docs only, so
-          # the front-pages gate of `checks`, which runs this test, is skipped for it; here a
-          # break written in a fragment without a migration the notes read, or under a heading
-          # that does not say `(breaking)`, is refused on every pull request, as the same entry
-          # written into CHANGELOG.md was (tests/arch_ci_runs_every_test.rs holds the three
-          # lines' place: in this step, ahead of the plan)
-          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
-          # the proof tools of #1187 (the per-lint cell check, the mutant listing check and the
-          # plan of their job, proof.yml) on their planted faults and honest changes; nothing
-          # built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_proof_*.py'
-          # the wasm32 size record's script (#96) on a planted module of known length; nothing
-          # built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_wasm_sizes.py'
-          # the features workflow's runner (#1183) on red and green sets of its own and the
-          # recorded output of `cargo hack --keep-going`; nothing built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_feature_sets.py'
-          # the package size gate (#1458) on stand-in packages over and under its ceiling, and its
-          # package of a small repository of the test's own; the crate never built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_package_size.py'
-          # the speed loop's guards (speed_guards.py, the logic of speed-guards.yml, #1344) on
-          # the tree's own workflows and a red guard planted in each place; nothing built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_guards.py'
-          # the speed loop's counts (speed_stage1.py, the logic of speed-stage1.yml, #1345) on
-          # the two tools' documented outputs and a refusal planted in each place; nothing built
-          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_stage1.py'
-          # the last published release behind a commit (published_base.py, #1348), the base
-          # bench.yml's A/B and RELEASING.md step 4's counts read, on planted tags and index
-          # answers; nothing built, no network
-          python3 -B -m unittest discover -s .github/scripts -p 'test_published_base.py'
-          # every file and item a guide (`CLAUDE.md`, `docs/DIVERGENCES.md`, `docs/LAYOUT.md`,
-          # `docs/CONTRACTS.md`) names is in the tree, and no
-          # guide's table states a file's line count (#1329), and the check's own tests on
-          # their planted faults; here, a guide being docs only, before that exit
-          python3 -B .github/scripts/guides_check.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
-          # every relative link of README.md and the documents under docs/ resolves (#1341),
-          # and the check's own tests on their planted faults; here, a document being docs
-          # only, before that exit
-          python3 -B .github/scripts/links_check.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
-          # the check of the allowances of clippy::indexing_slicing (#1335), which the lint
-          # job's Clippy step runs, on a planted tree and planted runs; cargo is not run
-          python3 -B -m unittest discover -s .github/scripts -p 'test_indexing_allowed.py'
-          # the local gates' tool (tools/gates/run, which runs this workflow's required steps on
-          # a contributor's machine) on a stub workflow, table and plan; nothing built
-          python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'
-          # the spelling of every file, src/ among them, but the paths _typos.toml leaves
-          # out (#1341): typos 1.53.0, the wheel .github/typos-requirements.txt pins
-          # by its SHA-256, in a virtual environment outside the checkout, and the check's
-          # own tests on their planted misspellings; here, a document being docs only,
-          # before that exit
-          python3 -m venv "$RUNNER_TEMP/typos"
-          "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
-          "$RUNNER_TEMP/typos/bin/typos" --config _typos.toml
-          TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
-          # every tracked TOML file parses with no key written twice, and keeps the layout
-          # taplo.toml states (#1341): taplo 0.9.3, the wheel .github/taplo-requirements.txt
-          # pins by its SHA-256, in a virtual environment outside the checkout, and the
-          # check's own tests on their planted faults
-          python3 -m venv "$RUNNER_TEMP/taplo"
-          "$RUNNER_TEMP/taplo/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt
-          mapfile -t toml < <(git ls-files '*.toml')
-          "$RUNNER_TEMP/taplo/bin/taplo" lint --no-schema "${toml[@]}"
-          "$RUNNER_TEMP/taplo/bin/taplo" fmt --check "${toml[@]}"
-          TAPLO="$RUNNER_TEMP/taplo/bin/taplo" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
           # a group of the merge queue: the rule of the other plan steps over the group's own
@@ -1674,15 +1586,112 @@ jobs:
           GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # the checks of the tree's documents and the scripts' own tests, on every pull request
+          # and every group of the merge queue, ahead of this job's docs-only exit; they stood in
+          # the Test Suite's plan step, ahead of its Rust, and run here off that job's path (the
+          # Test Suite's plan step running the planner's own tests alone, and every test file
+          # under .github/scripts named by a line of this job, held by
+          # tests/arch_ci_runs_every_test.rs)
+          # the rows' Python reading on the tree, the twin of the Rust guard
+          # tests/arch_tests_claude_rows_name_modules_706.rs, so the two cannot drift unnoticed;
+          # here, before the docs-only exit, on every pull request, before the plan and its docs-only exit, with no build (#708)
+          python3 -B .github/scripts/rows_from_sources.py --check
+          # the writer held to the identity: run without --check on a copy of the tree it
+          # changes no byte (a `|` inside a code span is text; the rows change of 2026-11-12)
+          python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
+          # the public surface's snapshot held to the sources (#843): a parameter, a field or a
+          # return retyped moves a line of docs/public-surface.txt in the same pull request,
+          # which the semver tool has no lint for; the check names the lines and the one
+          # command that writes the file; here, on every pull request, with no build
+          python3 -B .github/scripts/public_surface.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
+          # the release's changelog section carries every break of its line with a migration
+          # and every advisory its prerelease sections name (line_summary.py's block, held to
+          # its sources and to the Release page's reader); here, a changelog-only pull request
+          # being docs only, before that exit
+          python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
+          # an entry of the changelog is a file of its own under changelog.d/, folded into
+          # CHANGELOG.md by the release commit (changelog_fragments.py): every fragment an
+          # entry named in the form, [Unreleased] holding the generated block alone, the
+          # manifest's version with its section; here, a fragment being docs only, before
+          # that exit
+          python3 -B .github/scripts/changelog_fragments.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
+          # the breaks' reader too: a pull request that adds a fragment alone is docs only, so
+          # the front-pages gate of `checks`, which runs this test, is skipped for it; here a
+          # break written in a fragment without a migration the notes read, or under a heading
+          # that does not say `(breaking)`, is refused on every pull request, as the same entry
+          # written into CHANGELOG.md was (tests/arch_ci_runs_every_test.rs holds the three
+          # lines' place: in this step, ahead of the plan)
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
+          # the proof tools of #1187 (the per-lint cell check, the mutant listing check and the
+          # plan of their job, proof.yml) on their planted faults and honest changes; nothing
+          # built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_proof_*.py'
+          # the wasm32 size record's script (#96) on a planted module of known length; nothing
+          # built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_wasm_sizes.py'
+          # the features workflow's runner (#1183) on red and green sets of its own and the
+          # recorded output of `cargo hack --keep-going`; nothing built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_feature_sets.py'
+          # the package size gate (#1458) on stand-in packages over and under its ceiling, and its
+          # package of a small repository of the test's own; the crate never built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_package_size.py'
+          # the speed loop's guards (speed_guards.py, the logic of speed-guards.yml, #1344) on
+          # the tree's own workflows and a red guard planted in each place; nothing built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_guards.py'
+          # the speed loop's counts (speed_stage1.py, the logic of speed-stage1.yml, #1345) on
+          # the two tools' documented outputs and a refusal planted in each place; nothing built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_speed_stage1.py'
+          # the last published release behind a commit (published_base.py, #1348), the base
+          # bench.yml's A/B and RELEASING.md step 4's counts read, on planted tags and index
+          # answers; nothing built, no network
+          python3 -B -m unittest discover -s .github/scripts -p 'test_published_base.py'
+          # every file and item a guide (`CLAUDE.md`, `docs/DIVERGENCES.md`, `docs/LAYOUT.md`,
+          # `docs/CONTRACTS.md`) names is in the tree, and no
+          # guide's table states a file's line count (#1329), and the check's own tests on
+          # their planted faults; here, a guide being docs only, before that exit
+          python3 -B .github/scripts/guides_check.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
+          # every relative link of README.md and the documents under docs/ resolves (#1341),
+          # and the check's own tests on their planted faults; here, a document being docs
+          # only, before that exit
+          python3 -B .github/scripts/links_check.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
+          # the check of the allowances of clippy::indexing_slicing (#1335), which the lint
+          # job's Clippy step runs, on a planted tree and planted runs; cargo is not run
+          python3 -B -m unittest discover -s .github/scripts -p 'test_indexing_allowed.py'
+          # the local gates' tool (tools/gates/run, which runs this workflow's required steps on
+          # a contributor's machine) on a stub workflow, table and plan; nothing built
+          python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'
+          # the spelling of every file, src/ among them, but the paths _typos.toml leaves
+          # out (#1341): typos 1.53.0, the wheel .github/typos-requirements.txt pins
+          # by its SHA-256, in a virtual environment outside the checkout, and the check's
+          # own tests on their planted misspellings; here, a document being docs only,
+          # before that exit
+          python3 -m venv "$RUNNER_TEMP/typos"
+          "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
+          "$RUNNER_TEMP/typos/bin/typos" --config _typos.toml
+          TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
+          # every tracked TOML file parses with no key written twice, and keeps the layout
+          # taplo.toml states (#1341): taplo 0.9.3, the wheel .github/taplo-requirements.txt
+          # pins by its SHA-256, in a virtual environment outside the checkout, and the
+          # check's own tests on their planted faults
+          python3 -m venv "$RUNNER_TEMP/taplo"
+          "$RUNNER_TEMP/taplo/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt
+          mapfile -t toml < <(git ls-files '*.toml')
+          "$RUNNER_TEMP/taplo/bin/taplo" lint --no-schema "${toml[@]}"
+          "$RUNNER_TEMP/taplo/bin/taplo" fmt --check "${toml[@]}"
+          TAPLO="$RUNNER_TEMP/taplo/bin/taplo" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'
           runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
           # a group of the merge queue: the same rule over the group's own diff, every pull
           # request queued in it; any other group, or a diff not read, is no docs-only change
           if [ "$EVENT" = merge_group ]; then
             python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --runs "$runs" --output "$RUNNER_TEMP/affected.json"
-            exit 0
-          fi
-          if [ "$EVENT" != pull_request ]; then
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
@@ -1783,7 +1792,7 @@ jobs:
       # breaking entry of the changelog's [Unreleased] section and of the line in progress's
       # dated sections carries a migration the notes' reader takes, under a heading that says
       # `(breaking)` (test_changelog_breaks.py, read on the whole changelog of the tree); a pull
-      # request that adds a fragment alone is docs only and skips this step, so the Test Suite's
+      # request that adds a fragment alone is docs only and skips this step, so this job's
       # plan step runs the same test before its docs-only exit
       - name: front-pages
         id: front-pages

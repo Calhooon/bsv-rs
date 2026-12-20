@@ -52,7 +52,7 @@ what a guide still says.
 
 The script writes nothing: it prints every fault it finds and exits 1 if there is one
 (`--check`, the form CI runs, reads the same). `test_guides_check.py` holds each check red on
-a planted fault and the tree green; CI runs both in the Test Suite's plan step.
+a planted fault and the tree green; CI runs both in `checks`' plan step.
 """
 
 import argparse

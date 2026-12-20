@@ -2,6 +2,7 @@
 ci.yml, the verdict over the guards' cells, a red guard planted in each place it can be, and the
 reach rule of the fuzz targets a diff reaches, which ci.yml's corpus replay reads."""
 
+import copy
 import io
 import json
 import os
@@ -25,6 +26,34 @@ CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 NIGHTLY = (ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
 A = "a" * 40
 B = "b" * 40
+
+# `speed_guards.reach_rule` read once a target list on this checkout, which no test writes: the
+# rule reads the whole tree (every source file, the module graph, the borrowed files), and the
+# reach, plan and shard tests ask it the same question of the same tree 142 times.
+# A tree of a test's own (a copy, a planted file) is read afresh each call; each answer is a deep
+# copy, so a caller that edits it (a planted read) edits its own.
+REACH_RULE = speed_guards.reach_rule
+REACH_OF_ROOT: dict[tuple[str, ...], dict[str, Any]] = {}
+
+
+def reach_rule_read_once(targets: list[str], root: Path) -> dict[str, Any]:
+    if Path(root).resolve() != ROOT.resolve():
+        return REACH_RULE(targets, root)
+    key = tuple(targets)
+    if key not in REACH_OF_ROOT:
+        REACH_OF_ROOT[key] = REACH_RULE(targets, root)
+    return copy.deepcopy(REACH_OF_ROOT[key])
+
+
+READ_ONCE = mock.patch.object(speed_guards, "reach_rule", reach_rule_read_once)
+
+
+def setUpModule() -> None:  # noqa: N802 (unittest's name)
+    READ_ONCE.start()
+
+
+def tearDownModule() -> None:  # noqa: N802 (unittest's name)
+    READ_ONCE.stop()
 
 
 def chosen(paths: list[str]) -> dict[str, list[str]]:

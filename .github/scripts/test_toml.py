@@ -1,6 +1,6 @@
 """The TOML check (taplo under `taplo.toml`, #1341) on the tree and on planted faults.
 
-The Test Suite's plan step installs taplo at the version `.github/taplo-requirements.txt`
+`checks`' plan step installs taplo at the version `.github/taplo-requirements.txt`
 pins and runs these tests with `TAPLO` naming its binary. Without `TAPLO`, a `taplo` on the
 `PATH` is used; with neither, the tests are skipped, so a run of every script's tests on a
 host without the tool passes over them and the plan step is where they judge.

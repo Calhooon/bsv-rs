@@ -19,11 +19,11 @@ before you change the crate.
    own `cargo fmt --check` alone.
 2. **The rows gate is two commands.** `python3 -B .github/scripts/rows_from_sources.py --check`
    and `python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'`,
-   both in the Test Suite's plan step; the check alone has passed where the plan step then
+   both in `checks`' plan step; the check alone has passed where its tests then
    failed. If the second fails on "the writer rewrote", run the script with no flag (the
    writer), read the row it rewrote and commit it. The rows themselves are one file each
    under `tests/rows/` (`tests/CLAUDE.md`, "Files").
-3. **The spelling check reads names as well as text.** The plan step runs
+3. **The spelling check reads names as well as text.** `checks`' plan step runs
    `typos --config _typos.toml` at the version `.github/typos-requirements.txt` pins, over
    file names and contents outside the paths `_typos.toml` leaves out; run that version on
    your final tree (in a virtual environment of your own), and the TOML check's two
@@ -125,7 +125,7 @@ before you change the crate.
 
 15. **The changelog is fragments.** A change adds one file under `changelog.d/` and never
     edits `CHANGELOG.md` (the root guide's rule 10); a break still states its
-    `Migration:`, which the plan step judges. A branch older than the fragments that
+    `Migration:`, which `checks`' plan step judges. A branch older than the fragments that
     carries an entry under `## [Unreleased]` moves it into a fragment when it is rebased.
 16. **The node oracle judge's own files go alone.** The required check `sibling-judge`
     refuses a pull request that changes more than one of three classes: the judge (its two
