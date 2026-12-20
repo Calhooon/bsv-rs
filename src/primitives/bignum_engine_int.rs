@@ -52,13 +52,6 @@ pub(crate) fn from_big(value: BigInt) -> E {
     Int::from_bigint(value)
 }
 
-/// A copy of `a`, the engine's buffer reserved first (a refusal handed to
-/// the allocator's failure handler, as `BigNumber`'s operations are
-/// infallible).
-fn owned(a: &E) -> E {
-    a.copy()
-}
-
 // ----------------------------------------------------------------------------
 // Construction
 // ----------------------------------------------------------------------------
@@ -165,9 +158,15 @@ pub(crate) fn add_owned(a: E, b: &E) -> E {
     a.add_ref(b)
 }
 
-/// `a + b`, both taken.
-pub(crate) fn add_owned_pair(a: E, b: E) -> E {
-    a.add(b)
+/// `a + |b|`, `a` taken (`modulo`'s correction of a negative remainder):
+/// the engine's sum or difference in `a`'s buffer, `b` read where it lies
+/// and never copied for its magnitude.
+pub(crate) fn add_abs_owned(a: E, b: &E) -> E {
+    if b.is_negative() {
+        a.sub_ref(b)
+    } else {
+        a.add_ref(b)
+    }
 }
 
 /// `a - b`, `b` taken: `-(b - a)`, the engine's difference in `b`'s buffer.
@@ -184,16 +183,18 @@ pub(crate) fn mul(a: &E, b: &E) -> E {
 }
 
 /// `a / b`, truncated toward zero; the caller has refused a zero divisor.
-/// The engine's divide (`number/large/div.rs`, step L5), on copies of the
-/// operands, the dividend's with room for the limb its normalisation may
-/// carry into, so no copy is grown.
+/// The engine's divide (`number/large/div.rs`, step L5), on a copy of the
+/// dividend with room for the limb its normalisation may carry into, the
+/// divisor read where it lies where its top bit is set; a dividend below the
+/// divisor reserves nothing.
 pub(crate) fn div(a: &E, b: &E) -> E {
-    a.copy_as_dividend().div(owned(b))
+    a.div_ref(b)
 }
 
-/// `a % b`, of the dividend's sign; the caller has refused a zero divisor.
+/// `a % b`, of the dividend's sign, as [`div`]; the caller has refused a
+/// zero divisor.
 pub(crate) fn rem(a: &E, b: &E) -> E {
-    a.copy_as_dividend().rem(owned(b))
+    a.rem_ref(b)
 }
 
 /// `-a`.

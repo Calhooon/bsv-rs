@@ -120,11 +120,11 @@ fn value(negative: bool, mag: &[Limb]) -> Large {
 }
 
 fn bytes_of(mag: &[Limb]) -> Vec<u8> {
-    magnitude_bytes(&value(false, mag), false).unwrap()
+    magnitude_bytes(Operand::Large(&value(false, mag)), false).unwrap()
 }
 
 fn bn(v: &Large) -> BigNumber {
-    let bytes = magnitude_bytes(v, false).unwrap();
+    let bytes = magnitude_bytes(Operand::Large(v), false).unwrap();
     let n = BigNumber::from_bytes_le(&bytes);
     if v.negative {
         n.neg()
@@ -149,7 +149,7 @@ fn case(a: &Large, b: &Large) {
     let (ab, bb) = (bytes_of(&a.mag), bytes_of(&b.mag));
     if ab.len() * bb.len() <= PLAIN_CELLS {
         assert_eq!(
-            magnitude_bytes(&product, false).unwrap(),
+            magnitude_bytes(Operand::Large(&product), false).unwrap(),
             plain_mul(&ab, &bb),
             "plain {}",
             ctx()
@@ -176,7 +176,7 @@ fn square_case(a: &Large) {
     let ab = bytes_of(&a.mag);
     if ab.len() * ab.len() <= PLAIN_CELLS {
         assert_eq!(
-            magnitude_bytes(&product, false).unwrap(),
+            magnitude_bytes(Operand::Large(&product), false).unwrap(),
             plain_mul(&ab, &ab),
             "plain {}",
             ctx()

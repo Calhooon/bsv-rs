@@ -5,7 +5,7 @@
 //! and big-endian two's complement.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::{trim, with_room, Large, Limb, LIMB_BITS, LIMB_BYTES};
+use super::{mag_bits, trim, with_room, Large, Limb, Operand, LIMB_BITS, LIMB_BYTES, SMALL_LIMBS};
 use std::collections::TryReserveError;
 
 /// A limb from up to `LIMB_BYTES` little-endian bytes.
@@ -109,10 +109,16 @@ pub(in crate::primitives::number) fn write_magnitude(
     len: usize,
     bytes: &mut Vec<u8>,
 ) {
+    write_limbs(&value.mag, len, bytes);
+}
+
+/// A magnitude's `len` little-endian bytes, from its limbs, written into
+/// `bytes`, whose capacity is already `len`.
+fn write_limbs(mag: &[Limb], len: usize, bytes: &mut Vec<u8>) {
     let start = bytes.len();
     bytes.resize(start + len, 0);
     if let Some(out) = bytes.get_mut(start..) {
-        for (chunk, limb) in out.chunks_mut(LIMB_BYTES).zip(&value.mag) {
+        for (chunk, limb) in out.chunks_mut(LIMB_BYTES).zip(mag) {
             for (slot, byte) in chunk.iter_mut().zip(limb.to_le_bytes()) {
                 *slot = byte;
             }
@@ -121,17 +127,20 @@ pub(in crate::primitives::number) fn write_magnitude(
 }
 
 /// The magnitude's bytes, big-endian or little-endian, no zero byte on top
-/// (`[0]` for zero, as `BigUint::to_bytes_le` writes it).
+/// (`[0]` for zero, as `BigUint::to_bytes_le` writes it): the output's one
+/// reservation, a small value's limbs read from the stack.
 pub(in crate::primitives::number) fn magnitude_bytes(
-    value: &Large,
+    value: Operand<'_>,
     big_endian: bool,
 ) -> Result<Vec<u8>, TryReserveError> {
-    let bits = super::bits(value);
+    let mut room = [0; SMALL_LIMBS];
+    let mag = value.lent(&mut room).mag;
+    let bits = mag_bits(mag);
     let len = usize::try_from(bits.div_ceil(8))
         .map_err(|_| super::too_large())?
         .max(1);
     let mut bytes = with_room(len)?;
-    write_magnitude(value, len, &mut bytes);
+    write_limbs(mag, len, &mut bytes);
     if big_endian {
         bytes.reverse();
     }

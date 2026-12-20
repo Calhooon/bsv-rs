@@ -93,6 +93,13 @@ const NOT_SPEED: &str = "not a speed change";
 const OPENING_COUNT: &str = "an opening count";
 /// The rule's paragraph on an opening count.
 const OPENING_COUNT_RULE: &str = "**An opening count.**";
+/// What a landed change's entry reads while a row its own run read `SLOWER` is
+/// not yet mended (#514).
+const LANDED_SLOWER: &str = "A landed change whose own run of every target reads a row `SLOWER` is
+reverted, or mended by a change that follows it; its entry then stays `OPEN`,
+naming those rows, until a run of every target on the pair of its A and the
+mending change's commit on the line reads none of them `SLOWER`, and then
+reads `KEEP` naming both runs.";
 /// The judgement over layouts the rule names (#1346).
 const LAYOUTS_AB: &str = "`tools/bench-compare --layouts 3 --ab`";
 
@@ -423,6 +430,12 @@ fn refusals(doc: &str, files: &[(String, String)], tool: &str) -> Vec<String> {
             }
             if !REVERT_COUNTED.iter().all(|phrase| rule.contains(phrase)) {
                 out.push("the rule does not count a revert before it lands".to_string());
+            }
+            if !rule.contains(LANDED_SLOWER) {
+                out.push(
+                    "the rule does not say how a landed change's `SLOWER` row holds its entry open"
+                        .to_string(),
+                );
             }
             if !rule.contains(OPENING_COUNT_RULE) {
                 out.push("the rule does not say how an opening count is settled".to_string());
@@ -1507,6 +1520,34 @@ fn the_rule_judges_by_the_counts_and_a_timing_is_no_gate_1348() {
         assert!(
             found.iter().any(|r| r.contains(words)),
             "`{from}` replaced: `{words}` not among {found:?}"
+        );
+    }
+}
+
+/// The rule says how a landed change's `SLOWER` row holds its entry open until
+/// a run on its A and the mending change's commit reads it level; a page
+/// without the sentence, or with it saying `KEEP` where it says `OPEN`, is
+/// refused (#514).
+#[test]
+fn a_landed_changes_slower_row_holds_its_entry_open_514() {
+    let doc = read(RECORD);
+    let files = entries();
+    let tool = tool();
+    let words = "the rule does not say how a landed change's `SLOWER` row holds its entry open";
+    assert!(!refusals(&doc, &files, &tool).iter().any(|r| r == words));
+    let without = doc.replace(LANDED_SLOWER, "");
+    let keep = doc.replace(
+        "its entry then stays `OPEN`,",
+        "its entry then stays `KEEP`,",
+    );
+    for (name, planted) in [
+        ("without the sentence", without),
+        ("`KEEP` for `OPEN`", keep),
+    ] {
+        assert_ne!(planted, doc, "{name}: nothing planted");
+        assert!(
+            refusals(&planted, &files, &tool).iter().any(|r| r == words),
+            "{name}: taken"
         );
     }
 }
