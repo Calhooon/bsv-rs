@@ -1006,8 +1006,8 @@ jobs:
   # change that reaches no target ends green after the plan. On features.yml's run 50519142388
   # these fifteen slices took 378 s of its step; `lint` (754 s on the merge queue's run
   # 50560985562, beside the Test Suite's 790 s) has no room for them, so they are a job of their
-  # own, whose cache a push to main and the scheduled run on main save. It reports no context
-  # main requires, until it is green on main's tip.
+  # own, whose cache a push to main and the scheduled run on main save. Its context is
+  # required on main since it was green on the group whose head was main's tip.
   tests-feature-sets:
     name: tests (feature sets)
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
@@ -1113,7 +1113,8 @@ jobs:
   # dependencies and ran them in 548 s. A change that reaches no target ends green after the
   # plan, building nothing. A push to main and the scheduled run on main run the whole suite here
   # and shard 1 saves the key a pull request restores. `tests (windows, affected)` below is the
-  # one context of the three; none is required until green on main's tip.
+  # one context of the three and the plan, required on main since both were green on the
+  # group whose head was main's tip; the shards and the plan report no required context.
   tests-windows-plan:
     name: tests (windows, plan)
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
