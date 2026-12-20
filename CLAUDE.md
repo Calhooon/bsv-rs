@@ -70,7 +70,7 @@ A reference-parity port of the TypeScript `@bsv/sdk` (`~/bsv/ts-sdk`; the `ts-st
 
 ```sh
 tools/gates/run                 # the gates CI's plan selects for what the working tree changes against origin/main
-tools/gates/run --fast          # every gate that needs no cargo
+tools/gates/run --fast          # every gate that builds nothing (no cargo, and rustfmt)
 tools/gates/run --all           # every gate
 tools/gates/run --only clippy   # one gate; --list names them
 tools/gates/run --body pr-body.md   # public-text also reads the pull request's body

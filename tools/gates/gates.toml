@@ -20,7 +20,9 @@
 # virtual environment the tool makes outside the checkout, at `$RUNNER_TEMP/<name>`),
 # `tool <binary> <version> <command that prints the version>` (on PATH, linked into
 # `$RUNNER_TEMP/bin`), `env <NAME>` (set by the caller), `target <triple>` (installed for the
-# gate's toolchain). `env` sets a variable for the gate, overriding the workflow's, the job's
+# gate's toolchain), `corpus` (the conformance corpus the gate's tests would read, where one
+# stands, is at the commit `tests/conformance_corpus.pin` names: a corpus at another commit
+# is refused in one line naming both, never counted). `env` sets a variable for the gate, overriding the workflow's, the job's
 # and the step's; `{base}` is the commit the line and the working tree share.
 # `BSV_RS_GATES_PYTHON` names the Python the virtual environments are made with (default: the
 # newest `python3.N` on PATH).
@@ -172,7 +174,7 @@ job = "test"
 step = "Run every integration test"
 cargo = true
 source = "ci"
-needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version", "corpus"]
 
 [[gate]]
 name = "integration-reached"
@@ -180,7 +182,7 @@ job = "test"
 step = "Run the integration tests the change reaches"
 cargo = true
 source = "ci"
-needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version", "corpus"]
 
 [[gate]]
 name = "memory-profiling"
@@ -214,11 +216,13 @@ source = "ci"
 
 # -- lint --------------------------------------------------------------------------------------
 
+# rustfmt builds nothing: `--fast` runs it, and every run takes it before the gates that build.
 [[gate]]
 name = "rustfmt"
 job = "lint"
 step = "Rustfmt"
 cargo = true
+fast = true
 source = "ci"
 
 [[gate]]
@@ -334,7 +338,7 @@ job = "checks"
 step = "vectors"
 cargo = true
 source = "ci"
-needs = ["env BSV_CONFORMANCE_DIR", "env BSV_NODE_DIR"]
+needs = ["env BSV_CONFORMANCE_DIR", "env BSV_NODE_DIR", "corpus"]
 
 [[gate]]
 name = "fixtures"

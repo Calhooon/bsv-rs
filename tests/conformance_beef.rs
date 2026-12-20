@@ -35,12 +35,17 @@ use bsv_rs::transaction::{
 // Corpus location (shared convention with conformance_scripts.rs)
 // ============================================================================
 
+#[path = "support/conformance_pin.rs"]
+mod conformance_pin;
+
 fn corpus_dir() -> Option<PathBuf> {
     let dir = match std::env::var("BSV_CONFORMANCE_DIR") {
         Ok(d) => PathBuf::from(d),
         Err(_) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ts-stack/conformance"),
     };
     if dir.join("META.json").is_file() {
+        // A corpus other than the one CI pins is refused in one line, never counted.
+        conformance_pin::require(&dir);
         Some(dir)
     } else {
         eprintln!(
