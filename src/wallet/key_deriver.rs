@@ -93,19 +93,12 @@ impl KeyDeriver {
     ///
     /// # Panics
     ///
-    /// Never: the scalar 1 is a valid private key (non-zero, below the curve
-    /// order). This crate's `PrivateKey` takes a caller's scalar through fallible
-    /// readings alone (bytes, hex, WIF), so the one call is kept with this invariant.
-    #[allow(
-        clippy::expect_used,
-        reason = "#134: the scalar 1 is a valid key; an infallible public signature"
-    )]
+    /// Never: the scalar 1 is built with no fallible reading
+    /// (`PrivateKey::one`, the crate's own).
     #[must_use]
     pub fn anyone_key() -> (PrivateKey, PublicKey) {
         // The "anyone" key is the scalar 1, as the reference's `new PrivateKey(1)`.
-        let mut key_bytes = [0u8; 32];
-        key_bytes[31] = 1; // Scalar value 1
-        let private_key = PrivateKey::from_bytes(&key_bytes).expect("valid key");
+        let private_key = PrivateKey::one();
         let public_key = private_key.public_key();
         (private_key, public_key)
     }
@@ -587,6 +580,21 @@ mod tests {
         let deriver = KeyDeriver::new(None);
         let (_anyone_priv, anyone_pub) = KeyDeriver::anyone_key();
         assert_eq!(deriver.identity_key(), anyone_pub);
+    }
+
+    /// The anyone key built with no `expect` is still the scalar 1, its public
+    /// key the generator (`02 79be667e...`), as `from_bytes` of `00..01` gives.
+    #[test]
+    fn anyone_key_is_the_scalar_one_built_with_no_expect() {
+        let (private_key, public_key) = KeyDeriver::anyone_key();
+        let mut one = [0u8; 32];
+        one[31] = 1;
+        assert_eq!(private_key.to_bytes(), one);
+        assert_eq!(Ok(private_key), PrivateKey::from_bytes(&one));
+        assert_eq!(
+            public_key.to_hex(),
+            "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        );
     }
 
     #[test]

@@ -80,17 +80,23 @@ impl PrivateKey {
     /// let key = PrivateKey::from_bytes(&bytes).unwrap();
     /// ```
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != 32 {
-            return Err(Error::InvalidKeyLength {
-                expected: 32,
-                actual: bytes.len(),
-            });
-        }
+        require_key_length(bytes)?;
 
         let inner = SecretKey::from_slice(bytes)
             .map_err(|e| Error::InvalidPrivateKey(format!("Invalid key bytes: {e}")))?;
 
         Ok(Self { inner })
+    }
+
+    /// The scalar 1, the "anyone" key (the reference's `new PrivateKey(1)`),
+    /// built with no fallible reading: the curve library's reduction into
+    /// `[1, n)`, `x mod (n - 1) + 1`, maps zero to one. The wallet's alone.
+    #[cfg(feature = "wallet")]
+    pub(crate) fn one() -> Self {
+        let one = <NonZeroScalar as Reduce<k256::U256>>::reduce(&k256::U256::ZERO);
+        Self {
+            inner: SecretKey::from(one),
+        }
     }
 
     /// Creates a private key from a hex string.
@@ -252,10 +258,7 @@ impl PrivateKey {
     /// is the explicit conversion to the secret.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; 32] {
-        let bytes = self.inner.to_bytes();
-        let mut result = [0u8; 32];
-        result.copy_from_slice(&bytes);
-        result
+        self.inner.to_bytes().into()
     }
 
     /// Exports the private key as a hex string.
@@ -428,6 +431,18 @@ impl PrivateKey {
     }
 }
 
+/// The length rule of a 32-byte secret key, the secp256k1 and the P-256 readers' one:
+/// `Error::InvalidKeyLength` for any other length.
+pub(crate) fn require_key_length(bytes: &[u8]) -> Result<()> {
+    if bytes.len() != 32 {
+        return Err(Error::InvalidKeyLength {
+            expected: 32,
+            actual: bytes.len(),
+        });
+    }
+    Ok(())
+}
+
 /// A BRC-42 child's offset: HMAC-SHA256 keyed by the shared secret's 33
 /// compressed bytes over the invoice number, reduced modulo n into the curve
 /// library's scalar field (constant time), as `hmac mod n` reduces it. This
@@ -503,13 +518,24 @@ mod tests {
         assert_eq!(key.to_bytes(), expected);
     }
 
+    /// The two readers' shared length rule (`require_key_length`), on bytes that
+    /// are not zero, so the refusal is the length's: without the rule the curve
+    /// library takes a short key.
     #[test]
-    fn test_private_key_invalid_length() {
-        let short = [0u8; 31];
-        assert!(PrivateKey::from_bytes(&short).is_err());
-
-        let long = [0u8; 33];
-        assert!(PrivateKey::from_bytes(&long).is_err());
+    fn a_secret_key_of_other_than_32_bytes_is_refused_for_its_length_by_both_readers_1328() {
+        use crate::primitives::p256::P256PrivateKey;
+        for (expected, actual) in [(32, 31usize), (32, 33), (32, 0)] {
+            let bytes = vec![1u8; actual];
+            let refusal = Error::InvalidKeyLength { expected, actual };
+            let text = format!("invalid key length: expected 32, got {actual}");
+            assert_eq!(refusal.to_string(), text);
+            assert_eq!(PrivateKey::from_bytes(&bytes).err(), Some(refusal.clone()));
+            assert_eq!(P256PrivateKey::from_bytes(&bytes).err(), Some(refusal));
+        }
+        let taken = PrivateKey::from_bytes(&[1u8; 32]).map(|key| key.to_bytes());
+        assert_eq!(taken, Ok([1u8; 32]));
+        let taken = P256PrivateKey::from_bytes(&[1u8; 32]).map(|key| key.to_bytes());
+        assert_eq!(taken, Ok([1u8; 32]));
     }
 
     #[test]

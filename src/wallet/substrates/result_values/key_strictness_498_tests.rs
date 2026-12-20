@@ -61,3 +61,37 @@ fn a_certificate_subject_with_x_above_p_is_refused_498() {
     );
     assert!(refused.is_err());
 }
+
+/// A certificate's revocation outpoint names its output by a canonical index,
+/// the rule of an outpoint's and a spend's index (`scalars::canonical_index`):
+/// a leading zero, a sign, an empty index and a third part are refused, where
+/// `u32`'s own parse reads `01` and `+1` (#1328).
+#[test]
+fn a_revocation_outpoint_index_that_is_no_canonical_index_is_refused_1328() {
+    let signature = PrivateKey::from_hex(&"11".repeat(32))
+        .unwrap()
+        .sign(&[7; 32])
+        .unwrap()
+        .to_der();
+    let certificate = |index: &str| {
+        raw(format!(
+            r#"{{"type":"{t}","serialNumber":"{t}","subject":"02{GX}","certifier":"02{GX}","revocationOutpoint":"{z}.{index}","signature":"{s}","fields":{{}}}}"#,
+            t = "A".repeat(43) + "=",
+            z = "0".repeat(64),
+            s = crate::primitives::to_hex(&signature),
+        ))
+    };
+    let call = ("acquireCertificate", "certificate");
+    for index in ["0", "1", "10", "4294967295"] {
+        assert!(
+            certificate::validate(Some(&certificate(index)), call.0, call.1).is_ok(),
+            "{index}"
+        );
+    }
+    for index in ["01", "+1", "", "1.2", "4294967296", "1a"] {
+        assert!(
+            certificate::validate(Some(&certificate(index)), call.0, call.1).is_err(),
+            "{index}"
+        );
+    }
+}

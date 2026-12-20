@@ -102,16 +102,15 @@ When a cleanup reduces a count, reduce its ceiling in the same change; remove
 the entry at 0. A ceiling above its file's count, or an entry for a file with
 no site, is red (#347). Moving a site to another file requires reviewing both entries.
 
-The executable baseline at `efe12e6` was 40 sites in 8 files; each file's ceiling today, **4 sites in 4 files**:
+The executable baseline at `efe12e6` was 40 sites in 8 files; each file's ceiling today, **3 sites in 3 files**:
 
 | File | Ceiling | Cleanup owner |
 | --- | ---: | --- |
 | `src/overlay/overlay_admin_token_template.rs` | 1 | #78 tracks the remaining cleanup (the one BRC-42 derivation, whose zero child scalar a Result would answer, #1332) |
 | `src/primitives/hash.rs` | 1 | #78 tracks the remaining cleanup (the one keyed HMAC helper, #1327) |
 | `src/primitives/p256.rs` | 1 | #78 tracks the remaining cleanup (`sign_hash`, its invariant at the site, #1327) |
-| `src/wallet/key_deriver.rs` | 1 | #78 tracks the remaining cleanup |
 
-`Transaction`'s `Clone` (`src/transaction/transaction/fields.rs`) held two sites (#134) until #1321 wrote it with the transaction being copied as a local, so its entry is gone. `src/primitives/symmetric.rs` held one site until #1338 drew its key through the crate's one random source, so its entry is gone. `src/primitives/ec/public_key.rs` held one site until #1327 read the decoded point as an `Option`, so its entry is gone. `src/transaction/beef_stream/decoder.rs` held 23 sites (24 at `efe12e6`) until #1320 typed the decoder's state, so its entry is gone.
+`Transaction`'s `Clone` (`src/transaction/transaction/fields.rs`) held two sites (#134) until #1321 wrote it with the transaction being copied as a local, so its entry is gone. `src/primitives/symmetric.rs` held one site until #1338 drew its key through the crate's one random source, so its entry is gone. `src/primitives/ec/public_key.rs` held one site until #1327 read the decoded point as an `Option`, so its entry is gone. `src/wallet/key_deriver.rs` held one site until #1328 built the anyone key's scalar 1 with no fallible reading (`PrivateKey::one`), so its entry is gone. `src/transaction/beef_stream/decoder.rs` held 23 sites (24 at `efe12e6`) until #1320 typed the decoder's state, so its entry is gone.
 
 `tests/arch_no_unwrap.rs` holds this table and its count equal to its ceilings, row for row.
 

@@ -14,7 +14,6 @@ const CEILINGS: &[(&str, usize)] = &[
     ("src/overlay/overlay_admin_token_template.rs", 1),
     ("src/primitives/hash.rs", 1), // the one keyed HMAC helper (#1327)
     ("src/primitives/p256.rs", 1), // sign_hash, its invariant at the site (#1327)
-    ("src/wallet/key_deriver.rs", 1),
 ];
 
 /// A ceiling entry above its file's count: the file gone or without a site
@@ -142,13 +141,13 @@ fn the_rules_table_of_ceilings_equals_the_tests() {
 #[test]
 fn a_rules_row_that_differs_from_the_ceilings_is_named() {
     let rules = rules::document();
-    let row = "| `src/wallet/key_deriver.rs` | 1 |";
-    assert!(rules.contains(row), "the plant found no key deriver row");
-    let changed = rules.replacen(row, "| `src/wallet/key_deriver.rs` | 2 |", 1);
+    let row = "| `src/primitives/p256.rs` | 1 |";
+    assert!(rules.contains(row), "the plant found no P-256 row");
+    let changed = rules.replacen(row, "| `src/primitives/p256.rs` | 2 |", 1);
     assert_eq!(
         first_differing_rules_row(&changed, CEILINGS).as_deref(),
         Some(
-            "docs/ARCH-RULES.md section 2, row 4: the document reads src/wallet/key_deriver.rs 2, the test holds src/wallet/key_deriver.rs 1"
+            "docs/ARCH-RULES.md section 2, row 3: the document reads src/primitives/p256.rs 2, the test holds src/primitives/p256.rs 1"
         )
     );
     let extra = rules.replacen(
@@ -159,7 +158,7 @@ fn a_rules_row_that_differs_from_the_ceilings_is_named() {
     assert_eq!(
         first_differing_rules_row(&extra, CEILINGS).as_deref(),
         Some(
-            "docs/ARCH-RULES.md section 2, row 4: the document reads src/planted.rs 1, the test holds src/wallet/key_deriver.rs 1"
+            "docs/ARCH-RULES.md section 2, row 3: the document reads src/planted.rs 1, the test holds src/primitives/p256.rs 1"
         )
     );
     let total: usize = CEILINGS.iter().map(|(_, ceiling)| ceiling).sum();

@@ -12,7 +12,6 @@ use crate::overlay::{
     LookupAnswer, LookupQuestion, LookupResolver, OutputListItem, OverlayBroadcastFacilitator,
     TopicBroadcaster, TopicBroadcasterConfig,
 };
-use crate::primitives::PrivateKey;
 use crate::script::templates::PushDrop;
 use crate::transaction::{Broadcaster, Transaction};
 use crate::wallet::{
@@ -204,7 +203,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
 
         let originator = self.originator();
 
-        let anyone_verifier = Self::anyone_verifier_key()?;
+        let anyone_verifier = Self::anyone_verifier_key();
 
         // Get keyring for verifier through certificate proving
         let prove_result = self
@@ -256,13 +255,9 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     }
 
     /// The "anyone" verifier's public key, the key of the scalar 1.
-    fn anyone_verifier_key() -> Result<String> {
-        // Create the "anyone" verifier public key (using scalar 1)
-        // This allows anyone to decrypt the revealed fields
-        let mut scalar = [0u8; 32];
-        scalar[31] = 1;
-        let anyone_verifier = PrivateKey::from_bytes(&scalar)?.public_key().to_hex();
-        Ok(anyone_verifier)
+    fn anyone_verifier_key() -> String {
+        // The key anyone may decrypt the revealed fields to
+        crate::wallet::KeyDeriver::anyone_key().1.to_hex()
     }
 
     /// The revelation's createAction arguments: one output of the token's

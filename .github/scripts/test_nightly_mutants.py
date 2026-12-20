@@ -5490,18 +5490,19 @@ class StatedStructFieldsAreNoCandidates705(unittest.TestCase):
         # #1187's split of the file by moves alone to 130 to 132, #1390's parse-budget
         # threading of the client's internal resolver and broadcaster to 133 to 135, the
         # `#[must_use]` of #1361 above the function to 134 to 136, and #1362's `# Errors`
-        # section on `get_identity_key` to 138 to 140, and the client's `Debug` (#1336) to
-        # 148 to 150.
+        # section on `get_identity_key` to 138 to 140, the client's `Debug` (#1336) to
+        # 148 to 150, and the anyone verifier read from `KeyDeriver::anyone_key` (#1328), its
+        # import gone, to 147 to 149.
         text = nightly.mutants_entries.assembled_text(self.ROOT / ".cargo/mutants.toml")
-        names = [self.FIELD.replace(":404:21:", ":148:21:"),
-                 self.FIELD.replace(":404:21:", ":149:21:").replace("protocol_id", "key_id"),
-                 self.FIELD.replace(":404:21:", ":150:21:").replace("protocol_id",
+        names = [self.FIELD.replace(":404:21:", ":147:21:"),
+                 self.FIELD.replace(":404:21:", ":148:21:").replace("protocol_id", "key_id"),
+                 self.FIELD.replace(":404:21:", ":149:21:").replace("protocol_id",
                                                                     "counterparty")]
         source = (self.ROOT / "src/identity/client.rs").read_text().splitlines()
         for name in names:
             line, field = int(name.split(":")[1]), name.split(" ")[3]
             self.assertEqual(source[line - 1].strip(), f"{field}: None,", name)
-        caught = self.listed("src/identity/client.rs:147:21: delete field identity_key from "
+        caught = self.listed("src/identity/client.rs:146:21: delete field identity_key from "
                              "struct crate::wallet::GetPublicKeyArgs expression in "
                              "IdentityClient<W>::get_identity_key")
         kept, stated = nightly.stated_apart([caught, *map(self.listed, names)], text)
