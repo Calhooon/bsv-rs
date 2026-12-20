@@ -453,6 +453,14 @@ check = "fuzz corpus replay"
 reason = "builds the reached fuzz targets in three shards on hosted runners with the nightly's toolchain, sanitizers and cargo-fuzz, which a contributor's machine need not hold"
 
 [[left-to-ci]]
+check = "tests (feature sets)"
+reason = "builds every test, bench and example under each slice of the Clippy step on a hosted runner, near six minutes there; no gate of this table runs it"
+
+[[left-to-ci]]
+check = "tests (windows, affected)"
+reason = "runs the tests a change reaches on Windows in three shards on hosted runners; no contributor's machine here is Windows"
+
+[[left-to-ci]]
 check = "sibling-judge"
 reason = "another workflow's check, the node oracle judge's; its file-class rule runs here as the gate judge-class"
 

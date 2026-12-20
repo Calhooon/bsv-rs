@@ -50,10 +50,13 @@
 //! `MSRV_STEP` byte for byte, so any edit of the step moves that pin in the same diff
 //! (`msrv_step_pin_refusals`).
 //!
-//! Two of the set's contexts judge what a change reaches, `tests (32-bit, affected)` and
+//! Four of the set's contexts judge what a change reaches, `tests (32-bit, affected)` and
 //! `fuzz corpus replay` (required since both were green on `main`'s tip, decided on
-//! 2026-12-14); beside the set, a pull request and a group of the merge queue run the jobs of
-//! [`BESIDE_THE_SET`], the shards each of the two reads, each proven to run on both events.
+//! 2026-12-14), `tests (feature sets)` and `tests (windows, affected)` (#1772, required since
+//! both were green on the group whose head was `main`'s tip `d620f12b`, decided on
+//! 2026-12-20); beside the set, a pull request and a group of the merge queue run the jobs of
+//! [`BESIDE_THE_SET`], the shards each of the three sharded ones reads and the Windows run's
+//! plan, each proven to run on both events.
 //!
 //! Beside the set: every `test_*.py` under `.github/scripts` is named by a `unittest discover`
 //! line of a job a pull request runs, so no scripts test is run by a scheduled workflow alone.
@@ -86,7 +89,10 @@ use std::path::PathBuf;
 /// change reaches where the five do not (what the north star asks: one implementation on native
 /// and wasm32, a 32-bit target, every public behaviour pinned by a test): the tests on i686 and
 /// the checked-in corpus of each fuzz target, each one context for its three shards of
-/// [`BESIDE_THE_SET`]; a dispatch and a tag's call run neither ([`NOT_ON_THE_FULL_SET`]).
+/// [`BESIDE_THE_SET`]; then every test, bench and example built under each slice of the Clippy
+/// step, and the tests the change reaches run on Windows, one context for its plan and three
+/// shards of [`BESIDE_THE_SET`] (#1772); a dispatch and a tag's call run none of the four
+/// ([`NOT_ON_THE_FULL_SET`]).
 const REQUIRED_ON_MAIN: &[&str] = &[
     "Test Suite (ubuntu-latest, stable)",
     "lint",
@@ -95,12 +101,15 @@ const REQUIRED_ON_MAIN: &[&str] = &[
     "semver",
     "tests (32-bit, affected)",
     "fuzz corpus replay",
+    "tests (feature sets)",
+    "tests (windows, affected)",
 ];
 
 /// Required contexts a push cannot run, with the reason: (context, reason).
 /// A push to a line runs every other required context of the line, nothing else: so
-/// `tests (32-bit, affected)` and `fuzz corpus replay` are no entries, since a push to main and
-/// the scheduled run run both on the whole tree and save the caches a pull request restores.
+/// `tests (32-bit, affected)`, `fuzz corpus replay`, `tests (feature sets)` and
+/// `tests (windows, affected)` are no entries, since a push to main and the scheduled run run
+/// each on the whole tree and save the caches a pull request restores.
 const PULL_REQUEST_ONLY: &[(&str, &str)] = &[(
     "semver",
     "it reads the pull request's base; no push has one",
@@ -175,8 +184,10 @@ const SCHEDULE_ABSENT: &[(&str, &str)] = &[(
 /// Jobs a push to main and the scheduled run on main run beside the required set, with the
 /// reason: (job id, reason). Each saves a cache under the key a pull request's job restores, in
 /// the line's scope, since a pull request's own cache is read by that pull request's re-runs
-/// alone; `semver-tool-seed` judges nothing, and the shards, also in [`BESIDE_THE_SET`], run
-/// the whole suite or replay every target as they save. None reports a required context. Each
+/// alone; `semver-tool-seed` judges nothing, and the shards and the Windows run's plan, also in
+/// [`BESIDE_THE_SET`], run the whole suite or replay every target as they save, the plan
+/// planning the whole suite. None reports a required context: `tests-feature-sets` and
+/// `tests-windows-affected`, which report two, run there as required contexts a push runs. Each
 /// is proven to run on a push to
 /// main and the scheduled run (an entry whose job does not is refused as stale), stays off a
 /// pull request unless it is also in [`BESIDE_THE_SET`], and off the full set by
@@ -195,10 +206,6 @@ const PUSH_SEEDS: &[(&str, &str)] = &[
         "its whole replay on main saves each shard's build under the key that shard restores on a pull request",
     ),
     (
-        "tests-feature-sets",
-        "its build of every slice on main saves the slices' build under the key its pull requests restore (#1772)",
-    ),
-    (
         "tests-windows-plan",
         "it plans the whole suite on main for the Windows shards, which need it",
     ),
@@ -206,15 +213,12 @@ const PUSH_SEEDS: &[(&str, &str)] = &[
         "tests-windows-shards",
         "its whole run on main saves the Windows build under the key its pull requests' shards restore (#1772)",
     ),
-    (
-        "tests-windows-affected",
-        "the one context of the Windows shards, which run on main to seed their cache",
-    ),
 ];
 
 /// Jobs a pull request into main and a group of its merge queue run beside main's required set,
-/// with the reason: (job id, reason). The shards report no context main requires: the required
-/// `tests (32-bit, affected)` reads their result and is red unless every one is green. Each is
+/// with the reason: (job id, reason). The shards and the plan report no context main requires:
+/// the required `tests (32-bit, affected)`, `fuzz corpus replay` and `tests (windows, affected)`
+/// each read their result and are red unless every one is green. Each is
 /// proven to run on both events (an entry whose job does not is refused), runs on a push to main
 /// and the scheduled run as a [`PUSH_SEEDS`] entry, and stays off the full set by
 /// [`NOT_ON_THE_FULL_SET`].
@@ -228,10 +232,6 @@ const BESIDE_THE_SET: &[(&str, &str)] = &[
         "the corpus of each fuzz target the change reaches, its sanitizer and feature sets dealt over three runners, each set's library built once",
     ),
     (
-        "tests-feature-sets",
-        "the tests, benches and examples under each slice of the Clippy step: a test build under a slice refused an unused test door that --all-targets --all-features never sees (#1772); not required until green on main's tip",
-    ),
-    (
         "tests-windows-plan",
         "the plan the Windows shards read, made on Linux, where the planner writes paths as git does",
     ),
@@ -239,14 +239,10 @@ const BESIDE_THE_SET: &[(&str, &str)] = &[
         "tests-windows-shards",
         "the tests the change reaches on Windows, a third each: a test that reads a path or a symbol as one platform writes it passes on every Linux runner (#1772)",
     ),
-    (
-        "tests-windows-affected",
-        "the one context of the Windows shards; not required until green on main's tip",
-    ),
 ];
 
-/// The jobs that judge what a change reaches, by id: the two that report the contexts of
-/// [`REQUIRED_ON_MAIN`] and the shards of [`BESIDE_THE_SET`]. None may pass on a failure
+/// The jobs that judge what a change reaches, by id: the four that report the contexts of
+/// [`REQUIRED_ON_MAIN`] and the shards and the plan of [`BESIDE_THE_SET`]. None may pass on a failure
 /// (`soft_refusals`).
 const REACH_JOBS: &[&str] = &[
     "tests-32-bit-shards",
@@ -1095,6 +1091,8 @@ fn a_required_job_kept_off_a_group_is_refused_by_its_context() {
         ("semver", "semver"),
         ("tests-32-bit-affected", "tests (32-bit, affected)"),
         ("fuzz-corpus", "fuzz corpus replay"),
+        ("tests-feature-sets", "tests (feature sets)"),
+        ("tests-windows-affected", "tests (windows, affected)"),
     ] {
         assert_eq!(
             group_refusals(&off(job), REQUIRED_ON_MAIN),
@@ -1689,6 +1687,163 @@ fn the_windows_run_is_green_only_when_every_shard_is_1772() {
         ),
         ["the step `name: Run the reached tests on Windows` of `tests-windows-shards` is not taken by the plan's answer"]
     );
+}
+
+/// The plan step of each job that answers whether a required context's run reaches a target,
+/// whole, as [`FUZZ_PLAN_STEP`] holds the corpus replay's: its `run` output is what every step
+/// after it (and, for the Windows run, every shard) is taken on, so a line added to it (an
+/// `exit 0`, a `run=false`, a `|| true`), a condition on it, or a failure let through would
+/// end its context green with nothing run. The three are one text but the step's name, the
+/// plan's file, the reason a push plans the whole tree, and the answer it prints (`@ANSWER@`).
+const REACH_PLAN_STEP: &str = r#"      - name: @NAME@
+        id: reach
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/@FILE@.json"
+          if [ "$EVENT" = merge_group ]; then
+            if git fetch --quiet --no-tags --depth=1 origin "$GROUP_BASE"; then
+              GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --range "$GROUP_BASE..$GROUP_HEAD" --output "$plan"
+            else
+              GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --whole "the group's base was not fetched" --output "$plan"
+            fi
+          elif [ "$EVENT" = pull_request ]; then
+            GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
+          else
+            GITHUB_OUTPUT='' python3 -B .github/scripts/affected_tests.py plan --whole "a $EVENT run on main: @WHOLE@, and the cache saved" --output "$plan"
+          fi
+          python3 -B - "$plan" >> "$GITHUB_OUTPUT" <<'PLAN'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+@ANSWER@          PLAN
+"#;
+
+/// The answer of the 32-bit run's and the Windows run's plans: the targets' words and whether
+/// there are any.
+const TARGETS_ANSWER: &str = r#"          if plan["everything"]:
+              words = ["--lib", "--tests"]
+          else:
+              words = (["--lib"] if plan["lib"] else []) + [w for b in plan["integration"] for w in ("--test", b)]
+          print(f"run={'true' if words else 'false'}")
+          print("targets=" + " ".join(words))
+"#;
+
+/// Each job of a plan [`REACH_PLAN_STEP`] holds: (job, step's name, plan's file, why a push plans
+/// the whole tree, the answer).
+const REACH_PLANS: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "tests-32-bit-shards",
+        "Plan the targets the change reaches on 32 bits",
+        "affected-32",
+        "the whole suite",
+        TARGETS_ANSWER,
+    ),
+    (
+        "tests-feature-sets",
+        "Plan whether the change reaches a target",
+        "affected-feature-sets",
+        "every slice",
+        "          print(f\"run={'true' if plan['build'] else 'false'}\")\n",
+    ),
+    (
+        "tests-windows-plan",
+        "Plan the targets the change reaches on Windows",
+        "affected-windows",
+        "the whole suite",
+        TARGETS_ANSWER,
+    ),
+];
+
+/// The outputs of `tests-windows-plan`, the plan's own: the shards are taken on them.
+const WINDOWS_PLAN_OUTPUTS: &str = "\n    outputs:\n      run: ${{ steps.reach.outputs.run }}\n      targets: ${{ steps.reach.outputs.targets }}\n    steps:\n";
+
+/// The refusals of the plans of [`REACH_PLANS`]: each job holds one step of its name, and it is
+/// its pinned text byte for byte; the Windows plan's job passes the step's outputs on as they are.
+fn reach_plan_refusals(ci: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (id, name, file, whole, answer) in REACH_PLANS {
+        let pin = REACH_PLAN_STEP
+            .replace("@NAME@", name)
+            .replace("@FILE@", file)
+            .replace("@WHOLE@", whole)
+            .replace("@ANSWER@", answer);
+        let open = format!("      - name: {name}\n");
+        let steps: Vec<String> = job_text(ci, id)
+            .map(job_steps)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s.starts_with(&open))
+            .collect();
+        if steps != [pin] {
+            errors.push(format!("the plan of `{id}` is not its pinned text"));
+        }
+    }
+    if !job_text(ci, "tests-windows-plan").is_some_and(|job| job.contains(WINDOWS_PLAN_OUTPUTS)) {
+        errors.push("the job `tests-windows-plan` does not pass its plan's answer on".to_owned());
+    }
+    errors
+}
+
+/// The ways a plan could end its required context green with nothing run, each planted in each
+/// job and refused: its answer written `false`, an `exit 0` before the work, a failure let
+/// through at the step or at a command, the step skipped, and the Windows plan's answer not
+/// passed on to its shards.
+#[test]
+fn a_plan_that_answers_nothing_reached_by_a_planted_line_is_refused_1785() {
+    let ci = read(".github/workflows/ci.yml");
+    assert_eq!(reach_plan_refusals(&ci), Vec::<String>::new());
+    let mut planted = 0;
+    for (id, name, _, _, answer) in REACH_PLANS {
+        let job = job_text(&ci, id).expect("the job");
+        let refusal = format!("the plan of `{id}` is not its pinned text");
+        let open = format!("      - name: {name}\n");
+        let answered = answer
+            .lines()
+            .find(|l| l.contains("print(f\"run="))
+            .expect("the answer");
+        for (what, from, to) in [
+            ("run=false", answered.to_owned(), "          print(\"run=false\")".to_owned()),
+            (
+                "an exit 0 before the work",
+                "          set -euo pipefail\n          plan=".to_owned(),
+                "          set -euo pipefail\n          echo run=false >> \"$GITHUB_OUTPUT\"; exit 0\n          plan=".to_owned(),
+            ),
+            (
+                "continue-on-error",
+                format!("{open}        id: reach\n"),
+                format!("{open}        id: reach\n        continue-on-error: true\n"),
+            ),
+            (
+                "|| true",
+                "--range HEAD^1..HEAD --output \"$plan\"\n".to_owned(),
+                "--range HEAD^1..HEAD --output \"$plan\" || true\n".to_owned(),
+            ),
+            (
+                "the step skipped",
+                format!("{open}        id: reach\n"),
+                format!("{open}        if: false\n        id: reach\n"),
+            ),
+        ] {
+            assert_eq!(job.matches(from.as_str()).count(), 1, "{id}: {what}");
+            let faulty = ci.replacen(job, &job.replacen(from.as_str(), &to, 1), 1);
+            assert_eq!(reach_plan_refusals(&faulty), std::slice::from_ref(&refusal), "{id}: {what}");
+            planted += 1;
+        }
+    }
+    let outputs = ci.replacen(
+        "      run: ${{ steps.reach.outputs.run }}\n      targets: ${{ steps.reach.outputs.targets }}\n",
+        "      run: 'false'\n      targets: ${{ steps.reach.outputs.targets }}\n",
+        1,
+    );
+    assert_eq!(
+        reach_plan_refusals(&outputs),
+        ["the job `tests-windows-plan` does not pass its plan's answer on"]
+    );
+    assert_eq!(planted + 1, 16);
 }
 
 /// The step of `fuzz-corpus-shards` that replays the corpora, whole: every reached target is built
@@ -4226,7 +4381,7 @@ fn a_rules_count_of_required_contexts_that_differs_is_named() {
         rules.contains(&held),
         "the plant found no count of main's contexts"
     );
-    let changed = rules.replacen(&held, "`REQUIRED_ON_MAIN` (nine)", 1);
+    let changed = rules.replacen(&held, "`REQUIRED_ON_MAIN` (seven)", 1);
     assert_eq!(
         first_differing_rules_count(&changed),
         Some(format!(
