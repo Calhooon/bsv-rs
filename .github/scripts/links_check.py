@@ -15,7 +15,7 @@ fault. An anchor is not checked against the headings of the page it names.
 
 The script writes nothing: it prints every fault as `<file>:<line>: <target>` and exits 1 if
 there is one (`--check`, the form CI runs, reads the same). `test_links_check.py` holds each
-rule red on a planted fault and the tree green; CI runs both in the Test Suite's plan step.
+rule red on a planted fault and the tree green; CI runs both in `checks`' plan step.
 """
 
 import argparse

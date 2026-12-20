@@ -386,7 +386,13 @@ cargo-mutants between `ci.yml` and `nightly.yml`.
 `every_scripts_test_file_is_run_by_a_job_of_a_pull_request` refuses a
 `test_*.py` under `.github/scripts` that no `unittest discover` line of a job
 a pull request runs names, so a scripts test that only a scheduled run
-runs cannot be added.
+runs cannot be added. `tests/arch_ci_runs_every_test.rs`'s
+`every_scripts_test_file_is_named_by_checks` refuses one that no line of
+`checks` names (four files named where another job runs them, each held to
+that job), and `the_suites_plan_step_runs_the_planners_own_tests_alone`
+refuses any Python test file in any step of the Test Suite's job but
+`test_affected_tests.py`, which its plan step runs, so the scripts' tests
+stay off that job's path.
 
 The deny gate (#104) also runs `.github/scripts/duplicate_versions.py` after
 its three `cargo-deny` checks: a crate held in two versions in a graph the
@@ -724,7 +730,7 @@ of the change that writes it holds.
 
 ## 15. The guides have a ceiling and a reading order
 
-`.github/scripts/guides_check.py` (the Test Suite's plan step) holds what a
+`.github/scripts/guides_check.py` (`checks`' plan step) holds what a
 guide says against the tree: every file and item a `CLAUDE.md`,
 `docs/DIVERGENCES.md`, `docs/LAYOUT.md`, `docs/CONTRACTS.md`, `docs/RULES.md` or `docs/GLOSSARY.md` names exists, and no table states a line count.
 Every guide below the root opens with the line `# Rules` and is in the rules form (#1330),
@@ -899,7 +905,7 @@ a pull request that records the ceilings again under a new compiler moves the
 pin with them. The script's own tests (`test_wasm_sizes.py`, on planted modules and
 planted runs, and the repository's ceilings held equal to the script's own
 from their records) run on every pull request, in the plan step of `ci.yml`'s
-`test` job.
+`checks` job.
 
 The probe is built by no pull request's run, so two architecture tests hold
 it from the Test Suite. `tests/arch_wasm_probe_surface_96.rs` reads the probe's

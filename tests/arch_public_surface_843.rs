@@ -5,7 +5,7 @@
 //! `docs/public-surface.txt` holds every item the sources declare `pub`, and every macro
 //! with its body, one a line with its whole signature, written by `.github/scripts/public_surface.py` from the sources
 //! alone (no compiler: it runs on the stable toolchain the Test Suite uses, and on none);
-//! the Test Suite's plan step runs `--check` and the script's tests on every pull request,
+//! `checks`' plan step runs `--check` and the script's tests on every pull request,
 //! so a pull request that retypes a door carries the moved line in its own diff.
 //!
 //! The script is the snapshot's one writer and its whole reader. This guard is the Rust
@@ -264,8 +264,8 @@ fn the_plan_step_holds_the_snapshot_on_every_pull_request_843() {
         (
             "the check moved behind the plan",
             ci.replace(check, "").replace(
-                "            python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output \"$plan\"\n",
-                &format!("            python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output \"$plan\"\n  {check}"),
+                "          python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs \"$runs\" --output \"$RUNNER_TEMP/affected.json\"\n",
+                &format!("          python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs \"$runs\" --output \"$RUNNER_TEMP/affected.json\"\n{check}"),
             ),
             "does not run",
         ),
@@ -282,8 +282,14 @@ fn the_plan_step_holds_the_snapshot_on_every_pull_request_843() {
 }
 
 fn plan_refusals(ci: &str) -> Vec<String> {
-    let Some(start) = ci.find("      - name: Plan the targets the change reaches\n") else {
-        return vec!["ci.yml: no plan step".to_owned()];
+    // `checks`' plan step: the name `lint` and `semver` give their plan steps too, so it is
+    // found inside the job
+    let Some(start) = ci.find("\n  checks:\n").and_then(|job| {
+        ci[job..]
+            .find("      - name: Plan whether the change is docs only\n")
+            .map(|at| job + at)
+    }) else {
+        return vec!["ci.yml: no plan step in the job `checks`".to_owned()];
     };
     let step = &ci[start..];
     let end = step[1..]

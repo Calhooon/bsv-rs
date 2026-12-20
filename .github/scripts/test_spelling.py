@@ -1,6 +1,6 @@
 """The spelling check (`typos` under `_typos.toml`, #1341) on the tree and on planted faults.
 
-The Test Suite's plan step installs typos at the version `.github/typos-requirements.txt`
+`checks`' plan step installs typos at the version `.github/typos-requirements.txt`
 pins and runs these tests with `TYPOS` naming its binary. Without `TYPOS`, a `typos` on the
 `PATH` is used; with neither, the tests are skipped, so a run of every script's tests on a
 host without the tool passes over them and the plan step is where they judge.

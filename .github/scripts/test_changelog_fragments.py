@@ -464,7 +464,7 @@ class ChangelogFragments(unittest.TestCase):
         self.assertEqual(whole.split("\n## [", 2)[2], file.split("\n## [", 2)[2])
 
 
-# The checkers of the Test Suite's plan step that read the tree's documents, each run on the
+# The checkers of `checks`' plan step that read the tree's documents, each run on the
 # folded copy as the step runs it: a command, or the tests of a script (`unittest`).
 FOLDED_CHECKS = (
     ("guides_check.py", "--check"),

@@ -1268,8 +1268,7 @@ their twelve binaries in the `identity`, `kvstore`, `registry` and `storage` set
 a row naming fewer, a shared row without a part per file and a stem named in
 two rows (#712: every reader keys by the stem and keeps the last copy);
 `.github/scripts/rows_from_sources.py` writes the cells, and its `--check`, the
-guard's refusals in Python, runs in the Test Suite's plan step beside the plan's
-own tests. That clause moves no selection: `Tree.uses` reads the source already.
+guard's refusals in Python, runs in `checks`' plan step. That clause moves no selection: `Tree.uses` reads the source already.
 What moves one is the caller clause, a module the binary reaches only through a
 caller named where the row's description says the binary exercises it. It is a
 judgment, applied once by the writer's word list (`CALLER_WORDS`; a shared row
