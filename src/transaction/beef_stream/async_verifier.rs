@@ -138,7 +138,7 @@ impl AsyncStreamVerifier {
             // release the index already holds): the decoder stands at a
             // boundary and the index carries the held set, so a resume re-drains
             // it. The reading before the first fold stands at the boundary too.
-            None => self.judge.cursor(&self.decoder),
+            None => self.judge.cursor_between(&self.decoder, &self.boundary),
         }
     }
 
@@ -166,9 +166,10 @@ impl AsyncStreamVerifier {
         source: &mut S,
         tracker: &dyn ChainTracker,
     ) -> Result<Verdict, AsyncVerifyError> {
-        // Terminal: a re-drive re-answers the verdict and reads nothing.
-        if let Some(verdict) = &self.verdict {
-            return Ok(verdict.clone());
+        // Terminal: a re-drive re-answers the verdict and reads nothing; past
+        // the caller's element bound by what it holds now, it declines (#91).
+        if let Some(verdict) = self.answered() {
+            return Ok(verdict);
         }
         // A release a pause left (the inner release below, or a cursor taken
         // between a release and its fold). A held element a fold pause left is
@@ -251,9 +252,9 @@ impl AsyncStreamVerifier {
         };
         let mut input: &[u8] = chunk.get(self.chunk_at..).unwrap_or_default();
         let before = input.len();
-        let step = match self.decoder.next_raw(&mut input) {
+        let step = match self.decoder.next_bounded(&mut input) {
             Ok(step) => step,
-            Err(r) => return Next::Verdict(self.latch(r.into())),
+            Err(halt) => return Next::Verdict(self.latch(halt.into_verdict())),
         };
         let read = before - input.len();
         self.chunk_at += read;
@@ -349,7 +350,7 @@ impl AsyncStreamVerifier {
 
     /// Keeps `verdict` as the terminal state and answers it, so a later `run`
     /// never reads past a verdict.
-    fn latch(&mut self, verdict: Verdict) -> Verdict {
+    pub(super) fn latch(&mut self, verdict: Verdict) -> Verdict {
         self.verdict = Some(verdict.clone());
         verdict
     }

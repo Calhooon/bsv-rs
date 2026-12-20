@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use bsv_rs::transaction::beef_stream::{BeefIndex, Stop};
 use bsv_rs::transaction::{
-    verify_stream, verify_stream_structure, Beef, BeefStream, BeefTx, Element, Headers, Kind,
-    MerkleHash, MerklePath, MerklePathLeaf, Progress, StreamVerifier, Transaction, Txid, Verdict,
-    BEEF_V1, BEEF_V2,
+    verify_stream, verify_stream_structure, Beef, BeefStream, BeefTx, Cursor, Element, Headers,
+    Kind, MerkleHash, MerklePath, MerklePathLeaf, Progress, StreamVerifier, Transaction, Txid,
+    Verdict, BEEF_V1, BEEF_V2,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -16,6 +16,14 @@ mod identity_law;
 mod parse_budget_law;
 #[path = "support/rows_law.rs"]
 mod rows_law;
+#[path = "support/stream_budget_law.rs"]
+mod stream_budget_law;
+
+/// A reader resumed from `cursor` over the bytes of `data` after it.
+fn resumed_over(data: &[u8], cursor: Cursor) -> Option<StreamVerifier<&[u8], EveryRoot>> {
+    let rest = data.get(usize::try_from(cursor.offset()).ok()?..)?;
+    Some(StreamVerifier::resume(cursor, rest, EveryRoot))
+}
 
 /// Headers that carry every root, so a BUMP's root is never the refusal and
 /// the reader walks on to the doors after it (the Lean's `Reason`s).
@@ -456,8 +464,47 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(Verdict::Valid { roots, .. }) = verify_stream_structure(data, &headers, None) {
         assert!(roots.is_empty(), "a root was accepted with no header");
     }
-    let _ = verify_stream_structure(data, EveryRoot, None);
-    let _ = verify_stream(data, EveryRoot, None);
+    let structure = verify_stream_structure(data, EveryRoot, None).expect("a slice reads");
+    let spends = verify_stream(data, EveryRoot, None).expect("a slice reads");
+
+    // The caller's memory budget (#91), a small one drawn from the bytes: it
+    // moves no verdict but to the reader's decline, on either reader and at
+    // the element door.
+    let budget = stream_budget_law::drawn_from(data);
+    let bounded = StreamVerifier::structure_only(data, EveryRoot, None)
+        .with_stream_memory_budget(budget.clone())
+        .run()
+        .expect("a slice reads");
+    stream_budget_law::holds(&structure, &bounded, &budget);
+    let bounded = StreamVerifier::new(data, EveryRoot, None)
+        .with_stream_memory_budget(budget.clone())
+        .run()
+        .expect("a slice reads");
+    stream_budget_law::holds(&spends, &bounded, &budget);
+    stream_budget_law::holds_for_the_elements(data, &budget);
+    // The same budget set mid-reading, and the cursor a decline leaves resumed.
+    stream_budget_law::holds_at_every_moment(
+        data,
+        &spends,
+        &budget,
+        || StreamVerifier::new(data, EveryRoot, None),
+        |cursor| resumed_over(data, cursor),
+    );
+    stream_budget_law::holds_at_every_moment(
+        data,
+        &structure,
+        &budget,
+        || StreamVerifier::structure_only(data, EveryRoot, None),
+        |cursor| resumed_over(data, cursor),
+    );
+    // A reader of two passes, and one resumed from its cursor.
+    if let Ok(referenced) = bsv_rs::transaction::referenced_outpoints(data) {
+        let two_pass = || StreamVerifier::retaining(data, EveryRoot, None, referenced.clone());
+        let plain = two_pass().run().expect("a slice reads");
+        stream_budget_law::holds_at_every_moment(data, &plain, &budget, two_pass, |cursor| {
+            resumed_over(data, cursor)
+        });
+    }
 
     // Fuzz the BEEF parse and every walk over it - none may panic
     let Ok(mut beef) = Beef::from_binary(data) else {

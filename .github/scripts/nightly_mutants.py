@@ -3348,8 +3348,10 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # listing's 59 more over the same files added to the figure, and again when the script
 # number's byte doors joined the engine (`bignum_engine_int.rs`'s three, one body each in
 # `script_num.rs`, so the probe judges each arm under its own word): 4 more. The BEEF set
-# listed again when the index's held counts (`beef_stream/held.rs`, #91) joined it: 32 more.
-SET_MUTANTS = {"script": 2560, "beef": 1543, "merkle": 222, "wire": 746,
+# listed again when the index's held counts (`beef_stream/held.rs`, #91) joined it: 32 more;
+# and again when the readers' element memory bound (`beef_stream/memory_budget.rs`, #91)
+# joined it: 69 more.
+SET_MUTANTS = {"script": 2560, "beef": 1612, "merkle": 222, "wire": 746,
                "substrates": 1153, "identity": 995, "numbers": 1972}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the

@@ -222,7 +222,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                     input: *input,
                 }),
             ),
-            _ => self.judge.cursor(&self.source.decoder),
+            _ => self
+                .judge
+                .cursor_between(&self.source.decoder, &self.boundary),
         }
     }
 
@@ -275,10 +277,17 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// `Interrupted` is read again), or an `InvalidData` error when it answers
     /// more bytes than the buffer it was handed. It says nothing of the bytes
     /// and latches no verdict, so the step may be called again. Invalid bytes,
-    /// a refused spend and a decline are a [`Verdict`], not an `Err`.
+    /// a refused spend and a decline (the caller's memory bound among them,
+    /// [`Verdict::ReaderDeclined`]) are a [`Verdict`], not an `Err`.
     pub fn step_until(&mut self, spent: &mut dyn FnMut() -> bool) -> std::io::Result<Timed> {
         if let Some(verdict) = &self.verdict {
             return Ok(Timed::Progress(Progress::Verdict(verdict.clone())));
+        }
+        // The caller's element bound, judged by what the reader holds now,
+        // before anything more is read or folded: a budget set or tightened
+        // between two steps declines here (#91).
+        if let Some(verdict) = self.declined_before_step() {
+            return Ok(self.latch(verdict));
         }
         // A held transaction an earlier step released (bsv-rs#240): one per
         // step, under the caller's budget, ahead of the next element.
@@ -298,6 +307,9 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             let element = match self.source.next_element_raw() {
                 Err(StreamError::Io(e)) => return Err(e),
                 Err(StreamError::Refused(r)) => return Ok(self.latch(r.into())),
+                Err(StreamError::ReaderDeclined(d)) => {
+                    return Ok(self.latch(Verdict::ReaderDeclined(d)))
+                }
                 Ok(element) => element,
             };
             if let Err(r) = self.judge.check_named_subject(&self.source.decoder) {

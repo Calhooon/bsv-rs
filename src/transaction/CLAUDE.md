@@ -4,7 +4,7 @@ Reference: `~/bsv/ts-stack/packages/sdk/src/transaction/` (Transaction.ts, Beef.
 
 ## BEEF
 
-1. A valid BEEF is never refused for its size or its counts by default: a bound on a parse is the caller's (`BeefParseBudget`). Held by `tests/beef_deep_chain.rs` (100,000 links on every reader) and `tests/beef_parse_budget_1244.rs` (the default admits what a cap refuses).
+1. A valid BEEF is never refused for its size or its counts by default: a bound on a parse is the caller's (`BeefParseBudget`). Held by `tests/beef_deep_chain.rs` (100,000 links on every reader) and `tests/beef_parse_budget_1244.rs` (the default admits what a cap refuses). The streaming readers' is `StreamMemoryBudget`'s element bound: its decline (`ReaderDecline`) is never invalid nor valid, is judged before the allocation, and no cursor carries the budget. Held by `tests/beef_stream_memory_bound_91.rs`.
 2. No walk over `source_transaction` recurses: link, sort, serializers, `verify`, `Clone`, `Drop` and `Debug` run on an explicit stack or queue, and a linked source prints as its txid, never its ancestry. Held by `tests/beef_deep_chain.rs` (1 MiB stacks) and `tests/merkle_path_cost.rs`.
 3. One reader: the whole-BEEF reader is a mode of the streaming reader, and the two give one verdict on every input. Held by `tests/beef_two_readers_agree.rs` and `fuzz/fuzz_targets/fuzz_beef_parser.rs`.
 4. A BEEF is valid whatever its entry order on the wire: the whole path sorts before judging, as the reference's `verifyValid` does, and the stream holds a child until the parents it names are read. Held by `tests/beef_order_held.rs`.
