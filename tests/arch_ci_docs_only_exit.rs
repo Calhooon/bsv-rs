@@ -141,19 +141,32 @@ fn after_plan(steps: Vec<Step>, job: &str, errors: &mut Vec<String>) -> Vec<Step
     }
 }
 
-/// The Test Suite's refusals: each step after the plan under `build` or a flag implying it,
-/// the last step the green report under its negation, the push path writing `build=true`.
+/// The Test Suite's two parts, each a job of its own with its own plan step and exit (the unit
+/// and doc tests' `test`, the integration tests' `test-integration`).
+const SUITE_PARTS: [&str; 2] = ["test", "test-integration"];
+
+/// The Test Suite's refusals, for each of [`SUITE_PARTS`]: each step after the plan under
+/// `build` or a flag implying it, the last step the green report under its negation, the push
+/// path of the part's own plan writing `build=true`.
 fn test_suite_refusals(ci: &str) -> Vec<String> {
     let mut errors = Vec::new();
-    let found = after_plan(steps(job(ci, "test")), "test", &mut errors);
+    for part in SUITE_PARTS {
+        part_refusals(ci, part, &mut errors);
+    }
+    errors
+}
+
+fn part_refusals(ci: &str, part: &str, errors: &mut Vec<String>) {
+    let text = job(ci, part);
+    let found = after_plan(steps(text), part, errors);
     let Some((last, before)) = found.split_last() else {
-        return errors;
+        return;
     };
     for step in before {
         let condition = step.condition.as_deref().unwrap_or_default();
         if !implies_build(condition) {
             errors.push(format!(
-                "test: `{}` runs under `{condition}`, not `{BUILD}` or a flag implying it: a docs-only run would reach it",
+                "{part}: `{}` runs under `{condition}`, not `{BUILD}` or a flag implying it: a docs-only run would reach it",
                 step.name
             ));
         }
@@ -162,20 +175,18 @@ fn test_suite_refusals(ci: &str) -> Vec<String> {
         || !last.text.contains("docs-only: nothing to build")
     {
         errors.push(format!(
-            "test: the last step `{}` is not the docs-only report under `{NO_BUILD}`",
+            "{part}: the last step `{}` is not the docs-only report under `{NO_BUILD}`",
             last.name
         ));
     }
-    if !ci
+    if !text
         .lines()
         .any(|l| l.contains("whole=true build=true") && l.contains("$GITHUB_OUTPUT"))
     {
-        errors.push(
-            "test: the plan's whole path does not write build=true: a push would build nothing"
-                .to_owned(),
-        );
+        errors.push(format!(
+            "{part}: the plan's whole path does not write build=true: a push would build nothing"
+        ));
     }
-    errors
 }
 
 /// `lint`'s and `checks`' refusals: each step after the plan under `docs_only`'s negation or
@@ -467,6 +478,22 @@ fn a_step_without_the_exit_is_refused_by_name() {
             "",
             "test: the last step `Nothing to build` is not the docs-only report",
         ),
+        // the integration tests' part holds the same exit
+        (
+            "whole=true build=true",
+            "whole=true",
+            "test-integration: the plan's whole path does not write build=true",
+        ),
+        (
+            "        if: steps.plan.outputs.build != 'true'\n",
+            "",
+            "test-integration: the last step `Nothing to build` is not the docs-only report",
+        ),
+        (
+            "      - name: Run every integration test\n        if: steps.plan.outputs.whole == 'true'\n",
+            "      - name: Run every integration test\n        if: steps.plan.outputs.whole == 'true' || always()\n",
+            "test-integration: `Run every integration test` runs under",
+        ),
         // #688 fold: a condition is read whole, never by substring
         (
             "      - name: Install cargo-nextest\n        if: steps.plan.outputs.build == 'true'\n",
@@ -523,7 +550,8 @@ fn a_step_before_the_plan_is_refused_by_name() {
         + 2;
     let cache = &ci[cache_start..cache_end];
     let plan = "      - name: Plan the targets the change reaches\n";
-    assert_eq!(ci.matches(plan).count(), 1);
+    // one plan step in each of the Test Suite's two parts; the earlier is `test`'s
+    assert_eq!(ci.matches(plan).count(), SUITE_PARTS.len());
     let moved = ci
         .replacen(cache, "", 1)
         .replacen(plan, &format!("{cache}{plan}"), 1);
@@ -532,6 +560,22 @@ fn a_step_before_the_plan_is_refused_by_name() {
         errors
             .iter()
             .any(|e| e.starts_with("test: `Cache the dependencies' build` runs before the plan")),
+        "{errors:?}"
+    );
+    // the same move in the integration tests' part
+    let moved = grown::in_job_by(&ci, "test-integration", |body| {
+        let start = body
+            .find("      - name: Cache the dependencies' build\n")
+            .expect("its cache step");
+        let end = start + body[start..].find("\n\n").expect("the cache step's end") + 2;
+        let cache = &body[start..end];
+        body.replacen(cache, "", 1)
+            .replacen(plan, &format!("{cache}{plan}"), 1)
+    });
+    let errors = refusals(&moved);
+    assert!(
+        errors.iter().any(|e| e
+            .starts_with("test-integration: `Cache the dependencies' build` runs before the plan")),
         "{errors:?}"
     );
 

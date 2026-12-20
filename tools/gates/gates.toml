@@ -1,5 +1,6 @@
 # The gates `tools/gates/run` runs on a contributor's machine: every `run:` step of the jobs of
-# `.github/workflows/ci.yml` named by `jobs` below (`test`, the Test Suite's Linux stable cell;
+# `.github/workflows/ci.yml` named by `jobs` below (`test-verdict`, which reports the Test
+# Suite's Linux stable cell, and the two parts it needs, `test` and `test-integration`;
 # `lint`; `checks-verdict`, which reports `checks`, and the two jobs it needs, `checks` and
 # `scripts-tests`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
 # with its reason. Every other required check of the line is a `[[left-to-ci]]` row with its
@@ -32,7 +33,7 @@ line = "main"
 
 # The jobs of `ci.yml` that report a required check of the line, or that such a job needs, and
 # whose `run:` steps this table covers, each step a gate or a not-local row.
-jobs = ["test", "lint", "checks", "scripts-tests", "checks-verdict", "semver"]
+jobs = ["test", "test-integration", "test-verdict", "lint", "checks", "scripts-tests", "checks-verdict", "semver"]
 
 # The number of the toolchain CI installs as `stable` (read from the newest run of `ci.yml` on
 # the line: the `Install Rust` step's log). A gate of a job whose toolchain is `stable` runs
@@ -46,6 +47,7 @@ name = "plan"
 job = "test"
 step = "Plan the targets the change reaches"
 also = [
+  "test-integration/Plan the targets the change reaches",
   "lint/Plan whether the change is docs only",
   "checks/Plan whether the change is docs only",
   "semver/Plan whether the change is docs only",
@@ -141,13 +143,17 @@ python3 -B tools/gates/gates.py judge-class --base "$GATES_BASE"
 name = "lockfile"
 job = "test"
 step = "Resolve dependencies when no lock is committed"
-also = ["checks/Resolve dependencies when no lock is committed", "lint/Resolve the lockfile"]
+also = [
+  "test-integration/Resolve dependencies when no lock is committed",
+  "checks/Resolve dependencies when no lock is committed",
+  "lint/Resolve the lockfile",
+]
 cargo = true
 source = "ci"
 
 [[gate]]
 name = "reached-set"
-job = "test"
+job = "test-integration"
 step = "Check the reached set within the whole"
 cargo = true
 source = "ci"
@@ -170,7 +176,7 @@ needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
 
 [[gate]]
 name = "integration"
-job = "test"
+job = "test-integration"
 step = "Run every integration test"
 cargo = true
 source = "ci"
@@ -178,7 +184,7 @@ needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version", "corpus"]
 
 [[gate]]
 name = "integration-reached"
-job = "test"
+job = "test-integration"
 step = "Run the integration tests the change reaches"
 cargo = true
 source = "ci"
@@ -467,6 +473,11 @@ reason = "another workflow's check, the node oracle judge's; its file-class rule
 # -- the steps no machine but a hosted runner can run ------------------------------------------
 
 [[not-local]]
+job = "test-verdict"
+step = "Both parts passed"
+reason = "reads the results of `test` and `test-integration`, which a hosted run alone has; each part's steps are gates here"
+
+[[not-local]]
 job = "checks-verdict"
 step = "Both parts passed"
 reason = "reads the results of `checks` and `scripts-tests`, which a hosted run alone has; each part's steps are gates here"
@@ -487,7 +498,17 @@ step = "Make the cargo home"
 reason = "makes the hosted runner's cargo home; a contributor's is their own"
 
 [[not-local]]
+job = "test-integration"
+step = "Make the cargo home"
+reason = "makes the hosted runner's cargo home; a contributor's is their own"
+
+[[not-local]]
 job = "test"
+step = "Optimize the dependencies in the test profile"
+reason = "writes the hosted runner's cargo configuration for build speed; no verdict moves"
+
+[[not-local]]
+job = "test-integration"
 step = "Optimize the dependencies in the test profile"
 reason = "writes the hosted runner's cargo configuration for build speed; no verdict moves"
 
@@ -497,7 +518,17 @@ step = "Install cargo-nextest"
 reason = "puts the hosted runner's cached or fetched cargo-nextest on its path; a contributor's is the one the gates' `needs` names"
 
 [[not-local]]
+job = "test-integration"
+step = "Install cargo-nextest"
+reason = "puts the hosted runner's cached or fetched cargo-nextest on its path; a contributor's is the one the gates' `needs` names"
+
+[[not-local]]
 job = "test"
+step = "Nothing to build"
+reason = "prints one line when the plan reaches nothing; it judges nothing"
+
+[[not-local]]
+job = "test-integration"
 step = "Nothing to build"
 reason = "prints one line when the plan reaches nothing; it judges nothing"
 

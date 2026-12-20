@@ -1,6 +1,7 @@
 //! The gates of `tools/gates/run` held to the required checks. Every step with a `run:` block in
-//! a job of `.github/workflows/ci.yml` that the table's `jobs` names (`test`, whose Linux stable
-//! cell is required; `lint`; `checks-verdict`, which reports `checks`, and the two jobs it
+//! a job of `.github/workflows/ci.yml` that the table's `jobs` names (`test-verdict`, which
+//! reports the required Linux stable cell of the Test Suite, and its two parts `test` and
+//! `test-integration`; `lint`; `checks-verdict`, which reports `checks`, and the two jobs it
 //! needs, `checks` and `scripts-tests`; `semver`) is named by a `[[gate]]` of
 //! `tools/gates/gates.toml` (its `job` and `step`, or an entry `job/step` of its `also`) or
 //! listed by a `[[not-local]]` row with its reason, so a step added to one of those jobs fails
@@ -547,6 +548,8 @@ fn the_reading_finds_the_required_jobs_steps() {
         jobs,
         [
             "test",
+            "test-integration",
+            "test-verdict",
             "lint",
             "checks",
             "scripts-tests",
