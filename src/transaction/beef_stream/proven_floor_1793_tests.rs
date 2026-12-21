@@ -10,14 +10,14 @@
 //! is read.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
-use super::spends::floor_reads;
+use super::spends::{floor_reads, FLOOR_UNKEPT};
 use super::*;
 use crate::block::ChainParams;
 use crate::script::{LockingScript, NotJudgedCause, UnlockingScript};
 use crate::transaction::{Beef, MerklePath, Transaction, TransactionInput, TransactionOutput};
 
 /// Every root is carried: the floor, not the roots, is under test.
-fn any_root() -> HeadersFn<fn(u64, &Hash32) -> bool> {
+pub(in crate::transaction) fn any_root() -> HeadersFn<fn(u64, &Hash32) -> bool> {
     HeadersFn(|_, _| true)
 }
 
@@ -64,7 +64,7 @@ pub(in crate::transaction) fn spend(spends: &[(Transaction, u32)], outputs: usiz
 }
 
 /// A chain of `n` unproven links over one proven root below Chronicle.
-fn chain(n: usize) -> Transaction {
+pub(in crate::transaction) fn chain(n: usize) -> Transaction {
     let mut tx = proven(800_000, 0xa1, 1);
     for _ in 0..n {
         tx = spend(&[(tx, 0)], 1);
@@ -73,7 +73,7 @@ fn chain(n: usize) -> Transaction {
 }
 
 /// `tx`'s atomic BEEF and its txid in wire order.
-fn atomic(tx: &Transaction) -> (Vec<u8>, Hash32) {
+pub(in crate::transaction) fn atomic(tx: &Transaction) -> (Vec<u8>, Hash32) {
     (tx.to_atomic_beef(true).unwrap(), *tx.txid().as_wire_bytes())
 }
 
@@ -90,32 +90,9 @@ fn read(bytes: &[u8], subject: Option<Hash32>) -> (Verdict, BeefIndex) {
 }
 
 impl BeefIndex {
-    /// The walk the kept floor replaced (#1793's opening commit): every
-    /// unproven ancestor visited with a seen set, nothing kept. The oracle.
-    fn proven_floor_walk(&self, source: &Hash32) -> Option<u64> {
-        let mut best: Option<u64> = None;
-        let mut stack = vec![*source];
-        let mut seen = SeededHashSet::default();
-        while let Some(txid) = stack.pop() {
-            if !seen.insert(txid) {
-                continue;
-            }
-            let Some(entry) = self.txs.get(&txid) else {
-                continue;
-            };
-            for prev in &*entry.prevs {
-                match self.proven_source_height(prev) {
-                    Some(height) => best = Some(best.map_or(height, |b| b.max(height))),
-                    None => stack.push(*prev),
-                }
-            }
-        }
-        best
-    }
-
     /// The unproven raw entries compared, and those whose kept floor differs
     /// from the walk's.
-    fn floors_against_walk(&self) -> (usize, usize) {
+    pub(in crate::transaction) fn floors_against_walk(&self) -> (usize, usize) {
         let found = self.txs.values().filter(|e| e.floor != 0).count();
         FLOORS_FOUND.with(|c| c.set(c.get() + found));
         let unproven: Vec<&Hash32> = self
