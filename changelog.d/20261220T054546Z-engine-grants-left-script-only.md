@@ -1,5 +1,0 @@
-### Internal: the library's unit tests build again under `primitives`, `block`, `compat` and `totp` alone (#514)
-
-- **What changed.** `src/primitives/number/mod.rs` re-exported the engine's test count `engine_grants_left` under `#[cfg(test)]`, but its one user through that path, `bignum_engine_int_tests.rs`, is built only with `script` (the other tests name it from `large` directly). Without `script` the import was unused, so `cargo check --no-default-features --features <primitives | block | compat | totp> --tests --benches --examples` under `-D warnings` ended `error: unused import: engine_grants_left` at `src/primitives/number/mod.rs:63`. The name is now re-exported beside `TRANSFORMS`, under `#[cfg(all(test, feature = "script"))]`, the `cfg` of its user; nothing is allowed.
-- **Pinned by.** `features.yml`'s step that builds every test, bench and example under each feature and each Clippy slice, which is red on the base under those four sets and green after under every set it builds.
-- **Migration.** None: no public item and no behaviour of the library changes. Parity: none.

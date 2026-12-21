@@ -83,7 +83,7 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
 /// fragment under `FRAGMENTS`, and what was folded is the folder's `README.md`. It is held
 /// to `PUBLIC_ITEMS_BEFORE_THE_FRAGMENTS` plus every line the folds appended there, so an
 /// edit by hand is refused.
-const PUBLIC_ITEMS_BASE: usize = 5103;
+const PUBLIC_ITEMS_BASE: usize = 5137;
 /// The item lines before the first fragment, which never moves: the folder's `README.md`
 /// records the same figure (`FOLDED_START`), and the base is it plus every folded line.
 const PUBLIC_ITEMS_BEFORE_THE_FRAGMENTS: usize = 5103;

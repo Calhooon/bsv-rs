@@ -1,1 +1,0 @@
-+21 the streaming readers' element memory bound (#91): StreamMemoryBudget, StreamMemoryBound, ReaderDecline with their fields, constructors and Display, with_stream_memory_budget on the three readers, the ReaderDeclined arms of Verdict and StreamError, Verdict::is_decline and the re-export
