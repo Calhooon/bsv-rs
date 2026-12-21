@@ -447,10 +447,14 @@ const LINEAR_ROUNDS: usize = 2;
 /// depth set by `BEEF_DEPTH` for a stack probe reads too fast to time.
 const LINEAR_MIN_SMALL: usize = 1_000;
 
-/// The reversed chain's bytes (the funding transaction written last) and
-/// the funding transaction's root, the one header the stream needs.
-fn reversed_chain(n: usize) -> (std::sync::Arc<Vec<u8>>, [u8; 32]) {
-    let (mut beef, _) = chain_beef(n);
+/// The reversed chain's bytes (the funding transaction written last), the
+/// funding transaction's root, the one header the stream needs, and the
+/// subject's id (the newest link), which an atomic frame names.
+type ReversedChain = (std::sync::Arc<Vec<u8>>, [u8; 32], bsv_rs::transaction::Txid);
+
+/// The reversed chain of `n` links ([`ReversedChain`]).
+fn reversed_chain(n: usize) -> ReversedChain {
+    let (mut beef, subject) = chain_beef(n);
     beef.sort_txs();
     let root: [u8; 32] = *beef.bumps()[0].path[0][0]
         .hash()
@@ -472,7 +476,19 @@ fn reversed_chain(n: usize) -> (std::sync::Arc<Vec<u8>>, [u8; 32]) {
             .to_writer(&mut writer, beef.version)
             .expect("the entry is writable");
     }
-    (std::sync::Arc::new(writer.into_bytes()), root)
+    let subject = subject.parse().expect("the subject's id");
+    (std::sync::Arc::new(writer.into_bytes()), root, subject)
+}
+
+/// `bytes` framed as the atomic BEEF of `subject`, by the crate's writer: the
+/// stream then keeps each link's inputs for the atomic walk, the edges the
+/// proven-floor read descends (#1793).
+fn atomic_frame(bytes: &[u8], subject: &bsv_rs::transaction::Txid) -> Vec<u8> {
+    let mut writer = bsv_rs::primitives::Writer::new();
+    writer.write_u32_le(bsv_rs::transaction::ATOMIC_BEEF);
+    writer.write_bytes(subject.as_wire_bytes());
+    writer.write_bytes(bytes);
+    writer.into_bytes()
 }
 
 /// The three readers of the reversed chain, each with the name it prints.
@@ -484,6 +500,12 @@ enum Reader {
     Stream,
     /// The stream with its scripts.
     StreamWithScripts,
+    /// The stream with its scripts under mainnet's chain parameters and no
+    /// tip: the spend is judged in the latest era, past Chronicle, while the
+    /// funding BUMP at 800,000 sits below it, so every unproven link's coin
+    /// has its proven floor read (#1793), quadratic when each read walks the
+    /// whole unproven ancestry again.
+    StreamWithChainParams,
 }
 
 impl Reader {
@@ -492,6 +514,7 @@ impl Reader {
             Self::Whole => "verify_structure",
             Self::Stream => "stream (scripts false)",
             Self::StreamWithScripts => "stream (scripts true)",
+            Self::StreamWithChainParams => "stream (chain params)",
         }
     }
 }
@@ -500,11 +523,8 @@ impl Reader {
 /// whole path (`from_binary`, then `verify_structure`, which sorts), or the
 /// stream with or without its scripts. Answers whether the chain is valid
 /// and the time the reading took.
-fn read_reversed(
-    reader: Reader,
-    bytes: std::sync::Arc<Vec<u8>>,
-    root: [u8; 32],
-) -> (Result<(), String>, Duration) {
+fn read_reversed(reader: Reader, chain: ReversedChain) -> (Result<(), String>, Duration) {
+    let (bytes, root, subject) = chain;
     on_small_stack("reversed reader", move || {
         if reader == Reader::Whole {
             let mut beef = Beef::from_binary(&bytes).expect("the chain parses");
@@ -514,7 +534,12 @@ fn read_reversed(
                 .map_err(|kind| format!("{kind:?}"));
         }
         let headers = std::collections::HashMap::from([(800_000u64, root)]);
-        let verdict = if reader == Reader::StreamWithScripts {
+        let verdict = if reader == Reader::StreamWithChainParams {
+            let atomic = atomic_frame(&bytes, &subject);
+            bsv_rs::transaction::StreamVerifier::new(atomic.as_slice(), &headers, None)
+                .with_chain_params(bsv_rs::block::ChainParams::mainnet())
+                .run()
+        } else if reader == Reader::StreamWithScripts {
             bsv_rs::transaction::verify_stream(bytes.as_slice(), &headers, None)
         } else {
             bsv_rs::transaction::verify_stream_structure(bytes.as_slice(), &headers, None)
@@ -552,12 +577,17 @@ fn read_reversed(
 fn a_reversed_deep_chain_is_valid_on_the_three_readers_in_linear_time_on_a_small_stack() {
     let n = depth(DEFAULT_DEPTH);
     let small = n / LINEAR_SCALE;
-    let (big_bytes, big_root) = reversed_chain(n);
-    let small_bytes = (small >= 1).then(|| reversed_chain(small));
-    for reader in [Reader::Whole, Reader::Stream, Reader::StreamWithScripts] {
+    let big = reversed_chain(n);
+    let small_chain = (small >= 1).then(|| reversed_chain(small));
+    for reader in [
+        Reader::Whole,
+        Reader::Stream,
+        Reader::StreamWithScripts,
+        Reader::StreamWithChainParams,
+    ] {
         let name = reader.name();
-        let Some((bytes, root)) = small_bytes.clone() else {
-            let (verdict, elapsed) = read_reversed(reader, big_bytes.clone(), big_root);
+        let Some(small_chain) = small_chain.clone() else {
+            let (verdict, elapsed) = read_reversed(reader, big.clone());
             println!("reversed {name}: N={n} {verdict:?} in {elapsed:?}");
             assert_eq!(verdict, Ok(()), "reversed {name} at N={n}");
             continue;
@@ -567,11 +597,11 @@ fn a_reversed_deep_chain_is_valid_on_the_three_readers_in_linear_time_on_a_small
         // other depth's next reading too.
         let (mut short, mut elapsed) = (Duration::MAX, Duration::MAX);
         for _ in 0..LINEAR_ROUNDS {
-            let (verdict, t) = read_reversed(reader, bytes.clone(), root);
+            let (verdict, t) = read_reversed(reader, small_chain.clone());
             println!("reversed {name}: N={small} {verdict:?} in {t:?}");
             assert_eq!(verdict, Ok(()), "reversed {name} at N={small}");
             short = short.min(t);
-            let (verdict, t) = read_reversed(reader, big_bytes.clone(), big_root);
+            let (verdict, t) = read_reversed(reader, big.clone());
             println!("reversed {name}: N={n} {verdict:?} in {t:?}");
             assert_eq!(verdict, Ok(()), "reversed {name} at N={n}");
             elapsed = elapsed.min(t);
