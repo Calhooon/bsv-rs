@@ -133,7 +133,7 @@ otherwise.
 | bsv-tracker, beta line | `beta` `3cfba165` (2026-11-04), read 2026-11-14 `[X]` | `=0.9.0-beta.7` `[X]` | 0.9.0-beta.7 (`Cargo.lock`) `[X]` | `transaction`, no defaults (read 2026-11-14 `[X]`) | not read | [D] Unknown | Stack keeper until named |
 | [bsv-wallet-infra-cloudflare](https://github.com/Calhooon/bsv-wallet-infra-cloudflare/blob/208f7482a23824f7b42e4f6129b16d831396e861/Cargo.toml), alias `bsv-sdk` | `main` `208f7482` (2026-12-17), read 2026-12-17 `[X]` | `0.9.8` `[X]` | 0.9.10 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library and integration tests, the whole selection since `208f7482` (below) | [D] Unknown | Stack keeper until named |
 | [bsv-messagebox-cloudflare](https://github.com/Calhooon/bsv-messagebox-cloudflare/blob/9e9082e40171efe7a98e8effdc57aa2a7f4aaa1c/Cargo.toml) | `main` `9e9082e4` (2026-11-27), read 2026-11-28 `[X]` | `0.8.12` in the root, `0.8.1` in `tests/load_gen/` `[X]` | 0.8.12 (`Cargo.lock`, committed since 2026-11-17) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library tests; the integration suite's version guard asserts the resolved bsv-rs is 0.8.12 (0.8.3 at the revision locked until 2026-11-28) and is excluded, as any later patch fails it; `tests/load_gen` is a separate live client, excluded | [D] Unknown | Stack keeper until named |
-| [bsv-middleware-cloudflare](https://github.com/Calhooon/bsv-middleware-cloudflare/blob/aaeffa14f3cb3570944525866f557e37155de084/Cargo.toml), alias `bsv-sdk`; crates `bsv-middleware-cloudflare` and `bsv-middleware-core` (the `core/` member) | `main` `aaeffa14` (2026-12-18), read 2026-12-18 `[X]` | `0.9.6` in the root, `0.9.5` in `core/` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction,wasm`; workspace `core` takes the same slice without `wasm` | wasm32 with consumer features `refund,d1-claims`; native workspace library and integration tests | [D] Unknown; see Zanaadu's historical embedded worker below | Stack keeper until named |
+| [bsv-middleware-cloudflare](https://github.com/Calhooon/bsv-middleware-cloudflare/blob/d132d0016d0af65c8cbccba702fba9a05dd21def/Cargo.toml), alias `bsv-sdk`; crates `bsv-middleware-cloudflare` and `bsv-middleware-core` (the `core/` member) | `main` `d132d001` (2026-12-21), read 2026-12-21 `[X]` | `0.9.6` in the root, `0.9.5` in `core/` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction,wasm`; workspace `core` takes the same slice without `wasm` | wasm32 with consumer features `refund,d1-claims`; native workspace library and integration tests | [D] Unknown; see Zanaadu's historical embedded worker below | Stack keeper until named |
 | [bsv-agent-template](https://github.com/Calhooon/bsv-agent-template/blob/b1dcbdbfa9d8beab6783dc515789f5690968f462/Cargo.toml), alias `bsv-sdk`; not on crates.io's reverse-dependency list on 2026-11-14 | `main` `b1dcbdbf` (2026-10-13; the linked commit, still the tip), read 2026-11-28 `[X]` | `0.6.0` `[X]` | 0.6.0 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32 | [D] Unknown | Stack keeper until named |
 | [bsv-storage-cloudflare](https://github.com/Calhooon/bsv-storage-cloudflare/blob/b5f569449b2cfaf975bfd49c85164d7805e87cfd/Cargo.toml) | `main` `b5f56944` (2026-11-18), read 2026-11-28 `[X]` | `0.8.13` in the root and in `tests/parity/` `[X]` | 0.8.13 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,script,overlay,wasm` (`overlay` new since 2026-11-14); parity member `auth,http,overlay` | wasm32 worker; native parity client is live and excluded | `[D]` 0.4.5 with worker 0.2.1 on 2026-10-13; current unknown | Stack keeper until named |
 
@@ -529,6 +529,37 @@ ending `PASS`: wasm32 check passed, tests 677 passed, 0 failed, 5 ignored
 (17 binaries), the heap test
 `middleware::payment::heap_tests::the_paid_path_to_the_wallet_call_is_a_floor_plus_a_multiple_of_the_header`
 among them.
+
+## The middleware Worker's row at its work budget tests (2026-12-21)
+
+`bsv-middleware-cloudflare`'s row moved on 2026-12-21 to the tip of its `main`
+line, `d132d001` (2026-12-21 03:16:42Z), one commit after `aaeffa14` and none
+behind it (`gh api`
+`repos/Calhooon/bsv-middleware-cloudflare/commits/main` and
+`compare/aaeffa14...d132d001`). That commit changes two test files,
+`tests/support/work_budget.rs` and `core/tests/support/work_budget.rs`: two
+tests of each pinned figures of this crate's work accounting (an honest
+one-input payment's smallest work limit, 490, and the work count in the text
+of a hostile body's decline, `work_done: 4`), and 0.9.15 charges the scriptCode
+a signature check builds, which moves both (515, `work_done: 360006`). At the
+tip each figure is pinned per line of this crate, chosen by the version the
+library reports of itself, and no other value passes. The manifests,
+requirement (`0.9.6` in the root, `0.9.5` in `core/`), features, target and
+arguments did not move, and the tip commits no `Cargo.lock`.
+
+| Lock rows | Revision until 2026-12-21 | Revision since (the tip of `main`) | Lock at the tip | What moved |
+|---|---|---|---|---|
+| `bsv-middleware-cloudflare` | `aaeffa14`, `0.9.6` | `d132d001`, `0.9.6` | none | revision |
+
+It was run that day against the 0.9.15 tree that charges that scriptCode, by
+`dependents.py run` as the workflow runs it (macOS arm64, rustc 1.100.1,
+`RUSTFLAGS=-Dwarnings`), resolving to the path override
+(`VERIFIED bsv-middleware-cloudflare -> bsv-rs 0.9.15 at PR tree`). At
+`aaeffa14` it read `honest_p2pkh_verifies_at_490_and_declines_at_489` and
+`hostile_body_declines_at_one_million` failed, and the same command passed
+without this tree (0.9.14 from the registry). At `d132d001` it ended `PASS`:
+wasm32 check passed, tests 677 passed, 0 failed, 5 ignored (17 binaries), the
+two tests of each work budget file among them.
 
 ## How the checks work
 
