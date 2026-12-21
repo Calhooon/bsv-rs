@@ -1,6 +1,7 @@
 //! The whole-transaction SPV walk, with an optional chain-derived script word.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -241,6 +242,7 @@ pub(super) async fn verify(
     let mut queue = VecDeque::from([root.id()]);
     // The walk's stream total (#1724): every unproven transaction's charges.
     let mut stream_total = 0;
+    let floors = Floors::new(&by_txid);
     while let Some(txid) = queue.pop_front() {
         if !verified.insert(txid.clone()) {
             continue;
@@ -252,7 +254,7 @@ pub(super) async fn verify(
         if proven(tx, &txid, tracker, &mut read).await? {
             continue;
         }
-        if !evaluation.unproven(tx, &by_txid, &verified, &mut queue, &mut stream_total)? {
+        if !evaluation.unproven(tx, &floors, &verified, &mut queue, &mut stream_total)? {
             return Ok(false);
         }
     }
@@ -431,13 +433,13 @@ impl Evaluation<'_> {
     fn unproven(
         &self,
         tx: &Transaction,
-        by_txid: &SeededHashMap<String, &Transaction>,
+        floors: &Floors<'_>,
         verified: &SeededHashSet<String>,
         queue: &mut VecDeque<String>,
         stream_total: &mut u64,
     ) -> Result<bool> {
         let output_total = output_total(tx)?;
-        let (sources, input_total) = sources(tx, by_txid)?;
+        let (sources, input_total) = sources(tx, floors.by_txid)?;
         if let Some(model) = self.fee_model {
             if input_total.saturating_sub(output_total) < model.compute_fee(tx)? {
                 return Err(Error::TransactionError("Fee is too low".to_string()));
@@ -446,7 +448,7 @@ impl Evaluation<'_> {
         let shared = sighash_of(tx)?;
         let mut work_spent = 0;
         for (vin, source) in sources.into_iter().enumerate() {
-            let work = self.input(tx, vin, &source, &shared, by_txid)?;
+            let work = self.input(tx, vin, &source, &shared, floors)?;
             self.work
                 .charge_stream(&mut work_spent, stream_total, vin as u32, work)
                 .map_err(|cause| Error::TransactionNotJudged {
@@ -467,7 +469,7 @@ impl Evaluation<'_> {
         vin: usize,
         source: &Source<'_>,
         shared: &Arc<TxSighashCache>,
-        by_txid: &SeededHashMap<String, &Transaction>,
+        floors: &Floors<'_>,
     ) -> Result<u64> {
         let flags = self
             .chain
@@ -501,7 +503,7 @@ impl Evaluation<'_> {
         // An unproven coin under chain parameters can sit in more than one
         // protocol era; judge it under each era its proven-floor interval
         // touches, taking it only when every era agrees it spends (#1793).
-        if let Some((spend_word, straddle)) = self.across_eras(tx, vin, source, flags, by_txid)? {
+        if let Some((spend_word, straddle)) = self.across_eras(tx, vin, source, flags, floors)? {
             return self.input_across_eras(&ctx, spend_word, straddle);
         }
         let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit());
@@ -560,13 +562,13 @@ impl Evaluation<'_> {
         vin: usize,
         source: &Source<'_>,
         flags: Option<ScriptFlags>,
-        by_txid: &SeededHashMap<String, &Transaction>,
+        floors: &Floors<'_>,
     ) -> Result<Option<(ScriptFlags, CoinEraStraddle)>> {
         let (None, Some(chain), Some(spend_word)) = (source.height, self.chain, flags) else {
             return Ok(None);
         };
         let straddle = coin_era_straddle(chain, self.tip_height, spend_word, || {
-            proven_floor(&source.txid, by_txid)
+            floors.of(&source.txid)
         })
         .map_err(|cause| Error::TransactionNotJudged {
             txid: Box::new(tx.txid()),
@@ -624,13 +626,96 @@ impl Evaluation<'_> {
     }
 }
 
-/// The highest proven ancestor height of the unproven source `source_txid`
-/// (#1793): a lower bound on the protocol era its creator could sit in, read
-/// from the reachable graph. Walks each ancestor's inputs, reading a proven
-/// ancestor's merkle-path height and descending through unproven ones; a
-/// set-aside 64-byte path proves no height, as [`sources`] reads it. Bounded
-/// by the reachable graph: each transaction is visited once.
-fn proven_floor(source_txid: &str, by_txid: &SeededHashMap<String, &Transaction>) -> Option<u64> {
+/// The proven floors of one verification (#1793): the highest proven
+/// ancestor height of an unproven source, a lower bound on the protocol era
+/// its creator could sit in, read from the reachable graph. Each transaction's
+/// floor is found once, from its inputs (a proven input's merkle-path height,
+/// an unproven input's own floor, found before it on an explicit stack) and kept
+/// for the rest of the walk, so a chain of unproven links is judged in linear
+/// time. A set-aside 64-byte path proves no height, as [`sources`] reads it.
+struct Floors<'g> {
+    by_txid: &'g SeededHashMap<String, &'g Transaction>,
+    kept: RefCell<SeededHashMap<&'g str, Option<u64>>>,
+}
+
+impl<'g> Floors<'g> {
+    fn new(by_txid: &'g SeededHashMap<String, &'g Transaction>) -> Self {
+        Self {
+            by_txid,
+            kept: RefCell::default(),
+        }
+    }
+
+    /// The floor of `txid`: kept, or found now with every unproven
+    /// ancestor's below it. A cycle of txids (no hash allows one) is read by
+    /// [`proven_floor_walk`], keeping nothing.
+    fn of(&self, source: &str) -> Option<u64> {
+        if let Some(floor) = self.kept.borrow().get(source) {
+            return *floor;
+        }
+        let mut visiting = SeededHashSet::default();
+        let mut stack: Vec<(&'g str, bool)> = Vec::new();
+        stack.extend(self.key(source).map(|k| (k, false)));
+        while let Some((txid, expanded)) = stack.pop() {
+            let Some(tx) = self.by_txid.get(txid).copied() else {
+                continue;
+            };
+            if expanded {
+                let floor = self.over_inputs(tx);
+                visiting.remove(txid);
+                self.kept.borrow_mut().insert(txid, floor);
+                continue;
+            }
+            if self.kept.borrow().contains_key(txid) {
+                continue;
+            }
+            if !visiting.insert(txid) {
+                return proven_floor_walk(source, self.by_txid);
+            }
+            stack.push((txid, true));
+            for prev in input_txids(tx) {
+                if proven_source_height(&prev, self.by_txid).is_none() {
+                    stack.extend(self.key(&prev).map(|k| (k, false)));
+                }
+            }
+        }
+        self.kept.borrow().get(source).copied().flatten()
+    }
+
+    /// The highest of `tx`'s proven inputs' heights and its unproven inputs'
+    /// kept floors: one count of [`floor_reads`] a call.
+    fn over_inputs(&self, tx: &Transaction) -> Option<u64> {
+        note_floor_read();
+        let kept = self.kept.borrow();
+        input_txids(tx)
+            .filter_map(|prev| {
+                proven_source_height(&prev, self.by_txid)
+                    .or_else(|| kept.get(prev.as_str()).copied().flatten())
+            })
+            .max()
+    }
+
+    /// The graph's own key for `txid`, when the graph holds it.
+    fn key(&self, txid: &str) -> Option<&'g str> {
+        self.by_txid.get_key_value(txid).map(|(k, _)| k.as_str())
+    }
+}
+
+/// The txids `tx`'s inputs name, as the walk's text; an input whose txid does
+/// not parse names none.
+fn input_txids(tx: &Transaction) -> impl Iterator<Item = String> + '_ {
+    tx.inputs()
+        .iter()
+        .filter_map(|input| input.get_source_txid().ok().map(|t| t.to_string()))
+}
+
+/// The walk [`Floors`] replaced (#1793): every unproven ancestor of
+/// `source_txid` visited with a seen set and nothing kept. Read only where the
+/// graph draws a cycle, and by the tests as the oracle of [`Floors::of`].
+fn proven_floor_walk(
+    source_txid: &str,
+    by_txid: &SeededHashMap<String, &Transaction>,
+) -> Option<u64> {
     let mut best: Option<u64> = None;
     let mut stack = vec![source_txid.to_string()];
     let mut seen = SeededHashSet::default();
@@ -641,11 +726,7 @@ fn proven_floor(source_txid: &str, by_txid: &SeededHashMap<String, &Transaction>
         let Some(tx) = by_txid.get(&txid).copied() else {
             continue;
         };
-        for input in tx.inputs() {
-            let Ok(prev) = input.get_source_txid() else {
-                continue;
-            };
-            let prev = prev.to_string();
+        for prev in input_txids(tx) {
             match proven_source_height(&prev, by_txid) {
                 Some(height) => best = Some(best.map_or(height, |b| b.max(height))),
                 None => stack.push(prev),
@@ -654,6 +735,27 @@ fn proven_floor(source_txid: &str, by_txid: &SeededHashMap<String, &Transaction>
     }
     best
 }
+
+// A `#[cfg(test)]` count of the floor reads ([`Floors::over_inputs`]): one a
+// transaction in a verification. Off `cfg(test)` the count is not kept.
+#[cfg(test)]
+thread_local! {
+    static FLOOR_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The floor reads since the thread began; a test reads it before and after.
+#[cfg(test)]
+pub(super) fn floor_reads() -> u64 {
+    FLOOR_READS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn note_floor_read() {
+    FLOOR_READS.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+#[cfg(not(test))]
+fn note_floor_read() {}
 
 /// A proven ancestor's merkle-path height, or `None` when it is unproven or its
 /// 64-byte path was set aside (it proves no height), as [`sources`] resolves it.
@@ -664,3 +766,7 @@ fn proven_source_height(txid: &str, by_txid: &SeededHashMap<String, &Transaction
         .filter(|_| !is_ambiguous_merkle_leaf(tx.to_binary().len()))
         .map(|p| u64::from(p.block_height))
 }
+
+#[cfg(test)]
+#[path = "verify_floor_1793_tests.rs"]
+mod verify_floor_1793_tests;

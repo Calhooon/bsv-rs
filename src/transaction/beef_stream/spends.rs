@@ -371,31 +371,152 @@ fn shared_sighash(body: &impl TxFields) -> Arc<TxSighashCache> {
 impl BeefIndex {
     /// The highest proven ancestor height of the unproven source `source`
     /// (#1793): a lower bound on the protocol era its creator could sit in,
-    /// since a transaction is mined after each coin it spends. Walks the atomic
-    /// `prevs` edges, reading a proven ancestor's BUMP height and descending
-    /// through unproven ones; a set-aside 64-byte path proves no height. In a
-    /// non-atomic stream `prevs` is empty, so this is `None` and the caller
-    /// takes the conservative Genesis floor. Bounded by the parsed index: each
-    /// entry is visited once.
+    /// since a transaction is mined after each coin it spends. Read from the
+    /// floor its entry keeps ([`TxEntry::floor`](super::TxEntry), found once
+    /// when it was written), so each spend of an unproven coin costs a
+    /// constant read and a chain of unproven links is read in linear time. A
+    /// set-aside 64-byte path proves no height. In a non-atomic stream `prevs`
+    /// is empty, so this is `None` and the caller takes the conservative
+    /// Genesis floor.
     pub(super) fn proven_floor(&self, source: &Hash32) -> Option<u64> {
+        let entry = self.txs.get(source)?;
+        let position = match entry.floor {
+            0 => None,
+            super::FLOOR_UNKEPT => self.floor_over(&entry.prevs),
+            k => Some(u64::from(k - 1)),
+        }?;
+        self.bump_height(position)
+    }
+
+    /// The floor of the raw entry `txid` just written, kept on it when spends
+    /// are checked and it is unproven (the only entries whose floor a spend
+    /// reads); every other entry keeps `0`. Its parents were written before
+    /// it, so their floors are final and this costs its inputs alone.
+    pub(super) fn keep_floor(&mut self, txid: &Hash32) {
+        if !self.check_spends || self.proven_source_height(txid).is_some() {
+            return;
+        }
+        let Some(entry) = self.txs.get(txid) else {
+            return;
+        };
+        let floor = kept_floor(self.floor_over(&entry.prevs));
+        if let Some(entry) = self.txs.get_mut(txid) {
+            entry.floor = floor;
+        }
+    }
+
+    /// Every kept floor found again after a cursor is read (its bytes carry
+    /// none), by the rule [`keep_floor`](Self::keep_floor) keeps them: each
+    /// entry once, its unproven parents before it, on an explicit stack. On a
+    /// cycle of edges (no writer produces one) the parent still being found
+    /// is walked with a seen set, so the floor kept is the walk's.
+    pub(super) fn rebuild_floors(&mut self) {
+        let wanted: Vec<Hash32> = self
+            .txs
+            .iter()
+            .filter(|(txid, e)| {
+                e.raw && self.check_spends && self.proven_source_height(txid).is_none()
+            })
+            .map(|(txid, _)| *txid)
+            .collect();
+        for txid in &wanted {
+            if let Some(e) = self.txs.get_mut(txid) {
+                e.floor = FLOOR_PENDING;
+            }
+        }
+        let mut stack: Vec<(Hash32, bool)> = Vec::new();
+        for root in wanted {
+            stack.push((root, false));
+            while let Some((txid, expanded)) = stack.pop() {
+                let Some(entry) = self.txs.get(&txid) else {
+                    continue;
+                };
+                if !expanded {
+                    if entry.floor != FLOOR_PENDING {
+                        continue;
+                    }
+                    let prevs = entry.prevs.clone();
+                    if let Some(e) = self.txs.get_mut(&txid) {
+                        e.floor = FLOOR_VISITING;
+                    }
+                    stack.push((txid, true));
+                    let pending =
+                        |p: &Hash32| self.txs.get(p).is_some_and(|e| e.floor == FLOOR_PENDING);
+                    stack.extend(prevs.iter().filter(|p| pending(p)).map(|p| (*p, false)));
+                    continue;
+                }
+                // Every parent is found, save one still being found on the
+                // path here (a cycle), which the read walks with a seen set.
+                let floor = kept_floor(self.floor_over(&entry.prevs));
+                if let Some(e) = self.txs.get_mut(&txid) {
+                    e.floor = floor;
+                }
+            }
+        }
+    }
+
+    /// The BUMP position of the highest proven height over `prevs`: a proven
+    /// parent's own position, an unproven parent's kept floor, and below an
+    /// unkept floor a walk with a seen set (the walk this replaced, taking each
+    /// kept floor it meets). One count of [`floor_reads`] a call.
+    fn floor_over(&self, prevs: &[Hash32]) -> Option<u64> {
+        note_floor_read();
         let mut best: Option<u64> = None;
-        let mut stack = vec![*source];
+        let mut deeper: Vec<Hash32> = Vec::new();
         let mut seen = SeededHashSet::default();
-        while let Some(txid) = stack.pop() {
+        let step = |prev: &Hash32, best: &mut Option<u64>, deeper: &mut Vec<Hash32>| {
+            let found = match self.proven_source_position(prev) {
+                Some(position) => Some(position),
+                None => match self.txs.get(prev).map(|e| e.floor) {
+                    None | Some(0) => None,
+                    Some(super::FLOOR_UNKEPT | FLOOR_PENDING | FLOOR_VISITING) => {
+                        deeper.push(*prev);
+                        None
+                    }
+                    Some(k) => Some(u64::from(k - 1)),
+                },
+            };
+            if let Some(position) = found {
+                let higher = best.is_none_or(|b| self.bump_height(position) > self.bump_height(b));
+                if higher {
+                    *best = Some(position);
+                }
+            }
+        };
+        for prev in prevs {
+            step(prev, &mut best, &mut deeper);
+        }
+        while let Some(txid) = deeper.pop() {
             if !seen.insert(txid) {
                 continue;
             }
-            let Some(entry) = self.txs.get(&txid) else {
-                continue;
-            };
-            for prev in &*entry.prevs {
-                match self.proven_source_height(prev) {
-                    Some(height) => best = Some(best.map_or(height, |b| b.max(height))),
-                    None => stack.push(*prev),
+            if let Some(entry) = self.txs.get(&txid) {
+                for prev in &*entry.prevs {
+                    step(prev, &mut best, &mut deeper);
                 }
             }
         }
         best
+    }
+
+    /// The height of the BUMP at `position`.
+    fn bump_height(&self, position: u64) -> Option<u64> {
+        crate::primitives::to_index(position)
+            .ok()
+            .and_then(|i| self.bumps.get(i))
+            .map(|b| b.0)
+    }
+
+    /// The position of the BUMP that proves `txid`, under the rule of
+    /// [`proven_source_height`](Self::proven_source_height).
+    fn proven_source_position(&self, txid: &Hash32) -> Option<u64> {
+        if self.source_set_aside(txid) {
+            return None;
+        }
+        self.proven
+            .get(txid)
+            .copied()
+            .filter(|p| self.bump_height(*p).is_some())
     }
 
     /// A proven source's BUMP height, or `None` when it is unproven or its
@@ -404,13 +525,46 @@ impl BeefIndex {
     /// judges it. Its txid still sits in `proven`, so only this read consults
     /// the set-aside mark. Shared by the proven-floor walk and the spend era.
     pub(super) fn proven_source_height(&self, txid: &Hash32) -> Option<u64> {
-        if self.source_set_aside(txid) {
-            return None;
-        }
-        self.proven
-            .get(txid)
-            .and_then(|i| crate::primitives::to_index(*i).ok())
-            .and_then(|i| self.bumps.get(i))
-            .map(|b| b.0)
+        self.proven_source_position(txid)
+            .and_then(|position| self.bump_height(position))
     }
 }
+
+/// A rebuild's mark on an entry whose floor is still to be found.
+const FLOOR_PENDING: u32 = u32::MAX - 1;
+/// A rebuild's mark on an entry whose parents are being found.
+const FLOOR_VISITING: u32 = u32::MAX - 2;
+
+/// A found floor as [`TxEntry::floor`](super::TxEntry) keeps it: `0` for none,
+/// the position + 1, or [`FLOOR_UNKEPT`](super::FLOOR_UNKEPT) when that does
+/// not fit below the marks.
+fn kept_floor(position: Option<u64>) -> u32 {
+    position.map_or(0, |p| {
+        u32::try_from(p.saturating_add(1))
+            .ok()
+            .filter(|k| *k < FLOOR_VISITING)
+            .unwrap_or(super::FLOOR_UNKEPT)
+    })
+}
+
+// A `#[cfg(test)]` count of the floor reads ([`BeefIndex::floor_over`]): one
+// a transaction in a straight or resumed reading, so a test pins that no
+// floor is found twice. Off `cfg(test)` the count is not kept.
+#[cfg(test)]
+thread_local! {
+    static FLOOR_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The floor reads since the thread began; a test reads it before and after.
+#[cfg(test)]
+pub(super) fn floor_reads() -> u64 {
+    FLOOR_READS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn note_floor_read() {
+    FLOOR_READS.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+#[cfg(not(test))]
+fn note_floor_read() {}

@@ -368,6 +368,7 @@ impl BeefIndex {
                 outputs: None,
                 live: 0,
                 proof_set_aside: false,
+                floor: 0,
             };
             self.put(*txid, entry);
         }
@@ -535,6 +536,7 @@ impl BeefIndex {
                 entry.outputs = outputs;
                 entry.proof_set_aside = set_aside;
                 self.held.add(entry);
+                self.keep_floor(txid);
             }
         } else {
             let entry = TxEntry {
@@ -546,8 +548,10 @@ impl BeefIndex {
                 live: live_of(outputs.as_deref()),
                 outputs,
                 proof_set_aside: set_aside,
+                floor: 0,
             };
             self.put(*txid, entry);
+            self.keep_floor(txid);
         }
     }
 

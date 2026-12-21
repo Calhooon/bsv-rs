@@ -142,6 +142,8 @@ mod deferred;
 mod evaluation;
 #[cfg(test)]
 mod not_judged_tests;
+#[cfg(test)]
+pub(super) mod proven_floor_1793_tests;
 mod reason;
 mod rederive;
 mod spends;
@@ -576,7 +578,20 @@ struct TxEntry {
     /// stub of it is still proven. The mark rides the cursor (the BSC6 flags
     /// byte's bit 0) across a resume.
     proof_set_aside: bool,
+    /// The proven floor of an unproven raw entry when spends are checked
+    /// (#1793): the BUMP position of the highest proven height among its
+    /// parents and its unproven parents' floors, found once when the entry is
+    /// written (a parent is always written before its child) and read in constant time by
+    /// each spend of it ([`BeefIndex::proven_floor`]). `0` is no floor, `k` is
+    /// position `k - 1`, [`FLOOR_UNKEPT`] a floor the next read walks. It sits
+    /// in the entry's padding, so the entry is no larger. Derived; never
+    /// stored: a resume rebuilds it in one pass.
+    floor: u32,
 }
+
+/// A [`TxEntry::floor`] not kept, a position too large for the field: its
+/// read walks the ancestry, taking each kept floor it meets.
+const FLOOR_UNKEPT: u32 = u32::MAX;
 
 /// The heap one entry of the structure-check index's transaction map
 /// ([`BeefIndex::txs`]) occupies: one hashbrown slot of a txid key and a
