@@ -6,12 +6,17 @@
 //! set of small graphs [`Floors::of`] equals the walk on every transaction.
 #![allow(clippy::unwrap_used, clippy::expect_used)] // #134: test code
 
-use super::{floor_reads, proven_floor_walk, Floors};
+use super::{proven_floor_walk, Floors, FLOOR_READS, FLOOR_STEPS};
 use crate::block::ChainParams;
+use crate::script::UnlockingScript;
 use crate::transaction::beef_stream::proven_floor_1793_tests::{
     fixture_transactions, graph, proven, spend, Seeded,
 };
-use crate::transaction::{AlwaysValidChainTracker, Transaction};
+use crate::transaction::{AlwaysValidChainTracker, Transaction, TransactionInput};
+
+fn floor_reads() -> u64 {
+    FLOOR_READS.with(std::cell::Cell::get)
+}
 
 #[test]
 fn each_unproven_transactions_floor_is_read_once_in_a_verification_1793() {
@@ -73,4 +78,71 @@ fn the_floor_equals_the_walk_on_every_fixture_and_generated_graph_1793() {
     );
     assert!(!fixtures.is_empty() && compared > 2_000 && found > 1_000);
     assert_eq!(differing, 0);
+}
+
+/// The floor code's steps on the reachable graph of `tx` (every transaction's
+/// floor asked of one [`Floors`]), and the graph's inputs and outputs.
+fn steps_on(tx: &Transaction) -> (u64, u64) {
+    let by_txid = tx.reachable_by_txid();
+    let size: usize = by_txid
+        .values()
+        .map(|t| t.inputs().len() + t.outputs().len())
+        .sum();
+    let floors = Floors::new(&by_txid);
+    let before = FLOOR_STEPS.with(std::cell::Cell::get);
+    for txid in by_txid.keys() {
+        floors.of(txid);
+    }
+    (FLOOR_STEPS.with(std::cell::Cell::get) - before, size as u64)
+}
+
+/// `tx` with one more input naming (not linking) `source`'s output `vout`.
+fn naming(mut tx: Transaction, source: &Transaction, vout: u32) -> Transaction {
+    let mut input = TransactionInput::new(source.txid(), vout);
+    input.set_unlocking_script(UnlockingScript::new());
+    tx.add_input(input).unwrap();
+    tx
+}
+
+/// One proven P of `n` outputs, an unproven M spending each of them (one
+/// input links P, the rest name it), and S spending M.
+fn fan(n: u32) -> Transaction {
+    let p = proven(800_000, 0xf4, n as usize);
+    let m = (1..n).fold(spend(&[(p.clone(), 0)], 1), |m, vout| naming(m, &p, vout));
+    spend(&[(m, 0)], 1)
+}
+
+/// A stack of `k` diamonds over one proven root: each splits in two and
+/// joins (one branch links the split, the other names it, so the owned tree
+/// does not double at each level).
+fn diamonds(k: usize) -> Transaction {
+    let mut top = proven(800_000, 0xd1, 2);
+    for _ in 0..k {
+        let split = spend(&[(top, 0)], 2);
+        let b = naming(spend(&[], 1), &split, 1);
+        let a = spend(&[(split, 0)], 1);
+        top = spend(&[(a, 0), (b, 0)], 2);
+    }
+    spend(&[(top, 0)], 1)
+}
+
+#[test]
+fn the_floor_code_is_linear_on_a_fan_a_chain_and_diamonds_1793() {
+    let mut shapes: Vec<(String, Transaction)> = [64u32, 256, 1_024]
+        .into_iter()
+        .map(|n| (format!("fan {n}"), fan(n)))
+        .collect();
+    let mut link = proven(800_000, 0xa1, 1);
+    for _ in 0..512 {
+        link = spend(&[(link, 0)], 1);
+    }
+    shapes.push(("chain 512".into(), link));
+    shapes.push(("diamonds 128".into(), diamonds(128)));
+    for (name, tx) in &shapes {
+        let (steps, size) = steps_on(tx);
+        eprintln!("{name}: {steps} steps over {size} inputs and outputs");
+        // The walk inside a floor read, or a length read at every input,
+        // costs the square of the shape here.
+        assert!(steps <= 3 * size, "{name}: {steps} steps over {size}");
+    }
 }

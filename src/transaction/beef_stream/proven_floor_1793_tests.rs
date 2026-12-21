@@ -362,3 +362,38 @@ fn an_unkept_or_cyclic_floor_is_walked_as_before_1793() {
     eprintln!("cyclic floors: {compared} compared, {differing} differing");
     assert_eq!(differing, 0);
 }
+
+#[test]
+fn a_pass_stopped_by_a_late_back_edge_leaves_no_mark_in_a_floor_1793() {
+    let (bytes, subject) = atomic(&chain(400));
+    let (_, mut index) = read(&bytes, Some(subject));
+    let mut links: Vec<(u64, Hash32)> = index
+        .txs
+        .iter()
+        .filter(|(t, e)| e.raw && index.proven_source_height(t).is_none())
+        .map(|(t, e)| (e.at, *t))
+        .collect();
+    links.sort_unstable();
+    let (oldest, newest) = (links[0].1, links[links.len() - 1].1);
+    let want: Vec<Option<u64>> = links
+        .iter()
+        .map(|(_, t)| index.proven_floor_walk(t))
+        .collect();
+    // The oldest link names the newest: a ring of 400 the pass walks most
+    // of, marking each entry, before it meets the edge that closes it.
+    let mended = index.txs[&oldest].prevs.clone();
+    let mut prevs = mended.to_vec();
+    prevs.push(newest);
+    index.txs.get_mut(&oldest).unwrap().prevs = prevs.into();
+    index.rebuild_floors();
+    assert!(!index.floors_kept);
+    let marked = index.txs.values().filter(|e| e.floor != 0).count();
+    assert_eq!(marked, 0, "a floor field kept a pass's mark");
+    let got: Vec<Option<u64>> = links.iter().map(|(_, t)| index.proven_floor(t)).collect();
+    assert_eq!(got, want);
+    // A later pass over the ring opened again keeps every floor, the walk's.
+    index.txs.get_mut(&oldest).unwrap().prevs = mended;
+    index.rebuild_floors();
+    assert!(index.floors_kept);
+    assert_eq!(index.floors_against_walk(), (links.len(), 0));
+}

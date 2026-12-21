@@ -422,8 +422,9 @@ impl BeefIndex {
     /// index keeps floors and it is unproven (the only entries whose floor a
     /// spend reads); every other entry keeps `0`. A kept floor stays the
     /// walk's only while every parent it was found from is raw (a raw entry
-    /// stays as read), as every parent of an unproven entry is under spend
-    /// checks; an entry with a parent absent or txid-only turns the floors off.
+    /// stays as read): under spend checks `sources` refuses an entry whose
+    /// parent is absent or txid-only before it is written. The guard below,
+    /// turning the floors off at such a parent, is a defence no door reaches.
     pub(super) fn keep_floor(&mut self, txid: &Hash32) {
         if !self.floors_kept || self.proven_source_position(txid).is_some() {
             return;
@@ -444,9 +445,9 @@ impl BeefIndex {
     /// The floors stop being kept (the flag [`BeefIndex::floors_kept`](super::BeefIndex),
     /// on from a spend-checking start): every kept floor cleared, and from now on
     /// each floor is the walk's. Taken when the index reaches a state no
-    /// straight reading reaches: a BUMP folded while an entry stands, an
-    /// entry written with a parent that is not raw, a cursor that draws a
-    /// cycle of edges or an edge to a parent that is not raw.
+    /// straight reading reaches: a BUMP folded while an entry stands, or a
+    /// cursor that draws a cycle of edges or an edge to a parent that is not
+    /// raw (and the defence of [`keep_floor`](Self::keep_floor)).
     pub(super) fn floors_off(&mut self) {
         if !self.floors_kept {
             return;
@@ -618,14 +619,15 @@ impl BeefIndex {
 /// the field: its read walks the ancestry, taking each kept floor it meets.
 pub(super) const FLOOR_UNKEPT: u32 = u32::MAX;
 
-// The entry's size on each pointer width (#1793): the floor fits the padding
-// of a 64-bit entry (72 bytes before and after) and adds 8 bytes on wasm32
-// (48 to 56) and 4 on i686, whose `u64` aligns to 4 (44 to 48).
+// The entry's size on the layouts built here (#1793): the floor fits the
+// padding of a 64-bit entry (72 bytes before and after) and adds 8 bytes on
+// wasm32 (48 to 56) and 4 on 32-bit x86, whose `u64` aligns to 4 (44 to 48).
+// No other target's size is asserted.
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<super::TxEntry>() == 72);
-#[cfg(all(target_pointer_width = "32", target_arch = "wasm32"))]
+#[cfg(all(target_arch = "wasm32", target_pointer_width = "32"))]
 const _: () = assert!(size_of::<super::TxEntry>() == 56);
-#[cfg(all(target_pointer_width = "32", not(target_arch = "wasm32")))]
+#[cfg(all(target_arch = "x86", target_pointer_width = "32"))]
 const _: () = assert!(size_of::<super::TxEntry>() == 48);
 
 /// A rebuild's mark on an entry whose floor is still to be found.
