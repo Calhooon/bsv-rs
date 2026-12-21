@@ -586,8 +586,10 @@ struct TxEntry {
     /// written (a parent is always written before its child) and read in constant time by
     /// each spend of it ([`BeefIndex::proven_floor`]) while the index keeps
     /// its floors. `0` is no floor, `k` is position `k - 1`,
-    /// [`FLOOR_UNKEPT`](spends::FLOOR_UNKEPT) a floor the next read walks; its
-    /// bytes on each width are `spends.rs`'s checks. Derived; never stored.
+    /// [`FLOOR_UNKEPT`](spends::FLOOR_UNKEPT) a floor the next read walks. It
+    /// sits in the padding of a 64-bit target's entry (72 bytes); on a 32-bit
+    /// target the entry is 56 bytes where a 64-bit integer aligns to 8 (wasm32
+    /// among them) and 48 where it aligns to 4. Derived; never stored.
     floor: u32,
 }
 

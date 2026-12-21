@@ -8,11 +8,13 @@
 
 use super::{proven_floor_walk, Floors, FLOOR_READS, FLOOR_STEPS};
 use crate::block::ChainParams;
-use crate::script::UnlockingScript;
+use crate::script::{LockingScript, NotJudgedCause, UnlockingScript};
 use crate::transaction::beef_stream::proven_floor_1793_tests::{
     fixture_transactions, graph, proven, spend, Seeded,
 };
-use crate::transaction::{AlwaysValidChainTracker, Transaction, TransactionInput};
+use crate::transaction::{
+    AlwaysValidChainTracker, MerklePath, Transaction, TransactionInput, TransactionOutput,
+};
 
 fn floor_reads() -> u64 {
     FLOOR_READS.with(std::cell::Cell::get)
@@ -112,6 +114,32 @@ fn fan(n: u32) -> Transaction {
     spend(&[(m, 0)], 1)
 }
 
+/// A raw transaction of the ambiguous 64-byte length (CVE-2017-12842)
+/// spending `source`, its merkle path claiming `height`: the path is set
+/// aside, so it is judged as unproven and proves no height.
+fn set_aside(source: Transaction, height: u32) -> Transaction {
+    let mut input = TransactionInput::with_source_transaction(source, 0);
+    input.set_unlocking_script(UnlockingScript::new());
+    let mut tx = Transaction::new();
+    tx.add_input(input).unwrap();
+    tx.add_output(TransactionOutput::new(
+        900_000,
+        LockingScript::from_hex("61616151").unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(tx.to_binary().len(), 64);
+    tx.merkle_path = Some(MerklePath::from_coinbase_txid(tx.txid(), height));
+    tx
+}
+
+/// One set-aside T over a proven P, an unproven M spending T's output at
+/// each of its `n` inputs (one links T, the rest name it), and S spending M.
+fn fan_over_a_set_aside_parent(n: u32) -> Transaction {
+    let t = set_aside(proven(700_000, 0xe4, 1), 950_000);
+    let m = (1..n).fold(spend(&[(t.clone(), 0)], 1), |m, _| naming(m, &t, 0));
+    spend(&[(m, 0)], 1)
+}
+
 /// A stack of `k` diamonds over one proven root: each splits in two and
 /// joins (one branch links the split, the other names it, so the owned tree
 /// does not double at each level).
@@ -138,6 +166,12 @@ fn the_floor_code_is_linear_on_a_fan_a_chain_and_diamonds_1793() {
     }
     shapes.push(("chain 512".into(), link));
     shapes.push(("diamonds 128".into(), diamonds(128)));
+    // A set-aside parent's absent height is kept as absent: its length is
+    // read once, not at every input.
+    shapes.push((
+        "fan 1024 over a set-aside parent".into(),
+        fan_over_a_set_aside_parent(1_024),
+    ));
     for (name, tx) in &shapes {
         let (steps, size) = steps_on(tx);
         eprintln!("{name}: {steps} steps over {size} inputs and outputs");
@@ -145,4 +179,48 @@ fn the_floor_code_is_linear_on_a_fan_a_chain_and_diamonds_1793() {
         // costs the square of the shape here.
         assert!(steps <= 3 * size, "{name}: {steps} steps over {size}");
     }
+}
+
+#[test]
+fn a_set_aside_ancestor_lends_its_descendants_no_proven_floor_1793() {
+    // P proven below Chronicle, T of 64 bytes spending P with a path claiming
+    // a Chronicle height, a coin locked by OP_2MUL spending T, and the subject
+    // unlocking it with OP_2. T's path is set aside, so the coin's floor is
+    // P's height and its era interval spans Chronicle's activation, where
+    // OP_2MUL's verdict differs: the era is unsettled. Read from T's path, the
+    // floor would be Chronicle's alone and the subject valid.
+    let chain = ChainParams::mainnet();
+    let t = set_aside(
+        proven(chain.genesis_height + 1_000, 0xc4, 1),
+        chain.chronicle_height + 10,
+    );
+    let mut coin = spend(&[(t, 0)], 0);
+    coin.add_output(TransactionOutput::new(
+        800_000,
+        LockingScript::from_hex("8d").unwrap(),
+    ))
+    .unwrap();
+    let mut input = TransactionInput::with_source_transaction(coin, 0);
+    input.set_unlocking_script(UnlockingScript::from_hex("52").unwrap());
+    let mut subject = Transaction::new();
+    subject.add_input(input).unwrap();
+    subject
+        .add_output(TransactionOutput::new(
+            700_000,
+            LockingScript::from_hex("51").unwrap(),
+        ))
+        .unwrap();
+    let tracker = AlwaysValidChainTracker::new(chain.chronicle_height + 200);
+    let verdict =
+        futures::executor::block_on(subject.verify_with_chain_params(&tracker, None, None, &chain));
+    assert!(
+        matches!(
+            verdict,
+            Err(crate::Error::TransactionNotJudged {
+                cause: NotJudgedCause::CoinEraUnsettled { .. },
+                ..
+            })
+        ),
+        "{verdict:?}"
+    );
 }

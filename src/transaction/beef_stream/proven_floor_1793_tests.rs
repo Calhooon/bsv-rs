@@ -115,12 +115,11 @@ thread_local! {
 }
 
 #[test]
+#[cfg(target_pointer_width = "64")]
 fn the_floor_costs_the_index_entry_no_byte_on_a_64_bit_target_1793() {
     // 72 bytes before the floor: it sits in the entry's padding.
-    if cfg!(target_pointer_width = "64") {
-        assert_eq!(size_of::<TxEntry>(), 72);
-        assert_eq!(INDEX_TX_ENTRY_HEAP, 104);
-    }
+    assert_eq!(size_of::<TxEntry>(), 72);
+    assert_eq!(INDEX_TX_ENTRY_HEAP, 104);
 }
 
 #[test]

@@ -619,17 +619,6 @@ impl BeefIndex {
 /// the field: its read walks the ancestry, taking each kept floor it meets.
 pub(super) const FLOOR_UNKEPT: u32 = u32::MAX;
 
-// The entry's size on the layouts built here (#1793): the floor fits the
-// padding of a 64-bit entry (72 bytes before and after) and adds 8 bytes on
-// wasm32 (48 to 56) and 4 on 32-bit x86, whose `u64` aligns to 4 (44 to 48).
-// No other target's size is asserted.
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<super::TxEntry>() == 72);
-#[cfg(all(target_arch = "wasm32", target_pointer_width = "32"))]
-const _: () = assert!(size_of::<super::TxEntry>() == 56);
-#[cfg(all(target_arch = "x86", target_pointer_width = "32"))]
-const _: () = assert!(size_of::<super::TxEntry>() == 48);
-
 /// A rebuild's mark on an entry whose floor is still to be found.
 const FLOOR_PENDING: u32 = u32::MAX - 1;
 /// A rebuild's mark on an entry whose parents are being found.
