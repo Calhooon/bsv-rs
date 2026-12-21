@@ -43,6 +43,19 @@ impl Judge {
         self.paused_cursor(&decoder.frame, self.resume_at)
     }
 
+    /// The cursor of a reading stopped short of a verdict: it stands at
+    /// `boundary` (the frame after the last element folded), never at the
+    /// decoder's live frame, which a retryable source error leaves partway
+    /// through an element. A resume then re-reads that element whole rather
+    /// than from a mid-element byte, so it reaches the verdict a straight read
+    /// of the whole reaches, valid or a refusal. Between two elements the
+    /// boundary is the decoder's own frame, so this is the cursor there too;
+    /// `resume_at` names the transaction a resumed reading was still re-reading,
+    /// carried through unchanged (bsv-rs#1793).
+    pub(super) fn resumable_cursor(&self, boundary: &Frame) -> Cursor {
+        self.paused_cursor(boundary, self.resume_at)
+    }
+
     /// The cursor of a reading standing at `frame`, `pending` naming the
     /// transaction it is inside and the input it reached (`None` between two
     /// elements): the index as a cursor keeps it, the subject the caller named.
@@ -211,7 +224,14 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     }
 
     /// The state after the elements read so far, or, paused inside a
-    /// transaction, the state before it and the input reached.
+    /// transaction, the state before it and the input reached. A reading a
+    /// retryable source error stopped partway through an element stands at the
+    /// last element boundary, so a resume re-reads that element whole rather
+    /// than from the mid-element byte the source cut on (bsv-rs#1793): faithful
+    /// whether the last step folded an element, paused under a budget or
+    /// returned a retryable error. After a verdict it stands at the decoder's
+    /// own frame, save a decline of the element bound, which stands at the last
+    /// boundary too, so a resume re-reads the declined element (#91).
     pub fn cursor(&self) -> Cursor {
         match &self.held {
             Some((Element::Tx { offset, txid, .. }, input)) => self.judge.paused_cursor(
@@ -222,6 +242,14 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                     input: *input,
                 }),
             ),
+            // Short of a verdict: between two elements the boundary is the
+            // decoder's own frame, and a retryable source error leaves the
+            // decoder partway through the next element while the boundary stays
+            // at the last one folded. Either way the boundary is the resume
+            // point (bsv-rs#1793). A terminal reading keeps the decoder's frame,
+            // save a decline of the element bound, which `cursor_between` stands
+            // at the boundary too (#91).
+            _ if self.verdict.is_none() => self.judge.resumable_cursor(&self.boundary),
             _ => self
                 .judge
                 .cursor_between(&self.source.decoder, &self.boundary),

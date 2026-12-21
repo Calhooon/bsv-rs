@@ -51,6 +51,7 @@ impl BeefIndex {
             work: 0,
             script_work: WorkSpent::default(),
             check_spends,
+            floors_kept: check_spends,
             wanted: None,
             deferred: Deferred::default(),
             held: Held::default(),
@@ -182,6 +183,9 @@ impl BeefIndex {
             .into());
         }
         bump_root(bump.offset, &bump.levels, true)?; // a proven txid's own-path step (BRC-240 3.2)
+        if !self.txs.is_empty() {
+            self.floors_off(); // a BUMP after an entry: no straight reading folds one (#1793)
+        }
         let position = self.bumps.len() as u64;
         self.bumps.push((bump.block_height, bump.root));
         let mut hashed = 0u64;
@@ -368,6 +372,7 @@ impl BeefIndex {
                 outputs: None,
                 live: 0,
                 proof_set_aside: false,
+                floor: 0,
             };
             self.put(*txid, entry);
         }
@@ -535,6 +540,7 @@ impl BeefIndex {
                 entry.outputs = outputs;
                 entry.proof_set_aside = set_aside;
                 self.held.add(entry);
+                self.keep_floor(txid);
             }
         } else {
             let entry = TxEntry {
@@ -546,8 +552,10 @@ impl BeefIndex {
                 live: live_of(outputs.as_deref()),
                 outputs,
                 proof_set_aside: set_aside,
+                floor: 0,
             };
             self.put(*txid, entry);
+            self.keep_floor(txid);
         }
     }
 

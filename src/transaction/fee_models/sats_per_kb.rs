@@ -173,7 +173,7 @@ impl SatoshisPerKilobyte {
         for (i, input) in tx.inputs().iter().enumerate() {
             inputs.push(
                 match (&input.unlocking_script, &input.unlocking_script_template) {
-                    (Some(s), _) => s.to_binary().len(),
+                    (Some(s), _) => s.as_script().serialized_len(),
                     (_, Some(t)) => t.estimate_length(),
                     (None, None) => {
                         return Err(crate::Error::FeeModelError(format!(
@@ -186,7 +186,7 @@ impl SatoshisPerKilobyte {
         let outputs: Vec<usize> = tx
             .outputs()
             .iter()
-            .map(|o| o.locking_script.to_binary().len())
+            .map(|o| o.locking_script.as_script().serialized_len())
             .collect();
         // The reference's fee model sizes through `transactionSize` too (#1067).
         Ok(crate::transaction::transaction_size(&inputs, &outputs))

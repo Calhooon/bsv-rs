@@ -184,8 +184,9 @@ impl Spend {
         self.check_signature_encoding(&sig_bytes)?;
         self.check_public_key_encoding(&pubkey_bytes)?;
 
-        // The scriptCode from the bytes, as the node builds it (script_code.rs, #654).
-        let subscript = self.script_code(&[&sig_bytes]);
+        // The scriptCode from the bytes, as the node builds it (script_code.rs, #654);
+        // its construction scan is charged to the work budget (#1793).
+        let subscript = self.script_code(&[&sig_bytes])?;
 
         // Verify signature
         let success = if sig_bytes.is_empty() {
@@ -373,9 +374,10 @@ impl Spend {
         pubkeys: &[Vec<u8>],
     ) -> Result<bool, ScriptEvaluationError> {
         // The scriptCode from the bytes, every signature without FORKID
-        // deleted, as the node builds it (script_code.rs, #654).
+        // deleted, as the node builds it (script_code.rs, #654); the per-
+        // signature scans are charged to the work budget (#1793).
         let sig_refs: Vec<&[u8]> = sigs.iter().map(Vec::as_slice).collect();
-        let subscript = self.script_code(&sig_refs);
+        let subscript = self.script_code(&sig_refs)?;
 
         // Verify signatures
         let mut success = true;

@@ -19,8 +19,11 @@
 //! the same budget set after a few steps declines or answers the same, and the
 //! cursor a decline leaves never reads to `Valid` under it again.
 use bsv_rs::transaction::beef_stream::{Hash32, HeadersFn};
-use bsv_rs::transaction::{Cursor, Progress, StreamMemoryBudget, StreamVerifier, Timed, Verdict};
+use bsv_rs::transaction::{
+    verify_stream, Cursor, Progress, StreamMemoryBudget, StreamVerifier, Timed, Verdict,
+};
 use libfuzzer_sys::fuzz_target;
+use std::io::{self, Read};
 
 #[path = "support/stream_budget_law.rs"]
 mod stream_budget_law;
@@ -72,11 +75,82 @@ fn resumed(cursor: &Cursor, rest: &[u8], budget: StreamMemoryBudget) -> Option<V
     None
 }
 
+/// A `Read` source that hands out the leading `break_at` bytes and then fails:
+/// a transport that cuts partway through the stream.
+struct CutAt<'a> {
+    bytes: &'a [u8],
+    at: usize,
+    break_at: usize,
+}
+
+impl Read for CutAt<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.at >= self.break_at {
+            return Err(io::Error::new(io::ErrorKind::ConnectionReset, "cut"));
+        }
+        let end = (self.at + buf.len()).min(self.break_at);
+        let n = end - self.at;
+        buf.get_mut(..n)
+            .unwrap_or_default()
+            .copy_from_slice(self.bytes.get(self.at..end).unwrap_or_default());
+        self.at = end;
+        Ok(n)
+    }
+}
+
+/// A source cut mid-stream never changes the verdict: reading `body` with a
+/// transport that fails at `break_at` bytes, then resuming from the cursor over
+/// a fresh source, reaches the verdict of a straight read of the whole
+/// (bsv-rs#1793). Only compared when the cut stopped the reading short of a
+/// verdict; always a no-panic assertion.
+fn cut_resume_matches_whole(body: &[u8], break_at: usize) {
+    if break_at >= body.len() {
+        return;
+    }
+    let Ok(whole) = verify_stream(body, HeadersFn(|_: u64, _: &Hash32| true), None) else {
+        return;
+    };
+    let mut reader = StreamVerifier::new(
+        CutAt {
+            bytes: body,
+            at: 0,
+            break_at,
+        },
+        HeadersFn(|_: u64, _: &Hash32| true),
+        None,
+    );
+    loop {
+        match reader.step() {
+            Ok(Progress::Stepped) => {}
+            // A verdict before the cut: the reading did not stop short, so
+            // there is no mid-stream cursor to compare.
+            Ok(Progress::Verdict(_)) => return,
+            Err(_) => break,
+        }
+    }
+    let cursor = reader.cursor();
+    let Some(rest) = body.get(cursor.offset() as usize..) else {
+        return;
+    };
+    if let Ok(resumed) =
+        StreamVerifier::resume(cursor, rest, HeadersFn(|_: u64, _: &Hash32| true)).run()
+    {
+        assert_eq!(
+            resumed, whole,
+            "a mid-stream source cut changed the verdict"
+        );
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let Some((len, body)) = data.split_first_chunk::<2>() else {
         return;
     };
     let len = usize::from(u16::from_le_bytes(*len)).min(body.len());
+    // A source cut at `len` bytes into `body` never changes the verdict
+    // (bsv-rs#1793): the cursor taken after the cut resumes to the verdict a
+    // straight read of the whole reaches, valid or a refusal.
+    cut_resume_matches_whole(body, len);
     let (stored, rest) = body.split_at(len);
     let Ok(cursor) = Cursor::from_binary(stored) else {
         return;

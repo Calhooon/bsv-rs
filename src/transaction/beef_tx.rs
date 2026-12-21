@@ -255,7 +255,7 @@ impl BeefTx {
         self.raw_tx
             .as_deref()
             .map(<[u8]>::len)
-            .or_else(|| self.tx.as_ref().map(|t| t.to_binary().len()))
+            .or_else(|| self.tx.as_ref().map(Transaction::wire_len))
     }
 
     /// True when this entry's transaction serializes to the merkle-inner-node

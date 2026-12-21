@@ -258,6 +258,53 @@ impl TxFields for HeldTx {
     }
 }
 
+/// The held transactions waiting on one parent txid: the offsets of the
+/// transactions whose inputs name it, and the least of those offsets kept
+/// beside them. The list is pushed to as each waiting transaction arrives
+/// and drained whole when the parent is read (never one entry at a time), so
+/// the least offset is the minimum since the parent entered the wait and
+/// is maintained in step with the list rather than scanned for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Waiters {
+    /// The least offset in `offsets`.
+    earliest: u64,
+    /// The offsets of the held transactions waiting on this parent, in the
+    /// order they were held.
+    offsets: Vec<u64>,
+}
+
+// A `#[cfg(test)]` count of the held offsets the earliest-spender probe
+// ([`Deferred::earliest_spender_of`]) consults. The read path pays nothing
+// for it off `cfg(test)` (`note_spender_probe` is then a no-op). A test
+// module reads it to pin that the probe consults a bounded number of offsets
+// per call, so a stream's probe work stays linear in its elements.
+#[cfg(test)]
+thread_local! {
+    static SPENDER_PROBE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Clears the earliest-spender probe count; a test calls it before a read.
+#[cfg(test)]
+pub(super) fn reset_spender_probe() {
+    SPENDER_PROBE.with(|c| c.set(0));
+}
+
+/// The earliest-spender probe count since the last reset.
+#[cfg(test)]
+pub(super) fn spender_probe() -> u64 {
+    SPENDER_PROBE.with(std::cell::Cell::get)
+}
+
+/// Adds `k` to the earliest-spender probe count ([`SPENDER_PROBE`]).
+#[cfg(test)]
+fn note_spender_probe(k: u64) {
+    SPENDER_PROBE.with(|c| c.set(c.get().saturating_add(k)));
+}
+
+/// Off `cfg(test)` the count is not kept, so this is a no-op the reader drops.
+#[cfg(not(test))]
+fn note_spender_probe(_k: u64) {}
+
 /// The unproven transactions read ahead of a parent (bsv-rs#240): each held
 /// by its entry ([`HeldTx`]) until every txid its inputs name is in the
 /// index, then ready, and folded in one per step, in wire order. A BEEF in
@@ -268,8 +315,9 @@ pub(super) struct Deferred {
     pub(super) held: BTreeMap<u64, HeldTx>,
     /// For each one held and not ready, the distinct txids it still waits on.
     missing: SeededHashMap<u64, usize>,
-    /// For each txid waited on, the offsets of the transactions waiting.
-    waiting: SeededHashMap<Hash32, Vec<u64>>,
+    /// For each txid waited on, the transactions waiting and the least of
+    /// their offsets ([`Waiters`]).
+    waiting: SeededHashMap<Hash32, Waiters>,
     /// The held transactions that wait on nothing, by offset.
     ready: BTreeSet<u64>,
     /// The bytes held ([`HeldTx::held_bytes`]).
@@ -285,7 +333,18 @@ impl Deferred {
             self.ready.insert(at);
         } else {
             for txid in missing {
-                self.waiting.entry(*txid).or_default().push(at);
+                self.waiting
+                    .entry(*txid)
+                    .and_modify(|w| {
+                        w.offsets.push(at);
+                        if at < w.earliest {
+                            w.earliest = at;
+                        }
+                    })
+                    .or_insert_with(|| Waiters {
+                        earliest: at,
+                        offsets: vec![at],
+                    });
             }
             self.missing.insert(at, missing.len());
         }
@@ -299,7 +358,7 @@ impl Deferred {
         let Some(waiters) = self.waiting.remove(txid) else {
             return;
         };
-        for at in waiters {
+        for at in waiters.offsets {
             if let Some(left) = self.missing.get_mut(&at) {
                 *left -= 1;
                 if *left == 0 {
@@ -362,7 +421,11 @@ impl Deferred {
     /// one source id per input. A held transaction is unproven, so a proven
     /// entry never appears here.
     pub(super) fn earliest_spender_of(&self, parent: &Hash32) -> Option<Hash32> {
-        let at = self.waiting.get(parent)?.iter().copied().min()?;
+        // The least waiting offset is kept in step with the list ([`Waiters`]),
+        // so this reads it rather than deriving the minimum from the list on
+        // each call (bsv-rs#1793).
+        let at = self.waiting.get(parent)?.earliest;
+        note_spender_probe(1);
         self.held.get(&at).map(|tx| tx.txid)
     }
 }
@@ -691,3 +754,7 @@ fn read_held_spends(
 #[cfg(test)]
 #[path = "deferred_width_1650_tests.rs"]
 mod width_1650_tests;
+
+#[cfg(test)]
+#[path = "deferred_spender_probe_1793_tests.rs"]
+mod spender_probe_1793_tests;

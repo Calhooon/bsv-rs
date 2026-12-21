@@ -61,11 +61,11 @@ const CI: &str = ".github/workflows/ci.yml";
 const ROWS: usize = 4;
 
 /// The rows naming each graph, in the list's order of graphs: `cargo deny`'s duplicate
-/// warnings on the same lockfile for `all`, `wasm32` and `default` (4, 1 and 2 since the
-/// `websocket` feature's `tokio-tungstenite` is on its 0.30 line, which shares the hashes and
-/// the random source with the rest of the graph), `native` (`full,http,websocket`) the same
-/// four as `all`.
-const TOTALS: [(&str, usize); 4] = [("all", 4), ("native", 4), ("wasm32", 1), ("default", 2)];
+/// warnings on the same lockfile for `all`, `wasm32` and `default` (4, 1 and 3: 4 and 1 since
+/// the `websocket` feature's `tokio-tungstenite` is on its 0.30 line, which shares the hashes
+/// and the random source with the rest of the graph, and 3 in `default` since tokio 1.55.0 on
+/// windows-link 0.101 of 2026-12-20), `native` (`full,http,websocket`) the same four as `all`.
+const TOTALS: [(&str, usize); 4] = [("all", 4), ("native", 4), ("wasm32", 1), ("default", 3)];
 
 /// The lines the rows hold, summed over the rows (four pairs): a row that
 /// admits a third line moves this, so it cannot be widened in the list alone.
@@ -345,20 +345,27 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
         ]
     );
 
-    let row = "all, native | windows-link | 0.2, 0.101 | ";
+    let row = "all, native, default | windows-link | 0.2, 0.101 | ";
     assert_eq!(list.matches(row).count(), 1, "the windows-link row");
     let at = list.find(row).expect("windows-link");
     let end = at + list[at..].find('\n').expect("the row's end") + 1;
     let dropped = format!("{}{}", &list[..at], &list[end..]);
     let errors = list_errors(&dropped);
-    assert_eq!(errors.len(), 4, "{errors:?}");
+    assert_eq!(errors.len(), 5, "{errors:?}");
     assert!(errors[0].contains("3 rows, pinned 4"), "{errors:?}");
     assert!(
-        errors[3].contains("6 lines over the rows, pinned 8"),
+        errors[3].contains("2 rows name `default`, pinned 3"),
+        "{errors:?}"
+    );
+    assert!(
+        errors[4].contains("6 lines over the rows, pinned 8"),
         "{errors:?}"
     );
 
-    let widened = list.replace(row, "all, native, wasm32 | windows-link | 0.2, 0.101 | ");
+    let widened = list.replace(
+        row,
+        "all, native, wasm32, default | windows-link | 0.2, 0.101 | ",
+    );
     assert_eq!(
         list_errors(&widened),
         [format!(
@@ -381,7 +388,7 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
 #[test]
 fn a_duplicate_row_without_a_reason_or_out_of_form_is_refused_104() {
     let list = arch_support::read(LIST);
-    let row = "all, native | windows-link | 0.2, 0.101 | ";
+    let row = "all, native, default | windows-link | 0.2, 0.101 | ";
     let at = list.find(row).expect("windows-link");
     let end = at + list[at..].find('\n').expect("the row's end");
     let with = |new: &str| format!("{}{new}{}", &list[..at], &list[end..]);
