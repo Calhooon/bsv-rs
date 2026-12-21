@@ -175,6 +175,8 @@ impl Cursor {
         Self::read_index_proofs(&mut r, &mut index)?;
         Self::read_index_txs(&mut r, &mut index, bsc3, bsc6)?;
         Self::read_index_edges(&mut r, &mut index, bsc3)?;
+        // The proven floors are derived, never written: found again in one pass.
+        index.rebuild_floors();
         // The readers hold the index to a subject once one is known: the
         // caller's, or the prefix's once the header is read. The subject's txid
         // is seeded so a resume that folds more records its entry; the two raw
@@ -309,6 +311,7 @@ impl Cursor {
                     live: live_of(outputs.as_deref()),
                     outputs,
                     proof_set_aside,
+                    floor: 0,
                 },
             );
         }
