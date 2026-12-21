@@ -344,19 +344,34 @@ mod streaming {
         }
     }
 
+    // The coin-era rule's expected verdict. An unproven coin spent post-Chronicle
+    // below a pre-Chronicle floor straddles the coin-era bit, so its coin-era rule
+    // is unsettled, never a take (#1793).
+    #[derive(Clone, Copy, Debug)]
+    enum CoinEra {
+        Valid,
+        Refused,
+        Unsettled,
+    }
+
     #[test]
     fn stream_execution_observes_both_independent_era_bits_520() {
         let chain = ChainParams::regtest()
             .with_activation_heights(100, 200)
             .unwrap();
-        for (spend, source, coin_chronicle, spend_chronicle) in [
-            (Some(100), Some(100), false, false),
-            (Some(199), None, false, false),
-            (Some(200), Some(199), false, true),
-            (Some(200), Some(200), true, true),
-            (Some(200), None, true, true),
-            (None, Some(100), false, true),
-            (None, None, true, true),
+        // The coin-era rule (OP_2MUL) and the spend-era rule (a SIGHASH_CHRONICLE
+        // signature) read independent bits. An unproven coin spent post-Chronicle
+        // (cases below with no source proof) straddles its creation era: its
+        // coin-era rule is unsettled, while its spend-era rule is judged by the
+        // spend era alone, which both era runs share (#1793).
+        for (spend, source, coin, spend_chronicle) in [
+            (Some(100), Some(100), CoinEra::Refused, false),
+            (Some(199), None, CoinEra::Refused, false),
+            (Some(200), Some(199), CoinEra::Refused, true),
+            (Some(200), Some(200), CoinEra::Valid, true),
+            (Some(200), None, CoinEra::Unsettled, true),
+            (None, Some(100), CoinEra::Refused, true),
+            (None, None, CoinEra::Unsettled, true),
         ] {
             let case = Case {
                 chain: chain.clone(),
@@ -367,13 +382,24 @@ mod streaming {
             // OP_2MUL is enabled by the source coin's Chronicle bit.
             let tx = spending(&case, LockingScript::from_hex("518d5287").unwrap());
             for verdict in verdicts(&tx.to_beef(false).unwrap(), spend.map(|h| h - 1), &chain) {
-                assert_eq!(
-                    verdict.is_valid(),
-                    coin_chronicle,
-                    "coin era {case:?}: {verdict:?}"
-                );
-                if !coin_chronicle {
-                    assert!(matches!(verdict, Verdict::SpendRefused { .. }));
+                match coin {
+                    CoinEra::Valid => {
+                        assert!(verdict.is_valid(), "coin era {case:?}: {verdict:?}");
+                    }
+                    CoinEra::Refused => assert!(
+                        matches!(verdict, Verdict::SpendRefused { .. }),
+                        "coin era {case:?}: {verdict:?}"
+                    ),
+                    CoinEra::Unsettled => assert!(
+                        matches!(
+                            verdict,
+                            Verdict::NotJudged {
+                                cause: NotJudgedCause::CoinEraUnsettled { .. },
+                                ..
+                            }
+                        ),
+                        "coin era {case:?}: {verdict:?}"
+                    ),
                 }
             }
             // A version-1 SIGHASH_CHRONICLE signature uses the spending era.

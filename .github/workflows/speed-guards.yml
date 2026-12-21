@@ -524,8 +524,9 @@ jobs:
 
   # the nightly's probe of the diff from A to B, dispatched on this run's ref and waited for:
   # its run is the bot's, listed after the dispatch (as the nightly's own waits read theirs);
-  # the wait gives up at 230 minutes, inside the job's 240, and a run still in progress then
-  # is a red guard with no verdict
+  # the wait (`speed_guards.py probe-wait`) reads the run once a minute and reads again after a
+  # failed read, gives up at 230 minutes, inside the job's 240, and a run still in progress then,
+  # or one it could not read for fifteen minutes in a row, is a red guard with no verdict
   mutation-probe:
     name: mutation-probe
     needs: plan
@@ -581,12 +582,26 @@ jobs:
               --event workflow_dispatch --user 'github-actions[bot]' --created ">=$since" \
               --limit 20 --json databaseId,createdAt
           }
-          before="$(list)"
+          # a failed listing is listed again, never the probe's verdict
+          before=""
+          listed_before=no
+          for _ in 1 2 3; do
+            if before="$(list)"; then listed_before=yes; break; fi
+            sleep 10
+          done
+          if [ "$listed_before" != yes ]; then
+            echo "::error::the nightly.yml runs could not be listed before the dispatch, three tries"
+            exit 1
+          fi
           gh workflow run nightly.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" \
             -f mode=incremental -f probe_base="$BASE" -f probe_head="$SHA"
           run=""
           for _ in $(seq 1 30); do
-            new="$(list | jq -c --argjson before "$before" \
+            if ! listed="$(list)"; then
+              sleep 10
+              continue
+            fi
+            new="$(jq -c --argjson before "$before" <<<"$listed" \
               '[.[] | select(.databaseId as $id | [$before[].databaseId] | index($id) | not)]')"
             count="$(jq length <<<"$new")"
             if [ "$count" -gt 1 ]; then
@@ -602,27 +617,10 @@ jobs:
             echo "::error::no new nightly.yml dispatch run by github-actions[bot] in five minutes since $since"
             exit 1
           fi
-          url="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
-          printf '%s\n' "run=$run" "url=$url" >> "$GITHUB_OUTPUT"
-          echo "the probe's run: $run $url"
-          budget="$((230 * 60 - SECONDS))"
-          [ "$budget" -gt 0 ] || budget=1
-          watched=0
-          timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
-            --interval 60 > /dev/null || watched=$?
-          case "$watched" in
-            0) ;;
-            124) echo "::warning::gave up waiting for the probe's run $run at 230 minutes (exit 124)" ;;
-            *)
-              echo "::error::watching the probe's run $run failed (exit $watched)"
-              exit 1 ;;
-          esac
-          conclusion="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
-          echo "the probe's run $run: ${conclusion:-in progress}"
-          if [ "$conclusion" != success ]; then
-            echo "::error::the probe's run $run concluded ${conclusion:-nothing (still in progress)}"
-            exit 1
-          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "the probe's run: $run https://github.com/$GITHUB_REPOSITORY/actions/runs/$run"
+          python3 -I -B guards/.github/scripts/speed_guards.py probe-wait --repository "$GITHUB_REPOSITORY" \
+            --run "$run" --budget-minutes 230 --spent "$SECONDS" --output "$GITHUB_OUTPUT"
 
       - name: Write the cell
         if: always()
@@ -645,12 +643,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # a red probe makes the guards red whatever the rest ends, so the jobs still running or
-      # waiting are cancelled once its cell is uploaded: each writes its cell
-      # as cancelled, a red guard and never a pass, and the last job, which runs however the
-      # others end, still writes the verdict
+      # a red probe (its run concluded, and not success) makes the guards red whatever the rest
+      # ends, so the jobs still running or waiting are cancelled once its cell is uploaded: each
+      # writes its cell as cancelled, a red guard and never a pass, and the last job, which runs
+      # however the others end, still writes the verdict. A probe not read to its conclusion (a
+      # dispatch or a listing that failed, a run unread or still in progress) fails this job
+      # alone: the others run on, and a re-run of the failed jobs can turn the guards green
       - name: Stop the run on a red probe
-        if: failure()
+        if: failure() && steps.guard.outputs.verdict == 'red'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"

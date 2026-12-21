@@ -17,11 +17,20 @@ and its rule, when it holds:
    GitHub reads no reference;
 3. `dependent`: the name of a dependent, outside `docs/DEPENDENTS.md` and
    `docs/dependents.lock`, the two files the names are read from (`dependent_names`), in
-   either of Rust's spellings of a crate's name (`some-crate` and `some_crate`).
+   either of Rust's spellings of a crate's name (`some-crate` and `some_crate`);
+4. `ordinal`: the ordinal formed from the word for one, or its adverb, in prose (`docs/RULES.md`
+   asks "opening" or "earliest" instead): read in a Markdown line outside a fenced block, in the
+   comment of a line of code (`//` in Rust, `# ` in Python, TOML, YAML and shell), in a commit
+   message and in a body, never inside a code span, so an identifier quoted in backticks
+   (`slice::first`) and the code itself pass. A test's name is code and is not read;
+5. `parity`: a change that adds a changelog fragment (`changelog.d/<name>.md`) and changes the
+   list of cross-SDK divergences (`docs/DIVERGENCES.md`) states the difference in a
+   `### Notes: cross-SDK parity` section of a fragment it adds. A change to the list with no
+   fragment (a wording, a row moved) is not read.
 
 Each rule reaches what it protects. The closing-keyword rule keeps this repository's issues
 from being closed by a merge, so it reads every body and message that can land, a bot's too.
-The dash rule and the dependent rule hold the text this project writes, so under `--bot` they
+The dash, dependent and ordinal rules hold the text this project writes, so under `--bot` they
 read no body and no message: the event says that a bot account opened the pull request (its
 opener's account type, never a guess from the text), and that account wrote both.
 
@@ -76,6 +85,19 @@ CLOSING = re.compile(
     re.IGNORECASE,
 )
 CODE_SPAN = re.compile(r"(`+)(?:(?!\1).)+?\1")
+# the ordinal formed from the word for one, and its adverb, as a word
+ORDINAL = re.compile(r"(?<![A-Za-z0-9_])fir" r"st(?:ly)?(?![A-Za-z0-9_])", re.IGNORECASE)
+# where a comment opens on a line of code, by the file's extension: after a blank or at the
+# line's start, so a URL's `//` or an issue's `#12` inside a string is no comment
+COMMENT_OPENERS = {
+    ".rs": re.compile(r"(?:^|\s)//"),
+    ".py": re.compile(r"(?:^|\s)# "),
+    ".toml": re.compile(r"(?:^|\s)# "),
+    ".yml": re.compile(r"(?:^|\s)# "),
+    ".yaml": re.compile(r"(?:^|\s)# "),
+    ".sh": re.compile(r"(?:^|\s)# "),
+}
+FENCE = re.compile(r"^\s*(```|~~~)")
 # a dependent's name: letters, digits and hyphens
 NAME = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 # the boundary of a name inside a line: no letter, digit, `_` or `-` beside it
@@ -163,6 +185,45 @@ def recorded_tail_start(root, path):
     return None
 
 
+def fenced_lines(text):
+    """The numbers of the lines of a Markdown text that lie inside a fenced block, its fences
+    among them."""
+    inside = set()
+    open_fence = None
+    for number, line in enumerate(text.splitlines(), start=1):
+        found = FENCE.match(line)
+        if open_fence is None and found:
+            open_fence = found.group(1)
+            inside.add(number)
+        elif open_fence is not None:
+            inside.add(number)
+            if found and found.group(1) == open_fence:
+                open_fence = None
+    return inside
+
+
+def fenced_lines_of(root, path):
+    """The fenced lines of a Markdown file of the working tree, or the empty set."""
+    if not path.endswith(".md"):
+        return set()
+    try:
+        return fenced_lines((Path(root) / path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return set()
+
+
+def prose_of(path, text):
+    """The prose of one line the ordinal rule reads, its code spans left out, or None: a
+    Markdown line whole (`path` None is a message or a body), a line of code its comment."""
+    if path is not None and not path.endswith(".md"):
+        opener = COMMENT_OPENERS.get(Path(path).suffix)
+        found = opener.search(text) if opener else None
+        if not found:
+            return None
+        text = text[found.end():]
+    return CODE_SPAN.sub("", text)
+
+
 def name_pattern(names):
     """The names, each in both of Rust's spellings of a crate's name: a hyphen of the name read
     as a hyphen or an underscore (`some-crate`, `some_crate`), inside the boundary `EDGE`."""
@@ -173,8 +234,9 @@ def name_pattern(names):
     return re.compile(rf"(?<![{EDGE}])(?:{words})(?![{EDGE}])", re.IGNORECASE)
 
 
-def refusals_of_line(text, names, read_names=True, read_dashes=True):
-    """The rules one line of text breaks: a list of (rule, what)."""
+def refusals_of_line(text, names, read_names=True, read_dashes=True, prose=None):
+    """The rules one line of text breaks: a list of (rule, what). `prose`: the part of the line
+    the ordinal rule reads (`prose_of`), or None where it reads nothing."""
     out = []
     dash = DASHES.search(text) if read_dashes else None
     if dash:
@@ -186,6 +248,9 @@ def refusals_of_line(text, names, read_names=True, read_dashes=True):
         found = names.search(text)
         if found:
             out.append(("dependent", found.group(0)))
+    ordinal = ORDINAL.search(prose) if prose is not None else None
+    if ordinal:
+        out.append(("ordinal", f"{ordinal.group(0)!r}: write \"opening\" or \"earliest\""))
     return out
 
 
@@ -230,34 +295,69 @@ def commit_messages(root, revisions):
         yield sha, git(root, "log", "-1", "--format=%B", sha).rstrip("\n")
 
 
+DIVERGENCES = "docs/DIVERGENCES.md"
+FRAGMENTS = "changelog.d/"
+PARITY = "### Notes: cross-SDK parity"
+
+
+def parity_refusals(root, base):
+    """The `parity` refusal of a change that adds a fragment and changes the divergence list
+    with no fragment it adds holding the parity section, as `(rule, line)`; else none."""
+    changed = set(git(root, "diff", "--name-only", "--no-renames", base, "--").split("\n"))
+    added = set(git(root, "diff", "--name-only", "--no-renames", "--diff-filter=A", base, "--").split("\n"))
+    added |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
+    fragments = sorted(p for p in added if p.startswith(FRAGMENTS) and p.endswith(".md")
+                       and p != FRAGMENTS + "README.md")
+    if DIVERGENCES not in changed | added or not fragments:
+        return []
+    for fragment in fragments:
+        text = (Path(root) / fragment).read_text(encoding="utf-8")
+        if any(line.strip() == PARITY for line in text.splitlines()):
+            return []
+    return [("parity", f"{fragments[0]}: parity: the change states a difference in "
+                       f"{DIVERGENCES}, and no fragment it adds holds `{PARITY}`")]
+
+
 def check(root, base, messages=None, body=None, bot=False):
     """Every refusal of the change: a list of `place: rule: what` lines. `bot`: the event says a
     bot account wrote the body and the messages, which the closing-keyword rule alone reads."""
     names = name_pattern(dependent_names(root))
     out = []
     tails = {}
+    fences = {}
     for path, number, text in added_lines(root, base):
         if path not in tails:
             tails[path] = recorded_tail_start(root, path)
+            fences[path] = fenced_lines_of(root, path)
         tail = tails[path]
         in_tail = tail is not None and number > tail
+        quiet = recorded(path) or in_tail
+        prose = None if quiet or number in fences[path] else prose_of(path, text)
         for rule, what in refusals_of_line(text, names, read_names=path not in NAME_SOURCES,
-                                           read_dashes=not (recorded(path) or in_tail)):
+                                           read_dashes=not quiet, prose=prose):
             out.append((rule, f"{path}:{number}: {rule}: {what}"))
+    out.extend(parity_refusals(root, base))
     if messages:
         for sha, message in commit_messages(root, messages):
+            fenced = fenced_lines(message)
             for number, text in enumerate(message.split("\n"), start=1):
-                for rule, what in refusals_of_line(text, names, read_names=not bot, read_dashes=not bot):
+                prose = None if bot or number in fenced else prose_of(None, text)
+                for rule, what in refusals_of_line(text, names, read_names=not bot, read_dashes=not bot,
+                                                   prose=prose):
                     out.append((rule, f"commit {sha[:12]} message line {number}: {rule}: {what}"))
     if body is not None:
         with open(body, encoding="utf-8") as handle:
-            for number, text in enumerate(handle.read().splitlines(), start=1):
-                for rule, what in refusals_of_line(text, names, read_names=not bot, read_dashes=not bot):
-                    out.append((rule, f"{body}:{number}: {rule}: {what}"))
+            text_of_body = handle.read()
+        fenced = fenced_lines(text_of_body)
+        for number, text in enumerate(text_of_body.splitlines(), start=1):
+            prose = None if bot or number in fenced else prose_of(None, text)
+            for rule, what in refusals_of_line(text, names, read_names=not bot, read_dashes=not bot,
+                                               prose=prose):
+                out.append((rule, f"{body}:{number}: {rule}: {what}"))
     return out
 
 
-RULES = ("dash", "closing-keyword", "dependent")
+RULES = ("dash", "closing-keyword", "dependent", "ordinal", "parity")
 
 
 def main(argv=None):

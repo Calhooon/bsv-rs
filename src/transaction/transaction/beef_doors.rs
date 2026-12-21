@@ -411,7 +411,7 @@ fn enter_ancestor<'a>(
         // length is not descended.
         proofs.push((tx.txid(), merkle_path.clone()));
 
-        if crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf(tx.to_binary().len()) {
+        if crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf(tx.wire_len()) {
             // Set aside: descend its inputs as an unproven
             // transaction's; the Frame adds it to `ancestors` once
             // its sources are collected, so it is added exactly once.

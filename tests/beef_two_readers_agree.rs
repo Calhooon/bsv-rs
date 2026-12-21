@@ -38,8 +38,11 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use bsv_rs::primitives::{from_hex, Writer};
+use bsv_rs::transaction::beef_stream::AsyncByteSource;
 use bsv_rs::transaction::{
-    verify_stream_structure, Beef, BeefStream, Element, Kind, MerkleHash, MerklePathLeaf, Verdict,
+    verify_stream_structure, AsyncStreamVerifier, Beef, BeefStream, Cursor, Element, Kind,
+    MerkleHash, MerklePathLeaf, MockChainTracker, Progress, StreamMemoryBudget, StreamVerifier,
+    Verdict,
 };
 
 #[path = "support/beef_chain.rs"]
@@ -627,4 +630,128 @@ fn a_repeated_leaf_offset_in_a_bump_held_in_memory_is_refused_by_verify_structur
     assert_eq!(beef.verify_structure(), Err(Kind::DuplicateOffset));
     beef.edit_bump(0, |bump| bump.path[1][1] = leaf).unwrap();
     assert_eq!(beef.verify_structure(), Err(Kind::DuplicateOffset));
+}
+
+/// The bytes as an asynchronous source, in chunks of `size`.
+struct Chunks<'a>(std::slice::Chunks<'a, u8>);
+impl AsyncByteSource for Chunks<'_> {
+    fn next_chunk(
+        &mut self,
+    ) -> impl std::future::Future<Output = std::io::Result<Option<Vec<u8>>>> {
+        std::future::ready(Ok(self.0.next().map(<[u8]>::to_vec)))
+    }
+}
+
+/// The structure reader over a `Read` under `budget`.
+fn bounded(bytes: &[u8], headers: &HashMap<u64, Hash32>, budget: &StreamMemoryBudget) -> Verdict {
+    StreamVerifier::structure_only(bytes, headers, None)
+        .with_stream_memory_budget(budget.clone())
+        .run()
+        .expect("a slice never fails to read")
+}
+
+/// The asynchronous structure reader under `budget`, from `cursor` when one is given.
+fn bounded_async(
+    bytes: &[u8],
+    tracker: &MockChainTracker,
+    budget: &StreamMemoryBudget,
+    cursor: Option<Cursor>,
+    size: usize,
+) -> Verdict {
+    let reader = cursor.map_or_else(
+        || AsyncStreamVerifier::structure_only(None),
+        AsyncStreamVerifier::resume,
+    );
+    let mut reader = reader.with_stream_memory_budget(budget.clone());
+    let mut source = Chunks(bytes.chunks(size.max(1)));
+    futures::executor::block_on(reader.run(&mut source, tracker))
+        .expect("neither the source nor the tracker fails")
+}
+
+/// The caller's element memory bound (bsv-rs#91) on every BEEF the tree holds
+/// and each one's transactions reversed: under a budget the reader over a `Read`,
+/// the asynchronous reader at two chunk sizes, and a reading resumed from every
+/// cursor (the budget set again) give one verdict, the same decline at the same
+/// offset with the same fields; and a budget moves no verdict but to the
+/// decline, so a decline is never read as invalid or as valid.
+#[test]
+fn the_stream_readers_and_a_resumed_cursor_agree_under_a_memory_budget_91() {
+    let mut inputs = Vec::new();
+    for (name, bytes) in seeds() {
+        if let Some(r) = reversed(&bytes) {
+            inputs.push((format!("{name} reversed"), r));
+        }
+        inputs.push((name, bytes));
+    }
+    let budgets: Vec<StreamMemoryBudget> = [64, 120, 400, 1_000]
+        .into_iter()
+        .map(|element| StreamMemoryBudget::new().with_element_bytes(Some(element)))
+        .collect();
+    let (mut cells, mut declines, mut readings_resumed) = (0usize, 0usize, 0usize);
+    let mut by_bound = BTreeMap::new();
+    for (name, bytes) in &inputs {
+        let headers = leading_roots(bytes);
+        let mut tracker = MockChainTracker::new(0);
+        for (height, root) in &headers {
+            tracker.add_root(u32::try_from(*height).unwrap(), display(root));
+        }
+        let plain = bounded(bytes, &headers, &StreamMemoryBudget::new());
+        assert_eq!(
+            plain,
+            verify_stream_structure(bytes.as_slice(), &headers, None).unwrap(),
+            "{name}: a budget that bounds nothing"
+        );
+        assert!(!matches!(plain, Verdict::ReaderDeclined(_)), "{name}");
+        for budget in &budgets {
+            let sync = bounded(bytes, &headers, budget);
+            cells += 1;
+            match &sync {
+                Verdict::ReaderDeclined(decline) => {
+                    declines += 1;
+                    *by_bound
+                        .entry(format!("{:?}", decline.bound))
+                        .or_insert(0usize) += 1;
+                    assert!(sync.is_decline() && !sync.is_valid(), "{name}");
+                    assert!(decline.needed > decline.limit, "{name}: {decline:?}");
+                }
+                other => assert_eq!(other, &plain, "{name}: {budget:?} moved a verdict"),
+            }
+            for size in [7, bytes.len()] {
+                let verdict = bounded_async(bytes, &tracker, budget, None, size);
+                assert_eq!(verdict, sync, "{name}: {budget:?}, chunks of {size}");
+            }
+            // A reading resumed from each cursor before the verdict.
+            let mut reader = StreamVerifier::structure_only(bytes.as_slice(), &headers, None)
+                .with_stream_memory_budget(budget.clone());
+            while reader.step().unwrap() == Progress::Stepped {
+                let cursor = Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
+                let rest = &bytes[cursor.offset() as usize..];
+                let resumed = StreamVerifier::resume(cursor.clone(), rest, &headers)
+                    .with_stream_memory_budget(budget.clone())
+                    .run()
+                    .unwrap();
+                assert_eq!(
+                    resumed,
+                    sync,
+                    "{name}: {budget:?}, resumed at {}",
+                    cursor.offset()
+                );
+                let verdict = bounded_async(rest, &tracker, budget, Some(cursor), 5);
+                assert_eq!(verdict, sync, "{name}: {budget:?}, resumed asynchronously");
+                readings_resumed += 1;
+            }
+        }
+    }
+    println!(
+        "{} inputs, {cells} cells, {declines} declines ({by_bound:?}), {readings_resumed} resumed readings",
+        inputs.len()
+    );
+    assert!(
+        by_bound.len() == 1,
+        "the element bound declines somewhere: {by_bound:?}"
+    );
+    assert!(
+        declines * 4 > cells,
+        "the budgets are small enough to decline often"
+    );
 }

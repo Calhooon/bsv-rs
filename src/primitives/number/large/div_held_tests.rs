@@ -20,7 +20,7 @@
 
 #![cfg(test)]
 use super::div as engine;
-use super::{Large, Limb, Rungs};
+use super::{Large, Limb, Operand, Part, Rungs};
 use num_bigint::{BigInt, BigUint, Sign};
 use std::collections::TryReserveError;
 
@@ -58,6 +58,35 @@ pub(in crate::primitives::number) fn rem(
     rungs: Rungs,
 ) -> Result<Large, TryReserveError> {
     held((a, b, rungs), engine::rem, |x, y| x % y, "remainder")
+}
+
+/// `operand` as `num-bigint`'s.
+fn num_bigint_of_operand(operand: Operand<'_>) -> BigInt {
+    match operand {
+        Operand::Large(value) => num_bigint_of(value),
+        Operand::Small(value) => BigInt::from(value),
+    }
+}
+
+/// One part of `a` over `b`, both borrowed, by the engine on `rungs`, held
+/// to `num-bigint`'s as [`held`] holds an owned door's.
+pub(in crate::primitives::number) fn divide_ref(
+    (a, b): (Operand<'_>, Operand<'_>),
+    part: Part,
+    rungs: Rungs,
+) -> Result<Large, TryReserveError> {
+    let (x, y) = (num_bigint_of_operand(a), num_bigint_of_operand(b));
+    let answer = engine::divide_ref((a, b), part, rungs)?;
+    let (oracle, what): (fn(&BigInt, &BigInt) -> BigInt, _) = match part {
+        Part::Quotient => (|x, y| x / y, "quotient"),
+        Part::Remainder => (|x, y| x % y, "remainder"),
+    };
+    if y != BigInt::from(0) {
+        if let Err(words) = judge(&answer, &x, &y, oracle, what) {
+            panic!("{words}");
+        }
+    }
+    Ok(answer)
 }
 
 /// Whether `answer` is `oracle`'s on `x` and `y`; the words of the

@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::{Hash32, Kind, Reason, Refusal};
+use super::{Hash32, Kind, ReaderDecline, Reason, Refusal};
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::beef_stream::SpendRefusal;
@@ -257,13 +257,61 @@ pub enum Verdict {
         /// The typed scope, configuration or resource refusal.
         cause: crate::script::NotJudgedCause,
     },
+    /// The reader stopped at a bound its caller set
+    /// ([`StreamMemoryBudget`](super::StreamMemoryBudget)) before the reading
+    /// ended. Local policy: the bytes are neither invalid nor valid by it, and
+    /// the same bytes may read to their end under a larger budget.
+    ReaderDeclined(ReaderDecline),
 }
 
 impl Verdict {
-    /// The reading ended without a refusal.
+    /// The reading ended without a refusal. `false` is not "invalid": a
+    /// decline ([`is_decline`](Self::is_decline)) is `false` too, a reading
+    /// that stopped at a local bound or without its context before it reached
+    /// a verdict on the bytes. A caller that sets a budget
+    /// ([`StreamMemoryBudget`](super::StreamMemoryBudget)) asks `is_decline`
+    /// first; [`Verdict::Invalid`] is the one verdict on the bytes' fault.
     #[must_use]
     pub fn is_valid(&self) -> bool {
         matches!(self, Self::Valid { .. })
+    }
+
+    /// `true` when the reading stopped short of a verdict on the bytes: the
+    /// caller's memory bound ([`Verdict::ReaderDeclined`]), missing mining
+    /// context ([`Verdict::Unverifiable`]), the verifier's scope or work budget
+    /// ([`Verdict::NotJudged`]), or a spend the evaluator declined on a local
+    /// resource ([`SpendRefusal::is_decline`]). The BEEF is then neither valid
+    /// nor invalid by this reading: supply what was missing or try under a
+    /// larger budget. [`Verdict::Valid`], [`Verdict::Invalid`] and a spend
+    /// refused on its merits answer `false`. One match names every arm, so an
+    /// arm added here does not compile until it is classed.
+    ///
+    /// The two declines of a local resource differ in where they are carried:
+    /// a script's resource limit belongs to one input, so it rides inside a
+    /// spend's refusal ([`SpendRefusal::Resource`]); the reader's memory bound
+    /// belongs to no spend, so it is an arm of its own
+    /// ([`Verdict::ReaderDeclined`]). Both answer `true` here.
+    ///
+    /// ```
+    /// use bsv_rs::transaction::beef_stream::{HeadersFn, StreamMemoryBudget};
+    /// use bsv_rs::transaction::StreamVerifier;
+    ///
+    /// // A BEEF V2 frame with no BUMP and no transaction, under a budget.
+    /// let bytes = [0x02, 0x00, 0xBE, 0xEF, 0x00, 0x00];
+    /// let headers = HeadersFn(|_: u64, _: &[u8; 32]| false);
+    /// let verdict = StreamVerifier::new(&bytes[..], headers, None)
+    ///     .with_stream_memory_budget(StreamMemoryBudget::new().with_element_bytes(Some(1)))
+    ///     .run()
+    ///     .unwrap();
+    /// assert!(verdict.is_valid() && !verdict.is_decline());
+    /// ```
+    #[must_use]
+    pub fn is_decline(&self) -> bool {
+        match self {
+            Self::ReaderDeclined(_) | Self::Unverifiable { .. } | Self::NotJudged { .. } => true,
+            Self::SpendRefused { why, .. } => why.is_decline(),
+            Self::Valid { .. } | Self::Invalid { .. } => false,
+        }
     }
 }
 

@@ -15,12 +15,18 @@ tool's own count of failures (`failed to run <n> commands`) must equal the sets 
 a command that exits non-zero with no red set found is named red whole: a reading that falls
 short never reads green.
 
+`slices` prints the feature slices of `ci.yml`'s Clippy step, its loop's words one a line, as
+`tests/arch_feature_gated_targets.rs` reads them: the one list of the slices whose tests
+`ci.yml`'s job `tests-feature-sets` builds on every pull request (#1772), so that job keeps no
+second list. A workflow with no such step or loop prints nothing and exits 1.
+
 Usage:
     feature_sets.py run --record <file> -- <command> [<argument> ...]
     feature_sets.py verdict --record <file> [--summary <file>]
+    feature_sets.py slices <workflow>
 
-Read by `.github/workflows/features.yml` and `ci.yml`'s Clippy step; held by `test_feature_sets.py` and
-`tests/arch_feature_gated_targets.rs`.
+Read by `.github/workflows/features.yml` and `ci.yml`'s Clippy step and its job
+`tests-feature-sets`; held by `test_feature_sets.py` and `tests/arch_feature_gated_targets.rs`.
 """
 
 import argparse
@@ -139,6 +145,35 @@ def verdict_command(args):
     return 1 if not sets or any(s["red"] for s in sets) else 0
 
 
+CLIPPY_STEP = "      - name: Clippy\n"
+LOOP = "for slice in "
+
+
+def clippy_slices(workflow):
+    """The words of the Clippy step's `for slice in ...; do` loop, quotes dropped, in order."""
+    head = workflow.replace("\r\n", "\n").split(CLIPPY_STEP, 1)
+    if len(head) != 2:
+        return []
+    step = head[1].split("\n      - ", 1)[0].replace("\\\n", " ")
+    for line in step.splitlines():
+        line = line.strip()
+        if line.startswith(LOOP):
+            words = line[len(LOOP):].split("; do", 1)[0]
+            return [w.strip('"') for w in words.split()]
+    return []
+
+
+def slices_command(args):
+    """Print the Clippy step's slices one a line; exit 1 when none is found."""
+    with open(args.workflow, encoding="utf-8") as text:
+        found = clippy_slices(text.read())
+    if not found:
+        print(f"no `{LOOP.strip()}` loop in the Clippy step of {args.workflow}", file=sys.stderr)
+        return 1
+    print("\n".join(found))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="operation", required=True)
@@ -148,8 +183,11 @@ def main(argv=None):
     verdict = sub.add_parser("verdict", help="name every red set; fail when one was red")
     verdict.add_argument("--record", required=True)
     verdict.add_argument("--summary", type=cli_paths.output_text)
+    slices = sub.add_parser("slices", help="print the Clippy step's slices, one a line")
+    slices.add_argument("workflow")
     args = parser.parse_args(argv)
-    return run_command(args) if args.operation == "run" else verdict_command(args)
+    commands = {"run": run_command, "verdict": verdict_command, "slices": slices_command}
+    return commands[args.operation](args)
 
 
 if __name__ == "__main__":

@@ -22,6 +22,8 @@
 
 #[path = "arch_support/rules.rs"]
 mod rules;
+#[path = "support/sharded_check.rs"]
+mod sharded_check;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -410,13 +412,55 @@ fn refusals(ci: &str, manifest: &str, files: &[(String, String)]) -> Vec<String>
     errors
 }
 
-/// The Test Suite job's lines, 1-based and half open (`  test:` to the next job); the whole
-/// text when there is no such job (a fixture of steps alone).
+/// The Test Suite's two parts, each a job of its own: the unit and doc tests' `test` and the
+/// integration tests' `test-integration`; the context is their verdict's, `test-verdict`.
+const SUITE_PARTS: [&str; 2] = ["test", "test-integration"];
+
+/// The lines of each of [`SUITE_PARTS`], 1-based and half open; the whole text once when the
+/// text has neither (a fixture of steps alone).
+fn suite_spans(ci: &str) -> Vec<(usize, usize)> {
+    let spans: Vec<(usize, usize)> = SUITE_PARTS
+        .iter()
+        .filter_map(|part| job_span(ci, part))
+        .collect();
+    if spans.is_empty() {
+        vec![(1, ci.lines().count() + 1)]
+    } else {
+        spans
+    }
+}
+
+/// `ci` with `from` replaced once inside the job `part` (asserting it is there).
+fn in_part(ci: &str, part: &str, from: &str, to: &str) -> String {
+    let job = job_text(ci, part).expect("the part");
+    assert!(job.contains(from), "`{from}` is not in the job `{part}`");
+    let at = ci.find(job).expect("the job's text");
+    format!(
+        "{}{}{}",
+        &ci[..at],
+        job.replacen(from, to, 1),
+        &ci[at + job.len()..]
+    )
+}
+
+/// Whether line `number` stands in one of `spans`.
+fn within(spans: &[(usize, usize)], number: usize) -> bool {
+    spans
+        .iter()
+        .any(|(from, to)| (*from..*to).contains(&number))
+}
+
+/// The Test Suite's part `test`'s lines, 1-based and half open (`  test:` to the next job); the
+/// whole text when there is no such job (a fixture of steps alone).
 fn test_job(ci: &str) -> (usize, usize) {
+    job_span(ci, "test").unwrap_or_else(|| (1, ci.lines().count() + 1))
+}
+
+/// The lines of the job `id`, 1-based and half open (`  <id>:` to the next job), or `None`.
+fn job_span(ci: &str, id: &str) -> Option<(usize, usize)> {
     let lines: Vec<&str> = ci.lines().collect();
-    let Some(start) = lines.iter().position(|l| *l == "  test:") else {
-        return (1, lines.len() + 1);
-    };
+    let head = format!("  {id}:");
+    let start = lines.iter().position(|l| *l == head)?;
     let end = lines[start + 1..]
         .iter()
         .position(|l| {
@@ -426,7 +470,7 @@ fn test_job(ci: &str) -> (usize, usize) {
                 && l.trim_end().ends_with(':')
         })
         .map_or(lines.len(), |at| start + 1 + at);
-    (start + 1, end + 1)
+    Some((start + 1, end + 1))
 }
 
 /// The plan's condition on the whole-suite step, and the reached step's.
@@ -438,10 +482,10 @@ const REACHED: &str = "steps.plan.outputs.whole != 'true'";
 /// the subset check. Each refusal one line.
 fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
     let mut errors = Vec::new();
-    let (from, to) = test_job(ci);
+    let spans = suite_spans(ci);
     let found: Vec<Step> = steps(ci, table)
         .into_iter()
-        .filter(|s| (from..to).contains(&s.line))
+        .filter(|s| within(&spans, s.line))
         .collect();
     let mut flags = BTreeSet::new();
     for step in &found {
@@ -624,6 +668,7 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
         }
     }
     errors.extend(changelog_place_refusals(ci));
+    errors.extend(scripts_job_refusals(ci));
     errors.extend(docs_place_refusals(
         ci,
         &GUIDES_PLAN_LINES,
@@ -656,12 +701,112 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
     errors
 }
 
-/// The changelog's lines of the plan step, held to their place as well as their presence.
-const CHANGELOG_PLAN_LINES: [&str; 3] = [
-    "python3 -B .github/scripts/changelog_fragments.py --check",
+/// The changelog's line of the plan step, held to its place as well as its presence (its two
+/// test lines are [`SCRIPTS_JOB_LINES`]).
+const CHANGELOG_PLAN_LINES: [&str; 1] =
+    ["python3 -B .github/scripts/changelog_fragments.py --check"];
+
+/// The job that runs the scripts' own tests, beside `checks` on every event (#1773), and the
+/// job that reports the context `checks` for the two.
+const SCRIPTS_JOB: &str = "scripts-tests";
+const CHECKS_VERDICT_JOB: &str = "checks-verdict";
+
+/// The test lines a docs-only pull request must still run (the changelog's, the guides', the
+/// links', the spelling's and the TOML checks' own tests): each a command of [`SCRIPTS_JOB`],
+/// which carries no condition, so no docs-only exit stands before them.
+const SCRIPTS_JOB_LINES: [&str; 6] = [
     "python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'",
     "python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'",
+    "python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'",
+    "python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'",
+    "TYPOS=\"$RUNNER_TEMP/typos/bin/typos\" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'",
+    "TAPLO=\"$RUNNER_TEMP/taplo/bin/taplo\" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'",
 ];
+
+/// The job reporting the context `checks`, whole: it runs whenever the two jobs it needs ran
+/// (neither carries a condition, so on every event of the workflow), needs both, and its one step
+/// fails unless each need's result is exactly `success`, the form of `tests (32-bit, affected)`.
+const CHECKS_VERDICT: &str = r#"  checks-verdict:
+    name: checks
+    needs: [checks, scripts-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Both parts passed
+        env:
+          GATES: ${{ needs.checks.result }}
+          SCRIPTS: ${{ needs.scripts-tests.result }}
+        run: |
+          echo "checks (gates): $GATES; checks (scripts' tests): $SCRIPTS"
+          if [ "$GATES" != success ] || [ "$SCRIPTS" != success ]; then
+            echo "::error::a part of checks did not pass: gates $GATES, scripts' tests $SCRIPTS"
+            exit 1
+          fi"#;
+
+/// What lets a step of [`SCRIPTS_JOB`] end green past a failed command: a status absorbed by the
+/// job or a step, the shell told not to stop, or a command's status replaced.
+const ABSORBS: [&str; 5] = [
+    "continue-on-error",
+    "set +e",
+    "|| true",
+    "|| :",
+    "|| exit 0",
+];
+
+/// Where the scripts' own tests run, one refusal a fault: [`SCRIPTS_JOB`] exists with no
+/// condition on the job or a step, nothing in it absorbs a failure ([`ABSORBS`]) and each of its
+/// `run:` blocks opens with `set -euo pipefail`, the job reporting `checks` is
+/// [`CHECKS_VERDICT`] byte for byte, and each of [`SCRIPTS_JOB_LINES`] is a command of the job,
+/// so a failing script test fails the required `checks` on every event, a docs-only pull
+/// request's too.
+fn scripts_job_refusals(ci: &str) -> Vec<String> {
+    let Some(job) = job_text(ci, SCRIPTS_JOB) else {
+        return vec![format!("ci.yml: no job `{SCRIPTS_JOB}`")];
+    };
+    let mut errors = Vec::new();
+    if job.lines().any(|l| l.trim_start().starts_with("if:")) {
+        errors.push(format!(
+            "ci.yml: `{SCRIPTS_JOB}` carries a condition: a run it skips leaves the scripts' tests unrun"
+        ));
+    }
+    for needle in ABSORBS {
+        if job.contains(needle) {
+            errors.push(format!(
+                "ci.yml: `{SCRIPTS_JOB}` absorbs a failure by `{needle}`"
+            ));
+        }
+    }
+    let lines: Vec<&str> = job.lines().collect();
+    for (at, line) in lines.iter().enumerate() {
+        let opens = line.trim_start().strip_prefix("run:").map(str::trim);
+        let strict = opens == Some("|")
+            && lines
+                .get(at + 1)
+                .is_some_and(|next| next.trim() == "set -euo pipefail");
+        if opens.is_some() && !strict {
+            errors.push(format!(
+                "ci.yml: a `run:` of `{SCRIPTS_JOB}` does not open with `set -euo pipefail`: a test line's failure before the last is lost"
+            ));
+        }
+    }
+    if sharded_check::job(ci, CHECKS_VERDICT_JOB) != Some(CHECKS_VERDICT) {
+        errors.push(format!(
+            "ci.yml: the job reporting `checks` is not the pinned verdict that fails unless `checks` and `{SCRIPTS_JOB}` both returned `success`: a failing script test could leave `checks` green"
+        ));
+    }
+    let commands = command_lines(job);
+    // a line the workflow does not hold at all is the needle loop's refusal
+    for needle in SCRIPTS_JOB_LINES {
+        if ci.contains(needle) && !commands.contains(&needle) {
+            errors.push(format!(
+                "ci.yml: `{needle}` is no command of `{SCRIPTS_JOB}`"
+            ));
+        }
+    }
+    errors
+}
 
 /// The Test Suite's plan step's name in ci.yml.
 const PLAN_STEP: &str = "- name: Plan the targets the change reaches";
@@ -748,37 +893,29 @@ fn changelog_place_refusals(ci: &str) -> Vec<String> {
 
 /// The guides check's two lines (#1329), held to the plan step as the changelog's are: a pull
 /// request that changes a guide (`CLAUDE.md`) alone is docs only and runs nothing after its plan.
-const GUIDES_PLAN_LINES: [&str; 2] = [
-    "python3 -B .github/scripts/guides_check.py --check",
-    "python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'",
-];
+const GUIDES_PLAN_LINES: [&str; 1] = ["python3 -B .github/scripts/guides_check.py --check"];
 
 /// The links check's two lines (#1341), held to the plan step as the guides check's are: a pull
 /// request that changes a document under `docs/` or `README.md` alone is docs only and runs
 /// nothing after its plan.
-const LINKS_PLAN_LINES: [&str; 2] = [
-    "python3 -B .github/scripts/links_check.py --check",
-    "python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'",
-];
+const LINKS_PLAN_LINES: [&str; 1] = ["python3 -B .github/scripts/links_check.py --check"];
 
 /// The spelling check's lines (#1341), held to the plan step as the links check's are: its
 /// install and its run, so a pull request that changes a document alone has its spelling read.
-const SPELLING_PLAN_LINES: [&str; 4] = [
+const SPELLING_PLAN_LINES: [&str; 3] = [
     "python3 -m venv \"$RUNNER_TEMP/typos\"",
     "\"$RUNNER_TEMP/typos/bin/python\" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt",
     "\"$RUNNER_TEMP/typos/bin/typos\" --config _typos.toml",
-    "TYPOS=\"$RUNNER_TEMP/typos/bin/typos\" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'",
 ];
 
 /// The TOML check's lines (#1341), held to the plan step as the spelling check's are: its
 /// install, the files it reads, its two runs and its own tests, ahead of the docs-only exit.
-const TOML_PLAN_LINES: [&str; 6] = [
+const TOML_PLAN_LINES: [&str; 5] = [
     "python3 -m venv \"$RUNNER_TEMP/taplo\"",
     "\"$RUNNER_TEMP/taplo/bin/python\" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt",
     "mapfile -t toml < <(git ls-files '*.toml')",
     "\"$RUNNER_TEMP/taplo/bin/taplo\" lint --no-schema \"${toml[@]}\"",
     "\"$RUNNER_TEMP/taplo/bin/taplo\" fmt --check \"${toml[@]}\"",
-    "TAPLO=\"$RUNNER_TEMP/taplo/bin/taplo\" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'",
 ];
 
 /// `changelog_place_refusals`' rule for the lines of a check a docs-only pull request needs
@@ -850,6 +987,576 @@ fn the_toml_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
     );
 }
 
+/// The scripts' tests' job (#1773): the tree's shape passes, and each fault is refused by name:
+/// a line a docs-only pull request needs moved out of the job, the job given a condition, and the
+/// job reporting `checks` no longer needing it.
+#[test]
+fn the_scripts_tests_run_in_a_job_checks_needs_with_no_condition_1773() {
+    let ci = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/.github/workflows/ci.yml"
+    ))
+    .expect("ci.yml")
+    .replace("\r\n", "\n");
+    for text in [ci.as_str(), REACHED_CI] {
+        assert_eq!(scripts_job_refusals(text), Vec::<String>::new());
+        for needle in SCRIPTS_JOB_LINES {
+            let line = format!("          {needle}\n");
+            let job = job_text(text, SCRIPTS_JOB).expect("the job");
+            assert_eq!(job.matches(&line).count(), 1, "{needle}");
+            // moved into the plan step of `checks`, behind its docs-only exit's reach
+            let (head, tail) = text.split_at(text.find("\n  scripts-tests:\n").expect("the job"));
+            let moved = format!("{head}{}", tail.replacen(&line, "", 1)).replacen(
+                "          python3 -B .github/scripts/public_surface.py --check\n",
+                &format!("          python3 -B .github/scripts/public_surface.py --check\n{line}"),
+                1,
+            );
+            assert_eq!(
+                scripts_job_refusals(&moved),
+                [format!(
+                    "ci.yml: `{needle}` is no command of `{SCRIPTS_JOB}`"
+                )]
+            );
+        }
+        let gated = text.replacen(
+            "  scripts-tests:\n    name: checks (scripts' tests)\n",
+            "  scripts-tests:\n    name: checks (scripts' tests)\n    if: github.event_name != 'pull_request'\n",
+            1,
+        );
+        assert_ne!(gated, text);
+        assert_eq!(scripts_job_refusals(&gated).len(), 1);
+    }
+    // each way the required `checks` could stay green past a failing script test, planted in the
+    // tree's own workflow and refused by one refusal
+    let not_verdict = format!("ci.yml: the job reporting `checks` is not the pinned verdict that fails unless `checks` and `{SCRIPTS_JOB}` both returned `success`: a failing script test could leave `checks` green");
+    let absorbs = |needle: &str| format!("ci.yml: `{SCRIPTS_JOB}` absorbs a failure by `{needle}`");
+    let first_test = "          python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'\n";
+    for (what, from, to, refusal) in [
+        (
+            "continue-on-error on the scripts' job",
+            "  scripts-tests:\n    name: checks (scripts' tests)\n",
+            "  scripts-tests:\n    name: checks (scripts' tests)\n    continue-on-error: true\n",
+            absorbs("continue-on-error"),
+        ),
+        (
+            "continue-on-error on its step",
+            "      - name: Run the scripts' own tests\n",
+            "      - name: Run the scripts' own tests\n        continue-on-error: true\n",
+            absorbs("continue-on-error"),
+        ),
+        (
+            "the shell told not to stop",
+            "          set -euo pipefail\n          # the rows' writer",
+            "          set -euo pipefail\n          set +e\n          # the rows' writer",
+            absorbs("set +e"),
+        ),
+        (
+            "a test line's status replaced",
+            first_test,
+            "          python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py' || true\n",
+            absorbs("|| true"),
+        ),
+        (
+            "the step's shell not stopping on a failure",
+            "          set -euo pipefail\n          # the rows' writer",
+            "          # the rows' writer",
+            "ci.yml: a `run:` of `scripts-tests` does not open with `set -euo pipefail`: a test line's failure before the last is lost".to_owned(),
+        ),
+        (
+            "continue-on-error on the verdict",
+            "  checks-verdict:\n    name: checks\n",
+            "  checks-verdict:\n    name: checks\n    continue-on-error: true\n",
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict that needs one part alone",
+            "    needs: [checks, scripts-tests]\n",
+            "    needs: [checks]\n",
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict that reads one need alone",
+            "          if [ \"$GATES\" != success ] || [ \"$SCRIPTS\" != success ]; then\n",
+            "          if [ \"$GATES\" != success ]; then\n",
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict that passes on a skipped part",
+            "|| [ \"$SCRIPTS\" != success ]; then\n",
+            "|| { [ \"$SCRIPTS\" != success ] && [ \"$SCRIPTS\" != skipped ]; }; then\n",
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict skipped when a part fails",
+            "    needs: [checks, scripts-tests]\n    if: always()\n",
+            "    needs: [checks, scripts-tests]\n    if: success()\n",
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict that never fails",
+            "            exit 1\n          fi\n\n  # The node's oracle",
+            "            exit 0\n          fi\n\n  # The node's oracle",
+            not_verdict,
+        ),
+    ] {
+        assert_eq!(ci.matches(from).count(), 1, "{what}");
+        let planted = ci.replacen(from, to, 1);
+        assert_eq!(scripts_job_refusals(&planted), [refusal], "{what}");
+    }
+}
+
+/// The job reporting the context `Test Suite (<os>, <rust>)`, whole: it runs whenever the two
+/// parts it needs ran (neither carries a condition), needs both, carries their matrix so each
+/// cell keeps its name, and its one step fails unless each need's result is exactly `success`,
+/// the form of [`CHECKS_VERDICT`].
+const SUITE_VERDICT_JOB: &str = "test-verdict";
+const SUITE_VERDICT: &str = r#"  test-verdict:
+    name: Test Suite
+    needs: [test, test-integration]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["ubuntu-latest", "macos-15-intel", "windows-latest"]' || '["ubuntu-latest"]') }}
+        rust: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["stable", "beta"]' || '["stable"]') }}
+    steps:
+      - name: Both parts passed
+        env:
+          UNITS: ${{ needs.test.result }}
+          INTEGRATION: ${{ needs.test-integration.result }}
+        run: |
+          echo "unit and doc tests: $UNITS; integration tests: $INTEGRATION"
+          if [ "$UNITS" != success ] || [ "$INTEGRATION" != success ]; then
+            echo "::error::a part of the Test Suite did not pass: unit and doc tests $UNITS, integration tests $INTEGRATION"
+            exit 1
+          fi"#;
+
+/// Each part's test commands, in its order: every `cargo test` and `cargo nextest run` line of
+/// the job, its feature list and flags as written. A step dropped, moved to the other part or
+/// run on another feature set is a refusal.
+const SUITE_PART_RUNS: [(&str, &[&str]); 2] = [
+    (
+        "test",
+        &[
+            "cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose",
+            "cargo nextest run --lib --features \"full,http,websocket\" --no-fail-fast --cargo-verbose",
+            "cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features --no-fail-fast --cargo-verbose",
+            "cargo nextest run --all-features --test wire_tracing_sink --test wire_error_frames --test fixtures_replay --test script_read_in_place_differential_601 --no-fail-fast --cargo-verbose",
+            "cargo test --doc --all-features 2>&1 | tee \"$RUNNER_TEMP/doc-suite.log\"",
+            "cargo test --all-features --test arch_non_exhaustive_pins_819 -- --ignored --exact the_doc_suite_ran_every_pinned_block_819",
+        ],
+    ),
+    (
+        "test-integration",
+        &[
+            "cargo nextest run --features \"full,http,websocket\" --test '*' --no-fail-fast --cargo-verbose",
+            "cargo nextest run --features \"full,http,websocket\" $REACHED_TESTS --no-fail-fast --cargo-verbose",
+        ],
+    ),
+];
+
+/// The plan step of each of [`SUITE_PARTS`], whole, the form #1785 gave the plans of the 32-bit,
+/// feature-set and Windows runs: its `whole`, `build`, `lib`, `doc`, `memory`, `tracing`,
+/// `reached` and `tests` outputs are what every test step of the part is taken on, so a line
+/// added to it (an `exit 0` on one event's branch, a flag written `false`, a branch given another
+/// event's plan, a `|| true`), a condition on it or a failure let through would end the part
+/// green with its tests unrun, and the verdict with it. Both parts hold this one text.
+const SUITE_PLAN_STEP: &str = r#"      - name: Plan the targets the change reaches
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          PR: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
+            echo "a $EVENT run: the whole suite"
+            printf '%s\n' whole=true build=true lib=true doc=true memory=true tracing=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'
+          plan="$RUNNER_TEMP/affected.json"
+          echo "file=$plan" >> "$GITHUB_OUTPUT"
+          # a group of the merge queue: the rule of the other plan steps over the group's own
+          # diff (its base fetched beside the two commits checked out; a fetch that fails leaves
+          # a diff the plan cannot read, and that plans the whole suite)
+          if [ "$EVENT" = merge_group ]; then
+            git fetch --quiet --no-tags --depth=1 origin "$GROUP_BASE" || echo "the group's base was not fetched"
+            runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+            python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --runs "$runs" --output "$plan"
+            exit 0
+          fi
+          # read live at the job's start; a failed read fails the job, never a narrower run
+          labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
+          echo "labels: ${labels:-none}"
+          if [[ ",$labels," == *",full-suite,"* ]]; then
+            python3 -B .github/scripts/affected_tests.py plan --whole "the full-suite label: the landing run" --output "$plan"
+          else
+            python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
+          fi
+"#;
+
+/// Where the Test Suite's two parts and its verdict can go wrong, one refusal a fault: each part
+/// exists with no condition and no `needs:`, absorbs no failure ([`ABSORBS`]), plans by
+/// [`SUITE_PLAN_STEP`] byte for byte and runs exactly its [`SUITE_PART_RUNS`], and the job reporting the context is [`SUITE_VERDICT`] byte for byte,
+/// so the required context is green only when every test of both parts ran and passed.
+fn suite_parts_refusals(ci: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (part, runs) in SUITE_PART_RUNS {
+        let Some(job) = sharded_check::job(ci, part) else {
+            errors.push(format!("ci.yml: no job `{part}`, a part of the Test Suite"));
+            continue;
+        };
+        if job
+            .lines()
+            .any(|l| l.starts_with("    if:") || l.starts_with("    needs:"))
+        {
+            errors.push(format!(
+                "ci.yml: `{part}` carries a condition or a need: a part it skips leaves its tests unrun"
+            ));
+        }
+        for needle in ABSORBS {
+            if job.contains(needle) {
+                errors.push(format!("ci.yml: `{part}` absorbs a failure by `{needle}`"));
+            }
+        }
+        let plans: Vec<String> = sharded_check::job_steps(job)
+            .into_iter()
+            .filter(|s| s.contains("\n        id: plan\n"))
+            .collect();
+        if plans != [SUITE_PLAN_STEP] {
+            errors.push(format!(
+                "ci.yml: the plan step of `{part}` is not its pinned text: an event's branch could plan less than its run"
+            ));
+        }
+        let found: Vec<&str> = command_lines(job)
+            .into_iter()
+            .filter(|l| l.starts_with("cargo test") || l.starts_with("cargo nextest run"))
+            .collect();
+        if found != runs {
+            errors.push(format!(
+                "ci.yml: `{part}` runs {found:?}, not its tests {runs:?}"
+            ));
+        }
+    }
+    if sharded_check::job(ci, SUITE_VERDICT_JOB) != Some(SUITE_VERDICT) {
+        errors.push(
+            "ci.yml: the job reporting `Test Suite (ubuntu-latest, stable)` is not the pinned verdict that fails unless `test` and `test-integration` both returned `success`: a failing or skipped part could leave the required context green"
+                .to_owned(),
+        );
+    }
+    errors
+}
+
+/// The Test Suite in two parts behind one context: the tree's shape passes, and each way the
+/// required `Test Suite (ubuntu-latest, stable)` could stay green past a test that failed or did
+/// not run, planted in the tree's own workflow, is refused by its own refusal (a `|| true` on a
+/// pinned test line is also a command the pin no longer holds).
+#[test]
+fn the_test_suite_runs_in_two_parts_behind_one_pinned_verdict() {
+    let ci = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/.github/workflows/ci.yml"
+    ))
+    .expect("ci.yml")
+    .replace("\r\n", "\n");
+    assert_eq!(suite_parts_refusals(&ci), Vec::<String>::new());
+    let not_verdict = "ci.yml: the job reporting `Test Suite (ubuntu-latest, stable)` is not the pinned verdict that fails unless `test` and `test-integration` both returned `success`: a failing or skipped part could leave the required context green".to_owned();
+    let absorbs =
+        |part: &str, needle: &str| format!("ci.yml: `{part}` absorbs a failure by `{needle}`");
+    let runs = |part: &str, found: &[&str]| {
+        let pinned = SUITE_PART_RUNS
+            .iter()
+            .find(|(p, _)| *p == part)
+            .map(|(_, r)| *r)
+            .expect("a part");
+        format!("ci.yml: `{part}` runs {found:?}, not its tests {pinned:?}")
+    };
+    let one = SUITE_PART_RUNS[0].1;
+    let two = SUITE_PART_RUNS[1].1;
+    let unit =
+        "        run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose\n";
+    let whole = "        run: cargo nextest run --features \"full,http,websocket\" --test '*' --no-fail-fast --cargo-verbose\n";
+    let unit_step = format!(
+        "      - name: Run unit tests\n        if: steps.plan.outputs.lib == 'true'\n{unit}\n"
+    );
+    let whole_step = format!("      - name: Run every integration test\n        if: steps.plan.outputs.whole == 'true'\n{whole}\n");
+    let plants: Vec<(&str, &str, String, String, String)> = vec![
+        (
+            "continue-on-error on the unit and doc tests' part",
+            "test",
+            "    runs-on: ${{ matrix.os }}\n".to_owned(),
+            "    runs-on: ${{ matrix.os }}\n    continue-on-error: true\n".to_owned(),
+            absorbs("test", "continue-on-error"),
+        ),
+        (
+            "continue-on-error on the integration tests' part",
+            "test-integration",
+            "    runs-on: ${{ matrix.os }}\n".to_owned(),
+            "    runs-on: ${{ matrix.os }}\n    continue-on-error: true\n".to_owned(),
+            absorbs("test-integration", "continue-on-error"),
+        ),
+        (
+            "continue-on-error on a step of the unit and doc tests' part",
+            "test",
+            unit.to_owned(),
+            format!("{unit}        continue-on-error: true\n"),
+            absorbs("test", "continue-on-error"),
+        ),
+        (
+            "continue-on-error on a step of the integration tests' part",
+            "test-integration",
+            whole.to_owned(),
+            format!("{whole}        continue-on-error: true\n"),
+            absorbs("test-integration", "continue-on-error"),
+        ),
+        (
+            "`|| true` after a unit test line",
+            "test",
+            unit.to_owned(),
+            unit.replace("--cargo-verbose\n", "--cargo-verbose || true\n"),
+            absorbs("test", "|| true"),
+        ),
+        (
+            "`|| true` after the integration test line",
+            "test-integration",
+            whole.to_owned(),
+            whole.replace("--cargo-verbose\n", "--cargo-verbose || true\n"),
+            absorbs("test-integration", "|| true"),
+        ),
+        (
+            "a unit test step removed",
+            "test",
+            unit_step,
+            String::new(),
+            runs("test", &one[1..]),
+        ),
+        (
+            "the integration test step removed",
+            "test-integration",
+            whole_step,
+            String::new(),
+            runs("test-integration", &two[1..]),
+        ),
+        (
+            "the unit and doc tests' part's feature list changed",
+            "test",
+            "cargo nextest run --lib --features \"full,http,websocket\"".to_owned(),
+            "cargo nextest run --lib --features \"full,http\"".to_owned(),
+            runs(
+                "test",
+                &[
+                    one[0],
+                    "cargo nextest run --lib --features \"full,http\" --no-fail-fast --cargo-verbose",
+                    one[2],
+                    one[3],
+                    one[4],
+                    one[5],
+                ],
+            ),
+        ),
+        (
+            "the integration tests' part's feature list changed",
+            "test-integration",
+            whole.to_owned(),
+            whole.replace("full,http,websocket", "full"),
+            runs(
+                "test-integration",
+                &[
+                    "cargo nextest run --features \"full\" --test '*' --no-fail-fast --cargo-verbose",
+                    two[1],
+                ],
+            ),
+        ),
+        (
+            "a part given a condition",
+            "test-integration",
+            "    runs-on: ${{ matrix.os }}\n".to_owned(),
+            "    runs-on: ${{ matrix.os }}\n    if: github.event_name != 'pull_request'\n".to_owned(),
+            "ci.yml: `test-integration` carries a condition or a need: a part it skips leaves its tests unrun".to_owned(),
+        ),
+        (
+            "continue-on-error on the verdict",
+            "test-verdict",
+            "    name: Test Suite\n".to_owned(),
+            "    name: Test Suite\n    continue-on-error: true\n".to_owned(),
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict that needs one part alone",
+            "test-verdict",
+            "    needs: [test, test-integration]\n".to_owned(),
+            "    needs: [test]\n".to_owned(),
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict that reads one need alone",
+            "test-verdict",
+            "          if [ \"$UNITS\" != success ] || [ \"$INTEGRATION\" != success ]; then\n".to_owned(),
+            "          if [ \"$UNITS\" != success ]; then\n".to_owned(),
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict that passes on a skipped part",
+            "test-verdict",
+            "|| [ \"$INTEGRATION\" != success ]; then\n".to_owned(),
+            "|| { [ \"$INTEGRATION\" != success ] && [ \"$INTEGRATION\" != skipped ]; }; then\n".to_owned(),
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict skipped when a part fails",
+            "test-verdict",
+            "    if: always()\n".to_owned(),
+            "    if: success()\n".to_owned(),
+            not_verdict.clone(),
+        ),
+        (
+            "a verdict that never fails",
+            "test-verdict",
+            "            exit 1\n".to_owned(),
+            "            exit 0\n".to_owned(),
+            not_verdict,
+        ),
+    ];
+    let count = plants.len();
+    for (what, part, from, to, refusal) in plants {
+        let planted = in_part(&ci, part, &from, &to);
+        assert_ne!(planted, ci, "{what}");
+        let errors = suite_parts_refusals(&planted);
+        assert!(errors.contains(&refusal), "{what}: {errors:?}");
+    }
+    assert_eq!(count, 17);
+}
+
+/// Each way a part's plan step could plan less than its event's run, planted in each part for
+/// each event it branches on (a pull request, a group of the merge queue, and the one branch of
+/// a push to a line, a dispatch and the scheduled run), is refused by the pin: an early `exit 0`,
+/// a flag written `false` or a plan of nothing, a branch taken by another event or given another
+/// branch's plan, a failure let through, and the step skipped.
+#[test]
+fn a_suite_plan_step_that_plans_less_for_an_event_by_a_planted_line_is_refused() {
+    let ci = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/.github/workflows/ci.yml"
+    ))
+    .expect("ci.yml")
+    .replace("\r\n", "\n");
+    assert_eq!(suite_parts_refusals(&ci), Vec::<String>::new());
+    let whole_branch = "            echo \"a $EVENT run: the whole suite\"\n";
+    let whole_line = "whole=true build=true lib=true doc=true memory=true tracing=true";
+    let group_branch = "          if [ \"$EVENT\" = merge_group ]; then\n";
+    let group_door =
+        "plan --group \"$GROUP_BASE\" \"$GROUP_HEAD\" --runs \"$runs\" --output \"$plan\"\n";
+    let label_read = "          labels=$(gh api";
+    let range = "--range HEAD^1..HEAD --output \"$plan\"\n";
+    let open = "      - name: Plan the targets the change reaches\n        id: plan\n";
+    let early =
+        |event: &str| format!("            [ \"$EVENT\" = {event} ] && exit 0\n{whole_branch}");
+    let plants: Vec<(&str, &str, String)> = vec![
+        (
+            "an exit 0 on the branch of a push, a dispatch and the scheduled run",
+            whole_branch,
+            format!("            exit 0\n{whole_branch}"),
+        ),
+        ("an exit 0 on a push alone", whole_branch, early("push")),
+        (
+            "an exit 0 on a dispatch alone",
+            whole_branch,
+            early("workflow_dispatch"),
+        ),
+        (
+            "an exit 0 on the scheduled run alone",
+            whole_branch,
+            early("schedule"),
+        ),
+        (
+            "the whole run written `false`",
+            whole_line,
+            whole_line.replace("whole=true", "whole=false"),
+        ),
+        (
+            "a dispatch and the scheduled run sent to a pull request's branch",
+            "          if [ \"$EVENT\" != pull_request ] && [ \"$EVENT\" != merge_group ]; then\n",
+            "          if [ \"$EVENT\" = push ]; then\n".to_owned(),
+        ),
+        (
+            "an exit 0 on a group's branch",
+            group_branch,
+            format!("{group_branch}            exit 0\n"),
+        ),
+        (
+            "a group's plan of nothing",
+            group_door,
+            format!("{group_door}            echo build=false >> \"$GITHUB_OUTPUT\"\n"),
+        ),
+        (
+            "a group given a pull request's plan",
+            group_door,
+            range.to_owned(),
+        ),
+        (
+            "a group sent to a pull request's branch",
+            group_branch,
+            group_branch.replace("merge_group", "pull_request"),
+        ),
+        (
+            "an exit 0 on a pull request's branch",
+            label_read,
+            format!("          exit 0\n{label_read}"),
+        ),
+        (
+            "a pull request's plan of nothing",
+            range,
+            range.replace("HEAD^1..HEAD", "HEAD..HEAD"),
+        ),
+        (
+            "a landing run given a pull request's plan",
+            "plan --whole \"the full-suite label: the landing run\" --output \"$plan\"\n",
+            range.to_owned(),
+        ),
+        (
+            "a failure let through at a command",
+            range,
+            range.replace('\n', " || true\n"),
+        ),
+        (
+            "continue-on-error on the step",
+            open,
+            format!("{open}        continue-on-error: true\n"),
+        ),
+        (
+            "the step skipped",
+            open,
+            open.replace(
+                "        id: plan\n",
+                "        if: false\n        id: plan\n",
+            ),
+        ),
+    ];
+    let mut planted = 0;
+    for part in SUITE_PARTS {
+        let refusal = format!(
+            "ci.yml: the plan step of `{part}` is not its pinned text: an event's branch could plan less than its run"
+        );
+        for (what, from, to) in &plants {
+            let faulty = in_part(&ci, part, from, to);
+            assert_ne!(faulty, ci, "{part}: {what}");
+            let errors = suite_parts_refusals(&faulty);
+            assert!(errors.contains(&refusal), "{part}: {what}: {errors:?}");
+            planted += 1;
+        }
+    }
+    assert_eq!(planted, 32);
+}
+
 /// Each of `needles` dropped from the plan step is the needle loop's refusal, and each moved
 /// behind the plan is refused by name.
 fn docs_lines_stand_in_the_plan_step(needles: &[&str], who: &str) {
@@ -917,23 +1624,26 @@ fn command_lines(text: &str) -> Vec<&str> {
 /// of its own, beside the plan step, is refused as one written into the plan step is. Each
 /// refusal one line.
 fn suite_plan_test_refusals(ci: &str) -> Vec<String> {
-    let (Some(job), Some(step)) = (job_text(ci, "test"), step_text(ci, "test", PLAN_STEP)) else {
-        return vec![format!("ci.yml: no step `{PLAN_STEP}` in the job `test`")];
-    };
     let mut errors = Vec::new();
-    for line in command_lines(job).iter().filter(|l| runs_a_python_test(l)) {
-        if !SUITE_PLAN_TESTS.contains(line) {
-            errors.push(format!(
-                "ci.yml: the Test Suite job runs `{line}`: a test of the scripts runs in `checks`, off the suite's path"
-            ));
+    for part in SUITE_PARTS {
+        let (Some(job), Some(step)) = (job_text(ci, part), step_text(ci, part, PLAN_STEP)) else {
+            errors.push(format!("ci.yml: no step `{PLAN_STEP}` in the job `{part}`"));
+            continue;
+        };
+        for line in command_lines(job).iter().filter(|l| runs_a_python_test(l)) {
+            if !SUITE_PLAN_TESTS.contains(line) {
+                errors.push(format!(
+                    "ci.yml: the Test Suite job `{part}` runs `{line}`: a test of the scripts runs in `checks`, off the suite's path"
+                ));
+            }
         }
-    }
-    let commands = command_lines(step);
-    for needle in SUITE_PLAN_TESTS {
-        if !commands.contains(&needle) {
-            errors.push(format!(
-                "ci.yml: the Test Suite's plan step does not run `{needle}` (the planner's own tests, ahead of its plan)"
-            ));
+        let commands = command_lines(step);
+        for needle in SUITE_PLAN_TESTS {
+            if !commands.contains(&needle) {
+                errors.push(format!(
+                    "ci.yml: the Test Suite's plan step of `{part}` does not run `{needle}` (the planner's own tests, ahead of its plan)"
+                ));
+            }
         }
     }
     errors
@@ -972,9 +1682,12 @@ fn discovers(text: &str, folder: &str, file: &str) -> bool {
 /// `RUN_BY_ANOTHER_JOB` whose job names it, and `tools/gates/test_gates.py` is named by a line of
 /// `checks`. Each refusal one line.
 fn scripts_tests_in_checks_refusals(ci: &str, files: &[String]) -> Vec<String> {
-    let Some(checks) = job_text(ci, "checks") else {
-        return vec!["ci.yml: no job `checks`".to_owned()];
+    // the context `checks` is the job `checks` and the scripts' tests' job beside it (#1773)
+    let (Some(gates), Some(scripts)) = (job_text(ci, "checks"), job_text(ci, SCRIPTS_JOB)) else {
+        return vec![format!("ci.yml: no job `checks` or no job `{SCRIPTS_JOB}`")];
     };
+    let both = format!("{gates}{scripts}");
+    let checks = both.as_str();
     let mut errors = Vec::new();
     for file in files {
         match RUN_BY_ANOTHER_JOB.iter().find(|(name, _)| name == file) {
@@ -1020,13 +1733,21 @@ fn the_suites_plan_step_runs_the_planners_own_tests_alone() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     // a test of the scripts written back into the plan step, ahead of the plan
     let own = format!("          {}\n", SUITE_PLAN_TESTS[0]);
-    assert_eq!(ci.matches(&own).count(), 1);
+    // one plan step in each of the Test Suite's two parts
+    assert_eq!(ci.matches(&own).count(), SUITE_PARTS.len());
     let speed = "python3 -B -m unittest discover -s .github/scripts -p 'test_speed_guards.py'";
-    let back = ci.replace(&own, &format!("{own}          {speed}\n"));
-    assert_eq!(
-        suite_plan_test_refusals(&back),
-        [format!("ci.yml: the Test Suite job runs `{speed}`: a test of the scripts runs in `checks`, off the suite's path")]
-    );
+    for part in SUITE_PARTS {
+        let back = in_part(&ci, part, &own, &format!("{own}          {speed}\n"));
+        assert_eq!(
+            suite_plan_test_refusals(&back),
+            [format!("ci.yml: the Test Suite job `{part}` runs `{speed}`: a test of the scripts runs in `checks`, off the suite's path")]
+        );
+        let dropped = in_part(&ci, part, &own, "");
+        assert_eq!(
+            suite_plan_test_refusals(&dropped),
+            [format!("ci.yml: the Test Suite's plan step of `{part}` does not run `{}` (the planner's own tests, ahead of its plan)", SUITE_PLAN_TESTS[0])]
+        );
+    }
     // the same line in a step of its own, beside the plan step: the whole job is read
     let job_at = ci.find("\n  test:\n").expect("the job `test`");
     let install = "      - name: Install Rust";
@@ -1047,19 +1768,13 @@ fn the_suites_plan_step_runs_the_planners_own_tests_alone() {
         );
         assert_eq!(
             suite_plan_test_refusals(&new_step),
-            [format!("ci.yml: the Test Suite job runs `{speed}`: a test of the scripts runs in `checks`, off the suite's path")]
+            [format!("ci.yml: the Test Suite job `test` runs `{speed}`: a test of the scripts runs in `checks`, off the suite's path")]
         );
     }
     // written by the file's path, or through another runner, still a test of the scripts
     let direct = "python3 -B .github/scripts/test_toml.py";
-    let by_path = ci.replace(&own, &format!("{own}          {direct}\n"));
+    let by_path = ci.replacen(&own, &format!("{own}          {direct}\n"), 1);
     assert_eq!(suite_plan_test_refusals(&by_path).len(), 1);
-    // the planner's own tests dropped
-    let dropped = ci.replace(&own, "");
-    assert_eq!(
-        suite_plan_test_refusals(&dropped),
-        [format!("ci.yml: the Test Suite's plan step does not run `{}` (the planner's own tests, ahead of its plan)", SUITE_PLAN_TESTS[0])]
-    );
 }
 
 #[test]
@@ -1113,10 +1828,10 @@ fn every_scripts_test_file_is_named_by_checks() {
 /// library is built once for them. Each refusal one line.
 fn shared_build_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
     let mut errors = Vec::new();
-    let (from, to) = test_job(ci);
+    let spans = suite_spans(ci);
     let found: Vec<Step> = steps(ci, table)
         .into_iter()
-        .filter(|s| (from..to).contains(&s.line))
+        .filter(|s| within(&spans, s.line))
         .collect();
     let libs: Vec<&Step> = found.iter().filter(|s| s.lib).collect();
     if libs.is_empty() {
@@ -1172,8 +1887,15 @@ const PACKAGE_TABLE: &str = "[profile.test.package.\"*\"]";
 /// configuration (cargo reads a package's profile from no environment variable; rust-cache
 /// hashes every `CARGO*` variable into its key, so another level misses). Each refusal one line.
 fn dependency_profile_refusals(ci: &str) -> Vec<String> {
+    suite_spans(ci)
+        .into_iter()
+        .flat_map(|span| part_profile_refusals(ci, span))
+        .collect()
+}
+
+/// [`dependency_profile_refusals`] for the part whose lines are `from..to`.
+fn part_profile_refusals(ci: &str, (from, to): (usize, usize)) -> Vec<String> {
     let mut errors = Vec::new();
-    let (from, to) = test_job(ci);
     let lines: Vec<(usize, &str)> = ci
         .lines()
         .enumerate()
@@ -1305,14 +2027,18 @@ fn key_refusals(
 /// `!!str` tag passed the line check of [`doc_log_refusals`], the fourth
 /// re-read's plant 3).
 fn job_key_refusals(ci: &str) -> Vec<String> {
-    let (from, to) = test_job(ci);
-    let lines: Vec<(usize, &str)> = ci
-        .lines()
-        .enumerate()
-        .map(|(at, l)| (at + 1, l))
-        .filter(|(n, _)| (from + 1..to).contains(n))
+    let part = |(from, to): (usize, usize)| -> Vec<(usize, &str)> {
+        ci.lines()
+            .enumerate()
+            .map(|(at, l)| (at + 1, l))
+            .filter(|(n, _)| (from + 1..to).contains(n))
+            .collect()
+    };
+    let mut errors: Vec<String> = suite_spans(ci)
+        .into_iter()
+        .flat_map(|span| key_refusals("the Test Suite job", None, &part(span), 4, TEST_JOB_KEYS))
         .collect();
-    let mut errors = key_refusals("the Test Suite job", None, &lines, 4, TEST_JOB_KEYS);
+    let lines = part(test_job(ci));
     for head in DOC_STEP_HEADS {
         let Some(open) = lines.iter().position(|(_, l)| *l == head) else {
             errors.push(format!(
@@ -1348,14 +2074,13 @@ fn job_key_refusals(ci: &str) -> Vec<String> {
 fn doc_log_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
     let mut errors = Vec::new();
     let (from, to) = test_job(ci);
+    let spans = suite_spans(ci);
     for (number, line) in ci.lines().enumerate().map(|(at, l)| (at + 1, l)) {
         let text = line
             .trim_start()
             .trim_start_matches("- ")
             .trim_start_matches(['"', '\'']);
-        if (from..to).contains(&number)
-            && !text.starts_with('#')
-            && text.starts_with("continue-on-error")
+        if within(&spans, number) && !text.starts_with('#') && text.starts_with("continue-on-error")
         {
             errors.push(format!(
                 "ci.yml:{number}: the Test Suite job carries `continue-on-error`, which would absorb the doc log reader's failure: `{}`",
@@ -1647,28 +2372,18 @@ const REACHED_CI: &str = r#"
             exit 0
           fi
           python3 -B .github/scripts/rows_from_sources.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
           python3 -B .github/scripts/public_surface.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
           python3 -B .github/scripts/guides_check.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
           python3 -B .github/scripts/links_check.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
-          python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'
           python3 -m venv "$RUNNER_TEMP/typos"
           "$RUNNER_TEMP/typos/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/typos-requirements.txt
           "$RUNNER_TEMP/typos/bin/typos" --config _typos.toml
-          TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
           python3 -m venv "$RUNNER_TEMP/taplo"
           "$RUNNER_TEMP/taplo/bin/python" -m pip install --no-deps --require-hashes --only-binary :all: -r .github/taplo-requirements.txt
           mapfile -t toml < <(git ls-files '*.toml')
           "$RUNNER_TEMP/taplo/bin/taplo" lint --no-schema "${toml[@]}"
           "$RUNNER_TEMP/taplo/bin/taplo" fmt --check "${toml[@]}"
-          TAPLO="$RUNNER_TEMP/taplo/bin/taplo" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'
-          python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
           python3 -B .github/scripts/changelog_fragments.py --check
-          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
-          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
           runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
           if [ "$EVENT" = merge_group ]; then
             python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --runs "$runs" --output "$RUNNER_TEMP/affected.json"
@@ -1679,6 +2394,40 @@ const REACHED_CI: &str = r#"
         run: |
           python3 -B -m unittest discover -s .github/scripts -p 'test_front_pages.py'
           python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
+  scripts-tests:
+    name: checks (scripts' tests)
+    steps:
+      - name: Run the scripts' own tests
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_links_check.py'
+          python3 -B -m unittest discover -s tools/gates -p 'test_gates.py'
+          TYPOS="$RUNNER_TEMP/typos/bin/typos" python3 -B -m unittest discover -s .github/scripts -p 'test_spelling.py'
+          TAPLO="$RUNNER_TEMP/taplo/bin/taplo" python3 -B -m unittest discover -s .github/scripts -p 'test_toml.py'
+  checks-verdict:
+    name: checks
+    needs: [checks, scripts-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Both parts passed
+        env:
+          GATES: ${{ needs.checks.result }}
+          SCRIPTS: ${{ needs.scripts-tests.result }}
+        run: |
+          echo "checks (gates): $GATES; checks (scripts' tests): $SCRIPTS"
+          if [ "$GATES" != success ] || [ "$SCRIPTS" != success ]; then
+            echo "::error::a part of checks did not pass: gates $GATES, scripts' tests $SCRIPTS"
+            exit 1
+          fi
 "#;
 
 #[test]
@@ -1704,9 +2453,13 @@ fn a_reached_step_is_no_whole_suite_step_and_the_plan_shape_passes() {
             "#![cfg(feature = \"tracing\")]",
         ),
     ];
-    let traced = format!(
-        "{REACHED_CI}      - name: Run the tracing sink tests\n        if: steps.plan.outputs.tracing == 'true'\n        run: cargo nextest run --features \"full,tracing\" --test wire_tracing_sink --test script_read_in_place_differential_601\n"
+    // the step at the end of the Test Suite's job, ahead of the jobs after it
+    let traced = REACHED_CI.replacen(
+        "\n  checks:\n",
+        "\n      - name: Run the tracing sink tests\n        if: steps.plan.outputs.tracing == 'true'\n        run: cargo nextest run --features \"full,tracing\" --test wire_tracing_sink --test script_read_in_place_differential_601\n  checks:\n",
+        1,
     );
+    assert_ne!(traced, REACHED_CI);
     assert_eq!(refusals(&traced, MANIFEST, &files), Vec::<String>::new());
     assert_eq!(reached_refusals(&traced, &table), Vec::<String>::new());
     // outside the Test Suite job, another job's conditional cargo step is not judged
@@ -1801,9 +2554,9 @@ fn a_landing_or_a_push_that_could_run_a_subset_is_refused() {
         .any(|e| e.contains("a landing runs a subset")));
 }
 
-/// `checks`' plan step's own copy of the breaks' test, as `REACHED_CI` writes it (the
-/// front-pages gate's copy is the same line in a `run: |` of its own, after the plan).
-const PLAN_BREAKS_LINE: &str = "          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'\n          runs=";
+/// The scripts' job's copy of the breaks' test, as `REACHED_CI` writes it (the front-pages
+/// gate's copy is the same line in a `run: |` of its own, after `checks`' plan).
+const JOB_BREAKS_LINE: &str = "          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'\n          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'";
 
 /// The last line of `checks`' plan step in `REACHED_CI`: the plan of a pull request.
 const CHECKS_PLAN_LINE: &str = "          python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs \"$runs\" --output \"$RUNNER_TEMP/affected.json\"\n";
@@ -1815,14 +2568,20 @@ fn the_changelogs_lines_stand_in_the_plan_step_ahead_of_the_plan() {
     let refusal = |needle: &str| {
         format!("ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): a pull request that adds a changelog fragment alone is docs only and runs nothing after its plan")
     };
-    let [check, tests, breaks] = CHANGELOG_PLAN_LINES;
+    let [check] = CHANGELOG_PLAN_LINES;
+    // the fragments' tests and the breaks' run in the scripts' job, which has no docs-only exit
+    let [tests, breaks, ..] = SCRIPTS_JOB_LINES;
+    let job_refusal = |needle: &str| format!("ci.yml: `{needle}` is no command of `{SCRIPTS_JOB}`");
     // the breaks' test left to the front-pages gate alone, which a docs-only change skips: the
     // workflow still holds the line, so its presence in the file says nothing
-    assert!(REACHED_CI.contains(PLAN_BREAKS_LINE));
-    let gate_only = REACHED_CI.replace(PLAN_BREAKS_LINE, "          runs=");
+    assert!(REACHED_CI.contains(JOB_BREAKS_LINE));
+    let gate_only = REACHED_CI.replace(
+        JOB_BREAKS_LINE,
+        "          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'",
+    );
     assert_eq!(gate_only.matches(breaks).count(), 1);
-    assert_eq!(reached_refusals(&gate_only, &table), [refusal(breaks)]);
-    // each of the three moved behind the plan: the place held is ahead of the docs-only exit,
+    assert_eq!(reached_refusals(&gate_only, &table), [job_refusal(breaks)]);
+    // the check moved behind the plan: the place held is ahead of the docs-only exit,
     // where no outcome of the plan and no later edit of its exit can skip the line
     let plan_line = CHECKS_PLAN_LINE;
     for needle in CHANGELOG_PLAN_LINES {
@@ -1849,20 +2608,22 @@ fn the_changelogs_lines_stand_in_the_plan_step_ahead_of_the_plan() {
         .replace(exit, &format!("            {check}\n{exit}"));
     assert_ne!(pushed, REACHED_CI);
     assert_eq!(reached_refusals(&pushed, &table), [refusal(check)]);
-    // moved into a later step of the job, which a plan that builds nothing skips
+    // the fragments' tests moved into a later step of `checks`, which a plan that builds
+    // nothing skips
     let later = REACHED_CI
         .replacen(&format!("          {tests}\n"), "", 1)
         .replace("      - name: front-pages\n", &format!("      - name: Check the fragments\n        if: steps.plan.outputs.docs_only != 'true'\n        run: {tests}\n      - name: front-pages\n"));
     assert_ne!(later, REACHED_CI);
-    assert_eq!(reached_refusals(&later, &table), [refusal(tests)]);
-    // nested in the branch of a group of the merge queue, ahead of its plan line: run for a group alone
+    assert_eq!(reached_refusals(&later, &table), [job_refusal(tests)]);
+    // the check nested in the branch of a group of the merge queue, ahead of its plan line:
+    // run for a group alone
     let branch = "          if [ \"$EVENT\" = merge_group ]; then\n";
     assert!(REACHED_CI.contains(branch));
     let labelled = REACHED_CI
-        .replacen(&format!("          {breaks}\n"), "", 1)
-        .replace(branch, &format!("{branch}            {breaks}\n"));
+        .replacen(&format!("          {check}\n"), "", 1)
+        .replace(branch, &format!("{branch}            {check}\n"));
     assert_ne!(labelled, REACHED_CI);
-    assert_eq!(reached_refusals(&labelled, &table), [refusal(breaks)]);
+    assert_eq!(reached_refusals(&labelled, &table), [refusal(check)]);
     // a comment that names the plan ahead of the three lines is no plan line
     let noted = REACHED_CI.replacen(
         &format!("          {check}\n"),
@@ -2107,8 +2868,8 @@ fn the_doc_suite_log_is_written_and_read_for_every_pin_819() {
     }
     // a key moved to another indentation is refused by its line
     let tabbed = ci.replacen(
-        "\n  test:\n    name: Test Suite\n    runs-on:",
-        "\n  test:\n    name: Test Suite\n\truns-on:",
+        "\n  test:\n    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; unit and doc tests)\n    runs-on:",
+        "\n  test:\n    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; unit and doc tests)\n\truns-on:",
         1,
     );
     assert_ne!(tabbed, ci);

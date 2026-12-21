@@ -34,12 +34,16 @@ other constants (the found set must equal the list).
 `arch_ci_pr_runs_the_required_set.rs`'s full-set exceptions
 (`NOT_ON_THE_FULL_SET`) refuse an entry naming no job of `ci.yml`, or a job
 that runs (or may) on an event the entry covers (#347's review); its jobs beside the set
-(`BESIDE_THE_SET`: `tests-32-bit-shards` and `fuzz-corpus-shards`, run on a pull request and a
-group of the merge queue and reporting no context `main` requires, the required
-`tests (32-bit, affected)` and `fuzz corpus replay` reading their results) refuse an entry whose
-job is not proven to run on both events, and none of the four jobs that judge what a change
-reaches (`REACH_JOBS`) may carry `continue-on-error`. Each of the two sharded required checks
-is held by one helper both tests call (`tests/support/sharded_check.rs`,
+(`BESIDE_THE_SET`: `tests-32-bit-shards`, `fuzz-corpus-shards`, `tests-windows-plan` and
+`tests-windows-shards`, run on a pull request and a group of the merge queue and reporting no
+context `main` requires, the required `tests (32-bit, affected)`, `fuzz corpus replay` and
+`tests (windows, affected)` reading their results) refuse
+an entry whose job is not proven to run on both events, none of the eight jobs that judge what a
+change reaches (`REACH_JOBS`) may carry `continue-on-error`, and a job that a job reporting a
+required context needs (`scripts-tests` and `checks`, which `checks-verdict` reads, #1773) is
+refused where it does not run; `checks-verdict` itself is pinned whole and `scripts-tests`
+absorbs no failure (`tests/arch_ci_runs_every_test.rs`). Each of the three sharded required
+checks is held by one helper their tests call (`tests/support/sharded_check.rs`,
 `sharded_check_refusals`): the shards' strategy is exactly the three cells written out,
 fail-fast off, max-parallel three (no `exclude`, no `include`, no expression for the list), the
 shards' job runs on exactly the pinned events, and the context's job is pinned whole, green only
@@ -48,7 +52,9 @@ when the shards' result is `success`. Each block the helper reads (the job, its 
 inside never ends it. The required `fuzz corpus replay` is held as the 32-bit
 run is (`fuzz_corpus_refusals`): beside the helper, its plan's step and its replay's step are pinned whole,
 every step after the plan runs on the plan's count and `Nothing to replay` on its negation, so
-a replay that cannot run or cannot fail is refused. Two stale entries of
+a replay that cannot run or cannot fail is refused; the Windows shards
+(`windows_refusals`) need their plan, absorb no failure and take every step by the plan's
+answer. Two stale entries of
 rule 3 (`http_json.rs:912`, `http_wire.rs:209` at `953d9c00`) outlived their
 lines until #323's fold removed them by hand; that is what this refuses.
 
@@ -464,9 +470,10 @@ a finding; and the tag's job is bounded at 15 minutes, as a gating job that
 hangs would hold the release.
 
 The required contexts become `lint` and `checks` in place of the nine;
-`tests/arch_ci_pr_runs_the_required_set.rs`'s `REQUIRED_ON_MAIN` (seven)
+`tests/arch_ci_pr_runs_the_required_set.rs`'s `REQUIRED_ON_MAIN` (nine)
 carries them, the contexts `ci.yml` reports, with `tests (32-bit, affected)` and
-`fuzz corpus replay` since each was green on `main`'s tip. The gates above and this count
+`fuzz corpus replay` since each was green on `main`'s tip, and `tests (feature sets)` and
+`tests (windows, affected)` since each was green on the group whose head was `main`'s tip (#1772). The gates above and this count
 are held to `BUNDLES` and to the constant by `tests/arch_ci_lines.rs` and
 that file.
 

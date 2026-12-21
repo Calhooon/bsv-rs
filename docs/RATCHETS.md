@@ -118,7 +118,7 @@ runs) is [census/health-2026-12-05.md](census/health-2026-12-05.md).
 
 P2 and P3 are scripts under `.github/scripts` with their tests
 (`test_proof_*.py`: planted faults they must refuse, honest changes they must
-pass), run on every pull request by `checks`' plan step. Among them
+pass), run on every pull request by `checks (scripts' tests)`, under the required `checks`. Among them
 `test_proof_paths_to_write.py` holds every script under `.github/scripts` and
 `tools` that is told where to write: each answers `--help` and `-h` with its
 usage and writes nothing, and refuses a path to write that begins with `-`

@@ -22,7 +22,14 @@
 //!   target built under each feature alone, under each slice of ci.yml's
 //!   Clippy step and under each module feature that does not turn `auth` on
 //!   beside `http`, under the workflow's `-Dwarnings`. This test holds that its
-//!   slices are the Clippy step's, and that it builds those module pairs.
+//!   slices are the Clippy step's, and that it builds those module pairs;
+//! - `ci.yml`'s job `tests-feature-sets`, on every pull request and group of the
+//!   merge queue (#1772): every target built under each slice of the Clippy step,
+//!   the slices read from that step when it runs (`feature_sets.py slices`), so
+//!   the step's loop is the one list. This test holds the job's step whole
+//!   (`TESTS_UNDER_SLICES_STEP`): the read, the build of each slice it read, the
+//!   verdict, no list of its own, and nothing added that ends it green unbuilt (its
+//!   plan is held by `arch_ci_pr_runs_the_required_set.rs`).
 //!
 //! A fourth holds the feature `a8-numbers`, a name that does nothing until 0.10
 //! (#1520): the manifest declares it turning on `script` alone, as it did, and no
@@ -449,6 +456,139 @@ fn the_features_workflow_builds_every_target_under_every_clippy_slice() {
     );
 }
 
+/// The step of `ci.yml`'s job `tests-feature-sets` that builds every target under each slice.
+const TESTS_UNDER_SLICES: &str = "Build every test, bench and example under each Clippy slice";
+
+/// The step whole, as the corpus replay's steps are held: it reads the slices from the Clippy step
+/// by `feature_sets.py slices` (no list of its own), builds each one through `sets`, which records
+/// each slice's verdict and goes on, and ends with the verdict over the record, so a line added
+/// to it (an `exit 0`, a `|| true`), a condition on it or a failure let through would end the
+/// context green with a slice unbuilt.
+const TESTS_UNDER_SLICES_STEP: &str = r#"      - name: Build every test, bench and example under each Clippy slice
+        if: steps.reach.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          record="$RUNNER_TEMP/feature-sets-tests.jsonl"
+          rm -f "$record"
+          sets() { python3 -B .github/scripts/feature_sets.py run --record "$record" -- "$@"; }
+          listed=$(python3 -B .github/scripts/feature_sets.py slices .github/workflows/ci.yml)
+          mapfile -t slices <<< "$listed"
+          for slice in "${slices[@]}"; do
+            echo "::group::$slice"
+            sets cargo check --no-default-features --features "$slice" --tests --benches --examples
+            echo "::endgroup::"
+          done
+          python3 -B .github/scripts/feature_sets.py verdict --record "$record"
+"#;
+
+/// What keeps the job's step from building the Clippy step's slices, warnings as errors, or
+/// `None`: the step is [`TESTS_UNDER_SLICES_STEP`] byte for byte and the job sets no `RUSTFLAGS`
+/// of its own (its plan is held by `tests/arch_ci_pr_runs_the_required_set.rs`).
+fn slices_job_refusal(ci: &str) -> Option<String> {
+    let job = ci
+        .split("\n  tests-feature-sets:\n")
+        .nth(1)
+        .map(|rest| rest.split("\n\n  # ").next().unwrap_or(rest))?;
+    let head = format!("      - name: {TESTS_UNDER_SLICES}\n");
+    let step = job.split(&head).nth(1)?;
+    let step = step.split("\n\n      - ").next().unwrap_or(step);
+    if format!("{head}{step}\n") != TESTS_UNDER_SLICES_STEP {
+        return Some(format!(
+            "tests-feature-sets: the step `{TESTS_UNDER_SLICES}` is not TESTS_UNDER_SLICES_STEP byte for byte"
+        ));
+    }
+    if job.contains("RUSTFLAGS") {
+        return Some(
+            "tests-feature-sets: the job sets RUSTFLAGS: the workflow's -Dwarnings must hold"
+                .to_owned(),
+        );
+    }
+    None
+}
+
+#[test]
+fn every_pull_request_builds_every_target_under_each_clippy_slice_1772() {
+    let ci = read(".github/workflows/ci.yml");
+    assert_eq!(slices_job_refusal(&ci), None);
+    assert!(ci.contains("\nenv:\n  CARGO_TERM_COLOR: always\n  RUSTFLAGS: -Dwarnings\n"));
+    // the pinned step is the one the Clippy step's slices are read and built by
+    assert_eq!(
+        slices(TESTS_UNDER_SLICES_STEP)
+            .into_iter()
+            .collect::<Vec<_>>(),
+        ["${slices[@]}"]
+    );
+    let pinned = format!(
+        "tests-feature-sets: the step `{TESTS_UNDER_SLICES}` is not TESTS_UNDER_SLICES_STEP byte for byte"
+    );
+    // the planted faults: a second list, the read gone, the tests left out, no verdict, an exit
+    // before the work, a failure let through at the step or at a command, the step skipped, and
+    // the warnings let through
+    let job = ci
+        .split("\n  tests-feature-sets:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n  # ").next())
+        .expect("the job");
+    let loop_line = "for slice in \"${slices[@]}\"; do";
+    let open = format!("      - name: {TESTS_UNDER_SLICES}\n");
+    for (what, from, to) in [
+        ("a list of its own", loop_line.to_owned(), "for slice in primitives block; do".to_owned()),
+        (
+            "the read gone",
+            "listed=$(python3 -B .github/scripts/feature_sets.py slices .github/workflows/ci.yml)".to_owned(),
+            "listed=primitives".to_owned(),
+        ),
+        (
+            "the tests left out",
+            "--features \"$slice\" --tests --benches --examples".to_owned(),
+            "--features \"$slice\"".to_owned(),
+        ),
+        (
+            "no verdict",
+            "python3 -B .github/scripts/feature_sets.py verdict --record \"$record\"\n\n      - name: Nothing to build".to_owned(),
+            "true\n\n      - name: Nothing to build".to_owned(),
+        ),
+        (
+            "an exit 0 before the work",
+            "          rm -f \"$record\"\n".to_owned(),
+            "          rm -f \"$record\"\n          exit 0\n".to_owned(),
+        ),
+        (
+            "continue-on-error",
+            open.clone(),
+            format!("{open}        continue-on-error: true\n"),
+        ),
+        (
+            "|| true",
+            "--tests --benches --examples\n".to_owned(),
+            "--tests --benches --examples || true\n".to_owned(),
+        ),
+        (
+            "the step skipped",
+            format!("{open}        if: steps.reach.outputs.run == 'true'\n"),
+            format!("{open}        if: false\n"),
+        ),
+    ] {
+        assert_eq!(job.matches(from.as_str()).count(), 1, "{what}");
+        let faulty = ci.replacen(job, &job.replacen(from.as_str(), &to, 1), 1);
+        assert_eq!(
+            slices_job_refusal(&faulty).as_deref(),
+            Some(pinned.as_str()),
+            "{what}"
+        );
+    }
+    let warnings = ci.replacen(
+        "  tests-feature-sets:\n    name: tests (feature sets)\n",
+        "  tests-feature-sets:\n    name: tests (feature sets)\n    env:\n      RUSTFLAGS: \"\"\n",
+        1,
+    );
+    assert_eq!(
+        slices_job_refusal(&warnings).as_deref(),
+        Some("tests-feature-sets: the job sets RUSTFLAGS: the workflow's -Dwarnings must hold")
+    );
+}
+
 /// `<module>,http` for each gated module whose features (itself included)
 /// pass `keep`, in the modules' order.
 fn http_pairs(keep: impl Fn(&BTreeSet<String>) -> bool) -> BTreeSet<String> {
@@ -508,11 +648,11 @@ fn features_job_steps(workflow: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// What keeps a step of the `features` job from stopping at its first red
+/// What keeps a step of the `features` job from stopping at a red
 /// feature set (#1183), or `None`: every command line of the step that runs
 /// cargo runs it through `sets`, the runner of `.github/scripts/feature_sets.py`
 /// that records each set's verdict and goes on, defined over a record the step
-/// empties first; each `cargo hack` carries `--keep-going`; and the step's last
+/// empties before any set runs; each `cargo hack` carries `--keep-going`; and the step's last
 /// line is the verdict over that record, which names every red set and fails,
 /// with no `exit` or `return` before it.
 fn stops_at_a_red_set(step: &str) -> Option<String> {

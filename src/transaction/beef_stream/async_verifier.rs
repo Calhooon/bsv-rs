@@ -134,11 +134,18 @@ impl AsyncStreamVerifier {
             // BUMP or an unproven transaction reaches the tracker and so is ever
             // held here; any other element carries no input.)
             Some(_) => self.judge.paused_cursor(&self.boundary, None),
-            // Between two elements (a verdict reached, or a retryable error in a
-            // release the index already holds): the decoder stands at a
-            // boundary and the index carries the held set, so a resume re-drains
-            // it. The reading before the first fold stands at the boundary too.
-            None => self.judge.cursor(&self.decoder),
+            // Short of a verdict with nothing held: between two elements the
+            // boundary is the decoder's own frame, and a retryable source error
+            // can leave the decoder partway through the next element (the chunk
+            // drained mid-element, then the next chunk failed) while the
+            // boundary stays at the last element folded. Either way the boundary
+            // is the resume point, so a resume re-reads that element whole
+            // rather than from the byte the source cut on (bsv-rs#1793).
+            None if self.verdict.is_none() => self.judge.resumable_cursor(&self.boundary),
+            // A terminal reading keeps the decoder's own frame, save a decline
+            // of the element bound, which `cursor_between` stands at the
+            // boundary too so a resume re-reads the declined element (#91).
+            None => self.judge.cursor_between(&self.decoder, &self.boundary),
         }
     }
 
@@ -166,9 +173,10 @@ impl AsyncStreamVerifier {
         source: &mut S,
         tracker: &dyn ChainTracker,
     ) -> Result<Verdict, AsyncVerifyError> {
-        // Terminal: a re-drive re-answers the verdict and reads nothing.
-        if let Some(verdict) = &self.verdict {
-            return Ok(verdict.clone());
+        // Terminal: a re-drive re-answers the verdict and reads nothing; past
+        // the caller's element bound by what it holds now, it declines (#91).
+        if let Some(verdict) = self.answered() {
+            return Ok(verdict);
         }
         // A release a pause left (the inner release below, or a cursor taken
         // between a release and its fold). A held element a fold pause left is
@@ -251,9 +259,9 @@ impl AsyncStreamVerifier {
         };
         let mut input: &[u8] = chunk.get(self.chunk_at..).unwrap_or_default();
         let before = input.len();
-        let step = match self.decoder.next_raw(&mut input) {
+        let step = match self.decoder.next_bounded(&mut input) {
             Ok(step) => step,
-            Err(r) => return Next::Verdict(self.latch(r.into())),
+            Err(halt) => return Next::Verdict(self.latch(halt.into_verdict())),
         };
         let read = before - input.len();
         self.chunk_at += read;
@@ -349,7 +357,7 @@ impl AsyncStreamVerifier {
 
     /// Keeps `verdict` as the terminal state and answers it, so a later `run`
     /// never reads past a verdict.
-    fn latch(&mut self, verdict: Verdict) -> Verdict {
+    pub(super) fn latch(&mut self, verdict: Verdict) -> Verdict {
         self.verdict = Some(verdict.clone());
         verdict
     }

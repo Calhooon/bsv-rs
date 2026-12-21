@@ -105,12 +105,34 @@ const HOSTED_SKIP: &str = "numbers_large";
 /// the product, the square and the quotient at 32 to 512 bytes.
 const COUNT_ROWS: &str = "numbers at the counts' sizes";
 
+/// The rows `Script Parsing` gained after the entries of 2026-12-06 and 2026-12-07 were
+/// recorded: the two walkers over each script of pushes `benches/script_bench.rs` builds. An
+/// entry holds them whole or not at all.
+fn walk_rows() -> Vec<String> {
+    let mut scripts = vec![
+        "10,000 one-byte opcodes".to_string(),
+        "1,000 pushes of 32 bytes".to_string(),
+    ];
+    for name in ["OP_PUSHDATA1", "OP_PUSHDATA2", "OP_PUSHDATA4"] {
+        scripts.push(format!("1,000 {name} pushes of 100 bytes"));
+    }
+    let mut ids = Vec::new();
+    for script in &scripts {
+        ids.push(format!("Script Parsing/Script::chunks ({script})"));
+        if script != "10,000 one-byte opcodes" {
+            ids.push(format!("Script Parsing/Script::truncated_push ({script})"));
+        }
+    }
+    ids
+}
+
 /// Every entry holds the rows the entry that sorts ahead holds, less the rows of
 /// [`HOSTED_SKIP`] where either of the two skipped it by name, less the rows of a number
 /// bench that either of the two holds none of (an entry recorded before the number benches,
 /// which the tool reads as `NOT IN THE RUN`), and less [`COUNT_ROWS`] where either holds none
-/// of them (an entry recorded before those rows). An entry that lacks a row for any other
-/// reason, or that names another skip, is refused.
+/// of them (an entry recorded before those rows), and less the rows of [`walk_rows`] where
+/// either holds none of them. An entry that lacks a row for any other reason, that holds some
+/// of [`walk_rows`] alone, or that names another skip, is refused.
 fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
     let skips_large = |run: &Value| {
         run["skipped"]
@@ -130,13 +152,19 @@ fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
         let rows = run["benchmarks"].as_object().unwrap();
         !count_rows.iter().any(|id| rows.contains_key(id))
     };
-    let inventory = |run: &Value, dropped: &[String], less_count_rows: bool| -> Vec<String> {
+    let walk = walk_rows();
+    let walk_held = |run: &Value| {
+        let rows = run["benchmarks"].as_object().unwrap();
+        walk.iter().filter(|id| rows.contains_key(*id)).count()
+    };
+    let inventory = |run: &Value, dropped: &[String], less: (bool, bool)| -> Vec<String> {
         run["benchmarks"]
             .as_object()
             .unwrap()
             .keys()
             .filter(|id| !dropped.iter().any(|prefix| id.starts_with(prefix)))
-            .filter(|id| !(less_count_rows && count_rows.contains(id)))
+            .filter(|id| !(less.0 && count_rows.contains(id)))
+            .filter(|id| !(less.1 && walk.contains(id)))
             .cloned()
             .collect()
     };
@@ -157,7 +185,13 @@ fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
                 dropped.push(format!("{bench}/"));
             }
         }
-        let less = holds_no_count_row(run) || holds_no_count_row(first);
+        if !matches!(walk_held(run), 0 | 9) {
+            return Err(format!("{key}: the walkers' rows whole or none"));
+        }
+        let less = (
+            holds_no_count_row(run) || holds_no_count_row(first),
+            walk_held(run) == 0 || walk_held(first) == 0,
+        );
         if inventory(run, &dropped, less) != inventory(first, &dropped, less) {
             return Err(format!(
                 "{key}: the same benchmark rows as every entry, less {HOSTED_SKIP} where skipped"
@@ -169,21 +203,27 @@ fn same_rows(platforms: &serde_json::Map<String, Value>) -> Result<(), String> {
 
 /// The entries the committed baseline holds, by key. A record on a machine
 /// with no entry adds one here in the same pull request.
-const RECORDED_KEYS: [&str; 3] = [
+const RECORDED_KEYS: [&str; 4] = [
     "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores",
+    "linux-x86_64 / AMD EPYC 9V74 80-Core Processor / 4 cores",
     "linux-x86_64 / INTEL(R) XEON(R) PLATINUM 8573C / 4 cores",
     "macos-aarch64 / Apple M1 / 8 cores",
 ];
 
-/// The number benches each committed entry holds, by key: the AMD EPYC entry was recorded
-/// before them, the Intel Xeon entry with `numbers` (a hosted record skips `numbers_large` by
-/// name), the Apple M1 entry with both (#1347). A number bench an entry holds, it holds whole
-/// (every row `number_rows` names), and [`COUNT_ROWS`] whole where it is named here: no entry
-/// names it yet, each recorded before those rows. Recording an entry again moves its row here.
-const NUMBER_BENCHES_HELD: [(&str, &[&str]); 3] = [
+/// The number benches each committed entry holds, by key: the AMD EPYC
+/// 7763 entry was recorded before them, the Intel Xeon entry with `numbers` (a hosted record
+/// skips `numbers_large` by name), the Apple M1 entry with both (#1347), the AMD EPYC 9V74
+/// entry with `numbers` and [`COUNT_ROWS`]. A number bench an entry holds, it holds whole
+/// (every row `number_rows` names), and [`COUNT_ROWS`] whole where it is named here.
+/// Recording an entry again moves its row here.
+const NUMBER_BENCHES_HELD: [(&str, &[&str]); 4] = [
     (
         "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores",
         &[],
+    ),
+    (
+        "linux-x86_64 / AMD EPYC 9V74 80-Core Processor / 4 cores",
+        &["numbers", COUNT_ROWS],
     ),
     (
         "linux-x86_64 / INTEL(R) XEON(R) PLATINUM 8573C / 4 cores",
@@ -193,6 +233,17 @@ const NUMBER_BENCHES_HELD: [(&str, &[&str]); 3] = [
         "macos-aarch64 / Apple M1 / 8 cores",
         &["numbers", "numbers_large"],
     ),
+];
+
+/// The entries that hold the rows of [`walk_rows`], by key: each other entry was recorded
+/// before them. Recording an entry again moves its key here.
+const WALKERS_HELD: [&str; 1] = ["linux-x86_64 / AMD EPYC 9V74 80-Core Processor / 4 cores"];
+
+/// The entries that name [`HOSTED_SKIP`] as skipped, by key: the hosted records since that
+/// skip. Each other entry names no skip.
+const HOSTED_SKIP_NAMED: [&str; 2] = [
+    "linux-x86_64 / AMD EPYC 9V74 80-Core Processor / 4 cores",
+    "linux-x86_64 / INTEL(R) XEON(R) PLATINUM 8573C / 4 cores",
 ];
 
 /// The number benches `run` holds any row of, and an error naming the first row a held bench
@@ -255,6 +306,22 @@ fn every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911(
             number_benches_held(run),
             Ok(pinned.to_vec()),
             "{key}: the number benches this entry holds"
+        );
+        let rows = run["benchmarks"].as_object().unwrap();
+        assert_eq!(
+            walk_rows().iter().all(|id| rows.contains_key(id)),
+            WALKERS_HELD.contains(&key.as_str()),
+            "{key}: the walker rows this entry holds"
+        );
+        let skips = if HOSTED_SKIP_NAMED.contains(&key.as_str()) {
+            json!([HOSTED_SKIP])
+        } else {
+            Value::Null
+        };
+        assert_eq!(
+            run.get("skipped").unwrap_or(&Value::Null),
+            &skips,
+            "{key}: the skips this entry names"
         );
 
         let dir = scratch(&format!("entry-{}", run["platform"].as_str().unwrap()));

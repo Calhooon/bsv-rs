@@ -339,7 +339,8 @@ class TheGuardsWorkflow(unittest.TestCase):
         upload = probe.index("name: guard-mutation-probe")
         stop = probe.index("- name: Stop the run on a red probe")
         self.assertLess(upload, stop)
-        self.assertIn('if: failure()\n        env:\n          GH_TOKEN: ${{ github.token }}\n        run: gh run cancel "$GITHUB_RUN_ID"', probe[stop:])
+        self.assertIn("if: failure() && steps.guard.outputs.verdict == 'red'\n        env:\n          GH_TOKEN: ${{ github.token }}\n"
+                      '        run: gh run cancel "$GITHUB_RUN_ID"', probe[stop:])
         guards = speed_guards.job_text(GUARDS_YML, "guards")
         self.assertIn("if: ${{ always() && needs.plan.result == 'success' }}", guards)
 
@@ -1191,6 +1192,304 @@ class TheCell(unittest.TestCase):
                  "--attempt", "1", "--output", str(Path(folder) / "c.json")]
             )
             self.assertEqual(code, 2)
+
+
+# --- the probe's wait (`probe-wait`) ------------------------------------------------------------
+
+PROBE_RUN = "50569908062"
+BAD_GATEWAY = (None, "gh exited 1: failed to get jobs: HTTP 502: Server Error")
+
+
+def running(status: str = "in_progress") -> tuple[dict, str]:
+    return {"status": status, "conclusion": "", "url": "https://example.invalid/run"}, ""
+
+
+def concluded(conclusion: str) -> tuple[dict, str]:
+    return {"status": "completed", "conclusion": conclusion, "url": "https://example.invalid/run"}, ""
+
+
+def wait_on(answers: list, budget: float = 230 * 60) -> tuple[str, list[str], float, int]:
+    """`wait_probe` over a scripted list of reads, on a clock that moves only by its sleeps: the
+    verdict, the lines it printed, the seconds it waited and the reads it made."""
+    now = [0.0]
+    reads = iter(answers)
+    made = [0]
+
+    def read() -> tuple[dict | None, str]:
+        made[0] += 1
+        return next(reads)
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    lines: list[str] = []
+    verdict, _ = speed_guards.wait_probe(read, PROBE_RUN, budget, sleep, lambda: now[0], lines.append,
+                                         end="230 minutes")
+    return verdict, lines, now[0], made[0]
+
+
+def stop_step_if() -> str:
+    probe = speed_guards.job_text(GUARDS_YML, "mutation-probe")
+    stop = probe[probe.index("- name: Stop the run on a red probe"):]
+    found = re.search(r"\n        if: ([^\n]*)\n", stop)
+    assert found is not None
+    return found.group(1)
+
+
+def stops_the_run(guard_failed: bool, verdict: str) -> bool:
+    """The stop step's `if:` as the runner reads it for a failed guard step with this verdict
+    output: the two clauses this test knows, and any other text refused."""
+    condition = stop_step_if()
+    known = {"failure()": guard_failed, "steps.guard.outputs.verdict == 'red'": verdict == "red"}
+    clauses = condition.split(" && ")
+    assert all(c in known for c in clauses), condition
+    return all(known[c] for c in clauses)
+
+
+def verdict_of(output: str) -> str:
+    """The `verdict` the stop step reads (`steps.guard.outputs.verdict`): its last line in `$GITHUB_OUTPUT`."""
+    found = re.findall(r"^verdict=(.*)$", output, re.M)
+    return found[-1] if found else ""
+
+
+class TheProbesWait(unittest.TestCase):
+    """Run 50569713389 was cancelled 42 minutes in with its probe (run 50569908062) healthy: one
+    `HTTP 502` to `gh run watch` failed the step, and the stop step cancelled the run."""
+
+    def test_a_502_once_then_the_truth_is_waited_through_and_read(self) -> None:
+        verdict, lines, _, made = wait_on([running(), BAD_GATEWAY, running(), concluded("success")])
+        self.assertEqual((verdict, made), ("green", 4))
+        self.assertEqual([line for line in lines if "::error::" in line], [])
+        self.assertIn(f"::warning::reading the probe's run {PROBE_RUN} failed (1 of 15 in a row): "
+                      "gh exited 1: failed to get jobs: HTTP 502: Server Error", lines)
+
+    def test_failed_reads_short_of_the_limit_are_counted_afresh_after_a_good_one(self) -> None:
+        limit = speed_guards.UNREAD_LIMIT
+        answers = [BAD_GATEWAY] * (limit - 1) + [running()] + [BAD_GATEWAY] * (limit - 1) + [concluded("success")]
+        self.assertEqual(wait_on(answers)[0], "green")
+
+    def test_reads_failing_longer_than_the_limit_are_unread_and_do_not_stop_the_run(self) -> None:
+        limit = speed_guards.UNREAD_LIMIT
+        verdict, lines, waited, made = wait_on([running()] + [BAD_GATEWAY] * (limit + 5))
+        self.assertEqual((verdict, made), ("unread", limit + 1))
+        # fifteen failed reads a minute apart: fourteen minutes of pauses after the first
+        self.assertEqual(waited, limit * speed_guards.POLL_SECONDS)
+        self.assertTrue(lines[-1].startswith(f"::error::the probe's run {PROBE_RUN} could not be read: 15 reads"), lines[-1])
+        self.assertTrue(stops_the_run(True, "red"))
+        self.assertFalse(stops_the_run(True, verdict))
+
+    def test_a_probe_that_concludes_failure_is_red_and_stops_the_run(self) -> None:
+        for conclusion in ("failure", "cancelled", "timed_out", "startup_failure"):
+            verdict, lines, _, _ = wait_on([running("queued"), running(), concluded(conclusion)])
+            self.assertEqual(verdict, "red", conclusion)
+            self.assertIn(f"::error::the probe's run {PROBE_RUN} concluded {conclusion}", lines)
+            self.assertTrue(stops_the_run(True, verdict), conclusion)
+
+    def test_no_other_verdict_stops_the_run(self) -> None:
+        for verdict in ("green", "unread", "in-progress", ""):
+            self.assertFalse(stops_the_run(True, verdict), verdict)
+        self.assertFalse(stops_the_run(False, "red"))
+
+    def test_a_run_still_in_progress_at_the_budget_is_red_with_its_warning(self) -> None:
+        verdict, lines, waited, made = wait_on([running()] * 400, budget=230 * 60)
+        self.assertEqual(verdict, "in-progress")
+        self.assertEqual((waited, made), (230 * 60, 231))
+        self.assertIn(f"::warning::gave up waiting for the probe's run {PROBE_RUN} at 230 minutes", lines)
+        self.assertIn(f"::error::the probe's run {PROBE_RUN} concluded nothing (still in_progress)", lines)
+
+    def test_a_failed_read_at_the_budget_is_unread_never_green(self) -> None:
+        verdict, _, _, _ = wait_on([running()] * 2 + [BAD_GATEWAY] * 3, budget=120)
+        self.assertEqual(verdict, "unread")
+
+    def test_a_completed_run_with_no_conclusion_is_a_failed_read(self) -> None:
+        empty = ({"status": "completed", "conclusion": ""}, "")
+        verdict, lines, _, _ = wait_on([empty, concluded("success")])
+        self.assertEqual(verdict, "green")
+        self.assertIn("the run is completed with no conclusion", lines[0])
+
+
+GH_STUB = """#!/bin/sh
+# answers `gh run view` from the next line of $GH_ANSWERS (its last once past the end): `fail <stderr>`,
+# `empty` (exit 0, nothing printed), or the text to print
+n=$(cat "$GH_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$GH_COUNT"
+line=$(sed -n "${n}p" "$GH_ANSWERS")
+[ -n "$line" ] || line=$(tail -n 1 "$GH_ANSWERS")
+case "$line" in
+  fail\\ *) echo "${line#fail }" >&2; exit 1 ;;
+  empty) ;;
+  *) printf '%s\\n' "$line" ;;
+esac
+"""
+
+
+class TheProbesWaitThroughAStubbedGh(unittest.TestCase):
+    """`probe-wait` as the step runs it, its `gh` a stub on PATH."""
+
+    def run_wait(self, answers: list[str], budget_minutes: str = "230", spent: str = "60",
+                 poll: str = "0") -> tuple[int, str, str, int]:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            stub = folder / "bin" / "gh"
+            stub.parent.mkdir()
+            stub.write_text(GH_STUB, encoding="utf-8")
+            stub.chmod(0o755)
+            (folder / "answers").write_text("\n".join(answers) + "\n", encoding="utf-8")
+            output = folder / "github_output"
+            output.write_text("run=1\n", encoding="utf-8")
+            env = {"PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}", "GH_ANSWERS": str(folder / "answers"),
+                   "GH_COUNT": str(folder / "count")}
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, env), redirect_stdout(out):
+                code = speed_guards.main(["probe-wait", "--repository", "o/r", "--run", PROBE_RUN,
+                                          "--budget-minutes", budget_minutes, "--spent", spent, "--poll", poll,
+                                          "--output", str(output)])
+            count = int((folder / "count").read_text(encoding="utf-8"))
+            return code, output.read_text(encoding="utf-8"), out.getvalue(), count
+
+    def test_a_502_once_then_success_is_green(self) -> None:
+        url = "https://github.com/o/r/actions/runs/" + PROBE_RUN
+        code, output, out, count = self.run_wait([
+            "fail failed to get jobs: HTTP 502: Server Error (https://api.github.com/x)",
+            json.dumps({"status": "in_progress", "conclusion": "", "url": url}),
+            json.dumps({"status": "completed", "conclusion": "success", "url": url}),
+        ])
+        self.assertEqual((code, count), (0, 3))
+        self.assertEqual(output, f"run=1\nurl={url}\nverdict=green\n")
+        self.assertIn("HTTP 502: Server Error", out)
+        self.assertNotIn("::error::", out)
+
+    def test_an_empty_answer_or_no_json_is_read_again(self) -> None:
+        code, output, _, count = self.run_wait(["{}", "empty", "not json",
+                                                json.dumps({"status": "completed", "conclusion": "success"})])
+        self.assertEqual((code, count, output), (0, 4, "run=1\nurl=\nverdict=green\n"))
+
+    def test_reads_that_never_answer_end_unread_with_exit_1(self) -> None:
+        code, output, out, count = self.run_wait(["fail HTTP 503: Service Unavailable"])
+        self.assertEqual((code, count), (1, speed_guards.UNREAD_LIMIT))
+        self.assertEqual(output, "run=1\nurl=\nverdict=unread\n")
+        self.assertIn("could not be read", out)
+        # the job fails and the stop step, reading this output, stops nothing
+        self.assertFalse(stops_the_run(code != 0, verdict_of(output)))
+
+    def test_a_run_still_in_progress_at_the_budget_ends_in_progress_with_exit_1(self) -> None:
+        # a budget of one second (one minute, sixty seconds spent), read once a second
+        url = "https://github.com/o/r/actions/runs/" + PROBE_RUN
+        code, output, out, count = self.run_wait([json.dumps({"status": "in_progress", "conclusion": "", "url": url})],
+                                                 budget_minutes="1", spent="60", poll="1")
+        self.assertEqual(code, 1)
+        self.assertGreaterEqual(count, 2)
+        self.assertEqual(output, f"run=1\nurl={url}\nverdict=in-progress\n")
+        self.assertIn(f"::error::the probe's run {PROBE_RUN} concluded nothing (still in_progress)", out)
+        self.assertFalse(stops_the_run(code != 0, verdict_of(output)))
+
+    def test_a_probe_concluded_failure_is_red_with_exit_1(self) -> None:
+        code, output, _, _ = self.run_wait([json.dumps({"status": "completed", "conclusion": "failure", "url": "u"})])
+        self.assertEqual((code, output), (1, "run=1\nurl=u\nverdict=red\n"))
+        self.assertTrue(stops_the_run(code != 0, verdict_of(output)))
+
+    def test_every_verdict_but_green_exits_1_through_main(self) -> None:
+        for verdict, code in (("green", 0), ("red", 1), ("in-progress", 1), ("unread", 1)):
+            with tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(speed_guards, "wait_probe", return_value=(verdict, "u")), \
+                    redirect_stdout(io.StringIO()):
+                output = Path(tmp) / "out"
+                got = speed_guards.main(["probe-wait", "--repository", "o/r", "--run", PROBE_RUN,
+                                         "--budget-minutes", "230", "--output", str(output)])
+                written = output.read_text(encoding="utf-8")
+                self.assertEqual(got, code, verdict)
+                self.assertEqual(written, f"url=u\nverdict={verdict}\n")
+                # the run is stopped for a red probe alone
+                self.assertEqual(stops_the_run(got != 0, verdict_of(written)), verdict == "red", verdict)
+
+    def test_a_run_id_that_is_no_number_is_refused(self) -> None:
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(speed_guards.main(["probe-wait", "--repository", "o/r", "--run", "1;x",
+                                                "--budget-minutes", "1", "--output", os.devnull]), 2)
+
+
+WAIT_COMMAND = ('python3 -I -B guards/.github/scripts/speed_guards.py probe-wait --repository "$GITHUB_REPOSITORY" '
+                '--run "$run" --budget-minutes 230 --spent "$SECONDS" --output "$GITHUB_OUTPUT"')
+
+
+def probe_step(job: str) -> str:
+    return job[job.index("      - name: mutation-probe\n"):job.index("      - name: Write the cell")]
+
+
+def swallowed_exit(job: str) -> list[str]:
+    """What in the probe's job could end its guard step 0 when `probe-wait` exits 1, so that the
+    step reads green and the stop step never runs: the job's text (`job_text`), each finding a
+    line. The step's script opens `set -euo pipefail`, turns none of it off, and ends with the
+    wait's call, whole and alone, as its one call of the verb; neither the job nor the step
+    continues on error, and the step keeps the runner's own shell."""
+    errors = []
+    header = job[:job.index("    steps:\n")]
+    step = probe_step(job)
+    if "continue-on-error" in header:
+        errors.append("the job continues on error")
+    if "continue-on-error" in step:
+        errors.append("the step continues on error")
+    if re.search(r"^        shell:", step, re.M):
+        errors.append("the step names a shell of its own")
+    body = step[step.index("        run: |\n") + len("        run: |\n"):]
+    script = re.sub(r"[ \t]*\\\n[ \t]*", " ", body)
+    commands = [line.strip() for line in script.splitlines() if line.strip() and not line.strip().startswith("#")]
+    if not commands or commands[0] != "set -euo pipefail":
+        errors.append("the script does not open with `set -euo pipefail`")
+    for command in commands:
+        if re.search(r"\bset\s+\+", command):
+            errors.append(f"the script turns a check off: `{command}`")
+    if sum(command.count("probe-wait") for command in commands) != 1:
+        errors.append("the script calls probe-wait other than once")
+    if not commands or commands[-1] != WAIT_COMMAND:
+        errors.append(f"the script does not end with the wait's call alone: `{commands[-1] if commands else ''}`")
+    return errors
+
+
+class TheProbesStep(unittest.TestCase):
+    def test_the_step_waits_through_probe_wait_and_no_api_call_of_its_own_ends_it(self) -> None:
+        probe = speed_guards.job_text(GUARDS_YML, "mutation-probe")
+        step = probe_step(probe)
+        self.assertIn('speed_guards.py probe-wait --repository "$GITHUB_REPOSITORY" \\\n'
+                      '            --run "$run" --budget-minutes 230 --spent "$SECONDS" --output "$GITHUB_OUTPUT"', step)
+        for call in ("gh run watch", "gh run view", "gh api"):
+            self.assertNotIn(call, step, call)
+        # every listing of the runs is tried again when it fails, judged by its exit
+        self.assertIn('if before="$(list)"; then listed_before=yes; break; fi', step)
+        self.assertIn('if ! listed="$(list)"; then', step)
+        self.assertEqual(step.count("$(list)"), 2)
+
+    def test_the_verbs_exit_is_the_steps(self) -> None:
+        self.assertEqual(swallowed_exit(speed_guards.job_text(GUARDS_YML, "mutation-probe")), [])
+
+    def test_every_form_that_swallows_the_verbs_exit_is_refused(self) -> None:
+        job = speed_guards.job_text(GUARDS_YML, "mutation-probe")
+        tail = '--output "$GITHUB_OUTPUT"\n'
+        opening = "          set -euo pipefail\n"
+        header = "    timeout-minutes: 240\n"
+        step = "        id: guard\n"
+        plants = {
+            "|| true": (tail, '--output "$GITHUB_OUTPUT" || true\n'),
+            "|| :": (tail, '--output "$GITHUB_OUTPUT" || :\n'),
+            "; true": (tail, '--output "$GITHUB_OUTPUT"; true\n'),
+            "a pipe": (tail, '--output "$GITHUB_OUTPUT" | tee "$RUNNER_TEMP/wait.log"\n'),
+            "a command after it": (tail, tail + "          true\n"),
+            "an if around it": ('          python3 -I -B guards/.github/scripts/speed_guards.py probe-wait',
+                                '          if ! python3 -I -B guards/.github/scripts/speed_guards.py probe-wait',
+                                tail, '--output "$GITHUB_OUTPUT"; then echo read; fi\n'),
+            "set +e before it": ("          echo \"run=$run\"", "          set +e\n          echo \"run=$run\""),
+            "set +o pipefail": ("          echo \"run=$run\"", "          set +o pipefail\n          echo \"run=$run\""),
+            "no set -e": (opening, "          set -uo pipefail\n"),
+            "the step's continue-on-error": (step, step + "        continue-on-error: true\n"),
+            "the job's continue-on-error": (header, header + "    continue-on-error: true\n"),
+            "a shell of its own": (step, step + "        shell: bash {0}\n"),
+        }
+        for name, edits in plants.items():
+            with self.subTest(name):
+                planted = job
+                for old, new in zip(edits[::2], edits[1::2]):
+                    self.assertEqual(planted.count(old), 1, name)
+                    planted = planted.replace(old, new)
+                self.assertNotEqual(swallowed_exit(planted), [], name)
 
 
 if __name__ == "__main__":

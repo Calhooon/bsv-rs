@@ -5397,9 +5397,16 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # then the divide's top rung, `number/large/div/newton.rs` (16 to 17).
         # `number/bigint_script.rs` left it (18 to 17): the doors hand bytes, and its two
         # helpers are the tests' and the fuzz crate's oracle (`tests/support/`), no library file.
+        # `number/borrowed_sum.rs` joined it (17 to 18): `Int::sum_ref` moved whole from
+        # `number/mod.rs` with the two halves it calls, the small sum's and the large one's.
+        # `beef_stream/memory_budget.rs` joined the BEEF set (47 files to 48): new code, the
+        # streaming readers' element memory bound (#91). The set's files listed before and after
+        # (cargo-mutants 27.1.0, `--list`): 1,786 and 1,855 lines, 69 more: 56 in the new
+        # file, 7 in `decoder.rs`, 3 in `ambiguous_length.rs`, 2 in `verdict.rs`, 1 in
+        # `reason.rs`.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 60, "beef": 47, "merkle": 7, "wire": 22,
-                          "substrates": 25, "identity": 28, "numbers": 17})
+                         {"script": 60, "beef": 48, "merkle": 7, "wire": 22,
+                          "substrates": 25, "identity": 28, "numbers": 18})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
         # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved. #514: the script set
@@ -5415,7 +5422,8 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # and once more when the divide's top rung joined it,
         # and once more when its readers of text joined it (59 more in the same 17 files),
         # and once more when the script number's byte doors joined the engine (4 more).
-        self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1543, "merkle": 222,
+        # and once more when the readers' element memory bound joined the BEEF set (69 more).
+        self.assertEqual(nightly.SET_MUTANTS, {"script": 2560, "beef": 1612, "merkle": 222,
                                                "wire": 746, "substrates": 1153, "identity": 995,
                                                "numbers": 1972})
 
@@ -5716,13 +5724,15 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         # two lone re-runs of 28.0 reserved: 239.7 minutes, inside the 240 (132 mutants and
         # 232.8 minutes on the 1,449 the set listed until the recount at v0.9.0, 1,511).
         # Twelve since the index's held counts joined the set (#91, 1,543 listed): 129
-        # mutants a shard, 229.3 minutes; eleven of 141 would pass the bound.
+        # mutants a shard, 229.3 minutes; eleven of 141 would pass the bound. Twelve still
+        # since the readers' element memory bound joined it (#91, 1,612 listed): 135
+        # mutants a shard, 236.3 minutes.
         derived = self.derived()
         self.assertEqual((derived["beef"]["shards"], derived["beef"]["longest"],
                           derived["beef"]["mutants"], derived["beef"]["rerun_reserve"]),
-                         (12, 229.3, 1543, 56.0))
+                         (12, 236.3, 1612, 56.0))
         self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
-                         "reserved, 1543 mutants listed over 1446 measured")
+                         "reserved, 1612 mutants listed over 1446 measured")
         # Every surface is counted from the same run, the newest measurement of each. The
         # number surface's three shards are its listing's (1,972 since the engine's readers of
         # text and the script number's byte doors joined it; 199.6 minutes at its 1,909 before,
@@ -5735,7 +5745,7 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         # it; 118.5 at its 313 before that, since `BigNumber`'s engine on the number type
         # joined it; 97.8 at its 230 before that).
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
-                         {"script": (24, 237.9), "beef": (12, 229.3), "merkle": (2, 211.0),
+                         {"script": (24, 237.9), "beef": (12, 236.3), "merkle": (2, 211.0),
                           "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),
                           "numbers": (3, 204.8)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
@@ -5977,6 +5987,7 @@ class NumberSurface514(unittest.TestCase):
         measured = nightly.measured_files(self.ROOT)
         self.assertEqual(sorted(f for f, s in measured.items() if s == "numbers"),
                          ["src/primitives/bignum_engine_int.rs",
+                          "src/primitives/number/borrowed_sum.rs",
                           "src/primitives/number/large.rs",
                           "src/primitives/number/large/bridge.rs",
                           "src/primitives/number/large/bytes.rs",
@@ -6232,7 +6243,8 @@ class AProbeOfAFileEveryTestReachesEndsJudged1639(unittest.TestCase):
         self.assertEqual(planned["surface_tests"]["rest"], whole)
         self.assertEqual(planned["selection"][self.FILE], whole)
         self.assertIn("A probed file past 21 reaching rows runs --lib and the rows that name it "
-                      "in stage one, 21 of them at most, every survivor on the whole set "
+                      "in stage one (where none does, those writing its names most often, "
+                      "#1780), 21 of them at most, every survivor on the whole set "
                       f"(#1639): `{self.FILE}` 303 to 1.", self.diff.printed.getvalue())
 
     def test_a_file_under_the_bound_is_planned_as_before_1639(self):
@@ -6319,6 +6331,120 @@ class AProbeOfAFileEveryTestReachesEndsJudged1639(unittest.TestCase):
         self.assertEqual([(r["shard"], r["mutants"], r["estimated_minutes"]) for r in matrix],
                          [(f"{i}/6", 3 if i < 4 else 2, 23 if i < 4 else 18) for i in range(6)])
         self.assertLessEqual(23 * 60, nightly.probe_stage_one_bound())
+
+
+class AStageOneNoRowNamesKeepsTheRowsWritingItsNames1780(unittest.TestCase):
+    """#1780: run 50593690890 left two mutants not confirmed that `beef_stream_memory_bound_91`
+    kills. The cap cut the 49 rows reaching `src/transaction/beef_stream/verdict.rs` to none,
+    as no row names it, and `src/transaction/beef_stream/stream_error.rs`, `impl` blocks for a
+    type declared elsewhere, reached no row at all. A probe's capped file that no row names
+    keeps the PROBE_STAGE_ONE_ROWS_MOST rows writing its names most often, the same on every
+    run of one tree; a probed file no row reaches by its own items keeps the rows naming a type
+    it implements; the nightly's sets are unchanged."""
+
+    FILE = "src/x/y.rs"
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        (self.root / "src/x").mkdir(parents=True)
+        (self.root / self.FILE).write_text(
+            "pub fn sent() {}\nimpl fmt::Display for super::Thing {}\n")
+
+    def tree(self, counts, named=()):
+        """Rows `r00`... whose sources write the file's names as often as `counts` says, none
+        naming the file by its path but those of `named`."""
+        rows = {f"r{i:02}": "| `r.rs` | 1 | default | another file |" for i in range(len(counts))}
+        rows.update({b: f"| `{b}.rs` | 1 | default | `{self.FILE}` |" for b in named})
+        # Each row writes `sent` once and `Thing` (an `impl` type) n more times, so every row
+        # ties without the `impl` names; the rows of `i % 8 == 0` write `sentinel` and
+        # `Things` too, which a count of substrings would lift into the 21.
+        texts = {f"r{i:02}": "use bsv_rs::x::{sent, Thing};\n" + "Thing;\n" * n
+                 + ("sentinel(); Things;\n" * 9 if i % 8 == 0 else "")
+                 for i, n in enumerate(counts)}
+        return SimpleNamespace(rows=rows, texts=texts)
+
+    def cap(self, rows, tree):
+        return nightly.capped_stage_one({self.FILE: rows}, tree, {self.FILE}, self.root)
+
+    def test_a_capped_file_no_row_names_keeps_the_bound_s_count_writing_its_names_most_1780(self):
+        # 30 rows reach the file, none names it: the 21 writing `sent` and `Thing` most often,
+        # the ties at the cut by name, listed by name.
+        counts = [i % 8 for i in range(30)]
+        tree = self.tree(counts)
+        rows = sorted(tree.rows)
+        ranked = sorted(rows, key=lambda b: (-counts[int(b[1:])], b))
+        want = ({self.FILE: sorted(ranked[:21])},
+                {self.FILE: {"reaching": 30, "stage_one": 21}})
+        kept = self.cap(rows, tree)
+        self.assertEqual(kept, want)
+        self.assertTrue(kept[0][self.FILE])
+        self.assertLessEqual(len(kept[0][self.FILE]), nightly.PROBE_STAGE_ONE_ROWS_MOST)
+        # The rows writing them most are in it; the cut falls inside a tie (four rows of
+        # count 2: `r02`, `r10` and `r18` kept, `r26` not), settled by name.
+        self.assertIn("r07", kept[0][self.FILE])
+        self.assertEqual([b for b in ("r02", "r10", "r18", "r26") if b in kept[0][self.FILE]],
+                         ["r02", "r10", "r18"])
+
+    def test_the_set_is_the_same_on_every_run_of_one_tree_1780(self):
+        tree = self.tree([i % 8 for i in range(30)])
+        rows = sorted(tree.rows)
+        once = self.cap(rows, tree)
+        for given in (rows, rows[::-1], rows[17:] + rows[:17], rows[1::2] + rows[::2]):
+            self.assertEqual(self.cap(given, tree), once)
+
+    def test_a_capped_file_a_row_names_and_an_uncapped_file_are_unchanged_1780(self):
+        # A row naming the file: stage one is it alone, however often the others write its names.
+        tree = self.tree([9] * 30, named=["own"])
+        self.assertEqual(self.cap(["own", *(f"r{i:02}" for i in range(29))], tree),
+                         ({self.FILE: ["own"]}, {self.FILE: {"reaching": 30, "stage_one": 1}}))
+        # 21 rows, none naming it: under the bound, kept whole.
+        tree = self.tree([0] * 21)
+        self.assertEqual(self.cap(sorted(tree.rows), tree),
+                         ({self.FILE: sorted(tree.rows)}, {}))
+
+    def test_a_probed_file_of_impl_blocks_keeps_the_rows_naming_its_type_the_nightly_not_1780(self):
+        # A measured file of `impl` blocks alone, for a type `src/transaction/beef.rs` holds:
+        # no row names it and no test names an item of its own, but `transaction_tests` names
+        # `Beef`. A probe's stage one keeps it; the nightly's complete and incremental runs
+        # keep their sets, `--lib` alone for this file.
+        fixture = ReachRuleFixture("test_the_plan_diffs_from_the_complete_run_and_sizes_the_night")
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        file = "src/transaction/beef_display.rs"
+        fixture.land(file, "use super::Beef;\n\nimpl std::fmt::Display for Beef {\n"
+                           "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result "
+                           "{ Ok(()) }\n}\n")
+        self.assertEqual(nightly.own_items(file, fixture.repo, impls=True)
+                         - nightly.own_items(file, fixture.repo), {"Beef"})
+        probed = fixture.plan(probe=file)
+        self.assertEqual(probed["stage_one"][file], ["transaction_tests"])
+        self.assertEqual(fixture.plan()["stage_one"][file], [])
+        self.assertEqual(fixture.plan(record=False)["stage_one"][file], [])
+
+    def test_a_probed_rest_file_of_impl_blocks_keeps_the_rows_naming_its_type_1780(self):
+        # Two files of the probe's `rest` holding `impl` blocks alone for `Beef`: one of the
+        # `transaction` module, whose stage one was `--lib` alone, and one at the crate's
+        # root, whose set is the binaries naming it and which was refused (#1187). A probe's
+        # stage one of each keeps `transaction_tests`, the binary naming `Beef`, and the pin
+        # step lets the diff through.
+        probe = ProbeReachesEveryFile1187("test_a_changed_file_outside_the_six_surfaces_is_probed_1187")
+        probe.setUp()
+        self.addCleanup(probe.doCleanups)
+        nested, top = "src/transaction/broadcaster_display.rs", "src/beef_display.rs"
+        for file in (nested, top):
+            (probe.repo / file).write_text("use crate::transaction::Beef;\n\nimpl Beef {}\n")
+        probe.fixture.git("add", "-A")
+        probe.fixture.git("commit", "-q", "-m", "two files of impl blocks")
+        probe.commit(*((file, "impl std::fmt::Display for Beef {}\n") for file in (nested, top)))
+        skip, _ = probe.pin_step()
+        self.assertEqual(skip, "skip=false\n")
+        planned = probe.diff.plan("beta")
+        self.assertEqual(planned["files"], {"rest": [top, nested]})
+        self.assertEqual(planned["stage_one"][nested], ["transaction_tests"])
+        self.assertEqual(planned["stage_one"][top], ["transaction_tests"])
+        self.assertEqual(planned["selection"][top], ["transaction_tests"])
 
 
 class AStoppedPassKeepsItsVerdicts1639(unittest.TestCase):

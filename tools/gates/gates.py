@@ -1,5 +1,7 @@
 """Run, on a contributor's machine, the gates of the required checks of `ci.yml` that such a
-machine can run: the steps of the jobs `test`, `lint`, `checks` and `semver`. The required checks
+machine can run: the steps of the jobs `test`, `test-integration`, `lint`, `checks`,
+`scripts-tests` and `semver` (`test-verdict` and `checks-verdict`, which report the Test Suite and
+`checks` for their two parts, read their results). The required checks
 it cannot run are rows of the table with their reasons (`dependents`, which builds other
 repositories against the tree on hosted runners; `sibling-judge`, another workflow's, whose
 file-class rule runs here as a gate); `--list` names them.
@@ -516,6 +518,10 @@ class Runner:
             elif kind == "env":
                 if not os.environ.get(words[1]):
                     raise Refusal(f"{words[1]} is not set (CI checks out its own; name yours)")
+            elif kind == "corpus":
+                refused = corpus_refusal(self.root, env.get(CORPUS_ENV, ""))
+                if refused:
+                    raise Refusal(refused)
             elif kind == "target":
                 for toolchain in toolchains:
                     try:
@@ -740,12 +746,128 @@ def home_dir(root: Path) -> Path:
     return path
 
 
+# The variable that names the conformance corpus, and the file that names the commit of it CI
+# checks out with git's id of that commit's `conformance` tree.
+CORPUS_ENV = "BSV_CONFORMANCE_DIR"
+CORPUS_PIN = Path("tests") / "conformance_corpus.pin"
+
+
+def corpus_pin(root: Path) -> Dict[str, str]:
+    """The `commit` and the `tree` of the pin file, each 40 hex digits, or a `Refusal`."""
+    try:
+        text = (root / CORPUS_PIN).read_text()
+    except OSError as error:
+        raise Refusal(f"{CORPUS_PIN.as_posix()} cannot be read: {error}") from None
+    pin = {}
+    for key in ("commit", "tree"):
+        found = re.findall(rf"^{key} ([0-9a-f]{{40}})$", text, re.MULTILINE)
+        if len(found) != 1:
+            raise Refusal(f"{CORPUS_PIN.as_posix()} holds no one `{key}` line of 40 hex digits")
+        pin[key] = found[0]
+    return pin
+
+
+def checkout(folder: Path) -> Optional[Dict[str, Optional[str]]]:
+    """A git checkout's view of the folder whose `META.json` it tracks: its `commit`, the
+    `tree` that commit holds at the folder, and a file of the folder `changed` or added in place,
+    the one git lists at its top (or None); None when the folder is no part of a git checkout."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    out = []
+    try:
+        for args in (["ls-files", "--error-unmatch", "META.json"], ["rev-parse", "HEAD"],
+                     ["rev-parse", "HEAD:./"],
+                     ["status", "--porcelain", "--untracked-files=all", "--", "."]):
+            done = subprocess.run(["git", "-C", str(folder)] + args, capture_output=True,
+                                  text=True, check=False, env=env)
+            if done.returncode != 0:
+                return None
+            out.append(done.stdout.strip())
+    except OSError:
+        return None
+    changed = out[3].splitlines()
+    return {"commit": out[1], "tree": out[2], "changed": changed[0].strip() if changed else None}
+
+
+def git_tree_id(folder: Path) -> Optional[str]:
+    """Git's id of the tree the folder's files make, read from the files alone: a file by its
+    bytes and its user execute bit, a link by its target, a folder by its own tree; a
+    folder that holds no file is left out, as git holds none, and is None."""
+    def object_id(kind: bytes, body: bytes) -> bytes:
+        return hashlib.sha1(kind + b" %d\0" % len(body) + body, usedforsecurity=False).digest()
+
+    entries = []
+    for item in os.scandir(folder):
+        name = os.fsencode(item.name)
+        if item.is_symlink():
+            entries.append((name, b"120000", name, object_id(b"blob", os.fsencode(os.readlink(item.path)))))
+        elif item.is_dir():
+            sub = git_tree_id(Path(item.path))
+            if sub is not None:
+                entries.append((name + b"/", b"40000", name, bytes.fromhex(sub)))
+        else:
+            mode = b"100755" if item.stat().st_mode & 0o100 else b"100644"
+            entries.append((name, mode, name, object_id(b"blob", Path(item.path).read_bytes())))
+    if not entries:
+        return None
+    body = b"".join(mode + b" " + name + b"\0" + oid for _key, mode, name, oid in sorted(entries))
+    return object_id(b"tree", body).hex()
+
+
+def corpus_refusal(root: Path, named: str) -> Optional[str]:
+    """Why the conformance corpus a gate's tests would read is not the one CI pins, in one
+    line, or None: no corpus stands there (the tests skip), or it is the pinned one. `named`
+    is the gate's `BSV_CONFORMANCE_DIR`, a relative one read from the repository's folder as
+    cargo's tests read it; unset, the tests read `../ts-stack/conformance`. The folder is judged
+    by its tree: a checkout's by the tree its commit holds there and then by any file changed
+    or added in place, a copy's by the tree its files make."""
+    folder = (root / named) if named else root.parent / "ts-stack" / "conformance"
+    folder = folder.resolve()
+    if not (folder / "META.json").is_file():
+        return None
+    pin = corpus_pin(root)
+    seen = checkout(folder)
+    if seen is not None:
+        if seen["tree"] != pin["tree"]:
+            return (f"the conformance corpus at {folder} is ts-stack {seen['commit']}, whose "
+                    f"conformance tree is {seen['tree']}; CI pins ts-stack {pin['commit']}, whose "
+                    f"conformance tree is {pin['tree']}: check that commit out, or point "
+                    f"{CORPUS_ENV} at a copy of it")
+        if seen["changed"]:
+            return (f"the conformance corpus at {folder} is ts-stack {seen['commit']} with a file "
+                    f"changed or added in place ({seen['changed']}); CI pins ts-stack "
+                    f"{pin['commit']}, whose conformance tree is {pin['tree']}: restore the "
+                    f"folder, or point {CORPUS_ENV} at a copy of that commit")
+        return None
+    try:
+        tree = git_tree_id(folder) or "none (no file)"
+    except OSError as error:
+        tree = f"unreadable ({error})"
+    if tree == pin["tree"]:
+        return None
+    return (f"the conformance corpus at {folder} is no git checkout and its tree is {tree}; CI "
+            f"pins ts-stack {pin['commit']}, whose conformance tree is {pin['tree']}: point "
+            f"{CORPUS_ENV} at a copy of that commit")
+
+
+def builds_nothing(gate: Dict[str, Any]) -> bool:
+    """A gate that needs no cargo, or one of cargo that builds nothing (`fast`, rustfmt's)."""
+    return not gate.get("cargo") or bool(gate.get("fast"))
+
+
+def run_order(gates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The gates in the order a run takes them: those that build nothing before the rest, each
+    group in the table's order, so a run cut short has reported the quick verdicts."""
+    return [g for g in gates if builds_nothing(g)] + [g for g in gates if not builds_nothing(g)]
+
+
 def main(argv: Optional[List[str]] = None, out=sys.stdout) -> int:
     parser = argparse.ArgumentParser(prog="tools/gates/run", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--list", action="store_true", help="the gates, one a line, then the required checks not run here")
-    choice.add_argument("--fast", action="store_true", help="every gate that needs no cargo")
+    choice.add_argument("--fast", action="store_true",
+                        help="every gate that builds nothing: no cargo, or `fast` in the table")
     choice.add_argument("--all", action="store_true", help="every gate, on a plan of everything")
     choice.add_argument("--only", metavar="NAME", help="the one gate of that name")
     parser.add_argument("--quiet", action="store_true", help="print only what did not pass")
@@ -793,13 +915,13 @@ def main(argv: Optional[List[str]] = None, out=sys.stdout) -> int:
         verdicts.append(runner.report("plan", *planned))
     if planned[0] != "ok":
         return 1 if planned[0] == "FAILED" else 3
-    for gate in gates:
+    for gate in run_order(gates):
         if gate["name"] == "plan":
             continue
         if args.only:
             chosen = gate["name"] == args.only
         elif args.fast:
-            chosen = not gate.get("cargo")
+            chosen = builds_nothing(gate)
         else:
             chosen = runner.holds(gate)
         if chosen:

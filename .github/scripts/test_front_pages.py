@@ -159,6 +159,31 @@ class Notes(World):
         self.assertEqual(fp.test_sum(log), (1, 2, 5321, 2, 158))
         self.assertIsNone(fp.test_sum("Summary of nothing\ntest result_frame ok"))
 
+    def test_the_suite_in_two_parts_is_the_sum_of_both_logs(self):
+        class Two:
+            names = {1: "CI / Test Suite (ubuntu-latest, stable; unit and doc tests)",
+                     2: "CI / Test Suite (ubuntu-latest, stable; integration tests)",
+                     3: "CI / Test Suite (ubuntu-latest, stable)"}
+            logs = {1: "Summary [  25.3s] 1747 tests run: 1747 passed, 4 skipped",
+                    2: "Summary [ 135.0s] 3281 tests run: 3279 passed, 2 failed, 26 skipped",
+                    3: "unit and doc tests: success; integration tests: failure"}
+
+            def run(self, run_id):
+                return {"head_branch": "v0.8.7", "html_url": "https://example.invalid/run"}
+
+            def jobs(self, run_id):
+                return [{"id": i, "name": n, "status": "completed"} for i, n in self.names.items()]
+
+            def job_log(self, job_id):
+                return self.logs[job_id]
+
+        text = "\n".join(fp.measured(Two(), "v0.8.7", "9"))
+        self.assertIn("- The test suite, Linux stable: 5,026 passed, 2 failed, 30 ignored or skipped (the sum of 2 nextest summary line(s)).", text)
+        # one part missing: the verdict's own job is read, which holds no test line
+        del Two.names[2]
+        text = "\n".join(fp.measured(Two(), "v0.8.7", "9"))
+        self.assertIn("- The test suite, Linux stable: not recorded (no such line in `CI / Test Suite (ubuntu-latest, stable)`'s log).", text)
+
     def test_a_run_without_the_oracle_says_not_run_on_this_line(self):
         self.assertIn("interpreter): not run on this line (no `CI / sibling` job in this run).", self.notes("v0.8.7", "7"))
 
@@ -375,9 +400,9 @@ class Producers(unittest.TestCase):
         self.assertIn('summary.print("sdk.scripts.evaluation");', conformance)
         self.assertIn('"total={} run={} passed={}', conformance)
         # the job the block reads it from runs that test with its output shown
-        self.assertIn('["CI / vectors", "CI / checks"]', self.source())
+        self.assertIn('["CI / vectors", "CI / checks (gates)", "CI / checks"]', self.source())
         ci = self.jobs(".github/workflows/ci.yml")
-        runner = [b for n, b in ci.items() if n in ("vectors", "checks") and "--test conformance_scripts" in b]
+        runner = [b for n, b in ci.items() if n in ("vectors", "checks (gates)") and "--test conformance_scripts" in b]
         self.assertTrue(runner, "no vectors or checks job of ci.yml runs --test conformance_scripts")
         self.assertIn("--nocapture", runner[0])
 
@@ -390,6 +415,15 @@ class Producers(unittest.TestCase):
         self.assertEqual(keys[:2], ["os", "rust"])  # GitHub names a cell by its values in this order
         self.assertIn('"ubuntu-latest"', matrix)
         self.assertIn('"stable"', matrix)
+
+    def test_the_suites_two_parts_have_their_producers(self):
+        self.assertIn('f"CI / Test Suite (ubuntu-latest, stable; {part})"', self.source())
+        self.assertIn('("unit and doc tests", "integration tests")', self.source())
+        ci = self.jobs(".github/workflows/ci.yml")
+        for part in ("unit and doc tests", "integration tests"):
+            name = f"Test Suite (${{{{ matrix.os }}}}, ${{{{ matrix.rust }}}}; {part})"
+            self.assertIn(name, ci, f"ci.yml has no job named `{name}`")
+            self.assertIn("cargo nextest run", ci[name])
 
     def test_the_oracle_line_has_its_producer_where_the_line_runs_one(self):
         self.assertIn('["CI / sibling"]', self.source())

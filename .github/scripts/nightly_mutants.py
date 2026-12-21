@@ -414,20 +414,33 @@ PROBE_MODE = "probe"
 # (the floors judge complete runs alone): a mutant its confirmations left alive is listed
 # and the probe is red on it (`report`).
 PROBE_DIFF = "probe.diff"
-STAGE_METHOD = ("stage one: --lib and the file's reaching rows, in place, one pass per "
-                "set of files sharing them; stage two: the shard's whole set on stage "
-                "one's survivors; a timeout of either is re-run once alone (#705, #781)")
+STAGE_METHOD = ("stage one: --lib and the file's reaching rows (a probed file past 21 of "
+                "them: the 21 at most that name it, or where none does those writing its "
+                "names most often, #1639, #1780), in place, one pass per set of files "
+                "sharing them; stage two: the shard's whole set on stage one's survivors; a "
+                "timeout of either is re-run once alone (#705, #781)")
 OWN_ITEM = re.compile(r"^pub(?:\([^)]*\))?\s+(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?"
                       r"(?:fn|struct|enum|trait|type|const|static|mod|union)\s+([A-Za-z_]\w*)",
                       re.MULTILINE)
 CRATE_PATH = r"\b{crate}::((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)"
 
 
-def own_items(path, root=Path(".")):
-    """The names a test can reach a file by: its top-level `pub` items and its module's name."""
+# The type a top-level `impl` block is for, its last path segment: `impl X`, `impl T for X`,
+# `impl<..> fmt::Display for a::X<..>`.
+IMPL_TYPE = re.compile(r"^impl\b(?:<[^{;]*?>)?\s+(?:[^{;]*?\s+for\s+)?&?(?:\w+::)*(\w+)",
+                       re.MULTILINE)
+
+
+def own_items(path, root=Path("."), impls=False):
+    """The names a test can reach a file by: its top-level `pub` items and its module's name;
+    with `impls` (#1780), also the types its top-level `impl` blocks are for, wherever the
+    type is declared, a test reaching those impls by naming the type."""
     file = Path(path)
-    names = set(OWN_ITEM.findall((root / file).read_text(errors="replace")))
+    text = (root / file).read_text(errors="replace")
+    names = set(OWN_ITEM.findall(text))
     names.add(file.parent.name if file.name == "mod.rs" else file.stem)
+    if impls:
+        names |= set(IMPL_TYPE.findall(text))
     return names
 
 
@@ -462,9 +475,12 @@ def row_names_file(row, path):
         rf"(?<![\w.-]){re.escape(name)}(?![\w-])", row) is not None
 
 
-def stage_one(chosen, root=Path("."), tree=None, surfaces=None):
+def stage_one(chosen, root=Path("."), tree=None, surfaces=None, impls=False):
     """Each measured file of `chosen` (`selection`'s map) to its stage-one binaries: the
-    members of its direct set and of its surface's `SURFACE_TESTS` that name the file."""
+    members of its direct set and of its surface's `SURFACE_TESTS` that name the file. With
+    `impls` (a probe's plan, #1780), a file that none of them names this way (a file of
+    `impl` blocks for a type declared elsewhere) keeps those that name a type it implements
+    (`own_items` with `impls`)."""
     import affected_tests
     tree = tree or affected_tests.Tree(root)
     surfaces = surfaces or measured_files(root)
@@ -472,14 +488,18 @@ def stage_one(chosen, root=Path("."), tree=None, surfaces=None):
     result = {}
     for file, direct in sorted(chosen.items()):
         items = own_items(file, root)
-        kept = []
+        kept, present = [], []
         for binary in sorted({*direct, *SURFACE_TESTS.get(surfaces.get(file), ())}):
             if binary not in tree.texts:
                 continue
+            present.append(binary)
             if binary not in names:
                 names[binary] = crate_names(tree.texts[binary])
             if row_names_file(tree.rows.get(binary, ""), file) or items & names[binary]:
                 kept.append(binary)
+        if impls and not kept:
+            types = own_items(file, root, impls=True)
+            kept = [binary for binary in present if types & names[binary]]
         result[file] = kept
     return result
 
@@ -487,29 +507,48 @@ def stage_one(chosen, root=Path("."), tree=None, surfaces=None):
 # A probe's stage one of a file that nearly every test reaches is capped: past
 # PROBE_STAGE_ONE_ROWS_MOST reaching rows, stage one runs `--lib` and the rows that name the
 # file (`row_names_file`, its path or its file name), and of those at most
-# PROBE_STAGE_ONE_ROWS_MOST: the first by their binaries' names in byte order, the same on
-# every run of one tree. Stage two is unchanged, the shard's whole set on every survivor of
-# stage one, so a mutant is MISSED only when it survives every row that reaches its file, and
-# a row left out of stage one can only move a catch from stage one to stage two. Why: run
-# 49318443917 (#1639, the diff of `src/primitives/encoding.rs`, 16 mutants) ran `--lib` and
-# 303 rows a mutant in stage one; the baseline alone took 9 to 12 minutes of the 50-minute
-# stop, every mutant rebuilt the 303, and the stop judged none of the 16, while `--lib` alone
-# catches each of three of them in about 22 seconds. The bound is the regime of the recorded
-# stage-one costs (PROBE_RECORDED_SECONDS): every `rest` mutant the three probes of 2026-12-09
-# timed sits in a file whose stage one holds at most 21 rows (`src/primitives/bignum.rs`, by
-# the tree of bd3a3d4a), and no capped stage one holds more, so each is charged by figures
-# measured on stage ones no smaller than it. No figure a row is recorded, which is why the
-# set is bounded and the charge does not grow with it.
+# PROBE_STAGE_ONE_ROWS_MOST: the earliest by their binaries' names in byte order. Where no
+# row names the file (#1780), it runs `--lib` and the PROBE_STAGE_ONE_ROWS_MOST reaching rows
+# whose sources write the file's names (`own_items`, its `impl` types among them) most
+# often, a tie broken by the binary's name in byte order (`most_naming`). Either way the set
+# is a function of the tree alone, the same on every run of one tree, and never more than
+# PROBE_STAGE_ONE_ROWS_MOST rows. Stage two is unchanged, the shard's whole set on every
+# survivor of stage one, so a mutant is MISSED only when it survives every row that reaches
+# its file, and a row left out of stage one can only move a catch from stage one to stage
+# two. Why the cap: run 49318443917 (#1639, the diff of `src/primitives/encoding.rs`, 16
+# mutants) ran `--lib` and 303 rows a mutant in stage one; the baseline alone took 9 to 12
+# minutes of the 50-minute stop, every mutant rebuilt the 303, and the stop judged none of
+# the 16, while `--lib` alone catches each of three of them in about 22 seconds. Why the
+# rows writing the file's names most often: run 50593690890 (#1780) cut the 49 rows reaching
+# `src/transaction/beef_stream/verdict.rs` to none, as no row names it, and left the mutant
+# of `Verdict::is_decline` that `beef_stream_memory_bound_91` kills (the second of the 49
+# by this count) not confirmed when the shard's stop reached its stage two. The bound is the
+# regime of the recorded stage-one costs (PROBE_RECORDED_SECONDS): every `rest` mutant the
+# three probes of 2026-12-09 timed sits in a file whose stage one holds at most 21 rows
+# (`src/primitives/bignum.rs`, by the tree of bd3a3d4a), and no capped stage one holds more,
+# so each is charged by figures measured on stage ones no smaller than it. No figure a row
+# is recorded, which is why the set is bounded and the charge does not grow with it.
 # The nightly's complete and incremental runs are not capped: their sets are their records'.
 PROBE_STAGE_ONE_ROWS_MOST = 21
 
 
-def capped_stage_one(stage_sets, tree, probed):
+def most_naming(file, rows, tree, root=Path(".")):
+    """The PROBE_STAGE_ONE_ROWS_MOST of `rows` whose sources write `file`'s names (its
+    `own_items`, the types of its `impl` blocks among them) most often, each name counted as
+    a whole word, a tie by the binary's name in byte order; listed by name (#1780)."""
+    words = [re.compile(rf"\b{re.escape(name)}\b")
+             for name in sorted(own_items(file, root, impls=True))]
+    count = {b: sum(len(w.findall(tree.texts.get(b, ""))) for w in words) for b in rows}
+    return sorted(sorted(rows, key=lambda b: (-count[b], b))[:PROBE_STAGE_ONE_ROWS_MOST])
+
+
+def capped_stage_one(stage_sets, tree, probed, root=Path(".")):
     """A probe's stage one (#1639): each file's set as `stage_one` gives it, except a file of
     `probed` (the files the probe measures) whose set holds more than PROBE_STAGE_ONE_ROWS_MOST
     rows, which keeps the rows that name the file, the first PROBE_STAGE_ONE_ROWS_MOST of
-    them by name where they number more; and each such file to the rows it reached before
-    and keeps."""
+    them by name where they number more, or, where none names it, the rows writing its names
+    most often (`most_naming`, #1780); and each such file to the rows it reached before and
+    keeps."""
     kept, capped = {}, {}
     for file, rows in stage_sets.items():
         if file not in probed or len(rows) <= PROBE_STAGE_ONE_ROWS_MOST:
@@ -518,6 +557,8 @@ def capped_stage_one(stage_sets, tree, probed):
         own = [b for b in rows if row_names_file(tree.rows.get(b, ""), file)]
         if len(own) > PROBE_STAGE_ONE_ROWS_MOST:
             own = sorted(own)[:PROBE_STAGE_ONE_ROWS_MOST]
+        elif not own:
+            own = most_naming(file, rows, tree, root)
         kept[file] = own
         capped[file] = {"reaching": len(rows), "stage_one": len(own)}
     return kept, capped
@@ -3348,8 +3389,10 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # listing's 59 more over the same files added to the figure, and again when the script
 # number's byte doors joined the engine (`bignum_engine_int.rs`'s three, one body each in
 # `script_num.rs`, so the probe judges each arm under its own word): 4 more. The BEEF set
-# listed again when the index's held counts (`beef_stream/held.rs`, #91) joined it: 32 more.
-SET_MUTANTS = {"script": 2560, "beef": 1543, "merkle": 222, "wire": 746,
+# listed again when the index's held counts (`beef_stream/held.rs`, #91) joined it: 32 more;
+# and again when the readers' element memory bound (`beef_stream/memory_budget.rs`, #91)
+# joined it: 69 more.
+SET_MUTANTS = {"script": 2560, "beef": 1612, "merkle": 222, "wire": 746,
                "substrates": 1153, "identity": 995, "numbers": 1972}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
@@ -4560,7 +4603,8 @@ def rest_refusal(repo, files, tree=None):
     nested = [f for f in rest if module_of(f) in tree.modules or module_of(f) in private]
     every = sorted(set(tree.texts) - affected_tests.APART - COST_CHECKS)
     chosen = {**selection(nested, repo, tree), **{f: every for f in rest if f not in nested}}
-    stage_sets = stage_one(chosen, repo, tree, {f: PROBE_REST for f in rest})
+    # Run in a probe alone, so with the `impl` reach (#1780).
+    stage_sets = stage_one(chosen, repo, tree, {f: PROBE_REST for f in rest}, impls=True)
     sets = {f: (s if f in nested else stage_sets[f]) for f, s in chosen.items()}
     no_test_set(rest, sets)
     return sets, stage_sets
@@ -4971,13 +5015,15 @@ def plan(args):
     result["selection"] = chosen
     # #705: each file's stage one, the reaching rows of its set; stage two is the shard's set.
     result["confirmation"] = CONFIRMATION_STAGES
+    probing = probe is not None or probe_base is not None
     result["stage_one"] = {**stage_one({f: s for f, s in chosen.items() if f in measured},
-                                       repo, tree, measured), **rest_stages}
+                                       repo, tree, measured, impls=probing), **rest_stages}
     capped_surfaces = set()
-    if probe is not None or probe_base is not None:
+    if probing:
         # #1639: a probe's stage one of a file past the bound is `--lib` and its own rows,
-        # the bound's count of them at most.
-        result["stage_one"], capped = capped_stage_one(result["stage_one"], tree, files)
+        # or the rows writing its names most often where none names it (#1780), the
+        # bound's count of them at most.
+        result["stage_one"], capped = capped_stage_one(result["stage_one"], tree, files, repo)
         if capped:
             result["stage_one_capped"] = capped
             capped_surfaces = {measured.get(f, PROBE_REST) for f in capped}
@@ -5147,8 +5193,9 @@ def stage_line(the_plan):
             f"{sizes[-1] if sizes else 0} reaching rows beside --lib, median {median}; "
             f"stage-one passes a shard tonight: {passes or 'none'}; stage two the shard's set."
             + (f" A probed file past {PROBE_STAGE_ONE_ROWS_MOST} reaching rows runs --lib and "
-               f"the rows that name it in stage one, {PROBE_STAGE_ONE_ROWS_MOST} of them at "
-               f"most, every survivor on the whole set (#1639): "
+               f"the rows that name it in stage one (where none does, those writing its names "
+               f"most often, #1780), {PROBE_STAGE_ONE_ROWS_MOST} of them at most, every "
+               f"survivor on the whole set (#1639): "
                + ", ".join(f"`{f}` {c['reaching']} to {c['stage_one']}"
                            for f, c in sorted(capped.items())) + "." if capped else ""))
 

@@ -336,7 +336,7 @@ impl Transaction {
                 input
                     .unlocking_script
                     .as_ref()
-                    .map(|s| s.to_binary().len())
+                    .map(|s| s.as_script().serialized_len())
                     .or_else(|| {
                         input
                             .unlocking_script_template
@@ -349,7 +349,7 @@ impl Transaction {
         let outputs: Vec<usize> = self
             .outputs()
             .iter()
-            .map(|o| o.locking_script.to_binary().len())
+            .map(|o| o.locking_script.as_script().serialized_len())
             .collect();
         super::transaction_size(&inputs, &outputs)
     }

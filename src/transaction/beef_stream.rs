@@ -60,7 +60,8 @@
 //!   no work bound; [`StreamVerifier::with_work_budget`] shares the counter
 //!   of `Transaction::verify_with_work_budget` and `SpendParams::work_limit`.
 //!   These are local policies, never invalid-script verdicts. The reader's
-//!   own bound is the charter's.
+//!   own bound is the charter's: none, unless the caller sets one on the
+//!   element in hand ([`StreamMemoryBudget`], [`Verdict::ReaderDeclined`], #91).
 //!
 //! # The format, at the pin
 //!
@@ -103,6 +104,7 @@
 //!     Verdict::SpendRefused { offset, why, .. } => { /* a spend said no */ }
 //!     Verdict::Unverifiable { check, .. } => { /* supply the mining context */ }
 //!     Verdict::NotJudged { input, cause, .. } => { /* scope or local work budget */ }
+//!     Verdict::ReaderDeclined(decline) => { /* a memory bound the caller set */ }
 //! }
 //! ```
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
@@ -140,6 +142,10 @@ mod deferred;
 mod evaluation;
 #[cfg(test)]
 mod not_judged_tests;
+#[cfg(test)]
+pub(super) mod proven_floor_1793_tests;
+#[cfg(test)]
+mod proven_floor_shapes_1793_tests;
 mod reason;
 mod rederive;
 mod spends;
@@ -149,6 +155,7 @@ use budget::WorkSpent;
 use deferred::{Deferred, TxFields};
 pub use evaluation::verify_stream_two_pass_with_chain_params;
 use evaluation::Evaluation;
+use reason::truncated;
 pub use reason::{Kind, Reason};
 pub use tip::ChainTip;
 mod atomic;
@@ -165,6 +172,9 @@ mod held;
 mod held_tests;
 pub use headers::{Headers, HeadersFn};
 mod index;
+mod memory_budget;
+use memory_budget::ElementBound;
+pub use memory_budget::{ReaderDecline, StreamMemoryBound, StreamMemoryBudget};
 mod stream;
 pub use stream::StreamError;
 mod verdict;
@@ -497,6 +507,8 @@ pub struct BeefDecoder {
     /// [`next_raw`](BeefDecoder::next_raw) or [`finish`](BeefDecoder::finish)
     /// answers that same refusal and reads no more.
     poison: Option<Refusal>,
+    /// The caller's bound on the element in hand, and its decline (#91).
+    bound: ElementBound,
 }
 
 impl BeefDecoder {
@@ -568,6 +580,14 @@ struct TxEntry {
     /// stub of it is still proven. The mark rides the cursor (the BSC6 flags
     /// byte's bit 0) across a resume.
     proof_set_aside: bool,
+    /// The proven floor of an unproven raw entry when spends are checked (#1793): the BUMP position of the
+    /// highest proven height among its parents and its unproven parents' floors, found once when the entry
+    /// is written (a parent is always written before its child) and read in constant time by each spend of
+    /// it ([`BeefIndex::proven_floor`]) while the index keeps its floors. `0` is no floor, `k` is position
+    /// `k - 1`, [`FLOOR_UNKEPT`](spends::FLOOR_UNKEPT) a floor the next read walks. It sits in the padding
+    /// of a 64-bit target's entry (72 bytes); on a 32-bit target the entry is 56 bytes where a 64-bit
+    /// integer aligns to 8 (wasm32 among them) and 48 where it aligns to 4. Derived; never stored.
+    floor: u32,
 }
 
 /// The heap one entry of the structure-check index's transaction map
@@ -637,6 +657,9 @@ pub struct BeefIndex {
     work: u64,
     script_work: WorkSpent,
     check_spends: bool,
+    /// A spend reads the kept floors ([`TxEntry::floor`]) in place of the
+    /// walk (#1793): see [`BeefIndex::floors_off`]. Derived; never stored.
+    floors_kept: bool,
     /// The outputs worth keeping, when a first pass named them: the outpoints
     /// the unproven inputs of the BEEF spend, less the ones spent so far.
     /// `None` keeps every output until it is spent.

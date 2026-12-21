@@ -244,9 +244,9 @@ fn a_retype_without_the_snapshot_is_refused_843() {
         .any(|e| e.contains("header")));
 }
 
-/// The plan step runs the check and the script's tests on every pull request, before the
-/// plan and its docs-only exit, each failing the step; the script writes and reads the
-/// one path, and its failure names the command.
+/// The plan step runs the check on every pull request, before the plan and its docs-only exit,
+/// and `scripts-tests` the script's tests on every event `checks` runs on, each failing its
+/// step; the script writes and reads the one path, and its failure names the command.
 #[test]
 fn the_plan_step_holds_the_snapshot_on_every_pull_request_843() {
     let ci = arch_support::read(CI);
@@ -281,6 +281,28 @@ fn the_plan_step_holds_the_snapshot_on_every_pull_request_843() {
     assert!(script.contains("`{REGENERATE}` and commit {SNAPSHOT}"));
 }
 
+/// The lines of the step of `scripts-tests` that runs the scripts' own tests, each trimmed.
+fn scripts_tests_step(ci: &str) -> Vec<&str> {
+    let Some(start) = ci.find("\n  scripts-tests:\n").and_then(|job| {
+        ci[job..]
+            .find("      - name: Run the scripts' own tests\n")
+            .map(|at| job + at)
+    }) else {
+        return Vec::new();
+    };
+    let step = &ci[start..];
+    let end = [
+        step[1..].find("\n      - "),
+        step[1..].find("\n  # "),
+        step[1..].find("\n\n  "),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    .map_or(step.len(), |at| at + 1);
+    step[..end].lines().map(str::trim).collect()
+}
+
 fn plan_refusals(ci: &str) -> Vec<String> {
     // `checks`' plan step: the name `lint` and `semver` give their plan steps too, so it is
     // found inside the job
@@ -298,20 +320,116 @@ fn plan_refusals(ci: &str) -> Vec<String> {
     let lines: Vec<&str> = step[..end].lines().map(str::trim).collect();
     let at = |whole: &str| lines.iter().position(|line| *line == whole);
     let check = at("python3 -B .github/scripts/public_surface.py --check");
-    let tests =
-        at("python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'");
+    // the script's tests run in `scripts-tests`, beside `checks` on every event, with no
+    // docs-only exit, under the one context `checks` (#1773)
+    let scripts = scripts_tests_step(ci);
+    let tests = scripts.iter().any(|line| {
+        *line == "python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'"
+    }) && scripts.contains(&"set -euo pipefail");
     let plan = lines
         .iter()
         .position(|line| line.contains("affected_tests.py plan"));
     let strict = at("set -euo pipefail").is_some();
-    match (check, tests, plan) {
-        (Some(check), Some(tests), Some(plan)) if strict && check < plan && tests < plan => {
-            Vec::new()
-        }
+    match (check, plan) {
+        (Some(check), Some(plan)) if strict && tests && check < plan => Vec::new(),
         _ => vec![format!(
             "ci.yml: the plan step does not run `{REGENERATE} --check` and the script's tests, \
              each whole on a line of its own under `set -euo pipefail`, before the plan: a pull \
              request could retype a door with the snapshot left as it was"
         )],
     }
+}
+
+/// Whether the file's code declares a `pub` item: read through the shared scanner, which skips
+/// each item under `#[cfg(test)]` to its end and reads on after it, so a public item after a
+/// gated `use` or a test module is seen.
+fn declares_pub_item(source: &arch_support::Source) -> bool {
+    const ITEMS: &[&str] = &[
+        "fn", "async", "const", "struct", "enum", "trait", "type", "static", "unsafe", "mod",
+        "use", "union", "extern",
+    ];
+    source
+        .tokens()
+        .windows(2)
+        .any(|w| !w[0].literal && w[0].text == "pub" && ITEMS.contains(&w[1].text))
+}
+
+fn normalize_rel(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}
+
+fn unlisted_pub_file_refusals(snapshot: &str, sources: &[arch_support::Source]) -> Vec<String> {
+    let listed: std::collections::BTreeSet<String> = lines(snapshot)
+        .into_iter()
+        .map(|cells| normalize_rel(cells[0]))
+        .collect();
+    let mut errors = Vec::new();
+    for src in sources {
+        let Some(rel) = src.path.strip_prefix("src/") else {
+            continue;
+        };
+        if rel.ends_with("_tests.rs") || rel.starts_with("send_rule") {
+            continue;
+        }
+        if !listed.contains(rel) && declares_pub_item(src) {
+            errors.push(format!(
+                "src/{rel} declares public items not recorded in {SNAPSHOT}; run `{REGENERATE}`"
+            ));
+        }
+    }
+    errors
+}
+
+/// Every production `src/` file declaring `pub` items is recorded in `docs/public-surface.txt`:
+/// closes the blind spot where a newly added `src/` file was missed by the per-listed-file scan.
+#[test]
+fn every_src_file_declaring_public_items_is_in_the_snapshot_843() {
+    let snapshot = arch_support::read(SNAPSHOT);
+    let errors = unlisted_pub_file_refusals(&snapshot, &arch_support::sources());
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+
+    // Planted: each a new src/ file whose one public item is unrecorded, which must be refused.
+    let plants = [
+        ("plain", "pub trait PlantedPublicDoor {}\n"),
+        (
+            "after a gated module declared by name",
+            "#[cfg(test)]\nmod t;\npub trait PlantedPublicDoor {}\n",
+        ),
+        (
+            "after a gated `use`",
+            "#[cfg(test)]\nuse std::fmt;\npub fn planted_door() {}\n",
+        ),
+        (
+            "after a test module",
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\npub struct PlantedDoor;\n",
+        ),
+        ("a static", "pub static PLANTED: u8 = 0;\n"),
+    ];
+    let mut passed = Vec::new();
+    for (what, text) in plants {
+        let planted = [arch_support::Source {
+            path: "src/auth/utils/planted_new_pub_surface.rs".to_owned(),
+            text: text.to_owned(),
+        }];
+        let planted_errors = unlisted_pub_file_refusals(&snapshot, &planted);
+        if !(planted_errors.len() == 1
+            && planted_errors[0].contains("src/auth/utils/planted_new_pub_surface.rs"))
+        {
+            passed.push(what);
+        }
+    }
+    assert!(
+        passed.is_empty(),
+        "plants the check did not refuse: {passed:?}"
+    );
 }

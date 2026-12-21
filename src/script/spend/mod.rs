@@ -85,8 +85,11 @@
 //! `work_limit: Some(n)` bounds one input's evaluation: one unit per opcode
 //! reached (including skipped branches), plus each byte fed to a hash. Double
 //! SHA-256 and HASH160 include the 32-byte intermediate; sighashes include the
-//! serialized preimage and uncached BIP-143 midstates. Every charge precedes
-//! its work. Overflow declines, and charged work never exceeds the budget.
+//! serialized preimage and uncached BIP-143 midstates. A signature check also
+//! charges the bytes it reads to build the signature's scriptCode: the base
+//! length once, plus one `FindAndDelete` scan per signature without
+//! `SIGHASH_FORKID` (an empty signature among them). Every charge precedes its
+//! work. Overflow declines, and charged work never exceeds the budget.
 //! `None` preserves the unbounded evaluation. This is a local resource bound,
 //! not a clock or a node rule: parsing, allocation, arithmetic and EC costs
 //! are not byte-hash measurements. A declined spend must be reset to run again.
@@ -257,9 +260,12 @@ pub struct SpendParams {
     /// larger of `n` and 32,000,000 bytes, declined before the allocation and
     /// reported by `validate` and `step` as a resource limit; `None` is uncapped.
     pub memory_limit: Option<usize>,
-    /// LOCAL work budget: one unit per opcode plus bytes hashed (both rounds
-    /// of double hashes and uncached sighash midstates). `None` is unbounded.
-    /// Exhaustion is `ScriptResource::Work`, never a validity verdict.
+    /// LOCAL work budget: one unit per opcode, the bytes hashed (both rounds
+    /// of double hashes and uncached sighash midstates), and the bytes a
+    /// signature check reads to build its scriptCode (the base length once,
+    /// plus one scan per signature without `SIGHASH_FORKID`). `None` is
+    /// unbounded. Exhaustion is `ScriptResource::Work`, never a validity
+    /// verdict.
     pub work_limit: Option<u64>,
 }
 

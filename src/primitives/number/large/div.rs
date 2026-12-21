@@ -62,7 +62,11 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::mul::{add_at, high, low, mul_scratch, mul_slices, split, sub_at, zeroed, Wide};
-use super::{mag_cmp, reserve, too_large, with_room, Large, Limb, Rungs, LIMB_BYTES};
+use super::{
+    lent_pair, mag_cmp, reserve, too_large, with_room, Large, Limb, Operand, Rungs, LIMB_BYTES,
+    STACK,
+};
+use std::borrow::Cow;
 
 mod newton;
 use std::cmp::Ordering;
@@ -200,6 +204,54 @@ pub(in crate::primitives::number) fn rem(
     Ok(Large::from_parts(negative, remainder))
 }
 
+/// The part of a division a borrowed divide answers.
+#[derive(Clone, Copy)]
+pub(in crate::primitives::number) enum Part {
+    /// `a / b`, truncated toward zero.
+    Quotient,
+    /// `a % b`, of the dividend's sign.
+    Remainder,
+}
+
+/// One part of `a` over `b`, both borrowed: the dividend copied once, with
+/// room for the limb its normalisation may carry into, and the divisor read
+/// where it lies where its top bit is set (a modulus of whole limbs, the
+/// curve's two among them), so a remainder reserves the dividend's copy, the
+/// quotient and the scratch alone. A dividend below its divisor reserves
+/// nothing for the quotient, zero, and its one copy for the remainder.
+pub(in crate::primitives::number) fn divide_ref(
+    (a, b): (Operand<'_>, Operand<'_>),
+    part: Part,
+    rungs: Rungs,
+) -> Result<Large, TryReserveError> {
+    let mut stack = STACK;
+    let (a, b) = lent_pair(a, b, &mut stack);
+    let parts = if mag_cmp(a.mag, b.mag) == Ordering::Less {
+        None
+    } else {
+        Some(divrem(
+            copy(a.mag, 1)?,
+            Cow::Borrowed(b.mag),
+            top_rung(rungs),
+        )?)
+    };
+    Ok(match (part, parts) {
+        (Part::Quotient, Some((quotient, _))) => {
+            Large::from_parts(a.negative != b.negative, quotient)
+        }
+        (Part::Quotient, None) => Large::default(),
+        (Part::Remainder, Some((_, remainder))) => Large::from_parts(a.negative, remainder),
+        (Part::Remainder, None) => Large::from_parts(a.negative, copy(a.mag, 0)?),
+    })
+}
+
+/// A copy of `mag` in a buffer of `spare` limbs more, reserved first.
+fn copy(mag: &[Limb], spare: usize) -> Result<Vec<Limb>, TryReserveError> {
+    let mut held = with_room(mag.len().checked_add(spare).ok_or_else(too_large)?)?;
+    held.extend_from_slice(mag);
+    Ok(held)
+}
+
 /// The least length, in limbs, of a quotient and a divisor that take the top
 /// rung on `rungs`: [`DIV_NEWTON_THRESHOLD`], or none (`usize::MAX`) where
 /// the transform is barred, every length then on the recursive division.
@@ -214,8 +266,19 @@ const fn top_rung(rungs: Rungs) -> usize {
 /// buffers beside the quotient's and the scratch, the top rung taken from
 /// `rung` limbs ([`top_rung`]). A zero divisor is an `Err`.
 fn mag_divrem(
+    a: Vec<Limb>,
+    b: Vec<Limb>,
+    rung: usize,
+) -> Result<(Vec<Limb>, Vec<Limb>), TryReserveError> {
+    divrem(a, Cow::Owned(b), rung)
+}
+
+/// [`mag_divrem`] of a divisor owned or lent: an owned one is shifted in its
+/// own buffer; a lent one is read where it lies where its top bit is set,
+/// and copied to be shifted where it is not.
+fn divrem(
     mut a: Vec<Limb>,
-    mut b: Vec<Limb>,
+    b: Cow<'_, [Limb]>,
     rung: usize,
 ) -> Result<(Vec<Limb>, Vec<Limb>), TryReserveError> {
     let Some(&top) = b.last() else {
@@ -232,7 +295,15 @@ fn mag_divrem(
     reserve(&mut a, 1)?;
     let shift = top.leading_zeros();
     // the divisor's top bit set: nothing carried out
-    shift_up(&mut b, shift);
+    let mut shifted = match b {
+        Cow::Borrowed(lent) if shift == 0 => Cow::Borrowed(lent),
+        Cow::Borrowed(lent) => Cow::Owned(copy(lent, 0)?),
+        owned @ Cow::Owned(_) => owned,
+    };
+    if let Cow::Owned(own) = &mut shifted {
+        shift_up(own, shift);
+    }
+    let b = &*shifted;
     // the dividend's top `b.len()` limbs have to be below the divisor: the
     // limb carried out is below the divisor's top limb, and where it is zero
     // and the dividend's top limb is already below it, no limb is added (the
@@ -245,7 +316,7 @@ fn mag_divrem(
     let need = div_scratch(m, b.len(), rung).ok_or_else(too_large)?;
     let mut q = zeroed(m)?;
     let mut scratch = zeroed(need)?;
-    divide_blocks(&mut q, &mut a, &b, &mut scratch, rung)?;
+    divide_blocks(&mut q, &mut a, b, &mut scratch, rung)?;
     a.truncate(b.len());
     shift_down(&mut a, shift);
     Ok((q, a))

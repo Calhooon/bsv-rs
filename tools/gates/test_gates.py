@@ -7,6 +7,7 @@ real table for the reader's agreement with `tomllib`. Run by
 import contextlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -186,7 +187,7 @@ TABLE = textwrap.dedent("""\
 
 
 def git(repo, *args):
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
 
 
 class Scratch(unittest.TestCase):
@@ -401,10 +402,130 @@ class Running(Scratch):
         self.assertEqual(code, 3)
         self.assertTrue(lines[0].startswith("needs not run: "))
 
+    def corpus_gate(self, files, pin_of=None, commit=False):
+        """The `needs` gate asking for the corpus, a corpus of `files` beside the repository
+        named by the variable (with `commit`, a git checkout of it), and a pin file: of the
+        corpus's own tree under `pin_of` "tree", else of other ids. Returns the folder, its tree
+        id and its commit (or None)."""
+        self.table.write_text(TABLE.replace('needs = ["env GATES_TEST_NEEDED_NOT_SET"]',
+                                            'needs = ["corpus"]'))
+        work = Path(self.dir.name) / "ts-stack"
+        corpus = work / "conformance"
+        corpus.mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            (corpus / name).parent.mkdir(parents=True, exist_ok=True)
+            (corpus / name).write_text(text)
+        head = None
+        if commit:
+            git(work, "init", "-q")
+            git(work, "add", ".")
+            git(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one")
+            head = git(work, "rev-parse", "HEAD").strip()
+        tree = gates.git_tree_id(corpus)
+        pinned = {"commit": "c" * 40, "tree": "d" * 40}
+        if pin_of == "tree":
+            pinned["tree"] = tree
+        (self.repo / "tests").mkdir(exist_ok=True)
+        (self.repo / "tests" / "conformance_corpus.pin").write_text(
+            f"# a note\ncommit {pinned['commit']}\ntree {pinned['tree']}\n")
+        os.environ["BSV_CONFORMANCE_DIR"] = str(corpus)
+        return corpus, tree, head
+
+    CORPUS = {"META.json": "{}\n", "vectors/a.json": "[1]\n", "vectors.txt": "after\n"}
+
+    def test_a_corpus_copy_of_another_tree_is_refused_in_one_line_naming_both(self):
+        corpus, tree, _head = self.corpus_gate(self.CORPUS)
+        code, lines = self.run_tool("--only", "needs")
+        self.assertEqual(code, 3)
+        self.assertEqual(lines, [
+            f"needs not run: the conformance corpus at {corpus.resolve()} is no git checkout and "
+            f"its tree is {tree}; CI pins ts-stack {'c' * 40}, whose conformance tree is "
+            f"{'d' * 40}: point BSV_CONFORMANCE_DIR at a copy of that commit"])
+
+    def test_a_corpus_checkout_of_another_tree_is_refused_naming_both_commits_and_trees(self):
+        corpus, tree, head = self.corpus_gate(self.CORPUS, commit=True)
+        code, lines = self.run_tool("--only", "needs")
+        self.assertEqual(code, 3)
+        self.assertEqual(lines, [
+            f"needs not run: the conformance corpus at {corpus.resolve()} is ts-stack {head}, "
+            f"whose conformance tree is {tree}; CI pins ts-stack {'c' * 40}, whose conformance "
+            f"tree is {'d' * 40}: check that commit out, or point BSV_CONFORMANCE_DIR at a copy "
+            f"of it"])
+
+    def test_a_later_commit_with_the_same_corpus_is_taken_and_an_edit_in_place_refused(self):
+        corpus, _tree, _head = self.corpus_gate(self.CORPUS, pin_of="tree", commit=True)
+        work = corpus.parent
+        (work / "elsewhere.txt").write_text("outside the corpus\n")
+        git(work, "add", ".")
+        git(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "two")
+        _code, lines = self.run_tool("--only", "needs")
+        self.assertFalse(lines[0].startswith("needs not run"), lines)
+        for edit in ("vectors/a.json", "vectors/added.json"):
+            with self.subTest(edit=edit):
+                (corpus / edit).write_text("[2]\n")
+                code, lines = self.run_tool("--only", "needs")
+                self.assertEqual(code, 3)
+                self.assertTrue(lines[0].startswith("needs not run: "), lines)
+                self.assertIn("changed or added in place", lines[0])
+                self.assertIn(edit, lines[0])
+                git(work, "checkout", "--", ".")
+                git(work, "clean", "-q", "-f", "--", ".")
+
+    def test_a_relative_corpus_path_is_read_from_the_repository(self):
+        corpus, tree, _head = self.corpus_gate(self.CORPUS)
+        os.environ["BSV_CONFORMANCE_DIR"] = os.path.relpath(corpus, self.repo)
+        code, lines = self.run_tool("--only", "needs")
+        self.assertEqual(code, 3)
+        self.assertIn(f"at {corpus.resolve()} is no git checkout and its tree is {tree}", lines[0])
+
+    def test_the_pinned_corpus_and_no_corpus_are_taken(self):
+        for commit in (False, True):
+            with self.subTest(commit=commit):
+                self.corpus_gate(self.CORPUS, pin_of="tree", commit=commit)
+                _code, lines = self.run_tool("--only", "needs")
+                self.assertFalse(lines[0].startswith("needs not run"), lines)
+                shutil.rmtree(Path(self.dir.name) / "ts-stack")
+        self.corpus_gate({})
+        _code, lines = self.run_tool("--only", "needs")
+        self.assertFalse(lines[0].startswith("needs not run"), lines)
+
+    def test_the_tree_id_is_gits_own(self):
+        files = dict(self.CORPUS)
+        files["run.sh"] = "#!/bin/sh\n"
+        corpus, tree, _head = self.corpus_gate(files)
+        (corpus / "run.sh").chmod(0o755)
+        (corpus / "empty").mkdir()
+        work = corpus.parent
+        git(work, "init", "-q")
+        git(work, "add", ".")
+        whole = git(work, "write-tree").strip()
+        self.assertEqual(gates.git_tree_id(corpus), git(work, "rev-parse", f"{whole}:conformance").strip())
+        self.assertNotEqual(gates.git_tree_id(corpus), tree)
+
+    def test_the_real_gates_that_read_the_corpus_ask_for_it(self):
+        real = gates.parse_table((Path(gates.HERE) / "gates.toml").read_text())["gate"]
+        asking = sorted(g["name"] for g in real if "corpus" in g.get("needs", []))
+        self.assertEqual(asking, ["integration", "integration-reached", "vectors"])
+
     def test_fast_runs_every_gate_without_cargo(self):
         _code, lines = self.run_tool("--fast")
         self.assertFalse(any(line.startswith("cargo") for line in lines), lines)
         self.assertIn("good ok", lines)
+
+    def test_fast_runs_a_cargo_gate_that_builds_nothing(self):
+        self.table.write_text(TABLE.replace('step = "Cargo"\ncargo = true\n',
+                                            'step = "Cargo"\ncargo = true\nfast = true\n', 1))
+        _code, lines = self.run_tool("--fast")
+        self.assertTrue(any(line.startswith("cargo ") for line in lines), lines)
+
+    def test_a_run_takes_the_gates_that_build_nothing_before_the_rest(self):
+        table = [{"name": "slow", "cargo": True}, {"name": "quick", "cargo": False},
+                 {"name": "later", "cargo": True}, {"name": "fmt", "cargo": True, "fast": True}]
+        self.assertEqual([g["name"] for g in gates.run_order(table)],
+                         ["quick", "fmt", "slow", "later"])
+        real = gates.parse_table((Path(gates.HERE) / "gates.toml").read_text())["gate"]
+        names = [g["name"] for g in gates.run_order(real)]
+        self.assertLess(names.index("rustfmt"), names.index("unit-tests"))
 
     def test_a_toolchain_absent_is_named_and_nothing_installed(self):
         _code, lines = self.run_tool("--only", "cargo")

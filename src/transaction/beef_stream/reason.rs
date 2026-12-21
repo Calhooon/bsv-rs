@@ -345,6 +345,13 @@ impl Reason {
     }
 }
 
+/// The refusal of a fixed-width field of `width` bytes that ran out.
+pub(super) fn truncated(width: usize) -> Reason {
+    Reason::Truncated {
+        needed: width as u64,
+    }
+}
+
 /// `ALL` against the definition (#819's fold): the match below names every
 /// kind with no wildcard arm, so a kind added to the enum does not compile
 /// here until it has a position, and `VARIANT_NAMES` is written from the

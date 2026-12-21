@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{integer_refusal, refused, WireReader};
+use crate::primitives::{bounded_capacity, SeededIndexMap, SeededState};
 use crate::wallet::{ListActionsResult, ListOutputsResult};
 use crate::Error;
 
@@ -109,16 +110,26 @@ impl WireReader<'_> {
         self.read_bounded_strings(count)
     }
 
+    /// A record map (`Record`) reserving room for `count` entries, each at
+    /// least three wire bytes (a key behind its length and a value behind its
+    /// own), bounded by the bytes left so a declared count never reserves room
+    /// past what those bytes can hold. The shared reservation of the discovery
+    /// wire-record and certificate-field readers.
+    pub(super) fn reserved_record_map(&self, count: usize) -> super::Record {
+        SeededIndexMap::with_capacity_and_hasher(
+            bounded_capacity(count, self.remaining(), 3),
+            SeededState::default(),
+        )
+    }
+
     fn read_bounded_strings(&mut self, count: u64) -> Result<Vec<String>, Error> {
         if count == u64::MAX {
             return Ok(Vec::new());
         }
-        // Both callers checked the cap and remaining bytes before allocation.
-        let mut strings = Vec::with_capacity(crate::primitives::saturating_usize(count));
-        for _ in 0..count {
-            strings.push(self.read_string()?);
-        }
-        Ok(strings)
+        // One entry is a length-prefixed string of one byte at least, so the
+        // list grows from the entries read rather than reserving room for the
+        // declared count, the shared growth `read_string_array` also uses.
+        self.read_strings(count)
     }
 
     pub(super) fn read_actions_page(

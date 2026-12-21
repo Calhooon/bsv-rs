@@ -69,8 +69,11 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// Selects the node's standard script word from these chain parameters,
     /// the headers' mining tip + 1 and each source's verified BUMP height.
     /// With no tip the spend height given by [`Self::with_spend_height`]
-    /// applies, else the latest era in the parameters; an unproven source
-    /// takes the spend's era. Unsupported chain facts return
+    /// applies, else the latest era in the parameters. An unproven source is
+    /// judged under every protocol era its proven-floor interval touches,
+    /// taken only when every era agrees it spends; a verdict disagreement is
+    /// [`Verdict::NotJudged`] with [`NotJudgedCause::CoinEraUnsettled`]
+    /// (#1793), never a take. Unsupported chain facts return
     /// [`Verdict::NotJudged`], with a typed cause, before script execution.
     ///
     /// Proven transactions still rely on their BUMP and run no script.
@@ -155,6 +158,7 @@ pub(super) fn two_pass<R: Read + Seek, H: Headers>(
         Ok(referenced) => referenced,
         Err(StreamError::Io(e)) => return Err(e),
         Err(StreamError::Refused(r)) => return Ok(r.into()),
+        Err(StreamError::ReaderDeclined(d)) => return Ok(Verdict::ReaderDeclined(d)),
     };
     source.seek(SeekFrom::Start(start))?;
     let mut verifier = StreamVerifier::retaining(source, headers, subject, referenced);

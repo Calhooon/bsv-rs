@@ -1,12 +1,13 @@
 //! The whole-transaction SPV walk, with an optional chain-derived script word.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use crate::block::ChainParams;
 use crate::primitives::bsv::sighash::TxSighashCache;
-use crate::script::Spend;
+use crate::script::{NotJudgedCause, ScriptFlags, Spend};
 use crate::{Error, Result};
 
 use super::amount::{add_amount, require_satoshi_amount};
@@ -15,14 +16,21 @@ use super::proof_ambiguity::is_ambiguous_merkle_leaf;
 use super::source_link::source_named_otherwise;
 use super::spending::{judge_input, sighash_of, InputRules};
 use super::transaction::refuse_no_transaction;
+use super::verification_flags::{
+    coin_era_straddle, judge_across_eras, AcrossEras, CoinEraStraddle,
+};
 use super::{ChainTracker, FeeModel, Transaction, TransactionOutput, WorkBudget};
 use crate::primitives::{SeededHashMap, SeededHashSet};
 
 impl Transaction {
     /// SPV verification with the node's standard word derived per input from
     /// `chain`, the tracker's tip + 1 and the source's BUMP height. With no tip,
-    /// the latest era in `chain` applies. An unproven source takes the spend's
-    /// era; unsupported chain facts return [`Error::TransactionNotJudged`].
+    /// the latest era in `chain` applies. An unproven source is judged under
+    /// every protocol era its proven-floor interval touches, taken only when
+    /// every era agrees it spends; a verdict disagreement is
+    /// [`Error::TransactionNotJudged`] with [`NotJudgedCause::CoinEraUnsettled`]
+    /// (#1793), never a take. Unsupported chain facts return
+    /// [`Error::TransactionNotJudged`].
     ///
     /// The graph, proof, value, fee and resource behavior is [`Self::verify`]'s.
     /// Proven transactions still use their verified proof without executing
@@ -183,6 +191,18 @@ struct Source<'a> {
     height: Option<u32>,
 }
 
+/// One input of the transaction under verification, with its source and the
+/// resolved script bytes: the context the default-mode pre-Genesis re-check and
+/// the across-era judging share (#1793).
+struct InputCtx<'a, 'b> {
+    tx: &'a Transaction,
+    vin: usize,
+    source: &'a Source<'b>,
+    shared: &'a Arc<TxSighashCache>,
+    lock: &'a [u8],
+    unlock: &'a [u8],
+}
+
 pub(super) async fn verify(
     root: &Transaction,
     tracker: &dyn ChainTracker,
@@ -222,6 +242,7 @@ pub(super) async fn verify(
     let mut queue = VecDeque::from([root.id()]);
     // The walk's stream total (#1724): every unproven transaction's charges.
     let mut stream_total = 0;
+    let floors = Floors::new(&by_txid);
     while let Some(txid) = queue.pop_front() {
         if !verified.insert(txid.clone()) {
             continue;
@@ -233,7 +254,7 @@ pub(super) async fn verify(
         if proven(tx, &txid, tracker, &mut read).await? {
             continue;
         }
-        if !evaluation.unproven(tx, &by_txid, &verified, &mut queue, &mut stream_total)? {
+        if !evaluation.unproven(tx, &floors, &verified, &mut queue, &mut stream_total)? {
             return Ok(false);
         }
     }
@@ -257,7 +278,7 @@ async fn genesis_height(
     if chain.is_some()
         || !reachable
             .values()
-            .any(|tx| tx.merkle_path.is_some() && !is_ambiguous_merkle_leaf(tx.to_binary().len()))
+            .any(|tx| tx.merkle_path.is_some() && !is_ambiguous_merkle_leaf(tx.wire_len()))
     {
         return mainnet;
     }
@@ -285,7 +306,7 @@ async fn proven(
     // claim's consistency is still judged first: a path that does not bind this
     // txid is a false claim, refused in the words every version used (the
     // `compute_root` refusal) before the entry is set aside.
-    if is_ambiguous_merkle_leaf(tx.to_binary().len()) {
+    if is_ambiguous_merkle_leaf(tx.wire_len()) {
         path.compute_root(Some(tx.txid()))?;
         return Ok(false);
     }
@@ -400,7 +421,7 @@ fn sources<'a>(
             height: source
                 .merkle_path
                 .as_ref()
-                .filter(|_| !is_ambiguous_merkle_leaf(source.to_binary().len()))
+                .filter(|_| !is_ambiguous_merkle_leaf(source.wire_len()))
                 .map(|p| p.block_height),
         });
     }
@@ -412,13 +433,13 @@ impl Evaluation<'_> {
     fn unproven(
         &self,
         tx: &Transaction,
-        by_txid: &SeededHashMap<String, &Transaction>,
+        floors: &Floors<'_>,
         verified: &SeededHashSet<String>,
         queue: &mut VecDeque<String>,
         stream_total: &mut u64,
     ) -> Result<bool> {
         let output_total = output_total(tx)?;
-        let (sources, input_total) = sources(tx, by_txid)?;
+        let (sources, input_total) = sources(tx, floors.by_txid)?;
         if let Some(model) = self.fee_model {
             if input_total.saturating_sub(output_total) < model.compute_fee(tx)? {
                 return Err(Error::TransactionError("Fee is too low".to_string()));
@@ -427,7 +448,7 @@ impl Evaluation<'_> {
         let shared = sighash_of(tx)?;
         let mut work_spent = 0;
         for (vin, source) in sources.into_iter().enumerate() {
-            let work = self.input(tx, vin, &source, &shared)?;
+            let work = self.input(tx, vin, &source, &shared, floors)?;
             self.work
                 .charge_stream(&mut work_spent, stream_total, vin as u32, work)
                 .map_err(|cause| Error::TransactionNotJudged {
@@ -448,6 +469,7 @@ impl Evaluation<'_> {
         vin: usize,
         source: &Source<'_>,
         shared: &Arc<TxSighashCache>,
+        floors: &Floors<'_>,
     ) -> Result<u64> {
         let flags = self
             .chain
@@ -466,11 +488,25 @@ impl Evaluation<'_> {
             .ok_or_else(|| {
                 Error::TransactionError(format!("Input {vin} is missing unlocking script"))
             })?;
-        let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit());
         let (lock, unlock) = (
             source.output.locking_script.to_binary(),
             unlocking.to_binary(),
         );
+        let ctx = InputCtx {
+            tx,
+            vin,
+            source,
+            shared,
+            lock: &lock,
+            unlock: &unlock,
+        };
+        // An unproven coin under chain parameters can sit in more than one
+        // protocol era; judge it under each era its proven-floor interval
+        // touches, taking it only when every era agrees it spends (#1793).
+        if let Some((spend_word, straddle)) = self.across_eras(tx, vin, source, flags, floors)? {
+            return self.input_across_eras(&ctx, spend_word, straddle);
+        }
+        let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit());
         let judged = judge_input(shared, vin, &lock, &unlock, source.satoshis, &rules);
         let verified = match judged.result {
             Ok(verified) => verified,
@@ -483,27 +519,276 @@ impl Evaluation<'_> {
                 ));
             }
         };
+        self.default_mode_pre_genesis(&ctx)?;
+        Ok(verified.work_spent)
+    }
+
+    /// In the default mode (no chain parameters) a coin a
+    /// BUMP proves below the chain's Genesis height is judged again by the rules
+    /// of a coin created before Genesis, so only refusals are added. Under chain
+    /// parameters the era selection judges this itself, so the re-check is off.
+    fn default_mode_pre_genesis(&self, ctx: &InputCtx<'_, '_>) -> Result<()> {
         let before_genesis = self.chain.is_none()
-            && source
+            && ctx
+                .source
                 .height
                 .is_some_and(|height| u64::from(height) < self.genesis_height);
         if before_genesis {
-            let refused = Spend::pre_genesis_refusal(
-                shared,
-                vin,
-                &lock,
-                &unlock,
-                source.satoshis,
+            if let Some(error) = Spend::pre_genesis_refusal(
+                ctx.shared,
+                ctx.vin,
+                ctx.lock,
+                ctx.unlock,
+                ctx.source.satoshis,
                 self.memory_limit,
-            );
-            if let Some(error) = refused {
+            ) {
                 return Err(super::verify_refusal::script_refusal(
-                    tx.txid(),
-                    vin,
+                    ctx.tx.txid(),
+                    ctx.vin,
                     &error,
                 ));
             }
         }
-        Ok(verified.work_spent)
+        Ok(())
+    }
+
+    /// The straddle and spend-era word, when an unproven coin under chain
+    /// parameters could sit in more than one protocol era (#1793); `None` when
+    /// the era is settled or in the default mode. `Err` on an unsupported chain
+    /// fact (a tip overflow), named like the other scope refusals.
+    fn across_eras(
+        &self,
+        tx: &Transaction,
+        vin: usize,
+        source: &Source<'_>,
+        flags: Option<ScriptFlags>,
+        floors: &Floors<'_>,
+    ) -> Result<Option<(ScriptFlags, CoinEraStraddle)>> {
+        let (None, Some(chain), Some(spend_word)) = (source.height, self.chain, flags) else {
+            return Ok(None);
+        };
+        let straddle = coin_era_straddle(chain, self.tip_height, spend_word, || {
+            floors.of(&source.txid)
+        })
+        .map_err(|cause| Error::TransactionNotJudged {
+            txid: Box::new(tx.txid()),
+            input_index: vin,
+            cause,
+        })?;
+        Ok(straddle.map(|s| (spend_word, s)))
+    }
+
+    /// Judges one unproven straddling input under the spend-era and floor-era
+    /// words and returns the sum of the runs' work (#1793). An agreed verdict
+    /// or a decline is reported as the single path reports it; a verdict
+    /// disagreement is [`NotJudgedCause::CoinEraUnsettled`], never a take. The
+    /// pre-Genesis re-check does not apply here (it runs only in the default
+    /// mode, where `chain` is `None`).
+    fn input_across_eras(
+        &self,
+        ctx: &InputCtx<'_, '_>,
+        spend_word: ScriptFlags,
+        straddle: CoinEraStraddle,
+    ) -> Result<u64> {
+        let run = |word: ScriptFlags| {
+            let rules =
+                InputRules::for_verifier(Some(word), self.memory_limit, self.work.input_limit());
+            judge_input(
+                ctx.shared,
+                ctx.vin,
+                ctx.lock,
+                ctx.unlock,
+                ctx.source.satoshis,
+                &rules,
+            )
+        };
+        match judge_across_eras(spend_word, straddle.floor_word, run) {
+            AcrossEras::Resolved { result, work_spent } => match result {
+                Ok(_) => Ok(work_spent),
+                Err(refusal) => {
+                    let error = refusal.before_evaluation()?;
+                    Err(super::verify_refusal::script_refusal(
+                        ctx.tx.txid(),
+                        ctx.vin,
+                        &error,
+                    ))
+                }
+            },
+            AcrossEras::Unsettled { .. } => Err(Error::TransactionNotJudged {
+                txid: Box::new(ctx.tx.txid()),
+                input_index: ctx.vin,
+                cause: NotJudgedCause::CoinEraUnsettled {
+                    floor: straddle.floor,
+                    spend_height: straddle.spend_height,
+                },
+            }),
+        }
     }
 }
+
+/// The proven floors of one verification (#1793): the highest proven
+/// ancestor height of an unproven source, a lower bound on the protocol era
+/// its creator could sit in, read from the reachable graph. Each transaction's
+/// floor is found once, from its inputs (a proven input's merkle-path height,
+/// an unproven input's own floor, found before it on an explicit stack) and kept
+/// for the rest of the walk, so a chain of unproven links is judged in linear
+/// time. A set-aside 64-byte path proves no height, as [`sources`] reads it.
+struct Floors<'g> {
+    by_txid: &'g SeededHashMap<String, &'g Transaction>,
+    kept: RefCell<SeededHashMap<&'g str, Option<u64>>>,
+    /// Each source's proven height (its length read walks the source), found
+    /// once a source. No entry here or in `kept` goes stale: the graph is
+    /// borrowed shared for the whole verification (`'g`), unchanged under it.
+    heights: RefCell<SeededHashMap<&'g str, Option<u64>>>,
+}
+
+impl<'g> Floors<'g> {
+    fn new(by_txid: &'g SeededHashMap<String, &'g Transaction>) -> Self {
+        Self {
+            by_txid,
+            kept: RefCell::default(),
+            heights: RefCell::default(),
+        }
+    }
+
+    /// `txid`'s proven height, read once a verification; `None` when the
+    /// graph does not hold it, as [`proven_source_height`] answers.
+    fn height(&self, txid: &str) -> Option<u64> {
+        let key = self.key(txid)?;
+        if let Some(height) = self.heights.borrow().get(key) {
+            return *height;
+        }
+        let height = proven_source_height(key, self.by_txid);
+        self.heights.borrow_mut().insert(key, height);
+        height
+    }
+
+    /// The floor of `txid`: kept, or found now with every unproven
+    /// ancestor's below it. A cycle of txids (no hash allows one) is read by
+    /// [`proven_floor_walk`], keeping nothing.
+    fn of(&self, source: &str) -> Option<u64> {
+        if let Some(floor) = self.kept.borrow().get(source) {
+            return *floor;
+        }
+        let mut visiting = SeededHashSet::default();
+        let mut stack: Vec<(&'g str, bool)> = Vec::new();
+        stack.extend(self.key(source).map(|k| (k, false)));
+        while let Some((txid, expanded)) = stack.pop() {
+            let Some(tx) = self.by_txid.get(txid).copied() else {
+                continue;
+            };
+            if expanded {
+                let floor = self.over_inputs(tx);
+                visiting.remove(txid);
+                self.kept.borrow_mut().insert(txid, floor);
+                continue;
+            }
+            if self.kept.borrow().contains_key(txid) {
+                continue;
+            }
+            // No graph of owned transactions reaches this: a key is its
+            // transaction's hash and an edge the txid its input serializes
+            // (`get_source_txid` answers the named txid before a linked source's), so a cycle is
+            // a SHA-256d cycle. Kept as a defence: without it a cycle would
+            // never empty the stack.
+            if !visiting.insert(txid) {
+                return proven_floor_walk(source, self.by_txid);
+            }
+            stack.push((txid, true));
+            for prev in input_txids(tx) {
+                if self.height(&prev).is_none() {
+                    stack.extend(self.key(&prev).map(|k| (k, false)));
+                }
+            }
+        }
+        self.kept.borrow().get(source).copied().flatten()
+    }
+
+    /// The highest of `tx`'s proven inputs' heights and its unproven inputs'
+    /// kept floors: one count of `floor_reads` a call.
+    fn over_inputs(&self, tx: &Transaction) -> Option<u64> {
+        note(1, 0);
+        let kept = self.kept.borrow();
+        input_txids(tx)
+            .filter_map(|prev| {
+                self.height(&prev)
+                    .or_else(|| kept.get(prev.as_str()).copied().flatten())
+            })
+            .max()
+    }
+
+    /// The graph's own key for `txid`, when the graph holds it.
+    fn key(&self, txid: &str) -> Option<&'g str> {
+        self.by_txid.get_key_value(txid).map(|(k, _)| k.as_str())
+    }
+}
+
+/// The txids `tx`'s inputs name, as the walk's text; an input whose txid does
+/// not parse names none.
+fn input_txids(tx: &Transaction) -> impl Iterator<Item = String> + '_ {
+    tx.inputs()
+        .iter()
+        .inspect(|_| note(0, 1))
+        .filter_map(|input| input.get_source_txid().ok().map(|t| t.to_string()))
+}
+
+/// The walk [`Floors`] replaced (#1793): every unproven ancestor of
+/// `source_txid` visited with a seen set and nothing kept. Read only where the
+/// graph draws a cycle, and by the tests as the oracle of [`Floors::of`].
+fn proven_floor_walk(
+    source_txid: &str,
+    by_txid: &SeededHashMap<String, &Transaction>,
+) -> Option<u64> {
+    let mut best: Option<u64> = None;
+    let mut stack = vec![source_txid.to_string()];
+    let mut seen = SeededHashSet::default();
+    while let Some(txid) = stack.pop() {
+        if !seen.insert(txid.clone()) {
+            continue;
+        }
+        let Some(tx) = by_txid.get(&txid).copied() else {
+            continue;
+        };
+        for prev in input_txids(tx) {
+            match proven_source_height(&prev, by_txid) {
+                Some(height) => best = Some(best.map_or(height, |b| b.max(height))),
+                None => stack.push(prev),
+            }
+        }
+    }
+    best
+}
+
+// `#[cfg(test)]` counts of the floor code, read by its tests before and after:
+// the floor reads ([`Floors::over_inputs`]), one a transaction a verification,
+// and the steps (every input it reads and every input and output a length read
+// walks, the walk included). Off `cfg(test)` neither is kept.
+#[cfg(test)]
+thread_local! {
+    static FLOOR_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static FLOOR_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+#[cfg(test)]
+fn note(reads: u64, steps: usize) {
+    let steps = u64::try_from(steps).unwrap_or(u64::MAX);
+    FLOOR_READS.with(|c| c.set(c.get().saturating_add(reads)));
+    FLOOR_STEPS.with(|c| c.set(c.get().saturating_add(steps)));
+}
+#[cfg(not(test))]
+fn note(_: u64, _: usize) {}
+/// A proven ancestor's merkle-path height, or `None` when it is unproven or its
+/// 64-byte path was set aside (it proves no height), as [`sources`] resolves it.
+fn proven_source_height(txid: &str, by_txid: &SeededHashMap<String, &Transaction>) -> Option<u64> {
+    let tx = by_txid.get(txid).copied()?;
+    tx.merkle_path
+        .as_ref()
+        .filter(|_| {
+            note(0, tx.inputs().len().saturating_add(tx.outputs().len()));
+            !is_ambiguous_merkle_leaf(tx.wire_len())
+        })
+        .map(|p| u64::from(p.block_height))
+}
+
+#[cfg(test)]
+#[path = "verify_floor_1793_tests.rs"]
+mod verify_floor_1793_tests;

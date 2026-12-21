@@ -1,0 +1,1 @@
+| `block_pow_difficulty_decoupled.rs` | 1 | `block` | `block` | Pins that `check_proof_of_work` validates a header hash against the header's own compact `bits` and network `pow_limit`, decoupled from chain difficulty computed by `next_work_required` |

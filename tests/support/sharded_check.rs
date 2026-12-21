@@ -5,7 +5,9 @@
 //! lines and comments inside it skipped. It reads no other job and no key of the shards' job but
 //! `strategy:` and `if:`, and a form of those it does not know (a flow mapping, an anchor) is
 //! refused, not followed. Read by `tests/arch_ci_32_bit_96.rs` (the 32-bit run) and
-//! `tests/arch_ci_pr_runs_the_required_set.rs` (the corpus replay).
+//! `tests/arch_ci_pr_runs_the_required_set.rs` (the corpus replay and the Windows run), and its
+//! [`job`] and [`job_steps`] by `tests/arch_ci_runs_every_test.rs` (the job reporting `checks`,
+//! the Test Suite's parts and their plan step).
 #![allow(dead_code)] // Each test reads the part its check needs.
 
 /// A required context fed by three shards: the shards' job, the gate's job, the context the
@@ -270,4 +272,22 @@ pub(crate) fn planted_faults(
         faults.push((what, in_job(gate, &from, &to), gate_error.clone()));
     }
     faults
+}
+
+/// The steps of a job, each from its `- ` at six spaces to the next, less the comments and
+/// blank lines that close it (they open the step after it).
+pub(crate) fn job_steps(job: &str) -> Vec<String> {
+    job.split("\n      - ")
+        .skip(1)
+        .map(|chunk| {
+            let mut lines: Vec<&str> = chunk.lines().collect();
+            while lines
+                .last()
+                .is_some_and(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
+            {
+                lines.pop();
+            }
+            format!("      - {}\n", lines.join("\n"))
+        })
+        .collect()
 }

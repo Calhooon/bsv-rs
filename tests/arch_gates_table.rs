@@ -1,6 +1,8 @@
 //! The gates of `tools/gates/run` held to the required checks. Every step with a `run:` block in
-//! a job of `.github/workflows/ci.yml` that the table's `jobs` names (`test`, whose Linux stable
-//! cell is required; `lint`; `checks`; `semver`) is named by a `[[gate]]` of
+//! a job of `.github/workflows/ci.yml` that the table's `jobs` names (`test-verdict`, which
+//! reports the required Linux stable cell of the Test Suite, and its two parts `test` and
+//! `test-integration`; `lint`; `checks-verdict`, which reports `checks`, and the two jobs it
+//! needs, `checks` and `scripts-tests`; `semver`) is named by a `[[gate]]` of
 //! `tools/gates/gates.toml` (its `job` and `step`, or an entry `job/step` of its `also`) or
 //! listed by a `[[not-local]]` row with its reason, so a step added to one of those jobs fails
 //! here until a contributor's machine runs it too or the table says why it cannot. Every row
@@ -10,7 +12,9 @@
 //!
 //! The required checks themselves are held to the list the tree already keeps for the line,
 //! `REQUIRED_ON_MAIN` of `tests/arch_ci_pr_runs_the_required_set.rs`, and the judge's check
-//! beside it: each is reported by a job of `jobs` or is a `[[left-to-ci]]` row with its reason
+//! beside it: each is reported by a job of `jobs` (a job's context is its `name:`, its id when it
+//! has none; the jobs a reporting job needs decide with it, so they are the table's jobs too)
+//! or is a `[[left-to-ci]]` row with its reason
 //! (`dependents`, which builds other repositories against the tree on hosted runners;
 //! `sibling-judge`, another workflow's), and each row of either kind names a required check.
 //! A job made required on the line fails here until its steps are gated or the table says why
@@ -313,16 +317,13 @@ fn const_list(source: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// The job of `ci.yml` that reports a context: the job whose id or `name:` is the context, a
-/// matrix job's context being its name and its cell in parentheses.
-fn job_of_context(ci: &str, context: &str) -> Option<String> {
-    let bare = context.split(" (").next().unwrap_or(context);
+/// The jobs of `ci.yml` in order: each id, its `name:` if it has one, and the ids it `needs`.
+fn job_heads(ci: &str) -> Vec<(String, Option<String>, Vec<String>)> {
+    let mut out: Vec<(String, Option<String>, Vec<String>)> = Vec::new();
     let mut in_jobs = false;
-    let mut job: Option<&str> = None;
     for line in ci.lines() {
         if !line.starts_with(' ') && !line.trim().is_empty() {
             in_jobs = line == "jobs:";
-            job = None;
             continue;
         }
         if !in_jobs {
@@ -330,21 +331,56 @@ fn job_of_context(ci: &str, context: &str) -> Option<String> {
         }
         if let Some(id) = line
             .strip_prefix("  ")
-            .filter(|rest| !rest.starts_with(' '))
+            .filter(|rest| !rest.starts_with(' ') && !rest.starts_with('#'))
             .and_then(|rest| rest.strip_suffix(':'))
         {
-            if id == context {
-                return Some(id.to_owned());
-            }
-            job = Some(id);
-        } else if let (Some(id), Some(name)) = (job, line.strip_prefix("    name: ")) {
-            let name = name.trim().trim_matches(['"', '\'']);
-            if name == context || name == bare {
-                return Some(id.to_owned());
+            out.push((id.to_owned(), None, Vec::new()));
+        } else if let Some((_, name, needs)) = out.last_mut() {
+            if let Some(n) = line.strip_prefix("    name: ") {
+                *name = Some(n.trim().trim_matches(['"', '\'']).to_owned());
+            } else if let Some(n) = line.strip_prefix("    needs: ") {
+                *needs = n
+                    .trim()
+                    .trim_matches(['[', ']'])
+                    .split(',')
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                    .collect();
             }
         }
     }
-    None
+    out
+}
+
+/// The job of `ci.yml` that reports a context, as GitHub names a check: the job whose `name:`
+/// is the context (a matrix job's context being its name and its cell in parentheses), or,
+/// for a job with no `name:`, whose id is.
+fn job_of_context(ci: &str, context: &str) -> Option<String> {
+    let bare = context.split(" (").next().unwrap_or(context);
+    job_heads(ci)
+        .into_iter()
+        .find(|(id, name, _)| match name {
+            Some(name) => name == context || name == bare,
+            None => id == context,
+        })
+        .map(|(id, _, _)| id)
+}
+
+/// The jobs `id` needs, and theirs in turn: they decide its context with it.
+fn needed_by(ci: &str, id: &str) -> BTreeSet<String> {
+    let heads = job_heads(ci);
+    let mut out = BTreeSet::new();
+    let mut stack = vec![id.to_owned()];
+    while let Some(id) = stack.pop() {
+        if let Some((_, _, needs)) = heads.iter().find(|(j, _, _)| *j == id) {
+            for need in needs {
+                if out.insert(need.clone()) {
+                    stack.push(need.clone());
+                }
+            }
+        }
+    }
+    out
 }
 
 /// What the table must say of the line's required checks, one message a refusal: each is
@@ -363,6 +399,7 @@ fn check_refusals(ci: &str, table: &str, required: &[String]) -> Vec<String> {
         let job = job_of_context(ci, context);
         if let Some(job) = job.as_ref().filter(|j| jobs.contains(j)) {
             covered.insert(job.clone());
+            covered.extend(needed_by(ci, job));
         } else if !left.iter().any(|r| &r.check == context) {
             errors.push(format!(
                 "the required check `{context}` is reported by no job of the table's `jobs` and is no left-to-ci row with its reason"
@@ -474,6 +511,25 @@ fn a_required_check_neither_run_nor_left_to_ci_is_refused() {
             .any(|e| e.contains("job `sibling` reports no required check")),
         "a job of the table no required check names"
     );
+    // the job reporting `checks` no longer needing the scripts' tests' job (#1773): that job
+    // decides no required check, so its rows are refused with it
+    let unneeded = ci.replacen(
+        "    needs: [checks, scripts-tests]\n",
+        "    needs: [checks]\n",
+        1,
+    );
+    assert_ne!(unneeded, ci);
+    assert!(
+        check_refusals(&unneeded, &table, &required_checks())
+            .iter()
+            .any(|e| e.contains("job `scripts-tests` reports no required check")),
+        "a needed job no longer needed"
+    );
+    // `checks` reported by the job named so, not the job whose id is `checks`
+    assert_eq!(
+        job_of_context(&ci, "checks").as_deref(),
+        Some("checks-verdict")
+    );
 }
 
 #[test]
@@ -488,7 +544,19 @@ fn every_run_step_of_a_required_job_is_a_gate_or_a_not_local_row() {
 #[test]
 fn the_reading_finds_the_required_jobs_steps() {
     let jobs = table_jobs(&read("tools/gates/gates.toml"));
-    assert_eq!(jobs, ["test", "lint", "checks", "semver"]);
+    assert_eq!(
+        jobs,
+        [
+            "test",
+            "test-integration",
+            "test-verdict",
+            "lint",
+            "checks",
+            "scripts-tests",
+            "checks-verdict",
+            "semver"
+        ]
+    );
     let steps = run_steps(&read(".github/workflows/ci.yml"), &jobs);
     for job in &jobs {
         assert!(
@@ -496,7 +564,12 @@ fn the_reading_finds_the_required_jobs_steps() {
             "no step of the job {job} was read: {steps:?}"
         );
     }
-    for step in ["lint/Clippy", "checks/Documentation", "test/Run unit tests"] {
+    for step in [
+        "lint/Clippy",
+        "checks/Documentation",
+        "test/Run unit tests",
+        "scripts-tests/Run the scripts' own tests",
+    ] {
         assert!(steps.iter().any(|s| s == step), "{step} not read");
     }
 }

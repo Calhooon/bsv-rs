@@ -14,18 +14,19 @@
 //!   product it follows (`sub_owned_rhs`); and the sign correction after the
 //!   loop, `old_s + modulus`, into `old_s`'s (`add_owned`);
 //! - `modulo`'s correction of a negative remainder, `remainder + |divisor|`
-//!   (`add_owned_pair`);
+//!   (`add_abs_owned`): written into the remainder's buffer, the divisor read
+//!   where it lies, so the whole `modulo` is one block;
 //! - `mod_pow` under a negative modulus: the power by the modulus's
 //!   magnitude, and one block beyond it, the magnitude's copy;
 //! - `from_hex` of a negative text: the value read negated in place
 //!   (`neg_owned`), so a negative text costs what its magnitude's text costs.
 //!
 //! On aarch64 the inverse of the first fixed value modulo the field prime
-//! counted 101 blocks of 2,872 bytes (the same steps from borrowed operands
-//! 127 blocks; on `num-bigint` 70 blocks of 2,224 bytes). With
-//! `sub_owned_rhs` written as `a.clone().sub_ref(&b)` it counts 146 blocks
-//! and the test fails; with `add_owned_pair` taking a copy of its second
-//! operand `modulo` counts as its borrowed form and the test fails.
+//! counted 46 blocks of 1,552 bytes (the same steps from borrowed operands
+//! 69 blocks; on `num-bigint` 70 blocks of 2,224 bytes). With
+//! `sub_owned_rhs` written as `a.clone().sub_ref(&b)` it counts 91 blocks
+//! and the test fails; with `add_abs_owned` taking a copy of the divisor's
+//! magnitude `modulo` counts 2 blocks and the test fails.
 #![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
@@ -103,7 +104,8 @@ fn mod_inverse_before(a: &BigInt, m: &BigInt, borrowed: bool) -> (Option<BigInt>
 }
 
 /// `mod_inverse`'s steps written on `BigNumber` from two borrowed operands:
-/// each difference and the sign correction a value of its own.
+/// each difference and the sign correction a value of its own, each pair
+/// stepped with no copy, as `mod_inverse` steps it.
 fn mod_inverse_borrowed(a: &BigNumber, m: &BigNumber) -> BigNumber {
     let mut old_r = a.clone();
     let mut r = m.clone();
@@ -111,12 +113,10 @@ fn mod_inverse_borrowed(a: &BigNumber, m: &BigNumber) -> BigNumber {
     let mut s = BigNumber::zero();
     while !r.is_zero() {
         let quotient = old_r.div(&r);
-        let temp_r = r.clone();
-        r = old_r.sub(&quotient.mul(&r));
-        old_r = temp_r;
-        let temp_s = s.clone();
-        s = old_s.sub(&quotient.mul(&s));
-        old_s = temp_s;
+        let next_r = old_r.sub(&quotient.mul(&r));
+        old_r = std::mem::replace(&mut r, next_r);
+        let next_s = old_s.sub(&quotient.mul(&s));
+        old_s = std::mem::replace(&mut s, next_s);
     }
     if old_s.is_negative() {
         old_s.add(m)
@@ -195,6 +195,9 @@ fn a_negative_dividends_positive_remainder_allocates_what_it_allocated_before() 
         blocks < blocks_engine_borrowed,
         "{blocks} against {blocks_engine_borrowed}"
     );
+    // one block, the remainder's: the correction is written into it and the
+    // divisor read where it lies, never copied for its magnitude (#514)
+    assert_eq!(blocks, 1, "modulo of a negative 256-bit value");
 }
 
 fn mod_pow_of_a_negative_modulus_allocates_what_the_power_by_its_magnitude_allocates() {

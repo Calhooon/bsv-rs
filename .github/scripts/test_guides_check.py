@@ -282,6 +282,39 @@ class ASmallTree(unittest.TestCase):
     def test_a_guide_in_the_rules_form_is_green(self):
         self.assertEqual(self.check(RULES_GUIDE), [])
 
+    # The root guide of the citation plants: a numbered reading order, then two rules.
+    ROOT_GUIDE = "# Root\n\n## Reading order\n\n1. a\n2. b\n3. c\n\n## Rules\n\n1. One.\n2. Two.\n"
+
+    def test_a_citation_of_a_rule_or_a_section_the_guide_holds_is_green(self):
+        """A rule cited by its number and a section by its heading, each of a guide that holds
+        it, and a record's citation of what a guide no longer holds, are no fault."""
+        write(self.root, {
+            "CLAUDE.md": self.ROOT_GUIDE,
+            "src/m/a.rs": "// root `CLAUDE.md` rule 2, `src/m/CLAUDE.md`'s rule 3 and\n"
+                          "// `src/m/CLAUDE.md`'s `## Keys` section; the root CLAUDE.md, rule 1;\n"
+                          "// `src/m/CLAUDE.md`, \"Design\".\n",
+            "CHANGELOG.md": "As `src/m/CLAUDE.md` rule 9 and `tests/CLAUDE.md`, ## Files said.\n",
+        })
+        self.assertEqual(self.check(RULES_GUIDE), [])
+
+    def test_a_citation_of_a_rule_or_a_section_the_guide_lacks_is_red(self):
+        """A rule number past a guide's rules (the root's reading order is no rule), a heading
+        it does not hold and a guide the tree does not hold are refused, naming the line."""
+        write(self.root, {"CLAUDE.md": self.ROOT_GUIDE})
+        for cite, needle in (
+            ("root `CLAUDE.md` rule 3", "cites rule 3 of `CLAUDE.md`"),
+            ("`src/m/CLAUDE.md`, rule 4", "cites rule 4 of `src/m/CLAUDE.md`"),
+            ("(src/m/CLAUDE.md, ## Files)", "cites `## Files` of `src/m/CLAUDE.md`"),
+            ("`src/m/CLAUDE.md`'s `## Tests` section", "cites `## Tests` of `src/m/CLAUDE.md`"),
+            ("`src/n/CLAUDE.md` rule 1", "cites `src/n/CLAUDE.md`, a guide the tree does not hold"),
+            ('`src/m/CLAUDE.md`, "Files"', "cites `Files` of `src/m/CLAUDE.md`"),
+        ):
+            with self.subTest(cite=cite):
+                write(self.root, {"src/m/a.rs": f"fn a() {{}}\n// As {cite} has it.\n"})
+                faults = self.check(RULES_GUIDE)
+                self.assertEqual(len(faults), 1, faults)
+                self.assertTrue(faults[0].startswith("src/m/a.rs:2: ") and needle in faults[0], faults)
+
     def rules_faults(self, guide):
         return [f.split(": ", 1)[1] for f in self.check(guide)]
 

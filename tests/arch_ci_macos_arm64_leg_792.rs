@@ -184,13 +184,30 @@ fn leg_errors(workflows: &[(String, String)], pages: &[(String, String)]) -> Vec
         }
     }
 
-    // what it runs: the Test Suite's own commands and profile
-    let test = block(ci, "jobs")
-        .into_iter()
-        .find(|(name, _)| name == "test")
-        .map(|(_, lines)| lines)
-        .unwrap_or_default();
-    let (theirs, ours) = (cargo_runs(&test), cargo_runs(suite));
+    // what it runs: the Test Suite's own commands and profile, read from its two parts (the
+    // unit and doc tests' `test`, the integration tests' `test-integration`); the leg runs both
+    // on one runner, so each command is held by name, the order of the two parts its own
+    let ci_jobs = block(ci, "jobs");
+    let part = |id: &str| {
+        ci_jobs
+            .iter()
+            .find(|(name, _)| name == id)
+            .map(|(_, lines)| lines.clone())
+            .unwrap_or_default()
+    };
+    let (units, integration) = (part("test"), part("test-integration"));
+    if units.is_empty() || integration.is_empty() {
+        errors.push(
+            "ci.yml: the Test Suite's two parts `test` and `test-integration` not both read"
+                .to_owned(),
+        );
+    }
+    let test: Vec<&str> = units.iter().chain(&integration).copied().collect();
+    let sorted = |mut runs: Vec<String>| {
+        runs.sort();
+        runs
+    };
+    let (theirs, ours) = (sorted(cargo_runs(&test)), sorted(cargo_runs(suite)));
     if theirs.len() < 7 {
         errors.push(format!(
             "ci.yml test: {} one-line cargo steps read, fewer than the seven of a whole-suite run, so the reader read too little",
@@ -199,14 +216,23 @@ fn leg_errors(workflows: &[(String, String)], pages: &[(String, String)]) -> Vec
     }
     if ours != theirs {
         errors.push(format!(
-            "{LEG}: its cargo steps are not the Test Suite's, in its order: {ours:?} against ci.yml's {theirs:?}"
+            "{LEG}: its cargo steps are not the Test Suite's: {ours:?} against ci.yml's {theirs:?}"
         ));
     }
-    if profile(suite) != profile(&test) {
+    // the profile of the part that runs the memory tests (one libtest thread), and one job env
+    // in both parts
+    if profile(suite) != profile(&units) {
         errors.push(format!(
             "{LEG}: its profile is not the Test Suite's: {:?} against ci.yml's {:?}",
             profile(suite),
-            profile(&test)
+            profile(&units)
+        ));
+    }
+    if job_env(&integration) != job_env(&units) {
+        errors.push(format!(
+            "ci.yml: the Test Suite's two parts differ in their job env: {:?} against {:?}",
+            job_env(&integration),
+            job_env(&units)
         ));
     }
 
@@ -219,11 +245,11 @@ fn leg_errors(workflows: &[(String, String)], pages: &[(String, String)]) -> Vec
             block(ci, "env")
         ));
     }
-    if job_env(suite) != job_env(&test) || job_env(&test).is_empty() {
+    if job_env(suite) != job_env(&units) || job_env(&units).is_empty() {
         errors.push(format!(
             "{LEG}: its job env is not the Test Suite's: {:?} against ci.yml's {:?}",
             job_env(suite),
-            job_env(&test)
+            job_env(&units)
         ));
     }
 
@@ -419,7 +445,8 @@ fn a_planted_change_that_makes_the_leg_gate_or_drift_is_refused_792() {
         (LEG, "    name: macOS arm64 suite (gates nothing)\n", "    name: Test Suite (macos-15, stable)\n", "a job's name of ci.yml"),
         // the wait
         (LEG, "    timeout-minutes: 60\n", "    timeout-minutes: 90\n", "not three figures rising in that order"),
-        (STARTER, "budget=\"$((75 * 60 - SECONDS))\"", "budget=\"$((85 * 60 - SECONDS))\"", "not three figures rising in that order"),
+        // the leg's own budget: since #1787 the features job's wait is 75 minutes too
+        (STARTER, "macos-arm64.yml run: $run\"\n          budget=\"$((75 * 60 - SECONDS))\"", "macos-arm64.yml run: $run\"\n          budget=\"$((85 * 60 - SECONDS))\"", "not three figures rising in that order"),
         // the wait's two ends
         (STARTER, "            echo \"conclusion=not started\" >> \"$GITHUB_OUTPUT\"\n            echo \"::error::no new macos-arm64.yml dispatch run on ${LINE_REF} by github-actions[bot] in five minutes since $since\"\n            exit 1\n", "            echo \"conclusion=not started\" >> \"$GITHUB_OUTPUT\"\n            echo \"::error::no new macos-arm64.yml dispatch run on ${LINE_REF} by github-actions[bot] in five minutes since $since\"\n            exit 0\n", "does not write `not started` and `exit 1`"),
         (STARTER, "the leg gates nothing\"\n              exit 1 ;;\n            *)", "the leg gates nothing\"\n              exit 0 ;;\n            *)", "is not cancelled and failed"),

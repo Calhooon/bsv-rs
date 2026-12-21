@@ -117,7 +117,7 @@ pub(crate) use txid_codec::read_txid;
 #[cfg(feature = "auth")]
 pub(crate) use txid_codec::write_txid;
 
-use crate::primitives::{PublicKey, SeededIndexMap, SeededState};
+use crate::primitives::{PublicKey, SeededIndexMap};
 use crate::wallet::types::{Counterparty, Protocol};
 use crate::Error;
 
@@ -314,7 +314,7 @@ impl WireReader<'_> {
         count: usize,
         mut value: impl FnMut(&mut Self) -> Result<String, Error>,
     ) -> Result<Record, Error> {
-        let mut record = SeededIndexMap::with_capacity_and_hasher(count, SeededState::default());
+        let mut record = self.reserved_record_map(count);
         for _ in 0..count {
             let length = self.read_var_int_num_strict_u64()?;
             if !(1..=50).contains(&length) {
@@ -358,7 +358,7 @@ impl WireReader<'_> {
             ));
         }
         let count = crate::primitives::saturating_usize(count);
-        let mut fields = SeededIndexMap::with_capacity_and_hasher(count, SeededState::default());
+        let mut fields = self.reserved_record_map(count);
         for _ in 0..count {
             let length = self.read_var_int_num_strict_u64()?;
             require_certificate_field_name_length(length)?;

@@ -1,6 +1,8 @@
 # The gates `tools/gates/run` runs on a contributor's machine: every `run:` step of the jobs of
-# `.github/workflows/ci.yml` named by `jobs` below (`test`, the Test Suite's Linux stable cell;
-# `lint`; `checks`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
+# `.github/workflows/ci.yml` named by `jobs` below (`test-verdict`, which reports the Test
+# Suite's Linux stable cell, and the two parts it needs, `test` and `test-integration`;
+# `lint`; `checks-verdict`, which reports `checks`, and the two jobs it needs, `checks` and
+# `scripts-tests`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
 # with its reason. Every other required check of the line is a `[[left-to-ci]]` row with its
 # reason: `dependents` builds other repositories against the tree on hosted runners, and
 # `sibling-judge` is another workflow's. `tests/arch_gates_table.rs` holds both classes, the
@@ -19,7 +21,9 @@
 # virtual environment the tool makes outside the checkout, at `$RUNNER_TEMP/<name>`),
 # `tool <binary> <version> <command that prints the version>` (on PATH, linked into
 # `$RUNNER_TEMP/bin`), `env <NAME>` (set by the caller), `target <triple>` (installed for the
-# gate's toolchain). `env` sets a variable for the gate, overriding the workflow's, the job's
+# gate's toolchain), `corpus` (the conformance corpus the gate's tests would read, where one
+# stands, is at the commit `tests/conformance_corpus.pin` names: a corpus at another commit
+# is refused in one line naming both, never counted). `env` sets a variable for the gate, overriding the workflow's, the job's
 # and the step's; `{base}` is the commit the line and the working tree share.
 # `BSV_RS_GATES_PYTHON` names the Python the virtual environments are made with (default: the
 # newest `python3.N` on PATH).
@@ -27,9 +31,9 @@
 # The line a change is judged against.
 line = "main"
 
-# The jobs of `ci.yml` that report a required check of the line and whose `run:` steps this
-# table covers, each step a gate or a not-local row.
-jobs = ["test", "lint", "checks", "semver"]
+# The jobs of `ci.yml` that report a required check of the line, or that such a job needs, and
+# whose `run:` steps this table covers, each step a gate or a not-local row.
+jobs = ["test", "test-integration", "test-verdict", "lint", "checks", "scripts-tests", "checks-verdict", "semver"]
 
 # The number of the toolchain CI installs as `stable` (read from the newest run of `ci.yml` on
 # the line: the `Install Rust` step's log). A gate of a job whose toolchain is `stable` runs
@@ -43,6 +47,7 @@ name = "plan"
 job = "test"
 step = "Plan the targets the change reaches"
 also = [
+  "test-integration/Plan the targets the change reaches",
   "lint/Plan whether the change is docs only",
   "checks/Plan whether the change is docs only",
   "semver/Plan whether the change is docs only",
@@ -72,6 +77,34 @@ source = "lines"
 match = ["python3 -B "]
 # the plan itself is the gate `plan`
 drop = ["python3 -B .github/scripts/affected_tests.py plan "]
+
+# the scripts' own tests, beside `checks` (#1773): every `python3 -B ` line of the step, the
+# spelling and TOML checks' tests each under its tool below
+[[gate]]
+name = "scripts-tests"
+job = "scripts-tests"
+step = "Run the scripts' own tests"
+cargo = false
+source = "lines"
+match = ["python3 -B "]
+
+[[gate]]
+name = "typos-tests"
+job = "scripts-tests"
+step = "Run the scripts' own tests"
+cargo = false
+source = "lines"
+match = ["TYPOS="]
+needs = ["venv typos .github/typos-requirements.txt"]
+
+[[gate]]
+name = "taplo-tests"
+job = "scripts-tests"
+step = "Run the scripts' own tests"
+cargo = false
+source = "lines"
+match = ["TAPLO="]
+needs = ["venv taplo .github/taplo-requirements.txt"]
 
 [[gate]]
 name = "typos"
@@ -110,13 +143,17 @@ python3 -B tools/gates/gates.py judge-class --base "$GATES_BASE"
 name = "lockfile"
 job = "test"
 step = "Resolve dependencies when no lock is committed"
-also = ["checks/Resolve dependencies when no lock is committed", "lint/Resolve the lockfile"]
+also = [
+  "test-integration/Resolve dependencies when no lock is committed",
+  "checks/Resolve dependencies when no lock is committed",
+  "lint/Resolve the lockfile",
+]
 cargo = true
 source = "ci"
 
 [[gate]]
 name = "reached-set"
-job = "test"
+job = "test-integration"
 step = "Check the reached set within the whole"
 cargo = true
 source = "ci"
@@ -139,19 +176,19 @@ needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
 
 [[gate]]
 name = "integration"
-job = "test"
+job = "test-integration"
 step = "Run every integration test"
 cargo = true
 source = "ci"
-needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version", "corpus"]
 
 [[gate]]
 name = "integration-reached"
-job = "test"
+job = "test-integration"
 step = "Run the integration tests the change reaches"
 cargo = true
 source = "ci"
-needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
+needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version", "corpus"]
 
 [[gate]]
 name = "memory-profiling"
@@ -185,11 +222,13 @@ source = "ci"
 
 # -- lint --------------------------------------------------------------------------------------
 
+# rustfmt builds nothing: `--fast` runs it, and every run takes it before the gates that build.
 [[gate]]
 name = "rustfmt"
 job = "lint"
 step = "Rustfmt"
 cargo = true
+fast = true
 source = "ci"
 
 [[gate]]
@@ -305,7 +344,7 @@ job = "checks"
 step = "vectors"
 cargo = true
 source = "ci"
-needs = ["env BSV_CONFORMANCE_DIR", "env BSV_NODE_DIR"]
+needs = ["env BSV_CONFORMANCE_DIR", "env BSV_NODE_DIR", "corpus"]
 
 [[gate]]
 name = "fixtures"
@@ -420,10 +459,28 @@ check = "fuzz corpus replay"
 reason = "builds the reached fuzz targets in three shards on hosted runners with the nightly's toolchain, sanitizers and cargo-fuzz, which a contributor's machine need not hold"
 
 [[left-to-ci]]
+check = "tests (feature sets)"
+reason = "builds every test, bench and example under each slice of the Clippy step on a hosted runner, near six minutes there; no gate of this table runs it"
+
+[[left-to-ci]]
+check = "tests (windows, affected)"
+reason = "runs the tests a change reaches on Windows in three shards on hosted runners; no contributor's machine here is Windows"
+
+[[left-to-ci]]
 check = "sibling-judge"
 reason = "another workflow's check, the node oracle judge's; its file-class rule runs here as the gate judge-class"
 
 # -- the steps no machine but a hosted runner can run ------------------------------------------
+
+[[not-local]]
+job = "test-verdict"
+step = "Both parts passed"
+reason = "reads the results of `test` and `test-integration`, which a hosted run alone has; each part's steps are gates here"
+
+[[not-local]]
+job = "checks-verdict"
+step = "Both parts passed"
+reason = "reads the results of `checks` and `scripts-tests`, which a hosted run alone has; each part's steps are gates here"
 
 [[not-local]]
 job = "semver"
@@ -441,7 +498,17 @@ step = "Make the cargo home"
 reason = "makes the hosted runner's cargo home; a contributor's is their own"
 
 [[not-local]]
+job = "test-integration"
+step = "Make the cargo home"
+reason = "makes the hosted runner's cargo home; a contributor's is their own"
+
+[[not-local]]
 job = "test"
+step = "Optimize the dependencies in the test profile"
+reason = "writes the hosted runner's cargo configuration for build speed; no verdict moves"
+
+[[not-local]]
+job = "test-integration"
 step = "Optimize the dependencies in the test profile"
 reason = "writes the hosted runner's cargo configuration for build speed; no verdict moves"
 
@@ -451,7 +518,17 @@ step = "Install cargo-nextest"
 reason = "puts the hosted runner's cached or fetched cargo-nextest on its path; a contributor's is the one the gates' `needs` names"
 
 [[not-local]]
+job = "test-integration"
+step = "Install cargo-nextest"
+reason = "puts the hosted runner's cached or fetched cargo-nextest on its path; a contributor's is the one the gates' `needs` names"
+
+[[not-local]]
 job = "test"
+step = "Nothing to build"
+reason = "prints one line when the plan reaches nothing; it judges nothing"
+
+[[not-local]]
+job = "test-integration"
 step = "Nothing to build"
 reason = "prints one line when the plan reaches nothing; it judges nothing"
 

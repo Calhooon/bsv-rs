@@ -14,8 +14,10 @@
 4. A public enum is open (`#[non_exhaustive]`) or a row of `CLOSED_ENUMS`; held by
    `tests/arch_non_exhaustive_843d.rs` and `tests/arch_non_exhaustive_pins_819.rs`.
 5. At a door, the wildcard arm a later variant reaches refuses, never skips; inside the crate
-   no wildcard arm is added for the attribute's sake. no test: an arm's meaning is read by a
-   person, not by a machine.
+   no wildcard arm is added for the attribute's sake: each top-level catch-all arm over one of
+   the crate's own open enums is a row with its reason, where whether it refuses is read; held
+   by `tests/arch_no_internal_non_exhaustive_wildcard.rs` (a catch-all nested in another
+   pattern, `Err(e)` beside `Err(Error::X(..))`, is read by a person).
 
 ## The Send rule
 

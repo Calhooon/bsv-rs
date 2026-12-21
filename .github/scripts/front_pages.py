@@ -618,7 +618,9 @@ def measured(source, tag, run_id):
         return f"- {label}: {found}."
 
     out.append(from_job(
-        ["CI / vectors", "CI / checks"],
+        # the gates' job is `checks (gates)` since #1773 (`checks` reads its verdict and the
+        # scripts' tests'); a run before it named the gates' job `checks`
+        ["CI / vectors", "CI / checks (gates)", "CI / checks"],
         lambda log: (lambda line: f"`{line}`" if line else None)(corpus_line(log)),
         "The ts-stack corpus (`tests/conformance_scripts.rs`, every vector run or counted under a named reason)",
         "not recorded (no vectors job in this run)",
@@ -633,10 +635,26 @@ def measured(source, tag, run_id):
         parts += [f"{summaries} nextest summary line(s)"] if summaries else []
         return f"{passed:,} passed, {failed:,} failed, {ignored:,} ignored or skipped (the sum of {' and '.join(parts)})"
 
-    out.append(from_job(
-        ["CI / Test Suite (ubuntu-latest, stable)"], tests,
-        "The test suite, Linux stable", "not recorded (no Linux stable cell in this run)",
-    ))
+    # the suite runs in two parts behind the context `Test Suite (ubuntu-latest, stable)`, whose
+    # own job runs no test: the figure is the sum of the parts' logs; a run before the split ran
+    # every test in the job of that name
+    parts = [by_name.get(f"CI / Test Suite (ubuntu-latest, stable; {part})")
+             for part in ("unit and doc tests", "integration tests")]
+    if all(parts):
+        label = "The test suite, Linux stable"
+        logs = [log_of(job) for job in parts]
+        why = next((why for log, why in logs if log is None), None)
+        if why is not None:
+            out.append(f"- {label}: not recorded ({why}).")
+        else:
+            found = tests("\n".join(log for log, _ in logs))
+            out.append(f"- {label}: {found}." if found else
+                       f"- {label}: not recorded (no such line in the two parts' logs).")
+    else:
+        out.append(from_job(
+            ["CI / Test Suite (ubuntu-latest, stable)"], tests,
+            "The test suite, Linux stable", "not recorded (no Linux stable cell in this run)",
+        ))
     out.append(from_job(
         ["CI / sibling"],
         lambda log: (lambda line: f"`{line}`" if line else None)(verdicts_line(log)),
@@ -649,7 +667,7 @@ def measured(source, tag, run_id):
         match = re.fullmatch(r"(?:CI|Features) / wasm32 \((.+)\)", job["name"])
         if match:
             (passed if job.get("conclusion") == "success" else other).append(match.group(1))
-    checks = by_name.get("CI / checks")
+    checks = by_name.get("CI / checks (gates)") or by_name.get("CI / checks")
     if checks is not None and "combined" not in passed + other:
         log, why = log_of(checks)
         if log is None:
@@ -657,7 +675,7 @@ def measured(source, tag, run_id):
         elif any(line.strip() == "PASS wasm32 (combined)" for line in clean(log)):
             passed.append("combined")
         else:
-            other.append("combined: no `PASS wasm32 (combined)` line in `CI / checks`")
+            other.append(f"combined: no `PASS wasm32 (combined)` line in `{checks['name']}`")
     slices = ", ".join(passed) if passed else "none recorded"
     out.append(f"- wasm32 slices that passed: {slices}" + (f"; not passed or not recorded: {', '.join(other)}" if other else "") + ".")
 

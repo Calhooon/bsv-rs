@@ -11,10 +11,12 @@ cargo fmt --all -- --check
 ```
 
 `tools/gates/run` runs on a contributor's machine the gates of `ci.yml`'s
-`test`, `lint`, `checks` and `semver` jobs, each by its step's own command
-(`--fast` for the gates that need no cargo; `CLAUDE.md`, "Checking a
+`test`, `lint`, `checks`, `scripts-tests` and `semver` jobs, each by its step's own command
+(`--fast` for the gates that build nothing, rustfmt among them, which every
+run takes before the gates that build; `CLAUDE.md`, "Checking a
 change"); the required checks it cannot run, `dependents`,
-`tests (32-bit, affected)`, `fuzz corpus replay` and `sibling-judge`, it names with `--list`.
+`tests (32-bit, affected)`, `fuzz corpus replay`, `tests (feature sets)`,
+`tests (windows, affected)` and `sibling-judge`, it names with `--list`.
 
 [.github/workflows/ci.yml](../.github/workflows/ci.yml) is the required set and
 the only workflow a push or a pull request starts: the tests, `lint`
@@ -22,10 +24,10 @@ the only workflow a push or a pull request starts: the tests, `lint`
 mypy as steps), `checks` (vectors, the
 fixtures, the front page, the Release page script's tests, the secrets scan, Documentation, the combined wasm32 slice and the library on the
 minimum compiler, the number `Cargo.toml`'s `rust-version`, as steps) and the line checks, exactly the contexts the line's protection
-requires, two of them judging what a change reaches on a pull request and a group of the merge queue:
+requires, four of them judging what a change reaches on a pull request and a group of the merge queue:
 `tests (32-bit, affected)` (the tests the change reaches, on a 32-bit target, in three
 shards it is green only when each is) and `fuzz corpus replay` (the checked-in corpus of each fuzz
-target the change reaches, run once, in three shards each holding whole sanitizer and feature sets), each run whole on `main` where it saves the caches it restores;
+target the change reaches, run once, in three shards each holding whole sanitizer and feature sets), each run whole on `main` where it saves the caches it restores; `checks` is the one context of its gates' job and of the scripts' own tests' job beside it (#1773); `tests (feature sets)` (every target built under each Clippy slice, #1772) and `tests (windows, affected)` (the tests the change reaches, on Windows, in three shards it is green only when each is), each required since both were green on the group whose head was `main`'s tip;
 each gate step prints its own `PASS` or `FAIL` line and the job's
 last step names every gate that failed. The checks that judge something other than the commit
 run on dispatch and before every tag, each in its own workflow: [bench.yml](../.github/workflows/bench.yml) (the benchmark

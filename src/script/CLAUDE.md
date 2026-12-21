@@ -18,7 +18,7 @@ Reference: ts-stack packages/sdk/src/script/ Spend.ts, Script.ts and OP.ts for t
 ## Budgets
 
 8. `memory_limit` is local: exhausting it is a `ScriptResourceLimit`, never a verdict, and `Some(n)` wins in every mode. A decline is an `Err` whose `resource_limit` is `Some`: never read it as invalid (`tests/script_stack_memory_witness.rs`).
-9. As the reference's `verify` has no work bound, every entry point's work budget defaults to `None`; there is no consensus work rule (`tests/transaction_work_budget_378.rs`).
+9. As the reference's `verify` has no work bound, every entry point's work budget defaults to `None`; there is no consensus work rule (`tests/transaction_work_budget_378.rs`). A configured `work_limit` charges one unit per opcode, the bytes hashed, and the bytes a signature check reads to build its scriptCode: the base once, plus one scan per signature without `SIGHASH_FORKID` (`src/script/spend/scriptcode_work_1793_tests.rs`).
 10. Every site of the interpreter that makes, reads or pushes a script number goes through `Num` (`tests/arch_script_numbers_through_num_514.rs`).
 
 ## Scripts as values
@@ -31,3 +31,7 @@ Reference: ts-stack packages/sdk/src/script/ Spend.ts, Script.ts and OP.ts for t
 ## Input
 
 15. No index or slice that can panic. Every library file carries `#![cfg_attr(not(test), deny(clippy::indexing_slicing))]` after its docs, but the files of the test's `WAITING` list, each with its reason; a reader matches by slice patterns or takes through `get` and keeps its refusal's words, with no allowance of the lint (`tests/arch_indexing_denied_every_file_1335.rs`).
+
+## The node's verdict
+
+16. Whoever changes an opcode, a flag word, the signature hash or what the interpreter answers (`spend/`, the pay-to-script-hash step in `p2sh_redeem.rs`, the per-input flags in `input_flags.rs` and the verdicts of `judge_input` in `src/transaction/spending.rs`) asks the script oracle, where it is installed (`forge-oracle script`, or its MCP tool check_script), for the node's verdict on each new or changed test that runs under a word, before the tests are final. It is asked under the test's own word, era and flags: the block path, the oracle's default, for `ScriptFlags::block`, the relay path (`--consensus false`) for `ScriptFlags::standard`, and the test's version, its coin's and its spend's heights and its flags by `--tx-version`, `--utxo-height`, `--spend-height` and `--flags`. A default-mode test (no word, rule 3) is settled at the reference's own line in the TypeScript SDK, not by the oracle: where rules 3 to 7 state how the default mode differs from the node, an oracle verdict that differs is no finding. A verdict of the oracle under the test's word that contradicts the test's expectation is a finding, settled at the reference clone's own line (the root guide's rule 1), never by editing the test to agree with either side unread. The oracle judges scripts and the transaction's own form, not amounts, a coin's existence, maturity or lock time; a change outside the interpreter (speed, BEEF, the wallet) need not ask it (no test: the oracle is not part of this tree, and no machine reads whether it was asked).

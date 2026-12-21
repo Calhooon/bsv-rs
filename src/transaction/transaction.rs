@@ -177,9 +177,7 @@ impl Transaction {
         /// sources gathered, the way the readers judge it.
         fn proven(tx: &Transaction) -> bool {
             tx.merkle_path.is_some()
-                && !crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf(
-                    tx.to_binary().len(),
-                )
+                && !crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf(tx.wire_len())
         }
         /// How much ancestry a copy carries: a proof beats every link count.
         fn linkage(tx: &Transaction) -> usize {

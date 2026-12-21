@@ -145,7 +145,12 @@ counted has no verdict.
    step of each commit's own `ci.yml`) and the node oracle's harness at each
    commit's own pin, on A and on B; and the nightly's probe of the diff from
    A to B, dispatched and waited for, a red probe cancelling the run's jobs
-   still running. No timed fuzz is a guard (since 2026-12-19): it judges the
+   still running. The wait (`speed_guards.py probe-wait`) reads the probe's
+   run once a minute and reads again after a failed call to the API (one
+   `HTTP 502` cancelled run 50569713389 with its probe healthy); fifteen
+   failed reads in a row end it as `unread`, which fails the probe's job
+   and cancels nothing: only a probe that concluded, and not `success`,
+   stops the run. No timed fuzz is a guard (since 2026-12-19): it judges the
    line, not the change, the same targets on the same corpus whichever pair
    is guarded, so it runs on its own, on the line
    once a day and on each release head (`nightly.yml`'s `fuzz_only`,
@@ -341,6 +346,11 @@ An entry is `KEEP` when every row it claims is kept by its own kind's line, no
 row of the counts reads `SLOWER` but a row a revert's counts acquit, and the
 guards are green. An entry that
 claims a count row and a memory row is not kept on the memory row alone.
+A landed change whose own run of every target reads a row `SLOWER` is
+reverted, or mended by a change that follows it; its entry then stays `OPEN`,
+naming those rows, until a run of every target on the pair of its A and the
+mending change's commit on the line reads none of them `SLOWER`, and then
+reads `KEEP` naming both runs.
 
 **What is not a speed change.** A change that gives up a check, a bound, a
 refusal, a typed shape or one of the reference's answers for time is a design

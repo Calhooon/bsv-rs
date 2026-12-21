@@ -385,12 +385,12 @@ fn no_default_of_the_workflow_or_the_job_names_another_shell_or_passes_a_failed_
     let ci = read(".github/workflows/ci.yml");
     assert_eq!(shell_and_job_refusals(&ci), Vec::<String>::new());
     assert!(!ZIZMOR_STEP.contains("shell:"));
-    let job = "  checks:\n    name: checks\n";
+    let job = "  checks:\n    name: checks (gates)\n";
     assert_eq!(
         shell_and_job_refusals(&planted(
             &ci,
             job,
-            "  checks:\n    name: checks\n    defaults:\n      run:\n        shell: bash {0} || true\n"
+            "  checks:\n    name: checks (gates)\n    defaults:\n      run:\n        shell: bash {0} || true\n"
         )),
         ["checks: a `defaults:` of the job could name another shell"]
     );
@@ -398,7 +398,7 @@ fn no_default_of_the_workflow_or_the_job_names_another_shell_or_passes_a_failed_
         shell_and_job_refusals(&planted(
             &ci,
             job,
-            "  checks:\n    name: checks\n    continue-on-error: true\n"
+            "  checks:\n    name: checks (gates)\n    continue-on-error: true\n"
         )),
         ["checks: `continue-on-error` would pass the job when a step fails"]
     );
