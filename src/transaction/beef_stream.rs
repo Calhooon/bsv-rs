@@ -144,6 +144,8 @@ mod evaluation;
 mod not_judged_tests;
 #[cfg(test)]
 pub(super) mod proven_floor_1793_tests;
+#[cfg(test)]
+mod proven_floor_shapes_1793_tests;
 mod reason;
 mod rederive;
 mod spends;
@@ -582,16 +584,12 @@ struct TxEntry {
     /// (#1793): the BUMP position of the highest proven height among its
     /// parents and its unproven parents' floors, found once when the entry is
     /// written (a parent is always written before its child) and read in constant time by
-    /// each spend of it ([`BeefIndex::proven_floor`]). `0` is no floor, `k` is
-    /// position `k - 1`, [`FLOOR_UNKEPT`] a floor the next read walks. It sits
-    /// in the entry's padding, so the entry is no larger. Derived; never
-    /// stored: a resume rebuilds it in one pass.
+    /// each spend of it ([`BeefIndex::proven_floor`]) while the index keeps
+    /// its floors. `0` is no floor, `k` is position `k - 1`,
+    /// [`FLOOR_UNKEPT`](spends::FLOOR_UNKEPT) a floor the next read walks; its
+    /// bytes on each width are `spends.rs`'s checks. Derived; never stored.
     floor: u32,
 }
-
-/// A [`TxEntry::floor`] not kept, a position too large for the field: its
-/// read walks the ancestry, taking each kept floor it meets.
-const FLOOR_UNKEPT: u32 = u32::MAX;
 
 /// The heap one entry of the structure-check index's transaction map
 /// ([`BeefIndex::txs`]) occupies: one hashbrown slot of a txid key and a
@@ -660,6 +658,9 @@ pub struct BeefIndex {
     work: u64,
     script_work: WorkSpent,
     check_spends: bool,
+    /// A spend reads the kept floors ([`TxEntry::floor`]) in place of the
+    /// walk (#1793): see [`BeefIndex::floors_off`]. Derived; never stored.
+    floors_kept: bool,
     /// The outputs worth keeping, when a first pass named them: the outpoints
     /// the unproven inputs of the BEEF spend, less the ones spent so far.
     /// `None` keeps every output until it is spent.

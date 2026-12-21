@@ -683,7 +683,7 @@ impl<'g> Floors<'g> {
     }
 
     /// The highest of `tx`'s proven inputs' heights and its unproven inputs'
-    /// kept floors: one count of [`floor_reads`] a call.
+    /// kept floors: one count of `floor_reads` a call.
     fn over_inputs(&self, tx: &Transaction) -> Option<u64> {
         note_floor_read();
         let kept = self.kept.borrow();
@@ -763,7 +763,7 @@ fn proven_source_height(txid: &str, by_txid: &SeededHashMap<String, &Transaction
     let tx = by_txid.get(txid).copied()?;
     tx.merkle_path
         .as_ref()
-        .filter(|_| !is_ambiguous_merkle_leaf(tx.to_binary().len()))
+        .filter(|_| !is_ambiguous_merkle_leaf(tx.wire_len()))
         .map(|p| u64::from(p.block_height))
 }
 
