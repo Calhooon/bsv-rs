@@ -280,13 +280,13 @@ fn graph_script_bytes(tx: &Transaction) -> usize {
     let locking: usize = tx
         .outputs()
         .iter()
-        .map(|o| o.locking_script.to_binary().len())
+        .map(|o| o.locking_script.as_script().serialized_len())
         .sum();
     let unlocking: usize = tx
         .inputs()
         .iter()
         .filter_map(|i| i.unlocking_script.as_ref())
-        .map(|s| s.to_binary().len())
+        .map(|s| s.as_script().serialized_len())
         .sum();
     locking + unlocking
 }
@@ -318,7 +318,7 @@ fn assert_unconfirmed_graph(beef: &Beef, subject: &Transaction) -> Result<(), Re
         // transaction's, so the walk does not stop at it. An honest holder of
         // a genuine 64-byte confirmed ancestor supplies that ancestor's own
         // parents in the evidence BEEF, as any unconfirmed transaction's are.
-        if beef.find_bump(id).is_some() && !is_ambiguous_merkle_leaf(current.to_binary().len()) {
+        if beef.find_bump(id).is_some() && !is_ambiguous_merkle_leaf(current.wire_len()) {
             continue;
         }
         if current.inputs().is_empty() {

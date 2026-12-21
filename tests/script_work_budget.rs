@@ -100,8 +100,14 @@ fn witness(n: usize, scope: u32) -> Fixture {
         satoshis: 1000,
         scope,
     };
-    let work =
-        (build_sighash_preimage_original(&params).len() as u64 + 32) * n as u64 + 3 * n as u64 + 3;
+    // Per check: the preimage with its 32-byte second hash, three visited
+    // opcodes, and the scriptCode base read once (the locking script, every
+    // signature carrying SIGHASH_FORKID so no scan). Then the unlocking push
+    // and the trailing OP_DROP OP_1: three more units.
+    let work = (build_sighash_preimage_original(&params).len() as u64 + 32) * n as u64
+        + locking.len() as u64 * n as u64
+        + 3 * n as u64
+        + 3;
     let digest = compute_sighash_dispatched_for_signing(&params);
     let sig = TransactionSignature::new(key.sign(&digest).unwrap(), scope).to_checksig_format();
     let mut unlock = Script::new();
@@ -263,12 +269,15 @@ fn checks_inside_one_multisig_propagate_a_work_decline() {
     })
     .len() as u64
         + 32;
-    // Seven opcodes, one failed check (wrong key), then the correct key.
-    let total = 7 + 2 * bytes;
+    // Seven opcodes, the scriptCode base built once (the locking script, the
+    // one signature carrying SIGHASH_FORKID so no scan), one failed check
+    // (wrong key), then the correct key.
+    let base = lock.to_binary().len() as u64;
+    let total = 7 + base + 2 * bytes;
     let mut low = simple(lock.clone(), unlock.clone(), Some(total - 1));
     let resource = low.validate().unwrap_err().resource_limit.unwrap();
     assert_eq!(resource.resource, ScriptResource::Work);
-    assert_eq!(resource.work_spent, Some(7 + bytes));
+    assert_eq!(resource.work_spent, Some(7 + base + bytes));
     assert_eq!(resource.attempted, total);
     assert!(simple(lock, unlock, Some(total)).validate().unwrap());
 }
@@ -344,8 +353,12 @@ fn forkid_charges_missing_midstates_once_and_fixed_preimages_each_check() {
     // ALL, one input: prevouts 36 + sequence 4 + output 8/5/script,
     // with the 32-byte second hash of each; four BIP-143 preimages.
     let preimage = 156 + 1 + script.len() as u64 + 32;
+    // Each of the four checks reads the scriptCode base once (the locking
+    // script, every signature carrying SIGHASH_FORKID so no scan).
+    let base = 4 * script.len() as u64;
     let expected = 15
         + 4 * preimage
+        + base
         + 36
         + 32
         + 4
@@ -357,10 +370,11 @@ fn forkid_charges_missing_midstates_once_and_fixed_preimages_each_check() {
     let mut spend = fixture.spend(Some(expected));
     assert!(spend.validate().unwrap());
     assert_eq!(spend.work_spent(), expected);
-    // Same Arc: every ALL midstate is now covered; only the preimages cost.
-    let mut warm = fixture.spend(Some(15 + 4 * preimage));
+    // Same Arc: every ALL midstate is now covered; only the preimages and the
+    // scriptCode base reads cost.
+    let mut warm = fixture.spend(Some(15 + 4 * preimage + base));
     assert!(warm.validate().unwrap());
-    assert_eq!(warm.work_spent(), 15 + 4 * preimage);
+    assert_eq!(warm.work_spent(), 15 + 4 * preimage + base);
 }
 
 struct Chunk(Option<Vec<u8>>);

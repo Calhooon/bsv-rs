@@ -1,1 +1,0 @@
-+1 STEP_PEAK_MUL_TRANSFORM_FOR_TEST (src/script/spend/mod.rs; an internal-test-doors item, #[doc(hidden)], no part of the API)

@@ -356,7 +356,7 @@ impl Spend {
     /// 2's reason for comparing these bytes directly).
     #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
     pub(super) fn script_code_bytes_for_test(&self, sigs: &[&[u8]]) -> Vec<u8> {
-        self.script_code(sigs).to_binary()
+        self.script_code_unbudgeted(sigs).to_binary()
     }
 }
 

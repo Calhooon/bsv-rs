@@ -113,7 +113,7 @@ impl TransactionOutput {
     ///
     /// Output format: 8 bytes (satoshis) + varint (script length) + script
     pub fn serialized_size(&self) -> usize {
-        super::transaction_output_size(self.locking_script.to_binary().len())
+        super::transaction_output_size(self.locking_script.as_script().serialized_len())
     }
 }
 

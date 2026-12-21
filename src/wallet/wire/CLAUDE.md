@@ -15,9 +15,10 @@ Reference: the TypeScript SDK's `WalletWireProcessor.ts` and `WalletWireTranscei
    2^53 - 1 (`tests/wire_u32_field_bounds_tests.rs`, `tests/wire_header_words_458.rs`).
 5. A mode's assignment is the method's, so one helper serves one field; a result's flag is read strictly, in
    the reference's words (`tests/wallet_wire_flags_1002.rs`).
-6. No entry array of a frame is uncapped (`tests/wallet_wire_bounds_473.rs`), and a response reader reserves
-   collection room by one element's least wire size, never by the bytes left, or grows from empty where that
-   size is one byte, as its sibling page readers do (`tests/arch_prealloc_bounded_by_element_1768.rs`).
+6. No entry array of a frame is uncapped (`tests/wallet_wire_bounds_473.rs`), and every reader reserves
+   collection room by one element's least wire size, through `bounded_capacity`, never by the bytes left nor
+   a declared count, or grows from empty where that size is one byte, as its sibling page readers do
+   (`tests/arch_prealloc_bounded_by_element_1768.rs`).
 7. An unknown call code is refused as `Invalid call code: N` (`tests/wallet_wire_call_code_callcode.rs`).
 
 ## The processor

@@ -244,7 +244,7 @@ fails on a crate held in two versions that
 [duplicate-versions.txt](duplicate-versions.txt) does not hold, on a row
 whose semver lines moved and on a row whose pair ended; the list is one row
 a crate with its graphs, lines and reason, its totals (4 rows; 4, 4, 1
-and 2 a graph; 8 lines over the rows) pinned by `tests/arch_duplicate_versions_104.rs`, so a row
+and 3 a graph; 8 lines over the rows) pinned by `tests/arch_duplicate_versions_104.rs`, so a row
 added or widened is a change of that test in the same diff. The table below is the
 census the list was written from, the same eleven on 2026-11-14 at
 `80532565`.
@@ -277,8 +277,10 @@ sha1 0.11, rand 0.10 and thiserror 2), and this crate's own `thiserror` on 2: th
 block-buffer, crypto-common, cpufeatures, getrandom, rand_core and rand pairs close, and no
 thiserror pair opens. hyper-util 0.1.22 then asks system-configuration 0.8, which closes the
 core-foundation pair, and takes windows-registry 0.101, which opens a `windows-link` pair (0.2 and
-0.101) in `all` and `native`. What is left is the four rows of `docs/duplicate-versions.txt`, each
-waiting on a release of another crate.
+0.101) in `all` and `native`; on 2026-12-20 tokio 1.55.0, on windows-link 0.101, carried
+that pair into `default` (tokio under wiremock and this crate's dev-dependencies). What is
+left is the four rows of `docs/duplicate-versions.txt`, each waiting on a release of another
+crate.
 
 **Semver.** `cargo-semver-checks` on every pull request that changes code,
 one step for both lines, its rule chosen by the pull request's base

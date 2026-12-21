@@ -18,7 +18,7 @@ Reference: ts-stack packages/sdk/src/script/ Spend.ts, Script.ts and OP.ts for t
 ## Budgets
 
 8. `memory_limit` is local: exhausting it is a `ScriptResourceLimit`, never a verdict, and `Some(n)` wins in every mode. A decline is an `Err` whose `resource_limit` is `Some`: never read it as invalid (`tests/script_stack_memory_witness.rs`).
-9. As the reference's `verify` has no work bound, every entry point's work budget defaults to `None`; there is no consensus work rule (`tests/transaction_work_budget_378.rs`).
+9. As the reference's `verify` has no work bound, every entry point's work budget defaults to `None`; there is no consensus work rule (`tests/transaction_work_budget_378.rs`). A configured `work_limit` charges one unit per opcode, the bytes hashed, and the bytes a signature check reads to build its scriptCode: the base once, plus one scan per signature without `SIGHASH_FORKID` (`src/script/spend/scriptcode_work_1793_tests.rs`).
 10. Every site of the interpreter that makes, reads or pushes a script number goes through `Num` (`tests/arch_script_numbers_through_num_514.rs`).
 
 ## Scripts as values

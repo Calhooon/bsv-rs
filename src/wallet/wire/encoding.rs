@@ -170,9 +170,15 @@ impl WireReader<'_> {
         if count == NIL_SENTINEL {
             return Ok(Vec::new());
         }
+        self.read_strings(count)
+    }
 
-        // One entry is a single length-prefixed string of one byte at least,
-        // so grow from the entries read rather than reserve by the bytes left.
+    /// Reads `count` length-prefixed strings, growing the list from empty. One
+    /// entry is a length-prefixed string of one byte at least, so the list grows
+    /// from the entries read rather than reserving room for a declared count the
+    /// bytes left may not hold. The shared growth of `read_string_array` and the
+    /// bounded tag reader (`read_bounded_strings`).
+    pub(super) fn read_strings(&mut self, count: u64) -> Result<Vec<String>, Error> {
         let mut strings = Vec::new();
         for _ in 0..count {
             strings.push(self.read_string()?);

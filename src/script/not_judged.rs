@@ -76,6 +76,18 @@ pub enum NotJudgedCause {
         /// The coin's verified BUMP height.
         height: u64,
     },
+    /// An unproven source coin's protocol era is not settled: its creation
+    /// height lies in `[floor, spend_height]`, an interval the verifier
+    /// judged under spans more than one protocol era, and the eras disagree
+    /// on the input. The verifier never takes such a coin (#1793).
+    CoinEraUnsettled {
+        /// The highest proven ancestor height below the coin: the interval's
+        /// lower bound (the activation `ChainParams::genesis_height` when no
+        /// proven ancestor bounds it).
+        floor: u32,
+        /// The candidate spend height: the interval's upper bound.
+        spend_height: u32,
+    },
 }
 }
 
@@ -101,6 +113,9 @@ impl NotJudgedCause {
             Self::TipHeightOverflow { .. } => "The mining tip has no next block height in u32.",
             Self::ZeroActivationHeight(error) => error.message(),
             Self::SourceHeightOverflow { .. } => "The source output's proven height exceeds u32.",
+            Self::CoinEraUnsettled { .. } => {
+                "The source coin's protocol era is not settled over its proven-floor interval."
+            }
         }
     }
 }
@@ -125,21 +140,17 @@ impl fmt::Display for NotJudgedCause {
             Self::PreGenesisCoin {
                 height,
                 genesis_height,
-            } => {
-                write!(
-                    f,
-                    "coin height {height} is before Genesis height {genesis_height}."
-                )
-            }
+            } => write!(
+                f,
+                "coin height {height} is before Genesis height {genesis_height}."
+            ),
             Self::PreGenesisSpend {
                 height,
                 genesis_height,
-            } => {
-                write!(
-                    f,
-                    "spend height {height} is before Genesis height {genesis_height}."
-                )
-            }
+            } => write!(
+                f,
+                "spend height {height} is before Genesis height {genesis_height}."
+            ),
             Self::TipHeightOverflow { tip } => write!(
                 f,
                 "tip height {tip} cannot produce a spend height within u32 (maximum {}).",
@@ -160,6 +171,13 @@ impl fmt::Display for NotJudgedCause {
                 f,
                 "coin height {height} exceeds the supported maximum height {}.",
                 u32::MAX
+            ),
+            Self::CoinEraUnsettled {
+                floor,
+                spend_height,
+            } => write!(
+                f,
+                "source coin era unsettled over heights {floor}..={spend_height}."
             ),
         }
     }

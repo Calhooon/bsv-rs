@@ -8,6 +8,11 @@
 # (docs/DEPENDENTS.md, "The rows at their consumers' 0.9 lines (2026-12-17)").
 # bsv-middleware-cloudflare's row moved again on 2026-12-18, to its `main` tip, one commit that
 # changes one heap test (docs/DEPENDENTS.md, "The middleware Worker's row at its heap test (2026-12-18)").
+# It moved again on 2026-12-21, to its `main` tip, one commit that changes two work budget tests
+# (docs/DEPENDENTS.md, "The middleware Worker's row at its work budget tests (2026-12-21)").
+# bsv-wallet-infra-cloudflare's row moved on 2026-12-21, to its `main` tip, one commit that maps a new
+# library cause and changes two test files
+# (docs/DEPENDENTS.md, "The wallet Worker's row at its coin era tests (2026-12-21)").
 # Three rows' revisions commit no Cargo.lock (the toolbox, bsv-middleware-rs, bsv-middleware-cloudflare):
 # the job resolves their graphs afresh on every run.
 # Version requirements belong to the consumers; this lock never widens one.
@@ -72,7 +77,7 @@ wasm_check_args = ["--workspace", "--lib"]
 id = "bsv-wallet-infra-cloudflare"
 repository = "Calhooon/bsv-wallet-infra-cloudflare"
 branch = "main"
-rev = "208f7482a23824f7b42e4f6129b16d831396e861"
+rev = "fb996354a5219d65b4694d762e39fed7d753347b"
 private = false
 requirement = "0.9.8"
 sdk_features = ["auth", "wallet", "transaction", "wasm"]
@@ -135,7 +140,7 @@ test_args = ["--workspace", "--lib", "--tests"]
 id = "bsv-middleware-cloudflare"
 repository = "Calhooon/bsv-middleware-cloudflare"
 branch = "main"
-rev = "aaeffa14f3cb3570944525866f557e37155de084"
+rev = "d132d0016d0af65c8cbccba702fba9a05dd21def"
 private = false
 requirement = "0.9.6"
 sdk_features = ["auth", "wallet", "transaction", "wasm"]

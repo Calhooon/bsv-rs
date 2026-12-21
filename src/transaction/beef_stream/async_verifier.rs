@@ -134,10 +134,17 @@ impl AsyncStreamVerifier {
             // BUMP or an unproven transaction reaches the tracker and so is ever
             // held here; any other element carries no input.)
             Some(_) => self.judge.paused_cursor(&self.boundary, None),
-            // Between two elements (a verdict reached, or a retryable error in a
-            // release the index already holds): the decoder stands at a
-            // boundary and the index carries the held set, so a resume re-drains
-            // it. The reading before the first fold stands at the boundary too.
+            // Short of a verdict with nothing held: between two elements the
+            // boundary is the decoder's own frame, and a retryable source error
+            // can leave the decoder partway through the next element (the chunk
+            // drained mid-element, then the next chunk failed) while the
+            // boundary stays at the last element folded. Either way the boundary
+            // is the resume point, so a resume re-reads that element whole
+            // rather than from the byte the source cut on (bsv-rs#1793).
+            None if self.verdict.is_none() => self.judge.resumable_cursor(&self.boundary),
+            // A terminal reading keeps the decoder's own frame, save a decline
+            // of the element bound, which `cursor_between` stands at the
+            // boundary too so a resume re-reads the declined element (#91).
             None => self.judge.cursor_between(&self.decoder, &self.boundary),
         }
     }
