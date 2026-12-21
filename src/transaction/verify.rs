@@ -636,6 +636,10 @@ impl Evaluation<'_> {
 struct Floors<'g> {
     by_txid: &'g SeededHashMap<String, &'g Transaction>,
     kept: RefCell<SeededHashMap<&'g str, Option<u64>>>,
+    /// Each source's proven height (its length read walks the source), found
+    /// once a source. No entry here or in `kept` goes stale: the graph is
+    /// borrowed shared for the whole verification (`'g`), unchanged under it.
+    heights: RefCell<SeededHashMap<&'g str, Option<u64>>>,
 }
 
 impl<'g> Floors<'g> {
@@ -643,7 +647,20 @@ impl<'g> Floors<'g> {
         Self {
             by_txid,
             kept: RefCell::default(),
+            heights: RefCell::default(),
         }
+    }
+
+    /// `txid`'s proven height, read once a verification; `None` when the
+    /// graph does not hold it, as [`proven_source_height`] answers.
+    fn height(&self, txid: &str) -> Option<u64> {
+        let key = self.key(txid)?;
+        if let Some(height) = self.heights.borrow().get(key) {
+            return *height;
+        }
+        let height = proven_source_height(key, self.by_txid);
+        self.heights.borrow_mut().insert(key, height);
+        height
     }
 
     /// The floor of `txid`: kept, or found now with every unproven
@@ -669,12 +686,17 @@ impl<'g> Floors<'g> {
             if self.kept.borrow().contains_key(txid) {
                 continue;
             }
+            // No graph of owned transactions reaches this: a key is its
+            // transaction's hash and an edge the txid its input serializes
+            // (`get_source_txid` answers the named txid before a linked source's), so a cycle is
+            // a SHA-256d cycle. Kept as a defence: without it a cycle would
+            // never empty the stack.
             if !visiting.insert(txid) {
                 return proven_floor_walk(source, self.by_txid);
             }
             stack.push((txid, true));
             for prev in input_txids(tx) {
-                if proven_source_height(&prev, self.by_txid).is_none() {
+                if self.height(&prev).is_none() {
                     stack.extend(self.key(&prev).map(|k| (k, false)));
                 }
             }
@@ -685,11 +707,11 @@ impl<'g> Floors<'g> {
     /// The highest of `tx`'s proven inputs' heights and its unproven inputs'
     /// kept floors: one count of `floor_reads` a call.
     fn over_inputs(&self, tx: &Transaction) -> Option<u64> {
-        note_floor_read();
+        note(1, 0);
         let kept = self.kept.borrow();
         input_txids(tx)
             .filter_map(|prev| {
-                proven_source_height(&prev, self.by_txid)
+                self.height(&prev)
                     .or_else(|| kept.get(prev.as_str()).copied().flatten())
             })
             .max()
@@ -706,6 +728,7 @@ impl<'g> Floors<'g> {
 fn input_txids(tx: &Transaction) -> impl Iterator<Item = String> + '_ {
     tx.inputs()
         .iter()
+        .inspect(|_| note(0, 1))
         .filter_map(|input| input.get_source_txid().ok().map(|t| t.to_string()))
 }
 
@@ -736,34 +759,33 @@ fn proven_floor_walk(
     best
 }
 
-// A `#[cfg(test)]` count of the floor reads ([`Floors::over_inputs`]): one a
-// transaction in a verification. Off `cfg(test)` the count is not kept.
+// `#[cfg(test)]` counts of the floor code, read by its tests before and after:
+// the floor reads ([`Floors::over_inputs`]), one a transaction a verification,
+// and the steps (every input it reads and every input and output a length read
+// walks, the walk included). Off `cfg(test)` neither is kept.
 #[cfg(test)]
 thread_local! {
     static FLOOR_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static FLOOR_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
-
-/// The floor reads since the thread began; a test reads it before and after.
 #[cfg(test)]
-pub(super) fn floor_reads() -> u64 {
-    FLOOR_READS.with(std::cell::Cell::get)
+fn note(reads: u64, steps: usize) {
+    let steps = u64::try_from(steps).unwrap_or(u64::MAX);
+    FLOOR_READS.with(|c| c.set(c.get().saturating_add(reads)));
+    FLOOR_STEPS.with(|c| c.set(c.get().saturating_add(steps)));
 }
-
-#[cfg(test)]
-fn note_floor_read() {
-    FLOOR_READS.with(|c| c.set(c.get().saturating_add(1)));
-}
-
 #[cfg(not(test))]
-fn note_floor_read() {}
-
+fn note(_: u64, _: usize) {}
 /// A proven ancestor's merkle-path height, or `None` when it is unproven or its
 /// 64-byte path was set aside (it proves no height), as [`sources`] resolves it.
 fn proven_source_height(txid: &str, by_txid: &SeededHashMap<String, &Transaction>) -> Option<u64> {
     let tx = by_txid.get(txid).copied()?;
     tx.merkle_path
         .as_ref()
-        .filter(|_| !is_ambiguous_merkle_leaf(tx.wire_len()))
+        .filter(|_| {
+            note(0, tx.inputs().len().saturating_add(tx.outputs().len()));
+            !is_ambiguous_merkle_leaf(tx.wire_len())
+        })
         .map(|p| u64::from(p.block_height))
 }
 
