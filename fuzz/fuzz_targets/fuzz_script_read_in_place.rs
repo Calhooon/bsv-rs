@@ -6,7 +6,7 @@
 //! node's stack memory policy figure, so one input cannot grow an element past
 //! what a node's policy holds, and one byte), and their verdict, the whole
 //! error, `pc`, work, instruction count and the scriptCode bytes a signature
-//! check signs are compared. Built under the fuzz crate's `a8` feature alone.
+//! check signs are compared.
 //! No uncapped run here: one input can take it past 2 GB. The `Chunks` program
 //! (the program a script built from chunks runs) is the oracle; a disagreement
 //! is a defect of the in-place path. Never panics, save on a real disagreement,

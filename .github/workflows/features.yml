@@ -3,11 +3,10 @@ name: Features
 # Every feature builds alone (and every test, bench and example under each feature and
 # each slice ci.yml's Clippy step names), the eight wasm32 library slices other than the
 # required `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), each wasm32
-# slice's size records (the combined one's included) with what a Worker reaches, the unit and
-# integration tests run on a 32-bit target (#96), and the same tests run with the unstable
-# `a8-read-in-place` on (#601). Off the push run (ci.yml runs the required
+# slice's size records (the combined one's included) with what a Worker reaches, and the unit
+# and integration tests run on a 32-bit target (#96). Off the push run (ci.yml runs the required
 # set, nothing more; the owner's word of 2026-10-27); on demand (`gh workflow run features.yml
-# --ref <line>`, every job; `-f jobs=tests-32-bit,tests-a8-read-in-place` runs the jobs it names
+# --ref <line>`, every job; `-f jobs=tests-32-bit,wasm32-slices` runs the jobs it names
 # alone) and called by release.yml on every version tag before it publishes, every job.
 on:
   workflow_dispatch:
@@ -48,7 +47,7 @@ jobs:
         id: select
         env:
           REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs || '' }}
-          KNOWN: features wasm32-slices wasm32-combined-sizes tests-32-bit tests-a8-read-in-place
+          KNOWN: features wasm32-slices wasm32-combined-sizes tests-32-bit
         run: |
           set -euo pipefail
           words=$(printf '%s' "$REQUESTED" | tr ',\r\n\t' '    ')
@@ -116,8 +115,6 @@ jobs:
           RUSTFLAGS: ""
         run: cargo install cargo-hack --version 0.6.45 --locked --root "$RUNNER_TEMP/tools"
 
-      # `a8-numbers` is a name that does nothing until 0.10 (#1520): it turns on `script` alone,
-      # which `--each-feature` already builds, so it is built in no set of its own.
       # Each step of this job runs every command through `sets` (.github/scripts/feature_sets.py
       # run), which records each feature set's verdict and goes on after a red one, and
       # `cargo hack` with `--keep-going`; the step's last line names every red set in its
@@ -129,7 +126,7 @@ jobs:
           record="$RUNNER_TEMP/feature-sets-no-dev-deps.jsonl"
           rm -f "$record"
           sets() { python3 -B .github/scripts/feature_sets.py run --record "$record" -- "$@"; }
-          sets cargo hack check --each-feature --exclude-features a8-numbers --no-dev-deps --keep-going
+          sets cargo hack check --each-feature --no-dev-deps --keep-going
           python3 -B .github/scripts/feature_sets.py verdict --record "$record"
 
       # Every test, bench and example builds under each feature alone and under each slice
@@ -146,7 +143,7 @@ jobs:
           record="$RUNNER_TEMP/feature-sets-targets.jsonl"
           rm -f "$record"
           sets() { python3 -B .github/scripts/feature_sets.py run --record "$record" -- "$@"; }
-          sets cargo hack check --each-feature --exclude-features a8-numbers --clean-per-run --keep-going --tests --benches --examples
+          sets cargo hack check --each-feature --clean-per-run --keep-going --tests --benches --examples
           sets cargo check --all-features --tests --benches --examples
           sets cargo clean -p bsv-rs
           for slice in primitives block compat totp script transaction wallet full \
@@ -155,8 +152,7 @@ jobs:
                        "auth,wallet,transaction,overlay,wasm" overlay \
                        "transaction,http" "wallet,http" \
                        "primitives,http" "script,http" "block,http" "compat,http" "totp,http" \
-                       "messages,http" "overlay,http" "storage,http" "registry,http" "kvstore,http" \
-                       "full,a8-read-in-place"; do
+                       "messages,http" "overlay,http" "storage,http" "registry,http" "kvstore,http"; do
             echo "::group::$slice"
             sets cargo check --no-default-features --features "$slice" --tests --benches --examples
             sets cargo clean -p bsv-rs
@@ -427,96 +423,3 @@ jobs:
             if [ -n "$name" ]; then skips+=(--skip "$name"); fi
           done < <(sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' .github/tests-32-bit-excluded.txt)
           cargo test --target "$TARGET_32" --features full --lib --tests --no-fail-fast -- "${skips[@]}"
-
-  # The whole unit and integration suite with the unstable `a8-read-in-place` on (#601, build
-  # step 5): the feature is off by default and outside `full`, so no consumer build and no
-  # other whole-suite run compiles the interpreter's in-place path. With it on every
-  # source-bytes script of every test runs the Bytes program, the conformance census and the
-  # node's fixtures among them (their pinned totals are the same with the feature off), and
-  # `internal-test-doors` beside it builds the differential and the peak pins. The corpus and
-  # the node's fixtures are checked out at the commits ci.yml's `checks` job reads them at
-  # (tests/arch_ci_a8_read_in_place_601.rs holds the two equal) and asserted present, since
-  # the conformance files skip without them. Then the two wasm32 slices a pull request builds,
-  # with the feature. Not a required check: it runs on a dispatch and before a tag; a pull
-  # request's guard is two commands in ci.yml (Clippy on `full,a8-read-in-place`, the
-  # combined wasm32 slice with the feature). No test is excluded
-  tests-a8-read-in-place:
-    name: tests (a8-read-in-place)
-    needs: select
-    if: contains(fromJSON(needs.select.outputs.jobs), 'tests-a8-read-in-place')
-    runs-on: ubuntu-latest
-    # A test that hangs ends the job long before a tag's run would wait six hours on it
-    timeout-minutes: 90
-    env:
-      # the warnings of a test build are the lint job's; this job judges the tests' verdicts
-      RUSTFLAGS: ""
-      A8_FEATURES: full,http,websocket,a8-read-in-place,internal-test-doors
-      BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
-      BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Check out the ts-stack conformance corpus
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: bsv-blockchain/ts-stack
-          ref: 57c5f13055b555b83c1ef368fff3650abd21b6ef
-          path: ts-stack
-          sparse-checkout: conformance
-          persist-credentials: false
-
-      - name: Check out the node's fixtures and flag sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: bitcoin-sv/bitcoin-sv
-          ref: 6504a3aff65ba97c0f6c80962b033e35ecbfed4b
-          path: bitcoin-sv
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /src/test/data/script_tests.json
-            /src/test/data/sighash.json
-            /src/test/scriptflags.cpp
-            /src/script/opcodes.h
-            /src/script/opcodes.cpp
-            /src/script/script_flags.h
-            /src/script/standard.h
-            /src/policy/policy.h
-            /src/verify_script_flags.cpp
-
-      - name: Put build output where the cache keeps it
-        run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
-
-      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
-
-      # The dependencies' build, as the `features` job's: its own key, saved from `main` alone
-      - name: Resolve dependencies when no lock is committed
-        run: test -f Cargo.lock || cargo generate-lockfile
-
-      - name: Cache the dependencies' build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: features-tests-a8-read-in-place
-          cache-bin: "false"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: The corpus and the node's fixtures are present
-        run: |
-          test -f "$BSV_CONFORMANCE_DIR/META.json"
-          test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
-
-      - name: Run the unit and integration tests with the flag
-        run: cargo test --features "$A8_FEATURES" --lib --tests --no-fail-fast
-
-      - name: Build the wasm32 slices with the flag
-        env:
-          RUSTFLAGS: -Dwarnings
-        run: |
-          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm,a8-read-in-place"
-          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm,a8-read-in-place"

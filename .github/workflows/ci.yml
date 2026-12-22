@@ -79,9 +79,8 @@ permissions:
 # main. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
 # scoreboard; comparisons only on a branch), msrv.yml, features.yml (each feature alone, the
-# other eight wasm32 slices, the tests on a 32-bit target, the tests with the unstable
-# `a8-read-in-place` on), machete.yml, docs.yml (actionlint, which the `workflows` step of
-# `checks` also runs, #1340).
+# other eight wasm32 slices, the tests on a 32-bit target), machete.yml, docs.yml (actionlint,
+# which the `workflows` step of `checks` also runs, #1340).
 # Documentation judges the commit
 # and joins the required set (#515, decided on 2026-10-30), a step of
 # `checks` since the small gates were bundled (docs/lanes/ci-speed-2.md).
@@ -686,8 +685,7 @@ jobs:
         run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose
 
       # The unit tests once more on the shipped feature set: --all-features carries the
-      # unstable `a8-read-in-place`, under which every source-bytes script of the
-      # interpreter's unit tests runs the Bytes program (#601 step 3).
+      # test doors (`internal-test-doors`), which no consumer builds (#601 step 3).
       - name: Run unit tests on the shipped feature set
         if: steps.plan.outputs.lib == 'true'
         run: cargo nextest run --lib --features "full,http,websocket" --no-fail-fast --cargo-verbose
@@ -710,7 +708,7 @@ jobs:
       # carries `tracing`, as the memory and doc steps build: the three share one library build
       # (16 to 18 s on its own feature set; speed loop three, #672). The same build runs the
       # differential of #601 step 3 (the interpreter's Bytes program against its Chunks
-      # program), gated on the unstable `a8-read-in-place` and `internal-test-doors`
+      # program), gated on `internal-test-doors`
       - name: Run the tracing sink tests
         if: steps.plan.outputs.tracing == 'true'
         run: cargo nextest run --all-features --test wire_tracing_sink --test wire_error_frames --test fixtures_replay --test script_read_in_place_differential_601 --no-fail-fast --cargo-verbose
@@ -1547,7 +1545,9 @@ jobs:
   # failure's log is printed whole. The library is built once for each sanitizer and feature
   # set, and that build was most of the job's minutes when one runner built the six sets in
   # turn (#1183), so three shards share them: `speed_guards.py reach --shard` deals the sets,
-  # each whole to one shard, and `fuzz corpus replay` below is the one context of the three
+  # each whole to one shard, and `fuzz corpus replay` below is the one context of the three. The
+  # nightly names two sets (`shipped`, with AddressSanitizer and without), so the third shard has
+  # none and ends green after its plan until a set is added
   fuzz-corpus-shards:
     name: fuzz corpus replay (shard ${{ matrix.shard }} of 3)
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
@@ -1886,11 +1886,6 @@ jobs:
           sets cargo clippy --no-default-features --features "storage,http" -- -D warnings
           sets cargo clippy --no-default-features --features "registry,http" -- -D warnings
           sets cargo clippy --no-default-features --features "kvstore,http" -- -D warnings
-          # The unstable `a8-read-in-place` without the test doors (#601): --all-features
-          # turns `internal-test-doors` on beside it, so code of the feature that only a
-          # test door reads is dead in this slice, the one a consumer would build, and in no other
-          # slice of this step.
-          sets cargo clippy --no-default-features --features "full,a8-read-in-place" -- -D warnings
           # The tests as the Test Suite builds them: an include under `cfg(not(feature = ..))`
           # of a feature only --all-features turns on stands in this build alone
           sets cargo clippy --all-targets --features "full,http,websocket" -- -D warnings
@@ -2378,11 +2373,13 @@ jobs:
           test -f "$BSV_CONFORMANCE_DIR/META.json"
           test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
           cargo test --all-features --test chain_primitives --test chain_difficulty --test chain_encoding --test canonical_varint --test hash_stream --test hkdf_wycheproof --verbose
-          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --verbose -- --nocapture
+          # `script_parse_on_cursor_601` here because its arm behind `internal-test-doors` (the
+          # cursor's own walk against the chunks) is built under no feature set of the Test Suite's
+          # integration steps (tests/arch_removed_features_601.rs)
+          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --test script_parse_on_cursor_601 --verbose -- --nocapture
           # the script census and the node's fixtures once more on the shipped feature set:
-          # --all-features carries the unstable `a8-read-in-place`, under which every
-          # source-bytes script of these three files runs the interpreter's Bytes program
-          # (#601 step 3); this line judges them on the chunk path a consumer builds
+          # --all-features carries the test doors (`internal-test-doors`); this line judges
+          # them on the crate a consumer builds (#601 step 3)
           cargo test --features "full,http" --test conformance_scripts --test script_vectors_tests --test conformance_node_words_1059 --verbose -- --nocapture
 
       - name: fixtures
@@ -2496,9 +2493,6 @@ jobs:
           trap 'if [ $? -eq 0 ]; then echo "PASS wasm32 (combined)"; else echo "FAIL wasm32 (combined)"; fi' EXIT
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES"
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm"
-          # the combined slice once more with the unstable `a8-read-in-place` (#601), which
-          # no consumer slice names: the in-place reader must build for a Worker too
-          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES,a8-read-in-place"
           if cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES,http" 2> "$RUNNER_TEMP/http.log"; then
             echo '::error::the wasm32 build with http succeeded; build.rs no longer refuses it (#152)'
             exit 1

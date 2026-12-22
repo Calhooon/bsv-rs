@@ -66,7 +66,7 @@ The crate reads and writes the bytes the TypeScript and Go SDKs read and write: 
 | `websocket` | the WebSocket transport for `auth` (not in `full`) |
 | `wasm` | the JavaScript host's random source and timers, for `wasm32` |
 | `tracing` | warn events at the wallet wire processor (not in `full`) |
-| `dhat-profiling`, `a8-read-in-place`, `a8-numbers` | heap profiling for tests, and two names that do nothing, kept for manifests that name them (`a8-read-in-place`: every build reads a script given as bytes in place) |
+| `dhat-profiling` | heap profiling for tests |
 
 The crate starts no async runtime. [docs/FEATURES.md](docs/FEATURES.md) says each feature in full; the minimum Rust is `Cargo.toml`'s `rust-version`.
 

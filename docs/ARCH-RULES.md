@@ -779,7 +779,7 @@ holds the two lists named here equal to `LARGER` and `NO_GUIDE`, in order.
 ## Feature and wasm builds
 
 A dispatch of `features.yml` takes the input `jobs`: empty, every job runs; a list of job
-ids (`-f jobs=tests-32-bit,tests-a8-read-in-place`), exactly those; a name that is no job fails
+ids (`-f jobs=tests-32-bit,wasm32-slices`), exactly those; a name that is no job fails
 the run at its `select` job before any other starts. A tag's call and the weekly run pass no
 input and run every job. Each job restores a build cache of its own key with the action and
 pin of `ci.yml`'s Test Suite, saved from `main` alone. `tests/arch_features_jobs_input.rs`
@@ -795,12 +795,11 @@ The `features` job (`features.yml`, on dispatch, before every tag and on the wee
 lockfile into `$RUNNER_TEMP/tools`, then runs:
 
 ```sh
-cargo hack check --each-feature --exclude-features a8-numbers --no-dev-deps --keep-going
+cargo hack check --each-feature --no-dev-deps --keep-going
 ```
 
-It checks all 24 declared features but `a8-numbers` (every key of `Cargo.toml`'s
-`[features]` table but `default`; `a8-numbers` is a name that does nothing until 0.10 and
-builds what `script` builds, #1520), plus cargo-hack's empty and all-feature cases, without
+It checks all 22 declared features (every key of `Cargo.toml`'s
+`[features]` table but `default`), plus cargo-hack's empty and all-feature cases, without
 dev-dependency feature unification. Each command of the job's two build steps runs through
 `.github/scripts/feature_sets.py run`, which records each feature set's verdict and goes on
 after a red one, and each step ends with `feature_sets.py verdict`, which names every red set in
@@ -808,8 +807,7 @@ the step's summary with its first error line and fails the step (#1183; held by
 `tests/arch_feature_gated_targets.rs` and `.github/scripts/test_feature_sets.py`); `ci.yml`'s
 Clippy step runs each of its commands through the same runner and ends with the same verdict. The nine `wasm32` slices
 (`wasm32 (combined)`, a step of `ci.yml`'s `checks` on every event, which also builds
-`full,wasm` since #96 and the combined slice with the unstable `a8-read-in-place` since #601's
-build step 5, and since #1354 holds the combined slice's probe to its ceiling; the other eight
+`full,wasm` since #96, and since #1354 holds the combined slice's probe to its ceiling; the other eight
 in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
 
 | Consumer | Features |

@@ -751,11 +751,11 @@ EVERY_TARGET_UNDER = ("fuzz/",)
 
 # The folders under `fuzz/` no target's build reads: `fuzz/corpus-gen/`, the generator of the
 # seeds, a package of its own workspace that no target depends on. The seeds it writes stand
-# under `fuzz/corpus/<target>/` and reach their own target. Proved by the compiler: for each
-# feature set of the nightly (`shipped`, `a8`, `numbers`), every target's build names its files
-# in its dep-info, and none names a file under the folder:
+# under `fuzz/corpus/<target>/` and reach their own target. Proved by the compiler: under
+# the nightly's feature set (`shipped`), every target's build names its files in its
+# dep-info, and none names a file under the folder:
 #   RUSTFLAGS="--cfg fuzzing -C debug-assertions=off" cargo +<the nightly's toolchain> check \
-#     --manifest-path fuzz/Cargo.toml --bins --features <set>
+#     --manifest-path fuzz/Cargo.toml --bins --features shipped
 #   find "$CARGO_TARGET_DIR" -name '*.d' -print0 | xargs -0 grep -l corpus-gen   # prints nothing
 # A target whose own files include a file there (`target_includes`) is still reached by it.
 NO_TARGET_UNDER = ("fuzz/corpus-gen/",)

@@ -1114,19 +1114,11 @@ jobs:
         include:
           - target: fuzz_script_spend_default
             sanitizer: none
-          # The three targets of the unstable `a8-read-in-place` (#601) build
-          # the fuzz crate's `a8` feature; every other target builds `shipped`,
-          # so the interpreter targets fuzz the crate as a consumer builds it.
-          - target: fuzz_script_cursor
-            features: a8
-          - target: fuzz_script_into_source_bytes
-            features: a8
           # fuzz_script_read_in_place runs two evaluations per mode under the
           # node's 100 MB stack memory policy figure, so it too is built without
           # a sanitizer: AddressSanitizer's shadow and quarantine took a local
           # 480-second run to 1,385 MB, near libFuzzer's 2,048 MB RSS limit.
           - target: fuzz_script_read_in_place
-            features: a8
             sanitizer: none
           # The engine's multiply and divide against `num-bigint` (#514), built
           # without a sanitizer: AddressSanitizer's shadow and quarantine take a
@@ -1139,7 +1131,8 @@ jobs:
             sanitizer: none
     env:
       FUZZ_SANITIZER: ${{ matrix.sanitizer || 'address' }}
-      FUZZ_FEATURES: ${{ matrix.features || 'shipped' }}
+      # the shipped crate, for every target (fuzz/Cargo.toml)
+      FUZZ_FEATURES: shipped
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
