@@ -1,7 +1,7 @@
 name: Features
 
 # Every feature builds alone (and every test, bench and example under each feature and
-# each slice ci.yml's Clippy step names), the seven wasm32 library slices other than the
+# each slice ci.yml's Clippy step names), the eight wasm32 library slices other than the
 # required `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), each wasm32
 # slice's size records (the combined one's included) with what a Worker reaches, the unit and
 # integration tests run on a 32-bit target (#96), and the same tests run with the unstable
@@ -164,11 +164,13 @@ jobs:
           done
           python3 -B .github/scripts/feature_sets.py verdict --record "$record"
 
-  # The seven library slices the Workers consume beside the combined one, not full applications.
+  # The eight library slices consumers build beside the combined one, not full applications.
   # Each cell is the set a consumer line of docs/DEPENDENTS.md links, with default features off
   # (they add nothing to a set that names `transaction`; tests/arch_wasm32_consumer_cells.rs).
   # `storage` is the storage Worker's set; it does not take this crate's `storage` feature.
   # `app-layer` is `overlay` without `wasm`, a set a dependent builds on wasm32 on its own.
+  # `beef-reader` is `wallet` alone, a consumer that reads a BEEF and verifies nothing: its probe
+  # exports no door that runs a script, so its ceiling holds the interpreter out of the reader.
   # Every wasm32 row of docs/dependents.lock resolves to exactly one cell's set
   # (tests/arch_wasm_slices.rs).
   # The sets are docs/wasm-budgets.json's, read through .github/scripts/wasm_sizes.py, which
@@ -189,7 +191,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        consumer: [watchtower, monitor, chaintracks, overlay, relay, storage, app-layer]
+        consumer: [watchtower, monitor, beef-reader, chaintracks, overlay, relay, storage, app-layer]
     env:
       SLICE_NAME: ${{ matrix.consumer }}
     steps:

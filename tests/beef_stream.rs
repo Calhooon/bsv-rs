@@ -3077,3 +3077,42 @@ fn the_stream_asks_its_source_for_sixteen_kib_at_a_time_817() {
         source.asked
     );
 }
+#[test]
+fn the_public_fold_checks_the_spend_of_a_child_its_parent_releases_1794() {
+    let (parent, bump, roots) = funded(&[(1000, OP_FALSE)]);
+    let child = tx_with(&[(txid(&parent), 0, &[])], &[(1, OP_TRUE)]);
+    let txs = [Entry::Raw(child, None), Entry::Raw(parent, Some(0))];
+    let (bytes, offsets) = wire(V1, None, &[bump], &txs);
+    let parsed = elements(&bytes).unwrap();
+    let mut index = bsv_rs::transaction::beef_stream::BeefIndex::new();
+    index.fold(&parsed[0], &roots).unwrap();
+    index.fold(&parsed[1], &roots).unwrap();
+    assert_eq!(index.deferred().0, 1, "the child waits for its parent");
+    match index.fold(&parsed[2], &roots) {
+        Err(bsv_rs::transaction::beef_stream::Stop::Spend { offset, .. }) => {
+            assert_eq!(offset, offsets[0] + 5, "the child's input");
+        }
+        other => panic!("expected a refused spend, got {other:?}"),
+    }
+}
+#[test]
+fn the_whole_reader_judges_a_set_aside_coinbase_as_unproven_1794() {
+    let raw = tx_with(&[([0; 32], u32::MAX, &[0; 2])], &[(1, &[0x51; 2])]);
+    assert_eq!(
+        raw.len(),
+        64,
+        "the ambiguous length: its BUMP proves nothing"
+    );
+    let leaves = vec![LeafSpec::Hash(0, txid(&raw), true), LeafSpec::Dup(1)];
+    let bump = bump_bytes(800_000, 1, &[leaves]);
+    let (mut bytes, offsets) = wire(V1, None, &[bump], &[Entry::Raw(raw, Some(0))]);
+    assert!(Beef::from_binary(&bytes).is_ok());
+    bytes.push(0);
+    assert_eq!(
+        Beef::from_binary(&bytes).unwrap_err(),
+        bsv_rs::Error::BeefError(format!(
+            "invalid BEEF at byte {}: UnprovenCoinbase",
+            offsets[0]
+        ))
+    );
+}

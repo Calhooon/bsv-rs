@@ -91,7 +91,9 @@ The other cells hold lines of the tables below: `wasm32 (monitor)`,
 `overlay,wasm`, the overlay worker (bsv-overlay-cloudflare); `wasm32 (app-layer)`,
 `overlay` without `wasm`, the overlay app layer (bsv-overlay-app-layer), whose lock
 row builds it on wasm32 and on no other target; `wasm32 (relay)`,
-`auth,socketio,wasm`, a relay slice no row asks for; and `wasm32 (combined)`,
+`auth,socketio,wasm`, a relay slice no row asks for; `wasm32 (beef-reader)`,
+`wallet`, a consumer that reads a BEEF and verifies nothing, no row's set, there for its
+ceiling; and `wasm32 (combined)`,
 `auth,wallet,transaction,overlay,socketio,wasm`, on every event. No line names
 `socketio`, so before the storage cell no build held the storage Worker's set,
 `auth` and `overlay` together without it. Every wasm32 row of `docs/dependents.lock`

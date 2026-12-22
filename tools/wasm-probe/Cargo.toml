@@ -21,13 +21,16 @@ bsv-rs = { path = "../..", default-features = false }
 serde_json = { version = "1.0.125", optional = true }
 
 # One feature per library feature a slice of docs/wasm-budgets.json names; each turns on
-# the library's feature and the probe's doors for it.
+# the library's feature and the probe's doors for it. `wallet` alone is the slice of a consumer
+# that reads a BEEF and verifies nothing, so it brings the reading door and no other; `signer`,
+# no library feature, brings the wallet's and the transaction's doors to every slice above it.
 [features]
 block = ["bsv-rs/block"]
 transaction = ["bsv-rs/transaction", "block"]
-wallet = ["bsv-rs/wallet", "transaction"]
-auth = ["bsv-rs/auth", "wallet"]
-overlay = ["bsv-rs/overlay", "wallet", "dep:serde_json"]
+wallet = ["bsv-rs/wallet"]
+signer = ["wallet", "transaction"]
+auth = ["bsv-rs/auth", "signer"]
+overlay = ["bsv-rs/overlay", "signer", "dep:serde_json"]
 socketio = ["bsv-rs/socketio", "auth"]
 wasm = ["bsv-rs/wasm"]
 

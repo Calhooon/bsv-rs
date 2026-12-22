@@ -282,12 +282,23 @@ class Reach(unittest.TestCase):
         self.assertIn("probe_socketio_decode", combined)
         self.assertNotIn("probe_socketio_decode", wasm_sizes.expected_exports("auth,wasm"))
         self.assertIn("probe_transaction_parse", wasm_sizes.expected_exports("overlay"))
+        # the reader of a BEEF reaches no door that verifies, and every slice above it still does
+        self.assertEqual(
+            wasm_sizes.expected_exports("wallet"),
+            {"probe_key_sign", "probe_beef_read", *wasm_sizes.PROBE_BUFFER},
+        )
+        for features in ("overlay", "auth,socketio,wasm", "wallet,auth,transaction,wasm"):
+            self.assertLessEqual(
+                {"probe_transaction_verify", "probe_wallet_wire", "probe_wallet_signature"},
+                wasm_sizes.expected_exports(features),
+            )
         with self.assertRaises(wasm_sizes.SizeError):
             wasm_sizes.expected_exports("storage")
 
     def test_the_probe_forwards_every_feature_a_slice_names(self):
         forwarded = set(wasm_sizes.probe_implications())
-        self.assertEqual(forwarded, set(wasm_sizes.PROBE_FEATURES))
+        # `signer` is the probe's own group of doors, no feature of the library
+        self.assertEqual(forwarded, {*wasm_sizes.PROBE_FEATURES, "signer"})
         for s in wasm_sizes.load_slices():
             self.assertLessEqual(set(s["features"].split(",")), forwarded, s["name"])
 
@@ -632,7 +643,9 @@ class Ceilings(unittest.TestCase):
     def test_the_repository_ceilings_are_the_scripts_own_from_their_records(self):
         ceilings = wasm_sizes.load_ceilings()
         self.assertEqual(sorted(ceilings), sorted(s["name"] for s in wasm_sizes.load_slices()))
-        runs = {(c["record"]["commit"], c["record"]["run"], c["record"]["rustc"]) for c in ceilings.values()}
+        # `beef-reader`, added after that run, holds its own record until a raise records every slice again
+        runs = {(c["record"]["commit"], c["record"]["run"], c["record"]["rustc"])
+                for name, c in ceilings.items() if name != "beef-reader"}
         self.assertEqual(len(runs), 1, "every slice is recorded from one run")
         for name, c in ceilings.items():
             for key, _label in wasm_sizes.METRICS:

@@ -74,6 +74,7 @@ const LOCAL_BODIES: &[(&str, Body)] = &[
     ("probe_beef_verify", door::beef_verify),
     ("probe_merkle_path_root", door::merkle_path_root),
     ("probe_input_verify", door::input_verify),
+    ("probe_beef_read", door::beef_read),
     ("probe_wallet_signature", door::wallet_signature),
     ("probe_wallet_wire", door::wallet_wire),
     ("probe_certificate_verify", door::certificate_verify),
@@ -93,6 +94,7 @@ const EXPORTED: &[(&str, Export)] = &[
     ("probe_beef_verify", probe_beef_verify),
     ("probe_merkle_path_root", probe_merkle_path_root),
     ("probe_input_verify", probe_input_verify),
+    ("probe_beef_read", probe_beef_read),
     ("probe_wallet_signature", probe_wallet_signature),
     ("probe_wallet_wire", probe_wallet_wire),
     ("probe_certificate_verify", probe_certificate_verify),
@@ -194,6 +196,7 @@ fn the_proof_doors_answer_on_a_proven_coinbase() {
     let beef = tx.to_beef(false).unwrap();
     set_input(&beef);
     assert_eq!(probe_beef_verify(), 1, "the BEEF is structurally valid");
+    assert_eq!(probe_beef_read(), 2, "one entry, and its one output");
     assert_eq!(
         probe_transaction_verify(),
         1,
