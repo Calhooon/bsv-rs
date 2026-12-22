@@ -1963,8 +1963,8 @@ jobs:
           # the queue's ref names too, refused when the two differ or it is no ancestor (the
           # queue rebases, so `HEAD^1` of an entry of two commits is its own first one). A push:
           # its previous tip. A run with none (a dispatch, the schedule, a tag's call, a new
-          # branch) judges the hard limits and the floors' form alone. The figures go to the
-          # job's summary. tests/arch_ci_ratchet_base_1676.rs pins these lines.
+          # branch) judges the hard limits, the duplicate ceiling and the floors' form alone. The
+          # figures go to the job's summary. tests/arch_ci_ratchet_base_1676.rs pins these lines.
           base="$PUSHED_OVER"
           case "$GITHUB_EVENT_NAME" in
             pull_request)
