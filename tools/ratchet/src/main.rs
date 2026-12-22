@@ -9,7 +9,7 @@ mod record;
 mod source;
 mod tree;
 
-use floors::Floors;
+use floors::Kept;
 use model::Snapshot;
 use record::Record;
 use std::path::{Path, PathBuf};
@@ -21,12 +21,14 @@ const HELP: &str = "Usage: tools/ratchet/run [--check [--base COMMIT] [--summary
     [--revision COMMIT] [--details DIR]\n\
     No mode: print one JSON measurement of the working tree (the tree's part and\n\
     every module's).\n\
-    --check: fail on any site of a counter held at its hard limit of 0, and on a\n\
-    mutation floor in docs/ratchets/tree.json out of its rule.\n\
+    --check: fail on any site of a counter held at its hard limit of 0, on more\n\
+    duplicate windows than the ceiling docs/ratchets/tree.json records (or none\n\
+    recorded), and on a mutation floor there out of its rule.\n\
     --base: with --check, also measure the commit COMMIT and refuse a total (each\n\
-    counter summed over the modules) above its total there, and a mutation floor\n\
-    it holds that is lowered or removed; each total that falls is printed. No file\n\
-    holds a counted number, so no two changes can both edit one.\n\
+    counter summed over the modules) above its total there, a mutation floor it\n\
+    holds that is lowered or removed, and a duplicate ceiling above the one it\n\
+    records (its own count where it records none); each total that falls is\n\
+    printed. No file holds a counted number, so no two changes can both edit one.\n\
     --summary: with --check, also append the figures as a Markdown table to FILE\n\
     (the job's summary in CI).\n\
     --revision: measure a Git commit instead of the working tree.\n\
@@ -110,7 +112,7 @@ fn run() -> Result<bool> {
         &tree::root()?,
         &std::env::current_dir()?,
         measure,
-        read_floors,
+        read_kept,
     )
 }
 
@@ -126,15 +128,15 @@ fn measure(root: &Path, revision: Option<&str>) -> Result<(Record, details::Deta
     Ok((record, details))
 }
 
-/// Whose floors a run reads: the head's (the working tree, or a commit), or the base's.
+/// Whose kept limits a run reads: the head's (the working tree, or a commit), or the base's.
 enum Side<'a> {
     Head(Option<&'a str>),
     Base(&'a str),
 }
 
-/// The floors of `side` in the checkout at `root`: the head's in their strict form, the base's
-/// in either form of the file.
-fn read_floors(root: &Path, side: Side<'_>) -> Result<Floors> {
+/// The kept limits of `side` in the checkout at `root`: the head's in their strict form, the
+/// base's in either form of the file.
+fn read_kept(root: &Path, side: Side<'_>) -> Result<Kept> {
     match side {
         Side::Head(revision) => floors::at_head(root, revision),
         Side::Base(base) => floors::at_base(root, base),
@@ -142,14 +144,14 @@ fn read_floors(root: &Path, side: Side<'_>) -> Result<Floors> {
 }
 
 /// The run of `arguments` over the checkout at `root` from `cwd`, the tree measured by
-/// `measure` and the floors read by `floors`: whether it passes. Nothing is written but the
+/// `measure` and the kept limits read by `kept`: whether it passes. Nothing is written but the
 /// details and the summary asked for.
 fn run_in(
     arguments: Arguments,
     root: &Path,
     cwd: &Path,
     mut measure: impl FnMut(&Path, Option<&str>) -> Result<(Record, details::Details)>,
-    mut floors: impl FnMut(&Path, Side<'_>) -> Result<Floors>,
+    mut kept: impl FnMut(&Path, Side<'_>) -> Result<Kept>,
 ) -> Result<bool> {
     let Arguments {
         mode,
@@ -160,15 +162,14 @@ fn run_in(
     } = arguments;
     // Resolved and refused before any measurement, so a bad directory costs no build.
     let details_dir = resolve_details_dir(details_dir, root, cwd)?;
-    // Read before any measurement too: a floors file out of its form costs no build.
-    let head_floors = if mode == Mode::Check {
-        floors(root, Side::Head(revision.as_deref()))?
+    // Read before any measurement too: a file of limits out of its form costs no build.
+    let at_head = if mode == Mode::Check {
+        kept(root, Side::Head(revision.as_deref()))?
     } else {
-        Floors::new()
+        Kept::default()
     };
     let (measured, details) = measure(root, revision.as_deref())?;
-    let mut totals = measured.totals();
-    totals.mutation_floors = head_floors;
+    let totals = with_kept(measured.totals(), at_head);
     write_details(details_dir.as_deref(), &details, &totals)?;
     print!("{}", serde_json::to_string_pretty(&measured)? + "\n");
     if mode == Mode::Measure {
@@ -178,9 +179,8 @@ fn run_in(
     let at_base = match &base {
         Some(base) => {
             let (at_base, _) = measure(root, Some(base))?;
-            let mut at_base = at_base.totals();
-            at_base.mutation_floors = floors(root, Side::Base(base))?;
-            Some((base.as_str(), at_base))
+            let limits = kept(root, Side::Base(base))?;
+            Some((base.as_str(), with_kept(at_base.totals(), limits)))
         }
         None => None,
     };
@@ -201,15 +201,24 @@ fn run_in(
     Ok(passed)
 }
 
-/// The words `--check` prints: the hard-limit failures `hard`; with a base (its name and its
-/// totals), each total of `measured` above the base's and each floor of the base lowered or
-/// removed, then each total that fell; and whether the check passes.
+/// The totals of one commit with the limits it keeps.
+fn with_kept(mut totals: Snapshot, kept: Kept) -> Snapshot {
+    totals.mutation_floors = kept.mutation_floors;
+    totals.duplicate_ceiling = kept.duplicate_ceiling;
+    totals
+}
+
+/// The words `--check` prints: the hard-limit failures `hard` and what stands against the
+/// duplicate ceiling; with a base (its name and its totals), each total of `measured` above the
+/// base's and each floor of the base lowered or removed, then each total that fell; and whether
+/// the check passes.
 fn judge(
     measured: &Snapshot,
     base: Option<(&str, &Snapshot)>,
     hard: Vec<String>,
 ) -> (Vec<String>, bool) {
     let mut failures = hard;
+    failures.extend(measured.ceiling_failures(base.map(|(_, at_base)| at_base)));
     let Some((name, at_base)) = base else {
         if failures.is_empty() {
             return (vec![passed_without_base(measured)], true);
@@ -242,7 +251,7 @@ fn judge(
     let mut lines: Vec<String> = falls.collect();
     lines.push(format!(
         "no total stands above the base {name}, no mutation floor of it is lowered or \
-         removed, and the hard limits read 0"
+         removed, the duplicate windows are within their ceiling, and the hard limits read 0"
     ));
     (lines, true)
 }
@@ -250,14 +259,14 @@ fn judge(
 /// The pass line of `--check` with no base: what it judged, and what it could not.
 fn passed_without_base(measured: &Snapshot) -> String {
     format!(
-        "the hard limits read 0 and the {} mutation floors are in their rule; with no base, no \
-         total was compared",
+        "the hard limits read 0, the duplicate windows are within their ceiling and the {} \
+         mutation floors are in their rule; with no base, no total was compared",
         measured.mutation_floors.len()
     )
 }
 
 /// The Markdown the step appends to the job's summary: each counter's total at the head (and at
-/// the base, with the change), the floors' count, and the verdict's lines.
+/// the base, with the change), the floors' count, the duplicate ceiling, and the verdict's lines.
 fn summary_table(
     measured: &Snapshot,
     base: Option<(&str, &Snapshot)>,
@@ -267,6 +276,10 @@ fn summary_table(
     let verdict = if passed { "passed" } else { "FAILED" };
     let mut out = format!("### ratchet: {verdict}\n\n");
     let floors = measured.mutation_floors.len();
+    let ceiling = |of: &Snapshot| {
+        of.duplicate_ceiling
+            .map_or_else(|| "none".to_string(), |ceiling| ceiling.to_string())
+    };
     match base {
         Some((name, at_base)) => {
             out.push_str(&format!(
@@ -288,6 +301,11 @@ fn summary_table(
                 "| mutation floors (files) | {then} | {floors} | {} |\n",
                 signed_change(then, floors)
             ));
+            out.push_str(&format!(
+                "| duplicate_windows_40, the ceiling | {} | {} | |\n",
+                ceiling(at_base),
+                ceiling(measured)
+            ));
         }
         None => {
             out.push_str("| counter | this tree |\n|---|---:|\n");
@@ -295,6 +313,10 @@ fn summary_table(
                 out.push_str(&format!("| {counter} | {now} |\n"));
             }
             out.push_str(&format!("| mutation floors (files) | {floors} |\n"));
+            out.push_str(&format!(
+                "| duplicate_windows_40, the ceiling | {} |\n",
+                ceiling(measured)
+            ));
         }
     }
     out.push('\n');

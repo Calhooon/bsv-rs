@@ -26,6 +26,14 @@ base and here, with the change), no longer in the pull request's diff.
   name and length too
   (`a_site_of_each_hard_limit_fails_whatever_the_base_holds`,
   `a_61_line_function_fails_whatever_the_base_holds`).
+- **A duplicate window above the ceiling.** `duplicate_windows_40` is held at or
+  under the `duplicate_windows_40_ceiling` that `docs/ratchets/tree.json`
+  records, the count measured after the last cut of #1328, with or without a
+  base; a file that records none fails, and so does a ceiling above the base's
+  (above the base's own count, where the base records no ceiling): it may only
+  fall
+  (`the_duplicate_ceiling_only_falls_and_no_count_passes_it_1332`,
+  `a_window_above_the_ceiling_or_a_ceiling_raised_or_removed_fails_1332`).
 - **A mutation floor lowered or removed** against the base's
   (`a_mutation_floor_lowered_or_removed_fails_and_a_raised_one_passes`), and a
   floors file out of its form at the head (below).
@@ -36,7 +44,8 @@ merge queue against the commit the queue built its entry on (the event's
 `merge_group.base_sha`, the entry ahead or `main`'s tip), a push against its
 previous tip, and a pull request or a group whose base cannot be read fails,
 while a run with no parent to read (a dispatch, the schedule, a tag's call, a
-new branch) judges the hard limits and the floors' form alone
+new branch) judges the hard limits, the duplicate ceiling and the floors' form
+alone
 (`tests/arch_ci_ratchet_base_1676.rs`). The group's run decides, so no counter
 rises between the commit a change was tested on and the one it lands on.
 
@@ -77,9 +86,9 @@ export CARGO_TARGET_DIR="$HOME/bsv/targets/ratchet"
 mkdir -p "$CARGO_TARGET_DIR"
 # Set TMPDIR to an existing external scratch directory if it is not set.
 tools/ratchet/run                          # one JSON measurement on stdout; progress on stderr
-tools/ratchet/run --check --base origin/main   # what CI runs: exit 1 on a rise, a hard limit's site or a lowered floor, exit 2 for tool errors
+tools/ratchet/run --check --base origin/main   # what CI runs: exit 1 on a rise, a hard limit's site, a window above the ceiling, a raised ceiling or a lowered floor, exit 2 for tool errors
 tools/ratchet/run --check --base B --summary FILE  # also append the table to FILE
-tools/ratchet/run --check                  # the hard limits and the floors' form alone
+tools/ratchet/run --check                  # the hard limits, the duplicate ceiling and the floors' form alone
 tools/ratchet/run --revision COMMIT        # measure a commit instead of the working tree
 tools/ratchet/run --details DIR            # also write the sites behind each counter
 ```
@@ -190,11 +199,11 @@ The extraction check, by hand (ten lines):
 
 ## Mutation floors (#602)
 
-The one number of the ratchet no run can measure from a tree, and so the one
-record it keeps: `docs/ratchets/tree.json`, `{"mutation_floors": {...}}` and
-nothing else (a counted number there is refused by name,
-`the_head_file_holds_the_floors_alone_and_a_base_file_of_either_form_is_read`).
-It holds the nightly mutation gate's floors outside the gate paths
+No run can measure a floor from a tree, so the ratchet keeps the floors in its
+one record, `docs/ratchets/tree.json`, beside the duplicate counter's ceiling
+(above) and nothing else (a counted number there is refused by name,
+`the_head_file_holds_the_two_limits_alone_and_a_base_file_of_either_form_is_read`).
+Its member `mutation_floors` holds the nightly mutation gate's floors outside the gate paths
 (`docs/NIGHTLY.md`): a map from a file under `src/` to
 `{"percent": N, "issue": URL}`, N the file's complete measured score rounded
 down, each in that rule or the check stops. `--check --base` refuses a floor
@@ -235,7 +244,7 @@ those still contribute to the size of a file a reader must navigate.
 | `functions_over_60` | Parsed free functions, impl methods and trait default methods whose body spans more than 60 physical lines, including its braces. Signatures and attributes are excluded. Closures and macro-generated functions are not counted as function declarations. | Shorter functions expose control flow and make tests more focused. #85, #86 and #1323 cut every function over 60 lines; the counter is a hard limit at 0 since #1332. |
 | `cognitive_complexity_over_25` | Distinct root-library Clippy `cognitive_complexity` warnings, with `cognitive-complexity-threshold = 25`. | Excess branching makes the rules harder to review. Control-flow extractions should reduce this without changing evaluator behavior; #85 and #86 carry the relevant witnesses. A hard limit at 0 since #1332. |
 | `missing_docs` | Distinct root-library `missing_docs` warnings from `cargo doc --no-deps --lib --all-features`, with `RUSTDOCFLAGS='--cap-lints allow --force-warn missing_docs'`. | A new public item needs a stated contract. A hard limit at 0 since #1332: a public-surface change must supply its docs. |
-| `duplicate_windows_40` | Excess occurrences of identical sliding windows of 40 production Rust tokens, summed across files. For a window seen N times, count N minus 1; overlapping windows count and no window crosses a file boundary. FNV-1a hashes length-delimited UTF-8 token spellings into 64 bits; exact interned-token comparisons settle hash collisions. Identifiers and literal values are retained; whitespace, comments, doc attributes and `#[must_use]` attributes (with or without a message) are omitted, since an attribute that marks a result repeats no logic; every other attribute is a token, and a `must_use` written under `cfg_attr` or inside a macro's body is read as tokens too. | Repeated implementation drifts when a rule changes. Extract shared logic in a behavior-preserving change with witnesses; #85 and #86 can reduce their repeated blocks. This is a duplication signal, not a count of independent refactor opportunities. The count is split by module: each module's file holds its own part and the tree file the cross-module part ("The record, by module"). |
+| `duplicate_windows_40` | Excess occurrences of identical sliding windows of 40 production Rust tokens, summed across files. For a window seen N times, count N minus 1; overlapping windows count and no window crosses a file boundary. FNV-1a hashes length-delimited UTF-8 token spellings into 64 bits; exact interned-token comparisons settle hash collisions. Identifiers and literal values are retained; whitespace, comments, doc attributes and `#[must_use]` attributes (with or without a message) are omitted, since an attribute that marks a result repeats no logic; every other attribute is a token, and a `must_use` written under `cfg_attr` or inside a macro's body is read as tokens too. | Repeated implementation drifts when a rule changes. Extract shared logic in a behavior-preserving change with witnesses; #85 and #86 can reduce their repeated blocks. This is a duplication signal, not a count of independent refactor opportunities. Held under a recorded ceiling since #1332 ("What the check refuses"). The count is split by module ("The measurement, by module"). |
 | `pedantic_no_allowance` | Distinct root-library Clippy warnings emitted with `--cap-lints allow --force-warn clippy::pedantic --force-warn clippy::cognitive_complexity`, excluding the separately counted cognitive lint, that no allowance with its reason covers (below, "Allowances"). | `Cargo.toml` denies the pedantic group: a site the crate has not decided is a defect. A hard limit at 0 since #1332. |
 | `pedantic_allowed` | The same warnings, each under an allowance that states its reason: a lint the table declines, or a local attribute. | A decided exception; the list only shrinks. Reduce warnings in focused changes; no blanket allow is a substitute for review. |
 
@@ -396,7 +405,7 @@ lands with its line in `ANALYZERS` too.
 | duplicate versions | `ci.yml` `lint` `deny` | `python3 -B .github/scripts/duplicate_versions.py` | `python3` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | that a crate held in two versions is needed twice; only that it is a pair `docs/duplicate-versions.txt` holds |
 | rustfmt | `ci.yml` `lint` `ratchet` | `cargo +1.95.0 fmt --manifest-path tools/ratchet/Cargo.toml -- --check` | `1.95.0` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | the format of anything but the ratchet's own crate |
 | Clippy | `ci.yml` `lint` `ratchet` | `cargo +1.95.0 clippy --locked --manifest-path tools/ratchet/Cargo.toml --all-targets -- -D warnings` | `1.95.0` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | the lints of anything but the ratchet's own crate |
-| ratchet | `ci.yml` `lint` `ratchet` | `tools/ratchet/run --check` | `1.95.0` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | that a counter is low, only that no total rose against the base's own measurement and no floor of the base fell (with no base, the hard limits and the floors' form alone); the counters are measured on the library at Rust 1.95.0 |
+| ratchet | `ci.yml` `lint` `ratchet` | `tools/ratchet/run --check` | `1.95.0` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`lint`) | that a counter is low, only that no total rose against the base's own measurement and no floor of the base fell, and that the duplicate windows are within their ceiling (with no base, the hard limits, the ceiling and the floors' form alone); the counters are measured on the library at Rust 1.95.0 |
 | public text | `ci.yml` `lint` `public text` | `python3 -B .github/scripts/public_text.py check --base "$base" --messages "$messages"`, with `--body` and the pull request's body when it has one, and `--bot` when the event says a bot account opened it | `python3` | every pull request, a docs-only one included, a push to a line that changes a file the caches are keyed on, the scheduled run on main (which reads nothing: no base), group of the merge queue, a dispatch (no base) and a tag | required (`lint`) | a word about people, roles or process, which no rule of it reads; a line already on the base; a dependent named by a name neither `docs/DEPENDENTS.md`'s tables of dependents nor `docs/dependents.lock` hold; a pull request's body edited after its last run, which no event of `ci.yml` reads again; a dash in a folder of recorded bytes (`RECORDED`) or in the tail a recorder writes in a test file (`RECORDED_TAIL`), or in the body or a message of a pull request a bot account opened; a commit message's last line, which the landing commit's check holds; it refuses a closing keyword inside a fenced code block, which GitHub does not read, and a dependent's name that is also an English word, as written |
 | rustdoc | `ci.yml` `checks` `Documentation` | `cargo doc --no-deps --all-features`, under `RUSTDOCFLAGS: -Dwarnings`, then the same with `--document-private-items` under `-D rustdoc::all` (private doc tests allowed) | `stable` | every pull request that is not docs only, a push to a line that changes a file the caches are keyed on, the scheduled run on main, a group of the merge queue that is not docs only, a dispatch and a tag | required (`checks`) | that a doc's words describe its item; a doc test's result, which the Test Suite runs |
 | gitleaks | `ci.yml` `checks` `Scan the commits the event brings` | `"$RUNNER_TEMP/bin/gitleaks" git --redact --no-banner --exit-code 1 -v --log-opts="${log_opts}" .` | `8.30.1` | every pull request, a push to a line that changes a file the caches are keyed on, the scheduled run on main, group of the merge queue, a dispatch and a tag | required (`checks`) | a secret its rules do not match; a secret in a commit outside the range the event brings |

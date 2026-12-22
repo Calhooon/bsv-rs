@@ -775,9 +775,10 @@ jobs:
                               "artifact": artifact,
                               "file": relative.as_posix(),
                           })
-              # the ratchet's one record is its mutation floors, docs/ratchets/tree.json: its counters
-              # are in no file, measured against the base by ci.yml's ratchet step and read in that
-              # job's summary; the wasm32 slices' sizes and ceilings are docs/wasm-budgets.json (#1352)
+              # the ratchet's one record is its mutation floors and the duplicate windows' ceiling,
+              # docs/ratchets/tree.json: its counters are in no file, measured against the base by
+              # ci.yml's ratchet step and read in that job's summary; the wasm32 slices' sizes
+              # and ceilings are docs/wasm-budgets.json (#1352)
               baselines = [("benchmarks", "benches/baseline.json"), ("wasm_sizes", "docs/wasm-budgets.json"), ("ratchets", "docs/ratchets/tree.json")]
               for key, filename in baselines:
                   baseline = Path(filename)

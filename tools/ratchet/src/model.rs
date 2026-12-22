@@ -86,12 +86,14 @@ pub struct MutationFloor {
 }
 
 /// The whole tree's numbers: every counter summed over the modules (the duplicate windows with
-/// the cross-module part added), and the mutation floors (`crate::floors`, the one record kept);
-/// `--check --base` compares the head's with the base's.
+/// the cross-module part added), and the two limits kept in a file (`crate::floors`): the mutation
+/// floors and the duplicate counter's ceiling; `--check --base` compares the head's with the
+/// base's.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub metrics: Metrics,
     pub mutation_floors: BTreeMap<String, MutationFloor>,
+    pub duplicate_ceiling: Option<usize>,
 }
 
 impl Snapshot {
@@ -116,6 +118,41 @@ impl Snapshot {
                     old.percent - new.percent
                 )),
                 Some(_) => {}
+            }
+        }
+        failures
+    }
+
+    /// What stands against the duplicate counter's ceiling (#1332): none recorded, a count above
+    /// it whatever the base holds, or, with a base, a ceiling above the one it records (above its
+    /// own count where it records none).
+    pub fn ceiling_failures(&self, base: Option<&Self>) -> Vec<String> {
+        let file = crate::floors::FILE;
+        let Some(ceiling) = self.duplicate_ceiling else {
+            return vec![format!(
+                "duplicate_windows_40: {file} records no `duplicate_windows_40_ceiling`"
+            )];
+        };
+        let mut failures = Vec::new();
+        let count = self.metrics.duplicate_windows_40;
+        if count > ceiling {
+            failures.push(format!(
+                "duplicate_windows_40: {count} > {ceiling} (+{}); the ceiling {file} records, \
+                 held whatever the base holds (`--details DIR` lists the windows)",
+                count - ceiling
+            ));
+        }
+        let held = |base: &Self| {
+            base.duplicate_ceiling
+                .unwrap_or(base.metrics.duplicate_windows_40)
+        };
+        if let Some(old) = base.map(held) {
+            if ceiling > old {
+                failures.push(format!(
+                    "duplicate ceiling raised: {ceiling} > {old} (+{}; the ceiling is never \
+                     raised)",
+                    ceiling - old
+                ));
             }
         }
         failures
@@ -221,6 +258,45 @@ mod tests {
         ]);
         assert!(raised.lowered_floors(&base).is_empty());
         assert!(base.lowered_floors(&Snapshot::new()).is_empty());
+    }
+
+    /// One window above the ceiling, a ceiling raised by one and no ceiling each fail; a count at
+    /// the ceiling and a ceiling lowered pass. A base that records none holds the ceiling to its
+    /// own count, so a member renamed in the tool and the file together lets no higher one in.
+    #[test]
+    fn the_duplicate_ceiling_only_falls_and_no_count_passes_it_1332() {
+        let at = |count: usize, ceiling: Option<usize>| {
+            let mut snapshot = Snapshot::new();
+            snapshot.metrics.duplicate_windows_40 = count;
+            snapshot.duplicate_ceiling = ceiling;
+            snapshot
+        };
+        let base = at(7, Some(7));
+        assert!(at(7, Some(7)).ceiling_failures(None).is_empty());
+        assert!(at(7, Some(7)).ceiling_failures(Some(&base)).is_empty());
+        assert!(at(6, Some(6)).ceiling_failures(Some(&base)).is_empty());
+        // Windows removed with the ceiling left where it stands.
+        assert!(at(6, Some(7)).ceiling_failures(Some(&base)).is_empty());
+        let unrecorded = at(7, None);
+        assert!(at(7, Some(7))
+            .ceiling_failures(Some(&unrecorded))
+            .is_empty());
+        assert_eq!(
+            at(7, Some(8)).ceiling_failures(Some(&unrecorded)),
+            ["duplicate ceiling raised: 8 > 7 (+1; the ceiling is never raised)"]
+        );
+        for base in [None, Some(&base)] {
+            let above = at(8, Some(7)).ceiling_failures(base);
+            assert_eq!(above.len(), 1, "{above:?}");
+            assert!(above[0].starts_with("duplicate_windows_40: 8 > 7 (+1); the ceiling"));
+            let none = at(0, None).ceiling_failures(base);
+            assert_eq!(none.len(), 1, "{none:?}");
+            assert!(none[0].contains("records no `duplicate_windows_40_ceiling`"));
+        }
+        assert_eq!(
+            at(8, Some(8)).ceiling_failures(Some(&base)),
+            ["duplicate ceiling raised: 8 > 7 (+1; the ceiling is never raised)"]
+        );
     }
 
     #[test]

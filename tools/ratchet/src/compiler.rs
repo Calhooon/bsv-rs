@@ -511,7 +511,8 @@ mod tests {
     #[test]
     fn a_cognitive_or_missing_docs_site_fails_though_the_base_holds_it() -> Result<()> {
         let (record, details) = branching_library()?;
-        let totals = record.totals();
+        let mut totals = record.totals();
+        totals.duplicate_ceiling = Some(totals.metrics.duplicate_windows_40);
         let hard = details.hard_limit_failures(&totals.metrics);
         for (name, count) in [
             (
