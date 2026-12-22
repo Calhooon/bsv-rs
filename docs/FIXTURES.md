@@ -62,7 +62,7 @@ The HTTP count includes 56 call cases and 16 error cases: both busy codes with
 and without retry delay, the code-only fallback, numeric and string refusals,
 bare 502/503/504, malformed success JSON, invalid HMAC length, unknown network,
 connection failure, and timeout. A failed connection has no HTTP response to
-record. Connection and timeout cases pin `WalletTransport`, its absent status,
+record. Connection and timeout cases pin `WalletTransport`, its absent status and wait,
 and assert the crate's diagnostic prefix. The dependency's OS-specific text
 and ephemeral URL are explicitly outside this snapshot contract. They are
 never rewritten into a fake stable error string.

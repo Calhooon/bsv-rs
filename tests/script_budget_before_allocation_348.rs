@@ -100,8 +100,6 @@ type Held<'a> = &'a MutexGuard<'static, ()>;
 
 /// The fuzz target's local memory budget.
 const MEMORY_LIMIT: usize = 1 << 20;
-/// The fuzz target's work budget.
-const WORK_LIMIT: u64 = 50_000;
 
 /// bsv-rs#348 (`crash-01e75c4ffed76db3bc7f55c7a83bccef523d2772`, 449 bytes):
 /// mode 6 (the block word, post-Chronicle, version 2), an `OP_3DUP` and
@@ -440,7 +438,13 @@ fn measure(
         input_sequence: 0xffff_ffff,
         lock_time: 0,
         memory_limit: Some(MEMORY_LIMIT),
-        work_limit: Some(WORK_LIMIT),
+        // No work budget here: this file measures the memory reservations a step
+        // asks of the allocator before it writes. Since #1807 charges the work
+        // budget the bytes of every element written onto either stack, a budget
+        // would decline these deliberately large operands before they reach the
+        // reservation the test observes. The fuzz door of bsv-rs#1807 keeps its
+        // work budget, which is what bounds the running cost there.
+        work_limit: None,
     });
     spend.set_flags(word);
     let file = std::env::temp_dir().join(format!(

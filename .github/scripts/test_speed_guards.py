@@ -218,7 +218,7 @@ class TheFuzzTargetsADiffReaches(unittest.TestCase):
     def test_the_nightlys_settings_are_read_for_each_target(self) -> None:
         settings = speed_guards.fuzz_settings(NIGHTLY)
         self.assertEqual(settings["include"]["fuzz_script_spend_default"], {"sanitizer": "none"})
-        self.assertEqual(settings["include"]["fuzz_script_read_in_place"], {"features": "a8", "sanitizer": "none"})
+        self.assertEqual(settings["include"]["fuzz_script_read_in_place"], {"sanitizer": "none"})
         self.assertRegex(settings["toolchain"], r"^nightly-\d{4}-\d{2}-\d{2}$")
         self.assertRegex(settings["cargo_fuzz"], r"^\d+\.\d+\.\d+$")
         # every target the fuzz crate builds is in the nightly's list
@@ -439,16 +439,21 @@ class TheReplaysShards(unittest.TestCase):
             return code, outputs, json.loads((Path(out) / "reach.json").read_text(encoding="utf-8"))
 
     def test_every_set_has_one_shard_and_the_largest_has_shard_one_alone(self) -> None:
-        sets = {speed_guards.target_set(self.SETTINGS, t) for t in self.SETTINGS["targets"]}
-        self.assertGreater(len(sets), 3)
-        for shards in range(1, 8):
-            shard_of = speed_guards.fuzz_shards(self.SETTINGS, shards)
-            self.assertEqual(set(shard_of), sets, shards)
-            self.assertTrue(all(1 <= k <= shards for k in shard_of.values()), shards)
-            # no shard of the run is left idle while a set waits behind another
-            self.assertEqual(set(shard_of.values()), set(range(1, min(shards, len(sets)) + 1)), shards)
-            if shards > 1:
-                self.assertEqual([s for s, k in shard_of.items() if k == 1], [("address", "shipped")], shards)
+        # the tree's own sets, and those with three more, so that sets outnumber the job's shards
+        a, b, c = [t for t in self.SETTINGS["targets"] if t not in self.SETTINGS["include"]][:3]
+        more = {a: {"features": "planted"}, b: {"sanitizer": "none", "features": "planted"}, c: {"features": "other"}}
+        wider = {**self.SETTINGS, "include": {**self.SETTINGS["include"], **more}}
+        for settings, least in ((self.SETTINGS, 2), (wider, 5)):
+            sets = {speed_guards.target_set(settings, t) for t in settings["targets"]}
+            self.assertGreaterEqual(len(sets), least)
+            for shards in range(1, 8):
+                shard_of = speed_guards.fuzz_shards(settings, shards)
+                self.assertEqual(set(shard_of), sets, shards)
+                self.assertTrue(all(1 <= k <= shards for k in shard_of.values()), shards)
+                # no shard of the run is left idle while a set waits behind another
+                self.assertEqual(set(shard_of.values()), set(range(1, min(shards, len(sets)) + 1)), shards)
+                if shards > 1:
+                    self.assertEqual([s for s, k in shard_of.items() if k == 1], [("address", "shipped")], shards)
         with self.assertRaises(ValueError):
             speed_guards.fuzz_shards(self.SETTINGS, 0)
 

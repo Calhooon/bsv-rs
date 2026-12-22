@@ -313,6 +313,7 @@ fn a_transport_or_wait_failure_is_not_a_decline() {
         Error::WalletTransport {
             status: Some(503),
             detail: "x".into(),
+            retry_after_ms: None,
         },
         Error::WalletFault(WalletFault::new(WalletFaultFamily::Transport, "x")),
         Error::NoHostsFound("x".into()),

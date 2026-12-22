@@ -140,8 +140,8 @@ fn budget(input: Option<u64>, transaction: Option<u64>) -> WorkBudget {
 fn cause() -> NotJudgedCause {
     NotJudgedCause::TransactionWorkBudgetExceeded {
         input: 1,
-        limit: 70,
-        total: 74,
+        limit: 167,
+        total: 206,
     }
 }
 
@@ -154,8 +154,8 @@ fn finish(mut reader: StreamVerifier<&[u8], &MockChainTracker>) -> (Verdict, u64
 }
 
 fn assert_stream(f: &Fixture, result: (Verdict, u64)) {
-    assert_eq!(result.1, 74);
-    assert_eq!(result.0.work_spent(), Some(74));
+    assert_eq!(result.1, 206);
+    assert_eq!(result.0.work_spent(), Some(206));
     assert!(!result.0.is_valid());
     match result.0 {
         Verdict::NotJudged {
@@ -184,7 +184,7 @@ fn assert_whole(f: &Fixture, error: &Error) {
     );
     assert_eq!(*error, error.clone());
     assert_eq!(error.to_string(), format!(
-        "transaction {} input 1 not judged: exceeded transaction work budget 70 units after 74 units of work.", f.tx.id(),
+        "transaction {} input 1 not judged: exceeded transaction work budget 167 units after 206 units of work.", f.tx.id(),
     ));
 }
 
@@ -194,14 +194,16 @@ async fn individually_green_inputs_cross_the_transaction_budget_in_order_519() {
     for word in [false, true] {
         assert_whole(
             &f,
-            &f.whole(budget(Some(68), Some(70)), word).await.unwrap_err(),
+            &f.whole(budget(Some(165), Some(167)), word)
+                .await
+                .unwrap_err(),
         );
         for deferred in [false, true] {
             let bytes = f.bytes(deferred);
-            assert_stream(&f, f.sync(&bytes, budget(Some(68), Some(70)), word));
+            assert_stream(&f, f.sync(&bytes, budget(Some(165), Some(167)), word));
             assert_stream(
                 &f,
-                f.asynchronous(bytes, budget(Some(68), Some(70)), word)
+                f.asynchronous(bytes, budget(Some(165), Some(167)), word)
                     .await,
             );
         }
@@ -226,31 +228,31 @@ async fn individually_green_inputs_cross_the_transaction_budget_in_order_519() {
                     input_sequence: u32::MAX,
                     lock_time: 0,
                     memory_limit: None,
-                    work_limit: Some(68),
+                    work_limit: Some(165),
                 });
                 assert!(spend.validate().unwrap());
                 spend.work_spent()
             })
             .collect();
-    assert_eq!(measured, [68, 6, 8]);
+    assert_eq!(measured, [165, 41, 45]);
 }
 
 #[tokio::test]
 async fn exact_and_higher_totals_preserve_the_verdict_on_every_path_519() {
     let f = Fixture::new();
     for word in [false, true] {
-        for total in [Some(82), Some(83), Some(u64::MAX), None] {
-            let policy = budget(Some(68), total);
+        for total in [Some(251), Some(252), Some(u64::MAX), None] {
+            let policy = budget(Some(165), total);
             assert!(f.whole(policy, word).await.unwrap());
             for deferred in [false, true] {
                 let bytes = f.bytes(deferred);
                 let expected = f.sync(&bytes, WorkBudget::default(), word).0;
                 let sync = f.sync(&bytes, policy, word);
                 assert_eq!(sync.0, expected);
-                assert_eq!(sync.1, 82);
+                assert_eq!(sync.1, 251);
                 let asynchronous = f.asynchronous(bytes, policy, word).await;
                 assert_eq!(asynchronous.0, expected);
-                assert_eq!(asynchronous.1, 82);
+                assert_eq!(asynchronous.1, 251);
             }
         }
     }
@@ -262,14 +264,14 @@ async fn a_transaction_only_budget_enables_the_same_input_counter_519() {
     for word in [false, true] {
         assert_whole(
             &f,
-            &f.whole(budget(None, Some(70)), word).await.unwrap_err(),
+            &f.whole(budget(None, Some(167)), word).await.unwrap_err(),
         );
         for deferred in [false, true] {
             let bytes = f.bytes(deferred);
-            assert_stream(&f, f.sync(&bytes, budget(None, Some(70)), word));
+            assert_stream(&f, f.sync(&bytes, budget(None, Some(167)), word));
             assert_stream(
                 &f,
-                f.asynchronous(bytes, budget(None, Some(70)), word).await,
+                f.asynchronous(bytes, budget(None, Some(167)), word).await,
             );
         }
     }
@@ -281,7 +283,7 @@ async fn the_per_input_refusal_keeps_its_cause_when_both_limits_are_exceeded_519
     let expected = NotJudgedCause::WorkBudgetExceeded {
         input: 0,
         budget: 65,
-        work_done: 2,
+        work_done: 65,
     };
     for word in [false, true] {
         assert_eq!(
@@ -298,7 +300,7 @@ async fn the_per_input_refusal_keeps_its_cause_when_both_limits_are_exceeded_519
                 f.sync(&bytes, budget(Some(65), Some(1)), word),
                 f.asynchronous(bytes, budget(Some(65), Some(1)), word).await,
             ] {
-                assert_eq!(spent, 2);
+                assert_eq!(spent, 65);
                 assert!(
                     matches!(verdict, Verdict::NotJudged { input: 0, cause, .. } if cause == expected)
                 );
@@ -313,12 +315,12 @@ async fn zero_transaction_budget_charges_the_crossing_input_before_declining_519
     let expected = NotJudgedCause::TransactionWorkBudgetExceeded {
         input: 0,
         limit: 0,
-        total: 68,
+        total: 165,
     };
     assert!(matches!(f.whole(budget(None, Some(0)), false).await,
         Err(Error::TransactionNotJudged { cause, .. }) if cause == expected));
     let (verdict, total) = f.sync(&f.bytes(false), budget(None, Some(0)), false);
-    assert_eq!(total, 68);
+    assert_eq!(total, 165);
     assert!(matches!(verdict, Verdict::NotJudged { cause, .. } if cause == expected));
 }
 
@@ -328,14 +330,14 @@ async fn charged_work_survives_pauses_and_both_cursor_resume_paths_519() {
     for deferred in [false, true] {
         let bytes = f.bytes(deferred);
         let mut reader = StreamVerifier::new(bytes.as_slice(), &f.tracker, None)
-            .with_work_budget(Some(68))
-            .with_transaction_work_budget(Some(70));
+            .with_work_budget(Some(165))
+            .with_transaction_work_budget(Some(167));
         while reader.work_spent() == 0 {
             if reader.step_until(&mut || true).unwrap() == Timed::Paused {
                 break;
             }
         }
-        assert_eq!(reader.work_spent(), 68);
+        assert_eq!(reader.work_spent(), 165);
         let saved = reader.cursor();
         assert_eq!(saved.input_reached(), Some(1));
         let encoded = saved.to_binary();
@@ -346,13 +348,13 @@ async fn charged_work_survives_pauses_and_both_cursor_resume_paths_519() {
         for cursor in [saved, Cursor::from_binary(&encoded).unwrap()] {
             let rest = &bytes[cursor.offset() as usize..];
             let resumed = StreamVerifier::resume(cursor.clone(), rest, &f.tracker)
-                .with_work_budget(Some(68))
-                .with_transaction_work_budget(Some(70));
-            assert_eq!(resumed.work_spent(), 68);
+                .with_work_budget(Some(165))
+                .with_transaction_work_budget(Some(167));
+            assert_eq!(resumed.work_spent(), 165);
             assert_stream(&f, finish(resumed));
             let mut asynchronous = AsyncStreamVerifier::resume(cursor)
-                .with_work_budget(Some(68))
-                .with_transaction_work_budget(Some(70));
+                .with_work_budget(Some(165))
+                .with_transaction_work_budget(Some(167));
             let verdict = asynchronous
                 .run(&mut Chunk(Some(rest.to_vec())), &f.tracker)
                 .await
@@ -382,7 +384,7 @@ fn applying_a_budget_to_an_old_unmetered_cursor_replays_its_prefix_519() {
         &bytes[cursor.offset() as usize..],
         &f.tracker,
     )
-    .with_transaction_work_budget(Some(70));
+    .with_transaction_work_budget(Some(167));
     assert_stream(&f, finish(resumed));
 }
 
@@ -401,9 +403,11 @@ async fn each_transaction_gets_its_own_total_including_unproven_ancestors_519() 
     .unwrap();
     f.tx = root;
     for word in [false, true] {
-        assert!(f.whole(budget(Some(68), Some(82)), word).await.unwrap());
+        assert!(f.whole(budget(Some(165), Some(251)), word).await.unwrap());
         assert_eq!(
-            f.whole(budget(Some(68), Some(70)), word).await.unwrap_err(),
+            f.whole(budget(Some(165), Some(167)), word)
+                .await
+                .unwrap_err(),
             Error::TransactionNotJudged {
                 txid: Box::new(ancestor.txid()),
                 input_index: 1,
@@ -411,9 +415,9 @@ async fn each_transaction_gets_its_own_total_including_unproven_ancestors_519() 
             }
         );
         let bytes = f.bytes(false);
-        let (verdict, total) = f.sync(&bytes, budget(Some(68), Some(82)), word);
+        let (verdict, total) = f.sync(&bytes, budget(Some(165), Some(251)), word);
         assert!(verdict.is_valid());
-        assert_eq!(total, 1);
+        assert_eq!(total, 2);
     }
 }
 
@@ -458,7 +462,7 @@ fn the_cause_keeps_the_error_size_and_the_existing_display_words_519() {
     };
     assert_eq!(
         refusal.to_string(),
-        "input 1 not judged: exceeded transaction work budget 70 units after 74 units of work."
+        "input 1 not judged: exceeded transaction work budget 167 units after 206 units of work."
     );
     println!(
         "size_of: NotJudgedCause = {}, Error = {}",
@@ -506,16 +510,16 @@ fn work_budget_construction_and_both_field_setters_are_const_527() {
 #[tokio::test]
 async fn a_host_charging_its_own_inputs_answers_the_verifiers_cause_567() {
     let f = Fixture::new();
-    let policy = budget(Some(68), Some(70));
+    let policy = budget(Some(165), Some(167));
     // The host's path: each input's work, charged by hand in input order.
     let mut total = 0;
-    let host = [68, 6, 8]
+    let host = [165, 41, 45]
         .into_iter()
         .enumerate()
         .find_map(|(vin, work)| policy.charge(&mut total, vin as u32, work).err())
         .unwrap();
     assert_eq!(host, cause());
-    assert_eq!(total, 74);
+    assert_eq!(total, 206);
     // The verifiers' paths, over inputs that spend the same work.
     let Error::TransactionNotJudged { cause: whole, .. } =
         f.whole(policy, false).await.unwrap_err()
@@ -557,7 +561,7 @@ fn stream_cause(input: u32, limit: u64, total: u64) -> NotJudgedCause {
 /// each one's verdict, transaction total and stream total.
 async fn streams(f: &Fixture, bytes: &[u8], stream: Option<u64>) -> [(Verdict, u64, u64); 2] {
     let mut sync = StreamVerifier::new(bytes, &f.tracker, None)
-        .with_transaction_work_budget(Some(82))
+        .with_transaction_work_budget(Some(251))
         .with_stream_work_budget(stream);
     let verdict = loop {
         if let Progress::Verdict(verdict) = sync.step().unwrap() {
@@ -566,7 +570,7 @@ async fn streams(f: &Fixture, bytes: &[u8], stream: Option<u64>) -> [(Verdict, u
     };
     let sync = (verdict, sync.work_spent(), sync.stream_work_spent());
     let mut asynchronous = AsyncStreamVerifier::new(None)
-        .with_transaction_work_budget(Some(82))
+        .with_transaction_work_budget(Some(251))
         .with_stream_work_budget(stream);
     let verdict = asynchronous
         .run(&mut Chunk(Some(bytes.to_vec())), &f.tracker)
@@ -585,7 +589,7 @@ fn assert_stream_refused(f: &Fixture, verdict: &Verdict, input: u32, total: u64)
             ..
         } => {
             assert_eq!((*txid, *at), (f.tx.hash(), input));
-            assert_eq!(*cause, stream_cause(input, 82, total));
+            assert_eq!(*cause, stream_cause(input, 251, total));
             assert_eq!(verdict.work_spent(), None);
         }
         other => panic!("expected a stream work refusal, got {other:?}"),
@@ -597,35 +601,38 @@ async fn transactions_each_under_their_bound_cross_the_stream_bound_1724() {
     let (f, ancestor) = rooted();
     for deferred in [false, true] {
         let bytes = f.bytes(deferred);
-        // Each transaction within its own bound of 82; the stream's sum 83.
-        for (verdict, total, stream) in streams(&f, &bytes, Some(82)).await {
-            assert_stream_refused(&f, &verdict, 0, 83);
-            assert_eq!((total, stream), (1, 83));
+        // Each transaction within its own bound of 251; the stream's sum 253.
+        for (verdict, total, stream) in streams(&f, &bytes, Some(251)).await {
+            assert_stream_refused(&f, &verdict, 0, 253);
+            assert_eq!((total, stream), (2, 253));
         }
-        // The reader is the sum of the transactions' totals, at 83 accepted.
-        for bound in [Some(83), None] {
+        // The reader is the sum of the transactions' totals, at 253 accepted.
+        for bound in [Some(253), None] {
             for (verdict, total, stream) in streams(&f, &bytes, bound).await {
                 assert!(verdict.is_valid(), "{verdict:?}");
-                assert_eq!((total, stream), (1, 82 + 1));
+                assert_eq!((total, stream), (2, 251 + 2));
             }
         }
     }
     // The whole walk judges the root first: the ancestor's last input crosses.
     for word in [false, true] {
-        let work = budget(None, Some(82)).with_per_stream(Some(82));
+        let work = budget(None, Some(251)).with_per_stream(Some(251));
         let error = f.whole(work, word).await.unwrap_err();
         assert_eq!(
             error,
             Error::TransactionNotJudged {
                 txid: Box::new(ancestor.txid()),
                 input_index: 2,
-                cause: stream_cause(2, 82, 83),
+                cause: stream_cause(2, 251, 253),
             }
         );
         assert_eq!(error.to_string(), format!(
-            "transaction {} input 2 not judged: exceeded stream work budget 82 units after 83 units of work.", ancestor.id(),
+            "transaction {} input 2 not judged: exceeded stream work budget 251 units after 253 units of work.", ancestor.id(),
         ));
-        assert!(f.whole(work.with_per_stream(Some(83)), word).await.unwrap());
+        assert!(f
+            .whole(work.with_per_stream(Some(253)), word)
+            .await
+            .unwrap());
     }
 }
 
@@ -634,24 +641,27 @@ async fn the_stream_refusal_comes_before_the_next_inputs_work_1724() {
     let f = Fixture::new();
     let bytes = f.bytes(false);
     let mut reader =
-        StreamVerifier::new(bytes.as_slice(), &f.tracker, None).with_stream_work_budget(Some(70));
+        StreamVerifier::new(bytes.as_slice(), &f.tracker, None).with_stream_work_budget(Some(167));
     let verdict = loop {
         if let Progress::Verdict(verdict) = reader.step().unwrap() {
             break verdict;
         }
     };
-    // 68 + 6 crosses 70 at input 1; input 2's 8 units never run.
+    // 165 + 41 crosses 167 at input 1; input 2's 45 units never run.
     assert!(matches!(verdict, Verdict::NotJudged { input: 1, cause, .. }
-        if cause == stream_cause(1, 70, 74)));
-    assert_eq!((reader.work_spent(), reader.stream_work_spent()), (74, 74));
+        if cause == stream_cause(1, 167, 206)));
+    assert_eq!(
+        (reader.work_spent(), reader.stream_work_spent()),
+        (206, 206)
+    );
     let Error::TransactionNotJudged { cause, .. } = f
-        .whole(WorkBudget::new().with_per_stream(Some(70)), false)
+        .whole(WorkBudget::new().with_per_stream(Some(167)), false)
         .await
         .unwrap_err()
     else {
         panic!("expected a stream work refusal");
     };
-    assert_eq!(cause, stream_cause(1, 70, 74));
+    assert_eq!(cause, stream_cause(1, 167, 206));
 }
 
 #[tokio::test]
@@ -660,13 +670,13 @@ async fn the_stream_total_survives_a_pause_and_both_resume_paths_1724() {
     let bytes = f.bytes(false);
     // A pause inside the ancestor after its first input, and one between the
     // ancestor and the root.
-    for reached in [68, 82] {
+    for reached in [165, 251] {
         let mut reader = StreamVerifier::new(bytes.as_slice(), &f.tracker, None)
-            .with_transaction_work_budget(Some(82));
+            .with_transaction_work_budget(Some(251));
         // A verdict ends the walk too, so a reader that never reaches the
         // total fails the assertion below instead of stepping forever.
         while reader.stream_work_spent() < reached {
-            match reader.step_until(&mut || reached == 68).unwrap() {
+            match reader.step_until(&mut || reached == 165).unwrap() {
                 Timed::Paused | Timed::Progress(Progress::Verdict(_)) => break,
                 Timed::Progress(_) => {}
             }
@@ -677,8 +687,8 @@ async fn the_stream_total_survives_a_pause_and_both_resume_paths_1724() {
         for cursor in [saved, Cursor::from_binary(&encoded).unwrap()] {
             let rest = &bytes[cursor.offset() as usize..];
             let resumed = StreamVerifier::resume(cursor.clone(), rest, &f.tracker)
-                .with_transaction_work_budget(Some(82))
-                .with_stream_work_budget(Some(82));
+                .with_transaction_work_budget(Some(251))
+                .with_stream_work_budget(Some(251));
             assert_eq!(resumed.stream_work_spent(), reached);
             let mut resumed = resumed;
             let verdict = loop {
@@ -686,20 +696,20 @@ async fn the_stream_total_survives_a_pause_and_both_resume_paths_1724() {
                     break verdict;
                 }
             };
-            assert_stream_refused(&f, &verdict, 0, 83);
+            assert_stream_refused(&f, &verdict, 0, 253);
             let mut asynchronous = AsyncStreamVerifier::resume(cursor.clone())
-                .with_transaction_work_budget(Some(82))
-                .with_stream_work_budget(Some(82));
+                .with_transaction_work_budget(Some(251))
+                .with_stream_work_budget(Some(251));
             let verdict = asynchronous
                 .run(&mut Chunk(Some(rest.to_vec())), &f.tracker)
                 .await
                 .unwrap();
-            assert_stream_refused(&f, &verdict, 0, 83);
-            assert_eq!(asynchronous.stream_work_spent(), 83);
+            assert_stream_refused(&f, &verdict, 0, 253);
+            assert_eq!(asynchronous.stream_work_spent(), 253);
             // The policy is not cursor state: a resume that sets no stream
             // bound judges the stream.
             let unbounded = AsyncStreamVerifier::resume(cursor)
-                .with_transaction_work_budget(Some(82))
+                .with_transaction_work_budget(Some(251))
                 .run(&mut Chunk(Some(rest.to_vec())), &f.tracker)
                 .await
                 .unwrap();
@@ -716,11 +726,11 @@ fn a_stream_bound_is_const_readable_and_named_in_its_words_1724() {
     assert_eq!(STREAM.with_per_stream(None), WorkBudget::default());
     let refusal = SpendRefusal::NotJudged {
         input: 0,
-        cause: stream_cause(0, 82, 83),
+        cause: stream_cause(0, 251, 253),
     };
     assert_eq!(
         refusal.to_string(),
-        "input 0 not judged: exceeded stream work budget 82 units after 83 units of work."
+        "input 0 not judged: exceeded stream work budget 251 units after 253 units of work."
     );
 }
 
@@ -731,12 +741,12 @@ fn between() -> (Vec<u8>, usize) {
     let (f, _) = rooted();
     let bytes = f.bytes(false);
     let mut reader = StreamVerifier::new(bytes.as_slice(), &f.tracker, None)
-        .with_transaction_work_budget(Some(82));
-    while reader.stream_work_spent() < 82 {
+        .with_transaction_work_budget(Some(251));
+    while reader.stream_work_spent() < 251 {
         if let Timed::Progress(Progress::Verdict(verdict)) =
             reader.step_until(&mut || false).unwrap()
         {
-            panic!("the stream ended at {verdict:?} before 82 units");
+            panic!("the stream ended at {verdict:?} before 251 units");
         }
     }
     let cursor = reader.cursor();
@@ -744,7 +754,7 @@ fn between() -> (Vec<u8>, usize) {
     let encoded = cursor.to_binary();
     let at = encoded.len() - 8 - 8 - 32 - 1;
     assert_eq!(encoded[at], 3, "bit 0 and bit 1 at their place");
-    assert_eq!(encoded[encoded.len() - 8..], 82u64.to_le_bytes());
+    assert_eq!(encoded[encoded.len() - 8..], 251u64.to_le_bytes());
     (encoded, at)
 }
 
@@ -857,11 +867,36 @@ async fn a_cursor_the_release_before_wrote_resumes_as_before_1724() {
     assert_eq!(cursor.to_binary(), stored);
     assert_eq!(cursor.input_reached(), Some(1));
     let rest = &bytes[cursor.offset() as usize..];
+    // The stored prefix carries the work the release before charged (input 0 at
+    // 68, before stack writes were counted); the inputs this version runs after
+    // the resume are charged the new way, so the two accountings meet at the
+    // cursor. The old 68 plus input 1's new 41 crosses the 70-unit transaction
+    // bound at input 1, total 109, where a fresh run of the same bytes crosses
+    // at 206 (the migration note records this resume boundary).
+    let crossed = |result: (Verdict, u64)| {
+        assert_eq!(result.1, 109);
+        match result.0 {
+            Verdict::NotJudged {
+                txid, input, cause, ..
+            } => {
+                assert_eq!((txid, input), (f.tx.hash(), 1));
+                assert_eq!(
+                    cause,
+                    NotJudgedCause::TransactionWorkBudgetExceeded {
+                        input: 1,
+                        limit: 70,
+                        total: 109,
+                    }
+                );
+            }
+            other => panic!("expected a transaction work refusal, got {other:?}"),
+        }
+    };
     let resumed = StreamVerifier::resume(cursor.clone(), rest, &f.tracker)
         .with_work_budget(Some(68))
         .with_transaction_work_budget(Some(70));
     assert_eq!((resumed.work_spent(), resumed.stream_work_spent()), (68, 0));
-    assert_stream(&f, finish(resumed));
+    crossed(finish(resumed));
     let mut asynchronous = AsyncStreamVerifier::resume(cursor)
         .with_work_budget(Some(68))
         .with_transaction_work_budget(Some(70));
@@ -869,5 +904,5 @@ async fn a_cursor_the_release_before_wrote_resumes_as_before_1724() {
         .run(&mut Chunk(Some(rest.to_vec())), &f.tracker)
         .await
         .unwrap();
-    assert_stream(&f, (verdict, asynchronous.work_spent()));
+    crossed((verdict, asynchronous.work_spent()));
 }

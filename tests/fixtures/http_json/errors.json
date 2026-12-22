@@ -378,7 +378,7 @@
       "expected": {
         "client_result": {
           "display": "wallet transport fault: HTTP 502 Bad Gateway for createAction: ",
-          "error": "WalletTransport { status: Some(502), detail: \"HTTP 502 Bad Gateway for createAction: \" }"
+          "error": "WalletTransport { status: Some(502), detail: \"HTTP 502 Bad Gateway for createAction: \", retry_after_ms: None }"
         },
         "request": {
           "headers": {
@@ -410,7 +410,7 @@
       "expected": {
         "client_result": {
           "display": "wallet transport fault: HTTP 503 Service Unavailable for createAction: ",
-          "error": "WalletTransport { status: Some(503), detail: \"HTTP 503 Service Unavailable for createAction: \" }"
+          "error": "WalletTransport { status: Some(503), detail: \"HTTP 503 Service Unavailable for createAction: \", retry_after_ms: None }"
         },
         "request": {
           "headers": {
@@ -442,7 +442,7 @@
       "expected": {
         "client_result": {
           "display": "wallet transport fault: HTTP 504 Gateway Timeout for createAction: ",
-          "error": "WalletTransport { status: Some(504), detail: \"HTTP 504 Gateway Timeout for createAction: \" }"
+          "error": "WalletTransport { status: Some(504), detail: \"HTTP 504 Gateway Timeout for createAction: \", retry_after_ms: None }"
         },
         "request": {
           "headers": {

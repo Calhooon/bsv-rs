@@ -10,18 +10,16 @@ module features (`block`, `transaction`, `wallet`, `messages`, `compat`,
 `websocket` (neither in `full`), `wasm`, `tracing` (not in `full`: one `warn`
 event at the wallet wire processor carrying a wallet's error words that the
 frame replaces with `Wallet operation failed`, and one naming a wallet refusal's class (#137)), and `dhat-profiling` for the
-heap profiling tests. `a8-read-in-place` (not in `full`) is UNSTABLE, with no
-semver guarantee, and turns nothing on beyond `script`: the interpreter reads a
+heap profiling tests. The interpreter reads a
 script given as bytes in place through its cursor in every build, and runs a
 script built from chunks as its chunk list, bit for bit the same verdict, error
-and work. The feature stays so that a manifest naming it still builds, and may be
-removed (#601). The interpreter's script numbers and `BigNumber` run on the crate's own
+and work (#601). The interpreter's script numbers and `BigNumber` run on the crate's own
 integer in every build (#514): a number of up to 16 bytes held inline, a longer
 one on the crate's own engine, every verdict, error, byte and answer the same
 as `num-bigint`'s, which the tests keep as their oracle (a decline under a caller's
-`memory_limit` apart: the step's charge moved, the changelog's entry). `a8-numbers`, the flag
-that turned the engine on before, does nothing since #1520: it turns on `script`
-as it did, no `cfg` reads it, and 0.10 removes the name. `transaction` enables
+`memory_limit` apart: the step's charge moved, the changelog's entry). The two flags
+the engine and the in-place read were built behind are removed at 0.10
+(`docs/MIGRATION-0.10.md`, rows 1 and 4). `transaction` enables
 `block`. A Worker should select the
 features it needs and enable `wasm`; native HTTP transports are separate:
 `http` is native-only, and a wasm32 build with it stops at `build.rs` with one

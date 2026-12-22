@@ -85,7 +85,7 @@ fn a_valid_input_reports_its_work_with_no_limit_set_855() {
         };
         assert_eq!(rules.work_limit(), None);
         let verified = verify_input(&[0x61], 1, &bytes, 0, &rules).unwrap();
-        assert_eq!(verified.work_spent, 2, "{word:?}");
+        assert_eq!(verified.work_spent, 3, "{word:?}");
     }
 }
 
@@ -201,10 +201,10 @@ fn a_work_decline_carries_its_count_855() {
     assert_eq!(limit.resource, ScriptResource::Work);
     assert_eq!(
         (limit.limit, limit.attempted, limit.work_spent),
-        (3, 4, Some(3))
+        (3, 201, Some(1))
     );
     let full = verify_input(&lock, 1, &bytes, 0, &InputRules::reference_default()).unwrap();
-    assert_eq!(full.work_spent, 7);
+    assert_eq!(full.work_spent, 208);
 }
 
 // ============================================================================

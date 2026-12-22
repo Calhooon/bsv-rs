@@ -74,18 +74,39 @@ fn run(spend: &mut Spend) -> (Result<bool, String>, usize, usize, u64) {
 /// no instruction count: for `OP_ADD`, `OP_MUL` and `OP_DIV` on operands of
 /// eight and nine bytes, the `Chunks` and the `Bytes` program give the same
 /// answer, reach the same instruction counter, spend the same work and leave
-/// the same stack, and the work is one unit an instruction (3,002 of the
-/// locking script and the two pushes).
+/// the same stack. The work is the 3,002 instructions plus the bytes each step
+/// wrote onto the stack (#1807), charged in the shared `push_stack` both
+/// programs run, so it is one figure for both and grows with the operand and
+/// the result (the product costs most, the quotient least).
 #[test]
 fn the_arithmetic_loop_spends_the_same_work_on_both_programs_601() {
+    let work = |op: u8, size: usize| -> u64 {
+        match (op, size) {
+            (OP_ADD, 8) => 28_021,
+            (OP_ADD, 9) => 31_023,
+            (OP_MUL, 8) => 35_021,
+            (OP_MUL, 9) => 39_023,
+            (OP_DIV, 8) => 19_021,
+            (OP_DIV, 9) => 21_023,
+            _ => unreachable!("unexpected op/size {op:#x}/{size}"),
+        }
+    };
     for op in [OP_ADD, OP_MUL, OP_DIV] {
         for size in [8usize, 9] {
             let mut chunks = arithmetic_loop(op, size, false);
             let mut bytes = arithmetic_loop(op, size, true);
             let by_chunks = run(&mut chunks);
             let by_bytes = run(&mut bytes);
-            assert_eq!(by_chunks, (Ok(true), 3_002, 0, 3_004), "{op:#x}/{size}");
-            assert_eq!(by_bytes, (Ok(true), 3_002, 3_002, 3_004), "{op:#x}/{size}");
+            assert_eq!(
+                by_chunks,
+                (Ok(true), 3_002, 0, work(op, size)),
+                "{op:#x}/{size}"
+            );
+            assert_eq!(
+                by_bytes,
+                (Ok(true), 3_002, 3_002, work(op, size)),
+                "{op:#x}/{size}"
+            );
             assert_eq!(chunks.stack, bytes.stack, "{op:#x}/{size}");
         }
     }

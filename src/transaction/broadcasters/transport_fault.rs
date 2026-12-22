@@ -93,6 +93,16 @@ pub(crate) fn retry_after(headers: &HeaderMap) -> Option<&str> {
     super::fault_class::retry_after_header(headers)
 }
 
+/// The wait an answer's `Retry-After` names, in milliseconds
+/// (`fault_class::named_wait_ms`, the reading a 429's wait has, a wallet
+/// substrate's gateway answer and busy answer read by it): delta
+/// seconds or an HTTP date, a date passed 0, saturating; `None` with no
+/// header or one unreadable.
+#[cfg(feature = "wallet")]
+pub(crate) fn named_wait_ms(headers: &HeaderMap) -> Option<u64> {
+    super::fault_class::named_wait_ms(retry_after(headers))
+}
+
 // ---------------------------------------------------------------------------
 // The crate's error at the wallet substrates and the auth transports
 // ---------------------------------------------------------------------------
@@ -150,6 +160,7 @@ pub(crate) fn wallet_error(e: &reqwest::Error, detail: String) -> crate::Error {
         Some(_) => crate::Error::WalletTransport {
             status: None,
             detail,
+            retry_after_ms: None,
         },
         None => crate::Error::WalletError(detail),
     }

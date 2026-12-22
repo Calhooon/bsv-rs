@@ -10,7 +10,6 @@ use crate::wallet::types::{Counterparty, Protocol};
 use crate::wallet::validation::validate_originator;
 use std::fmt;
 
-use crate::transaction::broadcasters::fault_class::delta_seconds_ms;
 use crate::transaction::broadcasters::transport_fault as fault;
 use crate::transaction::BeefParseBudget;
 use crate::{Error, WalletRefusalClass};
@@ -64,11 +63,12 @@ use review_actions::ReviewRequest;
 ///   word of the wallet: a connection refused or reset, a name that does
 ///   not resolve, a timeout (`status` `None`), or a 502, 503 or 504 whose
 ///   body carries no wallet code (`status` set); a failure of the request
-///   that is not the way's is [`Error::WalletError`]. A 503 whose
-///   `Retry-After` names a wait is answered so too, and that wait is not
-///   carried: the variant holds no wait.
+///   that is not the way's is [`Error::WalletError`]. A gateway answer
+///   whose `Retry-After` names a wait carries it in `retry_after_ms`
+///   (`None` when it names none or no answer arrived).
 /// - [`Error::WalletBusy`] for an error answer whose body says the wallet
-///   is busy, at any status; [`Error::TransportFault`] for any other 429,
+///   is busy, at any status, with the wait its `Retry-After` names, read
+///   as the gateway answer's is; [`Error::TransportFault`] for any other 429,
 ///   with its wait; [`Error::WalletRefusal`] for an error body that names a
 ///   refusal class by name or code; [`Error::WalletError`] with the
 ///   answer's text for every other error status.
@@ -383,12 +383,10 @@ fn wallet_error_from_body(body: &str, shown: AnswerText) -> Option<Error> {
 /// Creates [`Error::WalletBusy`] from an error answer whose body's `code` is
 /// one of [`BUSY_CODES`], at any status; any other body is `None`. The detail
 /// is the body's `message`, else its `description`, each written as `shown`
-/// decides (#1671), else the code (one of [`BUSY_CODES`]).
-fn wallet_busy_from_response(
-    body: &str,
-    retry_after: Option<&str>,
-    shown: AnswerText,
-) -> Option<Error> {
+/// decides (#1671), else the code (one of [`BUSY_CODES`]). `wait` is the wait
+/// the answer's `Retry-After` names, read as a gateway answer's and a 429's
+/// is (`fault::named_wait_ms`).
+fn wallet_busy_from_response(body: &str, wait: Option<u64>, shown: AnswerText) -> Option<Error> {
     let busy = json::from_str::<JsonBusyResponse>(body).ok()?;
     if !BUSY_CODES.contains(&busy.code.as_str()) {
         return None;
@@ -400,15 +398,8 @@ fn wallet_busy_from_response(
         .map_or(busy.code, |d| shown.of(&d).into_owned());
     Some(Error::WalletBusy {
         detail,
-        retry_after_ms: retry_after.and_then(parse_retry_after_ms),
+        retry_after_ms: wait,
     })
-}
-
-/// Reads a `Retry-After` value as milliseconds when it is delta-seconds
-/// (RFC 9110 section 10.2.3: `1*DIGIT`); an HTTP-date, or anything else,
-/// reads as `None` (0.8.2's busy wait; a 429's wait reads a date too).
-fn parse_retry_after_ms(value: &str) -> Option<u64> {
-    delta_seconds_ms(value)
 }
 
 /// The caller deadline (#1388), its own `impl` block so the knob sits apart

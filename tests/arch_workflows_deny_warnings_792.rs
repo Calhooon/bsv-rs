@@ -50,11 +50,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "features.yml",
-        "tests-a8-read-in-place",
-        "the tests' verdicts with the unstable feature on; ci.yml's Clippy judges its lints",
-    ),
-    (
-        "features.yml",
         "tests-32-bit",
         "the tests' verdicts on a 32-bit target; their warnings are the lint job's",
     ),

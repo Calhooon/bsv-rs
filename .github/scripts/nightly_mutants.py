@@ -322,18 +322,14 @@ COST_CHECKS = {"merkle_path_cost", "beef_deep_chain", "beef_stream_deep", "beef_
 # kills are `tests/wire_tracing_sink.rs`, run apart by the Test Suite (`APART`), which the
 # selection keeps out: `selection` keys by module and the wire and substrates surfaces are
 # both `wallet`'s, so the sink rides on the surface here, never in a file's set.
-# #601: the script surface builds `a8-read-in-place` (outside `full`): `src/script/cursor.rs`
-# is `mod cursor;` under `#[cfg(feature = "a8-read-in-place")]`, so under `full,http` its
-# mutants rewrote unbuilt text and read `missed` (the probe of its pull request: 0 caught of
-# 106). Its kills are the library's own tests (`cursor_tests.rs`), which `--lib` runs.
-# #601 step 3: and `internal-test-doors`, since the differential and the peak pins are
-# `#![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]`: without the
-# doors feature they compile to nothing and every mutant they catch reads as missed. The
-# two binaries are run apart in CI (`APART`), so the script surface runs them beside its
-# selection, as the wire surface runs the tracing sink.
+# #601 step 3: the script surface builds `internal-test-doors`, since the differential and the
+# peak pins are `#![cfg(feature = "internal-test-doors")]`: without the doors feature they
+# compile to nothing and every mutant they catch reads as missed. The two binaries are run
+# apart in CI (`APART`), so the script surface runs them beside its selection, as the wire
+# surface runs the tracing sink.
 # #514: the number surface builds `internal-test-doors` (the engine's differential doors).
 SURFACE_FEATURES = {"wire": "full,http,tracing",
-                    "script": "full,http,a8-read-in-place,internal-test-doors",
+                    "script": "full,http,internal-test-doors",
                     "numbers": "full,http,internal-test-doors"}
 SURFACE_TESTS = {"wire": ["wire_tracing_sink"],
                  "script": ["script_read_in_place_differential_601",

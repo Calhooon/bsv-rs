@@ -56,9 +56,9 @@ use std::time::Duration;
 ///   refuses.
 /// - [`Error::WalletTransport`] when the way to the wallet fails: a
 ///   connection refused or reset, a name that does not resolve, a timeout, a
-///   body cut (`status` `None`), or a 502, 503 or 504 (`status` set). A 503
-///   whose `Retry-After` names a wait is answered so too, and that wait is
-///   not carried: the variant holds no wait.
+///   body cut (`status` `None`), or a 502, 503 or 504 (`status` set), with
+///   the wait its `Retry-After` names in `retry_after_ms` (`None` when it
+///   names none or no answer arrived).
 /// - [`Error::TransportFault`] for a 429, rate limited, with its wait.
 /// - [`Error::WalletError`] for a redirect, for every other error status
 ///   with the answer's text, for a success body over the byte bound or with
@@ -260,6 +260,7 @@ async fn exchange(request: RequestBuilder, url: &str, call_name: &str) -> Result
     if !response.status().is_success() {
         let code = response.status();
         let fault = fault::status_fault(code, response.headers());
+        let wait = fault::named_wait_ms(response.headers());
         // Bound the error body before buffering it (the shared
         // wallet-substrate reader): an over-bound body is refused before the
         // allocation it would need.
@@ -281,7 +282,11 @@ async fn exchange(request: RequestBuilder, url: &str, call_name: &str) -> Result
                     detail,
                 }
             }
-            (Some(_), _) => Error::WalletTransport { status, detail },
+            (Some(_), _) => Error::WalletTransport {
+                status,
+                detail,
+                retry_after_ms: wait,
+            },
             (None, _) => Error::WalletError(detail),
         });
     }

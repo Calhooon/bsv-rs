@@ -1689,7 +1689,7 @@ class CompiledOut(RecordedDiffs):
         assert features is not None
         self.assertEqual(speed_stage1.FEATURES, "wallet")
         self.assertLessEqual({"wallet", "transaction", "script", "block", "primitives", "default"}, features)
-        for off in ("http", "auth", "internal-test-doors", "a8-read-in-place"):
+        for off in ("http", "auth", "internal-test-doors"):
             self.assertNotIn(off, features)
 
     def test_a_file_holding_an_inner_cfg_of_a_feature_the_counts_leave_off_is_compiled_out(self) -> None:
@@ -2211,7 +2211,7 @@ class RunVerdict(unittest.TestCase):
 
     def test_1183_a_record_run_or_a_refusal_with_no_row(self) -> None:
         # a record of two builds that read no row records nothing: not green
-        found = [cell("base", {}), cell("head", {}, features="wallet,a8-numbers"), cell("again", {})]
+        found = [cell("base", {}), cell("head", {}, features="wallet,a8-sample"), cell("again", {})]
         result = speed_stage1.compare(found, A, B, ["script_bench"], [])
         self.assertTrue(result["record_only"])
         self.assertEqual(self.verdict_of(result)[:2], ("VERDICT: NO ROW READ (the bench targets counted listed no row: script_bench)", 1))

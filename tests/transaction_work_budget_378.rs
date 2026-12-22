@@ -12,8 +12,8 @@ use bsv_rs::transaction::{
 };
 use bsv_rs::Error;
 
-const WORK: u64 = 68; // push + SHA256 + 64 bytes hashed + DROP + final opcode.
-const LOW: u64 = 65; // The hash would take the counter from 2 to 66.
+const WORK: u64 = 165; // push 64 + SHA256 + 64 hashed + 32 result + DROP + OP_1 push.
+const LOW: u64 = 65; // After the 64-byte push the counter is 65; the SHA256 step would take it to 66.
 
 #[test]
 #[cfg(target_pointer_width = "64")]
@@ -207,7 +207,7 @@ async fn whole_transaction_work_exhaustion_is_not_judged_378() {
     let f = Fixture::new(true, 2, true);
     for word in [false, true] {
         assert!(f.whole(Some(WORK), word).await.unwrap());
-        assert_whole(&f, &f.whole(Some(LOW), word).await.unwrap_err(), 1, LOW, 2);
+        assert_whole(&f, &f.whole(Some(LOW), word).await.unwrap_err(), 1, LOW, 65);
         assert_whole(&f, &f.whole(Some(0), word).await.unwrap_err(), 0, 0, 0);
         assert_whole(
             &f,
@@ -226,7 +226,7 @@ fn synchronous_stream_work_exhaustion_is_not_judged_378() {
         let bytes = f.bytes(deferred);
         for word in [false, true] {
             assert!(f.sync(&bytes, Some(WORK), word).is_valid());
-            assert_stream(&f, f.sync(&bytes, Some(LOW), word), 1, LOW, 2);
+            assert_stream(&f, f.sync(&bytes, Some(LOW), word), 1, LOW, 65);
             assert_stream(&f, f.sync(&bytes, Some(0), word), 0, 0, 0);
             assert_stream(
                 &f,
@@ -253,7 +253,7 @@ async fn asynchronous_stream_work_exhaustion_is_not_judged_378() {
                 f.asynchronous(f.bytes(deferred), Some(LOW), word).await,
                 1,
                 LOW,
-                2,
+                65,
             );
             assert_stream(
                 &f,
@@ -321,7 +321,7 @@ fn the_standalone_counter_is_the_verifiers_counter_378() {
     let f = Fixture::new(true, 1, false);
     let input = &f.tx.inputs()[0];
     let source = input.source_transaction.as_ref().unwrap();
-    for (limit, spent) in [(LOW, 2), (WORK, WORK)] {
+    for (limit, spent) in [(LOW, 65), (WORK, WORK)] {
         let mut spend = Spend::new(SpendParams {
             source_txid: source.hash(),
             source_output_index: 0,
@@ -395,7 +395,7 @@ fn a_resumed_stream_reapplies_its_local_work_policy_378() {
     let rest = &bytes[cursor.offset() as usize..];
     let resumed =
         StreamVerifier::resume(cursor.clone(), rest, &f.tracker).with_work_budget(Some(LOW));
-    assert_stream(&f, resumed.run().unwrap(), 0, LOW, 2);
+    assert_stream(&f, resumed.run().unwrap(), 0, LOW, 65);
     assert!(StreamVerifier::resume(cursor, rest, &f.tracker)
         .run()
         .unwrap()
@@ -420,7 +420,7 @@ async fn a_resumed_async_stream_reapplies_its_local_work_policy_378() {
         .run(&mut Chunk(Some(rest.clone())), &f.tracker)
         .await
         .unwrap();
-    assert_stream(&f, verdict, 0, LOW, 2);
+    assert_stream(&f, verdict, 0, LOW, 65);
     assert!(AsyncStreamVerifier::resume(cursor)
         .run(&mut Chunk(Some(rest)), &f.tracker)
         .await
@@ -451,5 +451,5 @@ async fn an_unproven_ancestor_gets_the_same_work_budget_378() {
         .verify_with_work_budget(&f.tracker, None, None, Some(LOW))
         .await
         .unwrap_err();
-    assert_whole(&f, &error, 0, LOW, 2);
+    assert_whole(&f, &error, 0, LOW, 65);
 }

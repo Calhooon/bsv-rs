@@ -22,11 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The workflows that check the corpus out at a commit written in them.
-const WORKFLOWS: &[&str] = &[
-    ".github/workflows/ci.yml",
-    ".github/workflows/features.yml",
-    ".github/workflows/nightly.yml",
-];
+const WORKFLOWS: &[&str] = &[".github/workflows/ci.yml", ".github/workflows/nightly.yml"];
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
