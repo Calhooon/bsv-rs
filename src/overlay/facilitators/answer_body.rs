@@ -239,7 +239,8 @@ impl<'de> Deserialize<'de> for Shape {
     }
 }
 
-/// A top-level member's name, the two the count reads by name.
+/// A top-level member's name, read as `Value` reads one (a string, its
+/// escapes checked), the two the count reads by name.
 enum Key {
     Type,
     Outputs,
@@ -378,23 +379,12 @@ impl<'de> Deserialize<'de> for Checked {
     }
 }
 
-/// A member name read as `Value` reads one (a string, its escapes checked)
-/// and dropped.
+/// A member name read as [`Key`] reads it, and dropped.
 struct IgnoredKey;
 
 impl<'de> Deserialize<'de> for IgnoredKey {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        struct KeyVisitor;
-        impl Visitor<'_> for KeyVisitor {
-            type Value = IgnoredKey;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a member name")
-            }
-            fn visit_str<E>(self, _: &str) -> std::result::Result<IgnoredKey, E> {
-                Ok(IgnoredKey)
-            }
-        }
-        deserializer.deserialize_str(KeyVisitor)
+        Key::deserialize(deserializer).map(|_| Self)
     }
 }
 
