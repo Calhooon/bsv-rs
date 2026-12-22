@@ -19,9 +19,9 @@ use crate::script::op::{OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4};
 use crate::script::{Script, ScriptFlags};
 
 use super::crypto::has_forkid_bit;
-use super::Spend;
+use super::SpendRun;
 
-impl Spend {
+impl SpendRun<'_> {
     /// The scriptCode base: the active script's bytes from the byte after the
     /// last executed `OP_CODESEPARATOR`, with the locking script appended
     /// inside the unlocking script under a word carrying `CHRONICLE` (and in

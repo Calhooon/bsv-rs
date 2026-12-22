@@ -303,6 +303,77 @@ fn a_work_or_count_disagreement_is_named_ahead_of_the_bytes_705() {
     );
 }
 
+/// What [`lent_agrees`] answers at `here` for `unlocking`/`locking` lent out of
+/// their blocks once `misplace` has moved the locking script's block, against
+/// the run that owns `owned` in the locking script's place, its result and its
+/// reading as `edit` leaves them.
+fn lent_against_owned(
+    (unlocking, locking, owned): (&[u8], &[u8], &[u8]),
+    misplace: fn(&mut Block),
+    edit: fn(&mut Result<bool, ScriptEvaluationError>, &mut Reading),
+) -> Result<(), String> {
+    let mut blocks = (Block::around(unlocking), Block::around(locking));
+    misplace(&mut blocks.1);
+    let bound = step_bound(unlocking, blocks.1.script());
+    let lent = run(|| Ok(lent_spend(&blocks, 2, None)), None, bound, "lent")?;
+    let mut spend = build(unlocking, owned, 2, None, true)?;
+    let mut result = spend.validate();
+    let mut read = Reading::of(&spend);
+    edit(&mut result, &mut read);
+    lent_agrees(lent, (&result, &read), "here")
+}
+
+/// The comparison of a lent run with the owning run refuses each thing it
+/// compares, that thing alone moved on the owning side, and names it: the
+/// verdict, an error's `pc` and its stack, the work, the instruction count,
+/// the steps counted and the scriptCode bytes under each signature list. The
+/// two runs as they stand agree, a true verdict and an error both.
+#[test]
+fn a_lent_run_that_differs_from_the_owning_run_in_one_thing_is_refused_by_its_name_91() {
+    type Edit = fn(&mut Result<bool, ScriptEvaluationError>, &mut Reading);
+    // `OP_1` spent by `OP_DUP OP_EQUAL`: true. By `OP_0 OP_VERIFY`: an error.
+    let (holds, fails): (&[u8], &[u8]) = (&[0x76, 0x87], &[0x00, 0x69]);
+    let cases: [(&[u8], Edit, &str); 8] = [
+        (holds, |r, _| *r = Ok(false), "verdict/error differ at here:\n  lent:  Ok(true)\n  owned: Ok(false)"),
+        (fails, |r, _| r.as_mut().expect_err("an error").program_counter += 1, "verdict/error differ at here:\n  lent:  Err("),
+        (fails, |r, _| r.as_mut().expect_err("an error").stack.push(vec![1]), "verdict/error differ at here:\n  lent:  Err("),
+        (holds, |_, read| read.work += 1, "work differs at here, lent against owned: "),
+        (holds, |_, read| read.steps += 1, "instruction count differs at here, lent against owned: bytes 3 chunks 4"),
+        (holds, |_, read| read.counted += 1, "steps counted differ at here, lent against owned: bytes 3 chunks 4"),
+        (holds, |_, read| read.script_codes[0].push(0xab), "scriptCode bytes differ at here, lent against owned, sigs 0:\n  bytes:  7687\n  chunks: 7687ab"),
+        (holds, |_, read| read.script_codes[1].push(0xab), "scriptCode bytes differ at here, lent against owned, sigs 1:\n  bytes:  7687\n  chunks: 7687ab"),
+    ];
+    for (n, (locking, edit, names)) in cases.into_iter().enumerate() {
+        let scripts: (&[u8], &[u8], &[u8]) = (&[0x51], locking, locking);
+        assert_eq!(lent_against_owned(scripts, |_| {}, |_, _| {}), Ok(()));
+        let refused = lent_against_owned(scripts, |_| {}, edit).expect_err(names);
+        assert!(refused.starts_with(names), "case {n}: {refused}");
+    }
+}
+
+/// Two real runs that differ are refused, nothing edited: a loan one byte late
+/// and one byte early in its block, by the error each makes of the bytes beside
+/// the script, and a loan of another script of the same verdict, work and
+/// steps (`OP_1` where the owner holds `OP_2`), by its scriptCode bytes alone.
+#[test]
+fn a_script_lent_from_the_wrong_place_is_refused_91() {
+    let locking: &[u8] = &[0x76, 0x87];
+    let moves: [fn(&mut Block); 2] = [|b| b.0.rotate_left(1), |b| b.0.rotate_right(1)];
+    for (n, misplace) in moves.into_iter().enumerate() {
+        let refused = lent_against_owned((&[0x51], locking, locking), misplace, |_, _| {})
+            .expect_err("a loan one byte off");
+        assert!(
+            refused.starts_with("verdict/error differ at here:\n  lent:  Err(")
+                && refused.ends_with("\n  owned: Ok(true)"),
+            "move {n}: {refused}"
+        );
+    }
+    assert_eq!(
+        lent_against_owned((&[0x51], &[0x51], &[0x52]), |_| {}, |_, _| {}),
+        Err("scriptCode bytes differ at here, lent against owned, sigs 0:\n  bytes:  51\n  chunks: 52".to_string())
+    );
+}
+
 /// The door steps the twin: `run` under a bound below the run's steps refuses
 /// by the program's name and never validates, on both programs; at the run's
 /// own steps it answers the verdict. A `run` that made no twin would answer

@@ -15,7 +15,7 @@ use crate::script::op::{
     OP_0, OP_1, OP_CAT, OP_DROP, OP_DUP, OP_ENDIF, OP_IF, OP_LSHIFT, OP_NOP4, OP_NOP5, OP_NOP6,
     OP_NUM2BIN, OP_RSHIFT, OP_SPLIT,
 };
-use crate::script::spend::{Spend, SpendParams};
+use crate::script::spend::{owner::OwnedRun as Spend, SpendParams};
 use crate::script::{LockingScript, Script, UnlockingScript};
 
 /// A spend whose locking script is `opcode` alone, its stack `stack` (the

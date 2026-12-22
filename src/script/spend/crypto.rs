@@ -10,7 +10,7 @@ use crate::script::op::{opcode_to_name, OP_CHECKMULTISIGVERIFY, OP_CHECKSIGVERIF
 use crate::script::Script;
 
 use super::limits::MAX_MULTISIG_KEY_COUNT;
-use super::Spend;
+use super::SpendRun;
 
 /// A count `OP_CHECKMULTISIG` reads from the stack and the elements it
 /// counted, popped from the last pushed.
@@ -107,7 +107,7 @@ fn der_integer_is_minimal(integer: &[u8]) -> bool {
     }
 }
 
-impl Spend {
+impl SpendRun<'_> {
     pub(super) fn op_ripemd160(&mut self) -> Result<(), ScriptEvaluationError> {
         if self.stack.is_empty() {
             return Err(self.error("OP_RIPEMD160 requires at least one item to be on the stack."));

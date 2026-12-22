@@ -19,10 +19,11 @@ use crate::primitives::bsv::sighash::{TxInput, TxSighashCache};
 use crate::script::chunk_budget::WalkStop;
 use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError};
 use crate::script::flags::{ProtocolEra, ScriptFlags, DEFAULT_STACK_MEMORY_USAGE_POLICY};
+use crate::script::op::{OP_1, OP_IF, OP_PUSHDATA1, OP_PUSHDATA4, OP_RETURN};
 use crate::script::{LockingScript, Script, ScriptChunk, UnlockingScript};
 
 use super::program::{select_program_forced, Program};
-use super::Spend;
+use super::SpendRun;
 
 /// The mode applied identically to both programs.
 #[derive(Clone, Copy)]
@@ -68,7 +69,7 @@ fn build(
     version: i32,
     memory_limit: Option<usize>,
     force_bytes: bool,
-) -> Result<Spend, String> {
+) -> Result<SpendRun<'static>, String> {
     let (unlocking_script, locking_script) = scripts(unlocking, locking)?;
     Ok(spend_of(
         unlocking_script.to_binary(),
@@ -91,13 +92,13 @@ fn scripts(unlocking: &[u8], locking: &[u8]) -> Result<(Script, Script), String>
 
 /// A `Spend` of the two programs by a transaction of `version` whose one input
 /// carries `unlocking`, under `memory_limit` and the work budget of [`build`].
-fn spend_of(
+fn spend_of<'a>(
     unlocking: Vec<u8>,
     version: i32,
     memory_limit: Option<usize>,
-    unlocking_program: Program,
-    locking_program: Program,
-) -> Spend {
+    unlocking_program: Program<'a>,
+    locking_program: Program<'a>,
+) -> SpendRun<'a> {
     let ours = TxInput {
         txid: Default::default(),
         output_index: 0,
@@ -105,7 +106,7 @@ fn spend_of(
         sequence: 0xffff_ffff,
     };
     let transaction = Arc::new(TxSighashCache::new(version, vec![ours], Vec::new(), 0));
-    Spend::from_parts(
+    SpendRun::from_parts(
         transaction,
         0,
         (Default::default(), 0),
@@ -151,7 +152,7 @@ impl Oracle {
         locking: &[u8],
         version: i32,
         memory_limit: Option<usize>,
-    ) -> Result<Spend, String> {
+    ) -> Result<SpendRun<'static>, String> {
         let (unlocking_script, locking_script) = scripts(unlocking, locking)?;
         let mut spend = spend_of(
             unlocking.to_vec(),
@@ -172,7 +173,7 @@ impl Oracle {
         };
         spend.construction_stop = self.stop;
         // The count of steps is the lists' own, as a construction over them
-        // sets it (`Spend::count_step`).
+        // sets it (`SpendRun::count_step`).
         spend.steps_left = spend.step_bound();
         Ok(spend)
     }
@@ -180,7 +181,7 @@ impl Oracle {
 
 /// The chunk list and the truncated-push index a `Chunks` program holds (a
 /// `Bytes` program holds neither).
-fn held(program: &Program) -> (Arc<[ScriptChunk]>, Option<usize>) {
+fn held(program: &Program<'_>) -> (Arc<[ScriptChunk]>, Option<usize>) {
     match program {
         Program::Chunks {
             chunks, truncated, ..
@@ -227,7 +228,7 @@ fn ends_within<S>(
 /// at its end, else the position it left: whether the locking script is in
 /// force, and the byte position (a `Bytes` program) or the instruction index
 /// (a `Chunks` program) in it.
-fn step_of(spend: &mut Spend) -> Option<(bool, usize)> {
+fn step_of(spend: &mut SpendRun<'_>) -> Option<(bool, usize)> {
     if !matches!(spend.step(), Ok(true)) {
         return None;
     }
@@ -260,20 +261,20 @@ fn step_bound(unlocking: &[u8], locking: &[u8]) -> u64 {
 /// Validates the `Spend` that `make` builds, in `mode`, once a twin of it has
 /// ended under [`ends_within`]: a program that does not end is refused on
 /// the twin, by `name`, ahead of `validate`'s own count of its steps
-/// (`Spend::count_step`), and never reaches it. The twin is dropped before
+/// (`SpendRun::count_step`), and never reaches it. The twin is dropped before
 /// the run.
-fn run(
-    make: impl Fn() -> Result<Spend, String>,
+fn run<'a>(
+    make: impl Fn() -> Result<SpendRun<'a>, String>,
     mode: Option<Mode>,
     bound: u64,
     name: &str,
-) -> Result<(Spend, Result<bool, ScriptEvaluationError>), String> {
+) -> Result<(SpendRun<'a>, Result<bool, ScriptEvaluationError>), String> {
     let prepared = || {
         let mut spend = make()?;
         if let Some(mode) = mode {
             apply(&mut spend, mode);
         }
-        Ok::<Spend, String>(spend)
+        Ok::<SpendRun<'a>, String>(spend)
     };
     let mut twin = prepared()?;
     ends_within(&mut twin, bound, step_of).map_err(|law| format!("{name}: {law}"))?;
@@ -285,12 +286,32 @@ fn run(
 
 /// Applies a mode to a freshly built `Spend`, as `judge_input`'s `apply_mode`
 /// applies it, the figures left at their defaults (both programs get the same).
-fn apply(spend: &mut Spend, mode: Mode) {
+fn apply(spend: &mut SpendRun<'_>, mode: Mode) {
     match mode {
         Mode::Default => {}
         Mode::DefaultPushOnlyOff => spend.set_require_push_only(false),
         Mode::PreGenesis => spend.set_pre_genesis(),
         Mode::Word(word) => spend.set_flags(word),
+    }
+}
+
+/// `script` inside a longer block, as the streaming reader's element holds one:
+/// bytes that would open a branch, end the script or push past it lie on both
+/// sides, so a run that reads one byte outside its loan answers otherwise.
+struct Block(Vec<u8>);
+
+impl Block {
+    const BEFORE: [u8; 3] = [OP_RETURN, OP_IF, OP_PUSHDATA4];
+    const AFTER: [u8; 3] = [OP_1, OP_PUSHDATA1, 0xff];
+
+    fn around(script: &[u8]) -> Self {
+        Self([&Self::BEFORE, script, &Self::AFTER].concat())
+    }
+
+    /// The script's bytes, lent.
+    fn script(&self) -> &[u8] {
+        let end = self.0.len().saturating_sub(Self::AFTER.len());
+        self.0.get(Self::BEFORE.len()..end).unwrap_or_default()
     }
 }
 
@@ -307,6 +328,33 @@ pub(super) const BUDGETS: [Option<usize>; 2] = [Some(DEFAULT_STACK_MEMORY_USAGE_
 pub(super) const BUDGETS_AND_UNCAPPED: [Option<usize>; 3] =
     [None, Some(DEFAULT_STACK_MEMORY_USAGE_POLICY), Some(1)];
 
+/// The spend of the two scripts lent out of their longer blocks (#91).
+fn lent_spend(blocks: &(Block, Block), version: i32, memory_limit: Option<usize>) -> SpendRun<'_> {
+    spend_of(
+        blocks.0.script().to_vec(),
+        version,
+        memory_limit,
+        Program::lent(blocks.0.script()),
+        Program::lent(blocks.1.script()),
+    )
+}
+
+/// The run of the scripts lent gave the answer of the run that owned them.
+fn lent_agrees(
+    (spend, lent): (SpendRun<'_>, Result<bool, ScriptEvaluationError>),
+    (owned, read): (&Result<bool, ScriptEvaluationError>, &Reading),
+    at: &str,
+) -> Result<(), String> {
+    if !same_result(&lent, owned) {
+        return Err(format!(
+            "verdict/error differ at {at}:\n  lent:  {}\n  owned: {}",
+            shown(&lent),
+            shown(owned)
+        ));
+    }
+    Reading::of(&spend).agrees_with(read, &format!("{at}, lent against owned"))
+}
+
 /// Runs both programs through every mode under each of `budgets` and reports
 /// agreement. `Ok(n)` with `n` the number of runs the `Bytes` program was
 /// actually selected for (the marker), `Err(detail)` at the first
@@ -317,6 +365,7 @@ pub(super) fn agree(
     budgets: &[Option<usize>],
 ) -> Result<usize, String> {
     let mut bytes_runs = 0usize;
+    let blocks = (Block::around(unlocking), Block::around(locking));
     let bound = step_bound(unlocking, locking);
     let oracles = budgets
         .iter()
@@ -339,6 +388,8 @@ pub(super) fn agree(
             }
             let bytes_read = Reading::of(&bytes_spend);
             drop(bytes_spend);
+            let make = || Ok(lent_spend(&blocks, version, memory_limit));
+            lent_agrees(run(make, Some(mode), bound, &at)?, (&rb, &bytes_read), &at)?;
             let (chunks_spend, rc) = run(
                 || oracle.spend(unlocking, locking, version, memory_limit),
                 Some(mode),
@@ -362,7 +413,7 @@ pub(super) fn agree(
 
 /// What one evaluation is compared by beside its result: the work spent, the
 /// instructions reached, the steps the interpreter's own count took
-/// (`Spend::count_step`: one a step that ran an instruction, after its run,
+/// (`SpendRun::count_step`: one a step that ran an instruction, after its run,
 /// whichever program ran it) and the scriptCode bytes the current context
 /// would sign. A verdict comparison masks a wrong code-separator offset when a
 /// signature check fails on both paths, so the scriptCode bytes are compared
@@ -376,7 +427,7 @@ struct Reading {
 }
 
 impl Reading {
-    fn of(spend: &Spend) -> Self {
+    fn of(spend: &SpendRun<'_>) -> Self {
         let empty: &[&[u8]] = &[];
         let non_forkid: &[&[u8]] = &[&[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x01]];
         Self {

@@ -13,7 +13,7 @@ use crate::script::op::{
     OP_0, OP_1, OP_1ADD, OP_ADD, OP_DIV, OP_DROP, OP_DUP, OP_INVERT, OP_MOD, OP_MUL, OP_NIP,
     OP_NOP7, OP_NOP8, OP_NUM2BIN, OP_NUMEQUALVERIFY, OP_SIZE, OP_WITHIN,
 };
-use crate::script::spend::{Spend, SpendParams};
+use crate::script::spend::{owner::OwnedRun as Spend, SpendParams};
 use crate::script::{LockingScript, Script, UnlockingScript};
 
 /// A script number of `len` bytes with the largest positive magnitude it can

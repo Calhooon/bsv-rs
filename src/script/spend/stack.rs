@@ -8,9 +8,9 @@ use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource};
 use crate::script::flags::STACK_ELEMENT_OVERHEAD;
 use crate::script::op::opcode_to_name;
 
-use super::Spend;
+use super::SpendRun;
 
-impl Spend {
+impl SpendRun<'_> {
     /// A refusal of this evaluation, with its state at the refusal.
     pub(super) fn error(&self, message: &str) -> ScriptEvaluationError {
         ScriptEvaluationError::new(

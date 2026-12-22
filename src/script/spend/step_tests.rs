@@ -4,6 +4,7 @@
 //! program was compiled in every build.
 #![cfg(test)]
 
+use super::owner::OwnedRun as Spend;
 use super::*;
 
 /// A spend of the arithmetic loop the `numbers/spend_loop` rows of
@@ -99,14 +100,23 @@ fn the_arithmetic_loop_spends_the_same_work_on_both_programs_601() {
 /// drop, and the era's check a call, every instruction of a script built from
 /// chunks cost more than before the in-place program was compiled in every
 /// build (`numbers/spend_loop` of `benches/numbers.rs` read it). The sources
-/// are read as text: a count of instructions is no test's to take.
+/// are read as text: a count of instructions is no test's to take. Beside it,
+/// `validate`'s run of the two scripts takes the script in force at one place,
+/// once a script, its bytes or its chunk list, and steps over it through the
+/// one fetch of its program the step shares (#91): a script built from chunks
+/// no longer pays a call of `Spend::step` and a clone of its handle an
+/// instruction beside the call of the instruction's run.
 #[test]
 fn the_step_reads_the_programs_kind_once_an_instruction_601() {
     let step = include_str!("step.rs").replace("\r\n", "\n");
-    assert_eq!(step.matches("self.active_handle()").count(), 1);
+    assert_eq!(step.matches("self.active_handle()").count(), 2);
     assert_eq!(step.matches("at_script_end()").count(), 1);
     assert!(step.contains("    #[inline]\n    fn run_instruction("));
     assert_eq!(step.matches("self.run_instruction(").count(), 2);
+    assert_eq!(step.matches("active_source_bytes()").count(), 0);
+    assert_eq!(step.matches(".step_bytes(").count(), 2);
+    assert_eq!(step.matches(".step_chunk(").count(), 2);
+    assert_eq!(step.matches("self.run_held(").count(), 2);
 
     let era = include_str!("pre_genesis.rs").replace("\r\n", "\n");
     assert!(era.contains("    #[inline]\n    pub(super) fn pre_genesis_before("));

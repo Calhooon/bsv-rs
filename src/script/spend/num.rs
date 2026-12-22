@@ -14,7 +14,9 @@
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::script_num::ScriptNum;
 
-use super::{reference_read, Spend};
+#[cfg(doc)]
+use super::Spend;
+use super::{reference_read, SpendRun};
 use std::collections::TryReserveError;
 
 /// The interpreter's script number.
@@ -54,19 +56,9 @@ pub(super) fn minimally_encode(bytes: &[u8]) -> Vec<u8> {
     }
 }
 
-impl Spend {
-    /// The script-number length limit in force: `None` in the TypeScript
-    /// default mode (the SDK reads a number of any length); under a word the
-    /// reference's limit ([`ScriptFlags::max_script_num_length`](crate::script::ScriptFlags::max_script_num_length)) for the
-    /// coin's era, following
-    /// [`set_utxo_after_chronicle`](Self::set_utxo_after_chronicle), and on
-    /// the mempool path the policy of
-    /// [`set_script_num_length_policy`](Self::set_script_num_length_policy).
-    /// Applied before the decode at every read (`script_num.cpp:62-68`), on
-    /// every arithmetic result before it is pushed (`164`, `194`, `214`,
-    /// `301-315`), at `OP_BIN2NUM`'s result (`interpreter.cpp:1789-1790`), and
-    /// as 4 bytes on `OP_CHECKMULTISIG`'s counts (`1519-1525`, `1550-1552`).
-    pub fn max_script_num_length(&self) -> Option<usize> {
+impl SpendRun<'_> {
+    /// [`Spend::max_script_num_length`].
+    pub(crate) fn max_script_num_length(&self) -> Option<usize> {
         if self.pre_genesis() {
             return Some(super::pre_genesis::NUMBER);
         }
@@ -75,11 +67,8 @@ impl Spend {
         })
     }
 
-    /// The node's `-maxscriptnumlengthpolicy` for a word on the mempool path
-    /// (`src/policy/policy.h:156`, 10,000 bytes by default; 0 selects the
-    /// consensus limit of the coin's era). A block word and the default mode
-    /// ignore it.
-    pub fn set_script_num_length_policy(&mut self, bytes: usize) {
+    /// [`Spend::set_script_num_length_policy`].
+    pub(crate) fn set_script_num_length_policy(&mut self, bytes: usize) {
         self.script_num_length_policy = bytes;
     }
 

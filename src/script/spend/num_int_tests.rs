@@ -9,7 +9,7 @@
 #![cfg(test)]
 
 use super::super::num::Number;
-use super::super::{Spend, SpendParams};
+use super::super::{owner::OwnedRun as Spend, SpendParams};
 use crate::primitives::bigint_script::{big_of_script_bytes, script_bytes_of_big};
 use crate::primitives::number::{Int, MADE_FROM_U64};
 use crate::script::op::{

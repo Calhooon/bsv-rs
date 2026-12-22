@@ -13,7 +13,7 @@ use std::collections::TryReserveError;
 
 use super::num::{Num, Number};
 use super::reference_read::magnitude_bits;
-use super::Spend;
+use super::SpendRun;
 use crate::script::evaluation_error::ScriptEvaluationError;
 
 impl Number for Int {
@@ -95,7 +95,7 @@ impl Int {
     }
 }
 
-impl Spend {
+impl SpendRun<'_> {
     /// A unary opcode's result; an engine refusal is the decline the
     /// reservation probe gives (`ScriptResource::Stack`), never a verdict.
     pub(super) fn unary_result(

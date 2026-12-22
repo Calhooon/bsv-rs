@@ -178,8 +178,10 @@ fn skipping_beef_stream_drops_its_rss_rows_too() {
 #[test]
 fn the_families_rows_stand_beside_the_four_sampled_rows_91() {
     let mut run = fixture();
-    let rows: Vec<Value> =
-        serde_json::from_str(include_str!("../tests/fixtures/memory_line_e059c7af4.json")).unwrap();
+    let rows: Vec<Value> = serde_json::from_str(include_str!(
+        "../tests/fixtures/memory_line_lent_scripts.json"
+    ))
+    .unwrap();
     run.memory.extend(rows);
     assert!(validate_run(&run).is_ok());
     assert!(compare(&fixture(), &run).unwrap());
@@ -683,7 +685,10 @@ fn only_the_own_rows_of_the_corpus_bench_are_set_apart_1247() {
 }
 
 fn memory_rows() -> Vec<Value> {
-    serde_json::from_str(include_str!("../tests/fixtures/memory_line_e059c7af4.json")).unwrap()
+    serde_json::from_str(include_str!(
+        "../tests/fixtures/memory_line_lent_scripts.json"
+    ))
+    .unwrap()
 }
 
 /// A run whose memory line is not flat is never written as a baseline entry (#91): `--record`

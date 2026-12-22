@@ -24,8 +24,8 @@
 //! `ScriptEvaluationError` apart from its `ScriptResourceLimitError`
 //! (`ts-stack@edf6e03` `packages/sdk/src/script/Spend.ts:2017-2026`).
 //!
-//! `judge_input` is the only place outside `src/script/` that builds a
-//! [`Spend`] for an input (`tests/arch_one_input_core.rs`).
+//! `judge_input` is the only place outside `src/script/` that builds an
+//! evaluation of an input (`tests/arch_one_input_core.rs`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
@@ -33,10 +33,15 @@ use std::sync::Arc;
 
 use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
 use crate::script::flags::{DEFAULT_SCRIPT_NUM_LENGTH_POLICY, DEFAULT_STACK_MEMORY_USAGE_POLICY};
+use crate::script::p2sh_redeem::judge;
+use crate::script::spend::{LentInput, SpendRun};
 use crate::script::{
-    p2sh_redeem::Redeem, ExecutionContext, LockingScript, ScriptEvaluationError, ScriptFlags,
-    ScriptFlagsError, ScriptResourceLimit, Spend, TxSpendParams, UnlockingScript,
+    ExecutionContext, ScriptEvaluationError, ScriptFlags, ScriptFlagsError, ScriptResourceLimit,
+    UnlockingScript,
 };
+
+#[cfg(doc)]
+use crate::script::Spend;
 
 use super::Transaction;
 
@@ -671,9 +676,12 @@ pub(crate) struct Judged {
 }
 
 /// THE core: one input of `transaction` judged under `rules`, the only
-/// construction of a [`Spend`] for an input outside `src/script/`. The door,
+/// construction of an evaluation for an input outside `src/script/`. The door,
 /// [`Transaction::verify`] and the streaming reader all call it.
-/// A coin of the P2SH shape takes the redeem step ([`Redeem`]) by default.
+/// A coin of the P2SH shape takes the redeem step (`p2sh_redeem.rs`) by default.
+///
+/// `locking` and `unlocking` are lent by whoever holds them and read where
+/// they lie (#91): of a pushed element the stack's item is the one copy.
 pub(crate) fn judge_input(
     transaction: &Arc<TxSighashCache>,
     input_index: usize,
@@ -682,41 +690,32 @@ pub(crate) fn judge_input(
     source_satoshis: u64,
     rules: &InputRules,
 ) -> Judged {
-    let refused = |refusal| Judged {
-        result: Err(refusal),
-        work_spent: 0,
-    };
-    let scripts = LockingScript::from_binary(locking)
-        .and_then(|lock| UnlockingScript::from_binary(unlocking).map(|unlock| (lock, unlock)));
-    let (locking_script, unlocking_script) = match scripts {
-        Ok(scripts) => scripts,
-        Err(error) => return refused(InputRefusal::Transaction(error)),
-    };
-    let params = TxSpendParams {
-        transaction: Arc::clone(transaction),
+    let input = LentInput {
+        transaction,
         input_index,
         source_satoshis,
-        locking_script,
-        unlocking_script,
+        locking,
+        unlocking,
         memory_limit: rules.memory_limit,
         work_limit: rules.work_limit,
     };
-    let step = Redeem::of(locking, unlocking, &params, rules.word().is_none());
-    let Ok(mut spend) = Spend::with_transaction(params) else {
-        return refused(InputRefusal::InputIndex {
-            index: input_index,
-            inputs: transaction.inputs().len(),
-        });
+    let configure = |run: &mut SpendRun<'_>| apply_mode(run, rules.mode);
+    let Ok((verdict, work_spent)) = judge(&input, rules.word().is_none(), configure) else {
+        return Judged {
+            result: Err(InputRefusal::InputIndex {
+                index: input_index,
+                inputs: transaction.inputs().len(),
+            }),
+            work_spent: 0,
+        };
     };
-    apply_mode(&mut spend, rules.mode);
-    let (verdict, work_spent) = Redeem::judge(step, spend, |s| apply_mode(s, rules.mode));
     Judged {
         result: classify(verdict, work_spent),
         work_spent,
     }
 }
 
-fn apply_mode(spend: &mut Spend, mode: Mode) {
+fn apply_mode(spend: &mut SpendRun<'_>, mode: Mode) {
     match mode {
         Mode::Word(word, figures) => {
             spend.set_flags(word);

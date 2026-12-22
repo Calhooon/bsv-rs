@@ -3,14 +3,20 @@ use serde_json::Value;
 
 use super::*;
 
-/// The rows `beef_stream_memory` printed on the tree at `e059c7af4`.
+/// The rows `beef_stream_memory` printed on the tree whose reader lends the interpreter an
+/// element's scripts where they lie.
 fn tree() -> Vec<Value> {
-    serde_json::from_str(include_str!("../tests/fixtures/memory_line_e059c7af4.json")).unwrap()
+    serde_json::from_str(include_str!(
+        "../tests/fixtures/memory_line_lent_scripts.json"
+    ))
+    .unwrap()
 }
 
-/// The growth of `bytes/scripts` from 1 MB to 100 MB on that tree, the retained output
-/// scripts taken off: the ceiling the allowance was granted at. It only falls.
-const GRANTED_AT: u64 = 490_547;
+/// The rows it printed on the tree at `e059c7af4`, whose reader copied an input's scripts
+/// for the run beside the element that holds them.
+fn copied() -> Vec<Value> {
+    serde_json::from_str(include_str!("../tests/fixtures/memory_line_e059c7af4.json")).unwrap()
+}
 
 /// The rows it printed on the same tree with `BSV_BEEF_PLANT=hold`: a source that keeps
 /// every byte it has handed out.
@@ -56,60 +62,28 @@ fn bound(rows: &[Value], family: &str, mode: &str, bytes: u64, factor: u64) -> u
     factor * get(rows, family, mode, bytes, "largest_element_bytes") + CHUNK + SLACK
 }
 
-/// Was `the_recorded_rows_of_the_tree_pass_with_the_scripts_row_known_not_flat_91`: the
-/// standing exception is gone, and the one row past its factor is held by its allowance.
+/// Every row of the tree is within its factor, `bytes/scripts` at 100 MB among them: the
+/// element once and its one push once more, on the stack.
 #[test]
-fn the_recorded_rows_of_the_tree_pass_with_one_row_allowed_past_its_factor_91() {
+fn every_recorded_row_of_the_tree_is_within_its_factor_91() {
     let line = judge(&tree()).unwrap().unwrap();
     assert_eq!(line.failures, Vec::<String>::new());
-    assert_eq!(line.allowed.len(), 1);
-    assert!(
-        line.allowed[0].starts_with(&format!(
-            "ALLOWED PAST ITS FACTOR bytes/scripts/100 MB: the peak grows {GRANTED_AT} bytes"
-        )),
-        "{}",
-        line.allowed[0]
-    );
-    assert!(line.allowed[0].contains(
-        "the allowance 91-scripts-row-above-two-elements of 2026-12-18, for this row alone"
-    ));
     assert!(!fails(&tree()).unwrap());
 }
 
-/// The allowance is one row, and its ceiling is the growth recorded on the tree it was
-/// granted on: a ceiling raised, a second row or another row fails here.
+/// A reader that copies an input's scripts for the run fails, by the one row that shows it:
+/// no row is let past its factor.
 #[test]
-fn the_allowance_is_the_scripts_row_at_100_mb_alone_and_its_ceiling_only_falls_91() {
-    assert_eq!(ALLOWED.len(), 1);
-    let a = &ALLOWED[0];
-    assert_eq!(
-        (a.name, a.granted, a.family, a.mode, a.bytes),
-        (
-            "91-scripts-row-above-two-elements",
-            "2026-12-18",
-            "bytes",
-            "scripts",
-            100 * MB
-        )
+fn a_reader_that_copies_the_scripts_it_runs_is_refused_91() {
+    let line = judge(&copied()).unwrap().unwrap();
+    assert_eq!(line.failures.len(), 1, "{:?}", line.failures);
+    let row = &line.failures[0];
+    assert!(
+        row.starts_with("NOT FLAT bytes/scripts/100 MB: the peak grows 490547 bytes")
+            && row.ends_with("; 208629 bytes past it"),
+        "{row}"
     );
-    assert!(a.ceiling <= GRANTED_AT, "the ceiling only falls");
-    assert!(!a.why.is_empty());
-    // The recorded growth is under the ceiling and past the factor of two.
-    let rows = tree();
-    let held = |bytes| {
-        get(&rows, "bytes", "scripts", bytes, "peak_alloc_bytes")
-            - get(
-                &rows,
-                "bytes",
-                "scripts",
-                bytes,
-                "retained_output_script_bytes",
-            )
-    };
-    let growth = held(100 * MB) - held(MB);
-    assert_eq!(growth, GRANTED_AT);
-    assert!(growth <= a.ceiling);
-    assert!(growth > bound(&rows, "bytes", "scripts", 100 * MB, 2));
+    assert!(fails(&copied()).unwrap());
 }
 
 #[test]
@@ -135,11 +109,10 @@ fn a_planted_reader_that_holds_every_byte_is_refused_91() {
             "NOT FLAT PER ENTRY count/scripts"
         ]
     );
-    assert!(line.allowed.is_empty());
     assert!(fails(&planted()).unwrap());
 }
 
-/// Each mode's factor, on a row no allowance names: flat at the factor's elements, one
+/// Each mode's factor: flat at the factor's elements, one
 /// chunk and the slack, and not flat one byte past them.
 #[test]
 fn a_row_is_flat_at_its_modes_factor_and_not_flat_one_byte_past_it_91() {
@@ -147,6 +120,7 @@ fn a_row_is_flat_at_its_modes_factor_and_not_flat_one_byte_past_it_91() {
         ("bytes", "structure", 100 * MB, 1),
         ("bytes", "structure", 10 * MB, 1),
         ("bytes", "scripts", 10 * MB, 2),
+        ("bytes", "scripts", 100 * MB, 2),
         ("outputs", "scripts", 100 * MB, 2),
         ("outputs", "two_pass", 100 * MB, 2),
     ] {
@@ -243,42 +217,6 @@ fn the_retained_output_scripts_are_taken_off_before_a_row_is_judged_91() {
     }
 }
 
-/// Was `a_known_row_fails_past_its_ceiling_and_fails_once_it_is_flat_91`.
-#[test]
-fn the_allowed_row_fails_past_its_ceiling_and_fails_once_it_is_within_its_factor_91() {
-    let ceiling = ALLOWED[0].ceiling;
-    let mut rows = tree();
-    grow(&mut rows, "bytes", "scripts", 100 * MB, ceiling);
-    let line = judge(&rows).unwrap().unwrap();
-    assert!(line.failures.is_empty());
-    assert_eq!(line.allowed.len(), 1);
-    grow(&mut rows, "bytes", "scripts", 100 * MB, ceiling + 1);
-    let line = judge(&rows).unwrap().unwrap();
-    assert!(line.failures[0].starts_with("NOT FLAT bytes/scripts/100 MB: the peak grows"));
-    assert!(line.failures[0].contains("and 1 past the ceiling"));
-    assert!(line.allowed.is_empty());
-    // One byte past the factor is still the allowance's; at the factor the row is mended,
-    // and the list still names it.
-    let within = bound(&rows, "bytes", "scripts", 100 * MB, 2);
-    grow(&mut rows, "bytes", "scripts", 100 * MB, within + 1);
-    let line = judge(&rows).unwrap().unwrap();
-    assert!(line.failures.is_empty());
-    assert_eq!(line.allowed.len(), 1);
-    grow(&mut rows, "bytes", "scripts", 100 * MB, within);
-    let line = judge(&rows).unwrap().unwrap();
-    assert!(line.failures[0].contains("take the allowance off the list"));
-    assert!(line.allowed.is_empty());
-    // The allowance is that row's alone: the same growth in the same mode at 10 MB, or in
-    // the other family, fails.
-    for (family, bytes) in [("bytes", 10 * MB), ("outputs", 100 * MB)] {
-        let mut rows = tree();
-        grow(&mut rows, family, "scripts", bytes, ceiling);
-        let line = judge(&rows).unwrap().unwrap();
-        assert_eq!(line.failures.len(), 1, "{family}");
-        assert_eq!(line.allowed.len(), 1, "{family}");
-    }
-}
-
 /// A run recorded before the bench printed the count: its factor rows are said not to be
 /// judged, in the rows' place and in the verdict's line, and its count rows still are. The
 /// bench of this tree prints the count, so a run of it is never such a run.
@@ -290,7 +228,7 @@ fn a_run_recorded_before_the_count_is_said_not_judged_by_its_factors_91() {
     }
     let line = judge(&rows).unwrap().unwrap();
     assert!(line.before_the_count);
-    assert!(line.failures.is_empty() && line.allowed.is_empty());
+    assert!(line.failures.is_empty());
     let per_entry = get(&rows, "count", "structure", MB, "peak_alloc_bytes") + 400_000_000;
     set(
         &mut rows,

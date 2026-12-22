@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+use super::owner::OwnedRun as Spend;
 use super::*;
 use crate::primitives::BigNumber;
 use crate::script::ProtocolEra;

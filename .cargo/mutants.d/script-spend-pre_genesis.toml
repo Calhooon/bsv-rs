@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/spend/pre_genesis.rs, three mutants of `Spend::pre_genesis_lock_time` (#705, the
+  # src/script/spend/pre_genesis.rs, three mutants of `SpendRun::pre_genesis_lock_time` (#705, the
   # complete run 46886154726 at 6d0e5577). 187:24, the `-` of `unwrap_or(-1)` deleted: the
   # operand is read under a length of 5 bytes (`read_number_within(.., Some(LOCK_TIME_NUMBER))`,
   # two lines above; bitcoin-sv v1.2.3 interpreter.cpp:546,577), a magnitude below 2^39, so
@@ -15,7 +15,7 @@ exclude_re = [
   # gives 0, is killed by tests/pre_genesis_coin_rules.rs'
   # `a_spend_past_the_bounds_of_the_eras_rules_is_refused_at_every_door_705`). Three independent
   # reads accept it as equivalent.
-  '^src/script/spend/pre_genesis\.rs:206:24: delete - in Spend::pre_genesis_lock_time$',
-  '^src/script/spend/pre_genesis\.rs:229:42: replace \| with \^ in Spend::pre_genesis_lock_time$',
-  '^src/script/spend/pre_genesis\.rs:229:77: replace \| with \^ in Spend::pre_genesis_lock_time$',
+  '''^src/script/spend/pre_genesis\.rs:208:24: delete - in SpendRun<'_>::pre_genesis_lock_time$''',
+  '''^src/script/spend/pre_genesis\.rs:231:42: replace \| with \^ in SpendRun<'_>::pre_genesis_lock_time$''',
+  '''^src/script/spend/pre_genesis\.rs:231:77: replace \| with \^ in SpendRun<'_>::pre_genesis_lock_time$''',
 ]

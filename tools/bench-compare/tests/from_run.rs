@@ -276,6 +276,12 @@ fn number_benches_held(run: &Value) -> Result<Vec<&'static str>, String> {
     Ok(held)
 }
 
+/// The entries recorded with the count of retained outputs on a tree whose reader copied an
+/// input's scripts for the run (#91): the memory line fails such a run by one row, as it
+/// should, and the entry stands as the record of its tree until its machine records it
+/// again. A comparison judges the head's memory line, never the entry's.
+const NOT_FLAT_HELD: [&str; 1] = ["linux-x86_64 / AMD EPYC 9V74 80-Core Processor / 4 cores"];
+
 /// Every entry of `benches/baseline.json`, not only the one whose key sorts
 /// ahead (#911): each is a saved run the binary reads and judges against the
 /// committed file whole, so the tool's strict reader, `validate_run` and the
@@ -339,7 +345,20 @@ fn every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911(
         std::fs::remove_dir_all(&dir).unwrap();
         let stdout = String::from_utf8(out.stdout).unwrap();
         let stderr = String::from_utf8(out.stderr).unwrap();
-        assert_eq!(out.status.code(), Some(0), "{key}: {stderr}{stdout}");
+        let not_flat: Vec<&str> = stdout
+            .lines()
+            .filter(|l| l.starts_with("NOT FLAT"))
+            .map(|l| l.split(':').next().unwrap())
+            .collect();
+        if NOT_FLAT_HELD.contains(&key.as_str()) {
+            assert_eq!(not_flat, ["NOT FLAT bytes/scripts/100 MB"], "{key}");
+            let recorded = "NOT FLAT bytes/scripts/100 MB: the peak grows 490531 bytes ";
+            assert!(stdout.contains(recorded), "{key}: {stdout}");
+            assert_eq!(out.status.code(), Some(1), "{key}: {stderr}{stdout}");
+        } else {
+            assert_eq!(not_flat, [""; 0], "{key}");
+            assert_eq!(out.status.code(), Some(0), "{key}: {stderr}{stdout}");
+        }
         // An entry recorded before the number benches (#514) holds none of their rows: they are
         // not counted, and each is named, until that machine's entry is recorded again. An entry
         // recorded with them counts each it holds or skipped by name.

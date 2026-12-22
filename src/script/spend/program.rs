@@ -21,12 +21,14 @@ use crate::script::evaluation_error::ExecutionContext;
 use crate::script::op::OP_16;
 use crate::script::{Script, ScriptChunk};
 
+#[cfg(doc)]
 use super::Spend;
+use super::SpendRun;
 
 /// The source of one script's instructions.
-pub(super) enum Program {
+pub(super) enum Program<'a> {
     /// The parsed per-instruction chunk list, materialised under the memory
-    /// budget at construction ([`Spend::materialise`]) with the truncated-push
+    /// budget at construction ([`SpendRun::materialise`]) with the truncated-push
     /// index; the `script` kept for the scriptCode's bytes. A script built from
     /// chunks, or one whose chunks were parsed before the `Spend`, runs it.
     Chunks {
@@ -35,15 +37,49 @@ pub(super) enum Program {
         truncated: Option<usize>,
     },
     /// The script's own bytes, read in place by the cursor (step 3 of #601).
-    /// The bytes are moved out of the caller's `Script` with no copy
-    /// ([`Script::into_source_bytes`]), so the only heap this holds is the
-    /// script's bytes once.
-    Bytes { bytes: Arc<Vec<u8>> },
+    Bytes { bytes: ScriptBytes<'a> },
 }
 
-impl Program {
+/// Where a script read in place lies. A run takes the slice once a script
+/// (`SpendRun::run_scripts`), so no instruction asks which of the two it is.
+#[derive(Clone)]
+pub(super) enum ScriptBytes<'a> {
+    /// Moved out of the caller's `Script` with no copy
+    /// ([`Script::into_source_bytes`]): the script's bytes once.
+    Owned(Arc<Vec<u8>>),
+    /// Borrowed from their holder for the run, no byte of them held here
+    /// (#91). The borrow is the proof that the holder keeps them: it can
+    /// neither move on nor write while the run stands.
+    #[cfg_attr(
+        not(any(feature = "transaction", feature = "internal-test-doors")),
+        allow(dead_code, reason = "the input core lends, with `transaction`")
+    )]
+    Lent(&'a [u8]),
+}
+
+impl ScriptBytes<'_> {
+    /// The script, wherever it lies.
+    pub(super) fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            Self::Lent(bytes) => bytes,
+        }
+    }
+}
+
+#[cfg(any(feature = "transaction", feature = "internal-test-doors"))]
+impl<'a> Program<'a> {
+    /// The program of a script lent for the run: its bytes, where they lie.
+    pub(super) fn lent(bytes: &'a [u8]) -> Self {
+        Self::Bytes {
+            bytes: ScriptBytes::Lent(bytes),
+        }
+    }
+}
+
+impl Program<'_> {
     /// A `Chunks` program holding `script`, its chunks not yet parsed (filled
-    /// under the shared budget by [`Spend::materialise`], as the chunk fields
+    /// under the shared budget by [`SpendRun::materialise`], as the chunk fields
     /// were before #601).
     fn chunks(script: Script) -> Self {
         Self::Chunks {
@@ -57,10 +93,10 @@ impl Program {
 /// The program for `script` on the normal (non-forced) path: the `Bytes`
 /// program when the script's bytes are its source, the `Chunks` program
 /// otherwise.
-pub(super) fn select_program(script: Script) -> Program {
+pub(super) fn select_program(script: Script) -> Program<'static> {
     match script.into_source_bytes() {
         Ok(bytes) => Program::Bytes {
-            bytes: Arc::new(bytes),
+            bytes: ScriptBytes::Owned(Arc::new(bytes)),
         },
         Err(script) => Program::chunks(script),
     }
@@ -73,7 +109,7 @@ pub(super) fn select_program(script: Script) -> Program {
 /// source-bytes script. No part of the API; the normal path is
 /// [`select_program`].
 #[cfg(feature = "internal-test-doors")]
-pub(super) fn select_program_forced(script: Script, force_bytes: bool) -> Program {
+pub(super) fn select_program_forced(script: Script, force_bytes: bool) -> Program<'static> {
     if force_bytes {
         select_program(script)
     } else {
@@ -135,7 +171,7 @@ pub(super) type Parsed = Option<(Vec<ScriptChunk>, Option<usize>)>;
 /// built (design row 23). Returns the header memory charged, or the decline (refused
 /// BEFORE the crossing instruction).
 pub(super) fn charge_program(
-    program: &Program,
+    program: &Program<'_>,
     budget: usize,
     unit: usize,
 ) -> Result<(usize, Parsed), WalkStop> {
@@ -146,13 +182,15 @@ pub(super) fn charge_program(
             let truncated = script.truncated_push();
             Ok((mem, Some((parsed, truncated))))
         }
-        Program::Bytes { bytes } => Ok((charge_bytes_headers(bytes, unit, budget)?, None)),
+        Program::Bytes { bytes } => {
+            Ok((charge_bytes_headers(bytes.as_slice(), unit, budget)?, None))
+        }
     }
 }
 
 /// Stores what [`charge_program`] parsed into its `Chunks` program (nothing for
 /// a `Bytes` program), called only after both scripts are charged.
-pub(super) fn store_parsed(program: &mut Program, parsed: Parsed) {
+pub(super) fn store_parsed(program: &mut Program<'_>, parsed: Parsed) {
     if let (
         Program::Chunks {
             chunks, truncated, ..
@@ -166,30 +204,30 @@ pub(super) fn store_parsed(program: &mut Program, parsed: Parsed) {
 }
 
 /// A cheap handle to the active script's storage, cloned off `self` so the
-/// per-instruction borrow in [`Spend::step`] is not a borrow of `self` (the
+/// per-instruction borrow in [`SpendRun::step`] is not a borrow of `self` (the
 /// chunk path has cloned its `Arc` per step since #331; the `Bytes` clone is a
-/// refcount bump of the one shared byte handle).
-pub(super) enum ActiveHandle {
+/// refcount bump of the owned bytes, or the lent slice itself).
+pub(super) enum ActiveHandle<'a> {
     Chunks(Arc<[ScriptChunk]>, Option<usize>),
-    Bytes(Arc<Vec<u8>>),
+    Bytes(ScriptBytes<'a>),
 }
 
-impl Program {
+impl Program<'_> {
     /// The most instructions this program can hold: the length of its chunk
     /// list, or of its bytes, each instruction read in place being a byte at
     /// least.
     fn most_instructions(&self) -> usize {
         match self {
             Self::Chunks { chunks, .. } => chunks.len(),
-            Self::Bytes { bytes } => bytes.len(),
+            Self::Bytes { bytes } => bytes.as_slice().len(),
         }
     }
 }
 
-impl Spend {
+impl<'a> SpendRun<'a> {
     /// The most steps a run of this `Spend` can take: the most instructions its
     /// unlocking script can hold and the most its locking script can
-    /// (`Spend::count_step` has the law).
+    /// (`SpendRun::count_step` has the law).
     pub(super) fn step_bound(&self) -> usize {
         self.unlocking_program
             .most_instructions()
@@ -197,7 +235,7 @@ impl Spend {
     }
 
     /// The program for the active context.
-    fn active_program(&self) -> &Program {
+    fn active_program(&self) -> &Program<'a> {
         match self.context {
             ExecutionContext::UnlockingScript => &self.unlocking_program,
             ExecutionContext::LockingScript => &self.locking_program,
@@ -205,23 +243,23 @@ impl Spend {
     }
 
     /// The active script's storage handle (an `Arc` clone), for the step fetch.
-    pub(super) fn active_handle(&self) -> ActiveHandle {
+    pub(super) fn active_handle(&self) -> ActiveHandle<'a> {
         match self.active_program() {
             Program::Chunks {
                 chunks, truncated, ..
             } => ActiveHandle::Chunks(Arc::clone(chunks), *truncated),
-            Program::Bytes { bytes } => ActiveHandle::Bytes(Arc::clone(bytes)),
+            Program::Bytes { bytes } => ActiveHandle::Bytes(bytes.clone()),
         }
     }
 
     /// Whether the active script has no instruction left to run: the chunk list
     /// exhausted by the instruction index (`Chunks`) or the byte cursor at the
-    /// end (`Bytes`). The switch from the unlocking to the locking script and
-    /// `validate`'s loop break read this of the script in force.
+    /// end (`Bytes`). The switch from the unlocking to the locking script reads
+    /// this of the script in force; `validate`'s run asks it of what it holds.
     pub(super) fn at_script_end(&self) -> bool {
         match self.active_program() {
             Program::Chunks { chunks, .. } => self.program_counter >= chunks.len(),
-            Program::Bytes { bytes } => self.byte_pos >= bytes.len(),
+            Program::Bytes { bytes } => self.byte_pos >= bytes.as_slice().len(),
         }
     }
 
@@ -233,24 +271,24 @@ impl Spend {
     pub(super) fn unlocking_is_push_only(&self) -> bool {
         match &self.unlocking_program {
             Program::Chunks { chunks, .. } => chunks.iter().all(|chunk| chunk.op <= OP_16),
-            Program::Bytes { bytes } => crate::script::cursor::push_only(bytes),
+            Program::Bytes { bytes } => crate::script::cursor::push_only(bytes.as_slice()),
         }
     }
 
-    /// The active script's source bytes, when it is a `Bytes` program: the one
-    /// shared byte handle (an `Arc` clone), or `None` for a `Chunks` program.
+    /// The active script's source bytes, when it is a `Bytes` program: the
+    /// handle of its bytes, or `None` for a `Chunks` program.
     /// `op_return`'s top-level jump reads it to count the rest and set the byte
     /// position to the end (design row 14).
-    pub(super) fn active_source_bytes(&self) -> Option<Arc<Vec<u8>>> {
+    pub(super) fn active_source_bytes(&self) -> Option<ScriptBytes<'a>> {
         match self.active_program() {
-            Program::Bytes { bytes } => Some(Arc::clone(bytes)),
+            Program::Bytes { bytes } => Some(bytes.clone()),
             Program::Chunks { .. } => None,
         }
     }
 
     /// The instruction count of the active `Chunks` script, for `op_return`'s
     /// top-level jump (the chunk path). A `Bytes`
-    /// program never reaches this (its jump reads `Spend::active_source_bytes`
+    /// program never reaches this (its jump reads `SpendRun::active_source_bytes`
     /// first); it answers 0 to stay total.
     pub(super) fn active_chunk_len(&self) -> usize {
         match self.active_program() {
@@ -274,7 +312,7 @@ impl Spend {
                     Script::compute_serialized_length(chunks.get(..start).unwrap_or(chunks));
                 (script.to_binary(), offset)
             }
-            Program::Bytes { bytes } => (bytes.as_ref().clone(), self.codesep_byte),
+            Program::Bytes { bytes } => (bytes.as_slice().to_vec(), self.codesep_byte),
         }
     }
 
@@ -284,7 +322,7 @@ impl Spend {
     pub(super) fn locking_code_bytes(&self) -> Vec<u8> {
         match &self.locking_program {
             Program::Chunks { script, .. } => script.to_binary(),
-            Program::Bytes { bytes } => bytes.as_ref().clone(),
+            Program::Bytes { bytes } => bytes.as_slice().to_vec(),
         }
     }
 
@@ -294,7 +332,7 @@ impl Spend {
     pub(super) fn unlocking_bytes(&self) -> Vec<u8> {
         match &self.unlocking_program {
             Program::Chunks { script, .. } => script.to_binary(),
-            Program::Bytes { bytes } => bytes.as_ref().clone(),
+            Program::Bytes { bytes } => bytes.as_slice().to_vec(),
         }
     }
 
@@ -327,7 +365,7 @@ impl Spend {
         self.step_marker
     }
 
-    /// The steps the interpreter's own count took (`Spend::count_step`): the
+    /// The steps the interpreter's own count took (`SpendRun::count_step`): the
     /// differential asserts the two programs count the same steps, each of
     /// them from its own bound.
     #[cfg(feature = "internal-test-doors")]
@@ -364,7 +402,7 @@ impl Spend {
 /// when a twin of the run passes the bound of a script's steps (one for each
 /// byte of the two scripts) or takes a step that leaves its position where it
 /// was: the twin refuses a program that would not end, by its name, before
-/// `validate` runs it (whose own count, `Spend::count_step`, ends such a run
+/// `validate` runs it (whose own count, `SpendRun::count_step`, ends such a run
 /// in the interpreter's words). The `Chunks` oracle's lists are parsed once
 /// for each budget and shared by its runs.
 #[cfg(feature = "internal-test-doors")]

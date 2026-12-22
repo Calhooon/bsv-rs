@@ -146,6 +146,8 @@ pub use limits::LEGACY_DEFAULT_MEMORY_LIMIT;
 mod num;
 // The interpreter's number arm (#514).
 mod num_int;
+// The public `Spend`: an evaluation that owns its two scripts.
+mod owner;
 mod pre_genesis;
 // The program a Spend runs: the script's bytes read in place (#601 step 3), or
 // the parsed chunk list.
@@ -199,7 +201,7 @@ use conditional::ConditionalStack;
 use flow::is_opcode_disabled;
 use hash_type::relaxed_by_default;
 use limits::MAX_SCRIPT_ELEMENT_SIZE;
-use program::{select_program, ActiveHandle, Program};
+use program::{ActiveHandle, Program};
 use push::is_minimal_push;
 
 // ============================================================================
@@ -368,9 +370,31 @@ impl fmt::Debug for TxSpendParams {
 // Spend Struct
 // ============================================================================
 
+/// One input as the crate's input core judges it: its two scripts lent by
+/// whoever holds them (the streaming reader's element in hand and its index,
+/// or the bytes `Transaction::verify` wrote), each read in place where it lies.
+#[cfg(feature = "transaction")]
+#[derive(Clone, Copy)]
+pub(crate) struct LentInput<'a> {
+    pub(crate) transaction: &'a Arc<TxSighashCache>,
+    pub(crate) input_index: usize,
+    pub(crate) source_satoshis: u64,
+    pub(crate) locking: &'a [u8],
+    pub(crate) unlocking: &'a [u8],
+    pub(crate) memory_limit: Option<usize>,
+    pub(crate) work_limit: Option<u64>,
+}
+
 /// The Spend struct represents a spend action and validates it by executing
 /// the unlocking and locking scripts.
 pub struct Spend {
+    run: SpendRun<'static>,
+}
+
+/// The state of one evaluation: the interpreter itself. Its scripts are its
+/// own (the public [`Spend`], for which `'a` is `'static`) or lent for the run
+/// (`SpendRun::lent`, #91); every opcode is a method of it.
+pub(crate) struct SpendRun<'a> {
     // Transaction context
     source_txid: [u8; 32],
     source_output_index: u32,
@@ -453,11 +477,11 @@ pub struct Spend {
     returning: bool,
 
     /// The program each script runs (`program.rs`, #601): the script's bytes
-    /// read in place by the cursor (`Bytes`, a never-parsed script built from
-    /// bytes), or the parsed chunk list materialised under the budget
+    /// read in place by the cursor (`Bytes`, a script lent, or a never-parsed
+    /// one built from bytes), or the parsed chunk list materialised under the budget
     /// (`Chunks`, every other script).
-    unlocking_program: Program,
-    locking_program: Program,
+    unlocking_program: Program<'a>,
+    locking_program: Program<'a>,
     /// The byte position into the script in force, beside `program_counter`
     /// (the `Bytes` program; design row 25, committed at the end of a
     /// successful step). Unused by the `Chunks` program.
@@ -484,84 +508,22 @@ pub struct Spend {
     steps_left: usize,
 }
 
-// Where the run stands and how deep its stacks are, never a stack's bytes or a script:
-// a stack can hold up to the memory limit.
-impl fmt::Debug for Spend {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Spend")
-            .field("input_index", &self.input_index)
-            .field("source_output_index", &self.source_output_index)
-            .field("source_satoshis", &self.source_satoshis)
-            .field("program_counter", &self.program_counter)
-            .field("stack_depth", &self.stack.len())
-            .field("alt_stack_depth", &self.alt_stack.len())
-            .field("work_spent", &self.work_spent)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Spend {
-    /// Creates a new Spend validator from the given parameters. The input
-    /// list is `other_inputs` with this input inserted at `input_index` (at
-    /// the end when the index is past them), built once here.
-    pub fn new(params: SpendParams) -> Self {
-        let ours = TxInput {
-            txid: params.source_txid,
-            output_index: params.source_output_index,
-            script: params.unlocking_script.to_binary(),
-            sequence: params.input_sequence,
-        };
-        let mut inputs = params.other_inputs;
-        inputs.insert(params.input_index.min(inputs.len()), ours);
-        let transaction = Arc::new(TxSighashCache::new(
-            params.transaction_version,
-            inputs,
-            params.outputs,
-            params.lock_time,
-        ));
-        Self::from_parts(
-            transaction,
-            params.input_index,
-            (params.source_txid, params.source_output_index),
-            params.source_satoshis,
-            select_program(params.unlocking_script.into_script()),
-            select_program(params.locking_script.into_script()),
-            params.memory_limit,
-            params.work_limit,
-        )
-    }
-
-    /// A spend of input `input_index` of a transaction shared among the
-    /// spends of its inputs: nothing is copied per input, and the BIP-143
-    /// midstates are computed at most once per transaction
-    /// ([`TxSighashCache`]). The outpoint and sequence are the transaction's
-    /// input's. The verdict is [`Spend::new`]'s for the same transaction.
-    ///
-    /// # Errors
-    ///
-    /// `input_index` names no input of the transaction.
-    pub fn with_transaction(params: TxSpendParams) -> crate::Result<Self> {
-        let input = params
-            .transaction
-            .inputs()
-            .get(params.input_index)
-            .ok_or_else(|| {
-                crate::Error::ScriptExecutionError(format!(
-                    "input index {} out of range (transaction has {} inputs)",
-                    params.input_index,
-                    params.transaction.inputs().len()
-                ))
-            })?;
-        let outpoint = (input.txid, input.output_index);
+impl<'a> SpendRun<'a> {
+    /// The run of one input over scripts another holds (#91): nothing of
+    /// either is copied, and the borrow ends with the run. `Err` when the
+    /// index names no input of the transaction.
+    #[cfg(feature = "transaction")]
+    pub(crate) fn lent(input: &LentInput<'a>) -> crate::Result<Self> {
+        let ours = owner::input_of(input.transaction, input.input_index)?;
         Ok(Self::from_parts(
-            params.transaction,
-            params.input_index,
-            outpoint,
-            params.source_satoshis,
-            select_program(params.unlocking_script.into_script()),
-            select_program(params.locking_script.into_script()),
-            params.memory_limit,
-            params.work_limit,
+            Arc::clone(input.transaction),
+            input.input_index,
+            (ours.txid, ours.output_index),
+            input.source_satoshis,
+            Program::lent(input.unlocking),
+            Program::lent(input.locking),
+            input.memory_limit,
+            input.work_limit,
         ))
     }
 
@@ -589,8 +551,8 @@ impl Spend {
         input_index: usize,
         (source_txid, source_output_index): ([u8; 32], u32),
         source_satoshis: u64,
-        unlocking_program: Program,
-        locking_program: Program,
+        unlocking_program: Program<'a>,
+        locking_program: Program<'a>,
         memory_limit: Option<usize>,
         work_limit: Option<u64>,
     ) -> Self {
@@ -649,8 +611,8 @@ impl Spend {
         spend
     }
 
-    /// Resets the interpreter state for re-execution.
-    pub fn reset(&mut self) {
+    /// [`Spend::reset`].
+    pub(crate) fn reset(&mut self) {
         self.context = ExecutionContext::UnlockingScript;
         self.program_counter = 0;
         self.last_code_separator = None;
@@ -672,24 +634,8 @@ impl Spend {
         self.steps_left = self.step_bound();
     }
 
-    /// Validates the spend by executing both scripts.
-    ///
-    /// # Returns
-    ///
-    /// `Ok(true)` if the spend is valid, or an error describing why validation failed.
-    ///
-    /// # Errors
-    ///
-    /// A [`ScriptEvaluationError`]. Ahead of any step: a chunk decline at
-    /// construction, as [`step`](Self::step) gives it; a flag word this
-    /// interpreter cannot honor or one the reference refuses; an unlocking
-    /// script that is not push-only where the rules ask it. Then every error
-    /// of [`step`](Self::step), whose `resource_limit` says a decline from a
-    /// verdict. After the last step, a verdict: an `OP_IF`, `OP_NOTIF` or
-    /// `OP_ELSE` left open at the end, a stack other than one element under
-    /// the clean stack rule, an empty stack, or a top element that is not
-    /// truthy.
-    pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError> {
+    /// [`Spend::validate`].
+    pub(crate) fn validate(&mut self) -> Result<bool, ScriptEvaluationError> {
         // A chunk decline at construction: a resource limit, never a verdict.
         if let Some(stop) = self.construction_stop {
             return Err(self.construction_error(stop));
@@ -710,14 +656,9 @@ impl Spend {
             ));
         }
 
-        // Execute both scripts. The loop ends: `step` counts itself against
-        // the most steps the two scripts allow (`Spend::count_step`).
-        while self.step()? {
-            // Continue until script ends
-            if self.context == ExecutionContext::LockingScript && self.at_script_end() {
-                break;
-            }
-        }
+        // Execute both scripts, each held once a script (`run_scripts`). The run
+        // ends: each step counts itself (`Spend::count_step`).
+        self.run_scripts()?;
 
         // Verify every conditional is closed (all OP_IF matched by OP_ENDIF)
         if !self.conditionals.is_empty() {

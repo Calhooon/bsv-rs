@@ -9,9 +9,9 @@ use crate::script::{
 };
 
 use super::num::Num;
-use super::Spend;
+use super::SpendRun;
 
-impl Spend {
+impl SpendRun<'_> {
     // OP_2MUL / OP_2DIV run at every version by default (Spend.ts:828,
     // :1494-1536). Under a word the UTXO's era gates them in `step`
     // (interpreter.cpp:1247-1254, :360-375).
@@ -86,7 +86,7 @@ impl Spend {
     }
 }
 
-impl Spend {
+impl SpendRun<'_> {
     /// The top element popped and read as a script number.
     fn pop_number(&mut self) -> Result<Num, ScriptEvaluationError> {
         let bytes = self.pop_stack()?;

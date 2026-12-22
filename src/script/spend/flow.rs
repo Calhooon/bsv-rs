@@ -9,7 +9,7 @@ use crate::script::{
     script_num::ScriptNum,
 };
 
-use super::Spend;
+use super::SpendRun;
 
 /// `IsOpcodeDisabled` (interpreter.cpp:360-375): `OP_2MUL` and `OP_2DIV`
 /// unless the UTXO was created after Chronicle. `OP_VER`, `OP_VERIF` and
@@ -19,7 +19,7 @@ pub(super) fn is_opcode_disabled(op: u8, chronicle_opcodes: bool) -> bool {
     !chronicle_opcodes && matches!(op, OP_2MUL | OP_2DIV)
 }
 
-impl Spend {
+impl SpendRun<'_> {
     // The upgradable NOPs 0xb0-0xb9. Under DISCOURAGE_UPGRADABLE_NOPS an
     // executed one fails the script (interpreter.cpp:765-771 for NOP1,
     // NOP9, NOP10; 520-523 and 563-566 for CHECKLOCKTIMEVERIFY and
@@ -183,11 +183,12 @@ impl Spend {
             // row 14); on the Chunks program the chunk count is the end. Either way `program_counter` lands on the
             // instruction count after the step's final increment, so a later
             // error's `pc` is identical.
-            if let Some(bytes) = self.active_source_bytes() {
+            if let Some(held) = self.active_source_bytes() {
+                let bytes = held.as_slice();
                 let total = self
                     .program_counter
                     .saturating_add(crate::script::cursor::count_from(
-                        &bytes,
+                        bytes,
                         self.byte_pos,
                         self.lex_depth,
                     ));

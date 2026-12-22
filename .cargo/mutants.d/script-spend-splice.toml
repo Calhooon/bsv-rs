@@ -14,11 +14,11 @@ exclude_re = [
   # arithmetic is u64); `bits % 8 + 1` is at most 8, `bits / 8 * 1` one less than the original,
   # and equality with 2^30 needs 8,589,934,584 bits. Three independent reads accept the four as
   # equivalent.
-  '^src/script/spend/splice\.rs:453:21: replace / with % in Spend::shift_left_room$',
-  '^src/script/spend/splice\.rs:453:25: replace \+ with \* in Spend::shift_left_room$',
-  '^src/script/spend/splice\.rs:453:29: replace > with == in Spend::shift_left_room$',
-  '^src/script/spend/splice\.rs:453:29: replace > with >= in Spend::shift_left_room$',
-  # src/script/spend/splice.rs:105:50, `<` to `<=` in `Spend::op_num2bin` (#705, the same run).
+  '''^src/script/spend/splice\.rs:453:21: replace / with % in SpendRun<'_>::shift_left_room$''',
+  '''^src/script/spend/splice\.rs:453:25: replace \+ with \* in SpendRun<'_>::shift_left_room$''',
+  '''^src/script/spend/splice\.rs:453:29: replace > with == in SpendRun<'_>::shift_left_room$''',
+  '''^src/script/spend/splice\.rs:453:29: replace > with >= in SpendRun<'_>::shift_left_room$''',
+  # src/script/spend/splice.rs:105:50, `<` to `<=` in `SpendRun::op_num2bin` (#705, the same run).
   # Under a word the mutant adds the pre-check where the value's minimal encoding is exactly the
   # size asked: `check_node_budget(node_mem + size + 32)`, a `&self` test. The push that follows
   # (`push_stack(minimal)`, stack.rs: `reserve_stack` to `charge`) makes the same call on the same
@@ -32,17 +32,17 @@ exclude_re = [
   # differ only where an allocator refuses that slot with the budget also crossed: a decline
   # there, the budget's words here; no test makes an allocator refuse one slot. Three independent
   # reads accept it as equivalent.
-  '^src/script/spend/splice\.rs:105:50: replace < with <= in Spend::op_num2bin$',
+  '''^src/script/spend/splice\.rs:105:50: replace < with <= in SpendRun<'_>::op_num2bin$''',
   # Killed by an ignored test (#705, the form `.cargo/mutants.toml` states): src/script/spend/splice.rs:53:49 (`>` to
-  # `==` and to `>=` in `Spend::op_cat`) by `a_cat_to_exactly_the_element_bound_is_valid_705`, about
-  # 1 GB resident, and 162:21 (`>` to `>=` in `Spend::num2bin_size`) by
+  # `==` and to `>=` in `SpendRun::op_cat`) by `a_cat_to_exactly_the_element_bound_is_valid_705`, about
+  # 1 GB resident, and 162:21 (`>` to `>=` in `SpendRun::num2bin_size`) by
   # `a_num2bin_to_exactly_the_element_bound_is_valid_705`, about 2 GB resident (both in
   # src/script/spend/limits_tests.rs, an element of exactly 2^30 bytes, the default mode's bound,
   # valid uncapped). Run on 2026-12-02 on a macOS host of 36 GiB (`cargo test --lib --features full
   # <name> -- --ignored`, debug): green without the mutant, RED with each of the three, under each
   # its bound's refusal at the bound (`It's not currently possible to push data larger than
   # 1073741824 bytes.` for `OP_CAT`, `... bytes or negative size.` for `OP_NUM2BIN`).
-  '^src/script/spend/splice\.rs:53:49: replace > with == in Spend::op_cat$',
-  '^src/script/spend/splice\.rs:53:49: replace > with >= in Spend::op_cat$',
-  '^src/script/spend/splice\.rs:169:21: replace > with >= in Spend::num2bin_size$',
+  '''^src/script/spend/splice\.rs:53:49: replace > with == in SpendRun<'_>::op_cat$''',
+  '''^src/script/spend/splice\.rs:53:49: replace > with >= in SpendRun<'_>::op_cat$''',
+  '''^src/script/spend/splice\.rs:169:21: replace > with >= in SpendRun<'_>::num2bin_size$''',
 ]

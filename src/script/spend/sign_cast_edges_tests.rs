@@ -5,6 +5,7 @@
 //! `i64` holds, in the default mode and under the block word. Every expectation here is
 //! the answer of the tree before the change as well.
 
+use super::owner::OwnedRun as Spend;
 use super::*;
 use crate::script::ProtocolEra;
 
