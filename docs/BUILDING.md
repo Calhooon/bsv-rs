@@ -34,9 +34,8 @@ run on dispatch and before every tag, each in its own workflow: [bench.yml](../.
 build and the scoreboard on tags; regression comparisons on branch dispatches),
 [msrv.yml](../.github/workflows/msrv.yml),
 [features.yml](../.github/workflows/features.yml) (each feature alone, the
-other wasm32 slices, the tests on a 32-bit target and the tests with each of the
-unstable `a8-read-in-place` on; a dispatch's `jobs` input,
-`-f jobs=tests-32-bit,tests-a8-read-in-place`, runs the jobs it names alone), [machete.yml](../.github/workflows/machete.yml) (unused
+other wasm32 slices, the tests on a 32-bit target; a dispatch's `jobs` input,
+`-f jobs=tests-32-bit,wasm32-slices`, runs the jobs it names alone), [machete.yml](../.github/workflows/machete.yml) (unused
 dependencies) and [docs.yml](../.github/workflows/docs.yml) (workflow lint).
 The `checks` job's Documentation step runs `cargo doc --no-deps --all-features`
 with warnings denied (#515), then every item, private ones too, under

@@ -31,7 +31,24 @@ impl SpendRun<'_> {
     // Stack Helpers
     // ========================================================================
 
+    /// Charges `len` bytes to the work budget before an element joins a stack,
+    /// so a caller's `work_limit` bounds the running cost of the size-dependent
+    /// opcodes whose output or copy is proportional to the bytes they write:
+    /// a big-number arithmetic result, a concatenation or `OP_NUM2BIN` build, a
+    /// bitwise result, and every element copy (`OP_DUP` and its kin). An
+    /// operand an opcode later reads was itself written by such a push, so the
+    /// whole class is bounded at this one point; the charge is a byte count, a
+    /// loose multiple of the real cost that the bounded operand size keeps a
+    /// true bound on elapsed work, never a clock. Every charge precedes its
+    /// work, and without a budget the charge is a no-op and the default mode is
+    /// unchanged. A repositioning stack op counts the bytes it writes back, a
+    /// conservative upper bound on its move.
+    pub(super) fn charge_stack_bytes(&mut self, len: usize) -> Result<(), ScriptEvaluationError> {
+        self.charge_work(len as u64)
+    }
+
     pub(super) fn push_stack(&mut self, item: Vec<u8>) -> Result<(), ScriptEvaluationError> {
+        self.charge_stack_bytes(item.len())?;
         self.stack
             .try_reserve(1)
             .map_err(|_| self.allocation_declined(item.len()))?;
@@ -95,6 +112,7 @@ impl SpendRun<'_> {
     }
 
     pub(super) fn push_alt_stack(&mut self, item: Vec<u8>) -> Result<(), ScriptEvaluationError> {
+        self.charge_stack_bytes(item.len())?;
         self.alt_stack
             .try_reserve(1)
             .map_err(|_| self.allocation_declined(item.len()))?;

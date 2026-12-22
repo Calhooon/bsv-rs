@@ -401,11 +401,29 @@ impl Deferred {
 
     /// The earliest held transaction on the wire and its earliest input that
     /// names a txid `known` does not hold (its offset and that txid), or the
-    /// transaction's offset and zeros: what the end refuses.
+    /// transaction's offset and zeros; when nothing is held, a held
+    /// transaction whose parent was never carried ([`parent_never_carried`](Self::parent_never_carried)):
+    /// what the end refuses.
     pub(super) fn unresolved(&self, known: impl Fn(&Hash32) -> bool) -> Option<(u64, Hash32)> {
-        let held = self.held.values().next()?;
+        let Some(held) = self.held.values().next() else {
+            return self.parent_never_carried();
+        };
         let input = held.inputs.iter().find(|input| !known(&input.prev));
         Some(input.map_or((held.offset, [0u8; 32]), |i| (i.at, i.prev)))
+    }
+
+    /// A parent still waited on, with the earliest offset of a transaction
+    /// that named it, when nothing is held: [`unresolved`](Self::unresolved)
+    /// returns it once its held scan comes up empty. `waiting` records every
+    /// (parent, held) edge and is cleared only when the parent is folded in, so
+    /// a surviving edge at end-of-stream named a transaction the stream never
+    /// carried (#1807). The earliest by offset, the parent's txid next, so the
+    /// answer is one whatever the map's order.
+    pub(super) fn parent_never_carried(&self) -> Option<(u64, Hash32)> {
+        self.waiting
+            .iter()
+            .map(|(txid, waiters)| (waiters.earliest, *txid))
+            .min()
     }
 
     /// The transaction taken out at `at` was folded in.

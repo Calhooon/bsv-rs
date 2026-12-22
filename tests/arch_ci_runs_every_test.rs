@@ -15,8 +15,8 @@
 //! Since speed loop three (#672) the whole-suite step names `--test '*'`, cargo's glob over the
 //! integration binaries, so the lib's unit tests run once (the unit step's), and the named and
 //! doc steps build on one feature set, so they share one library build (since #601 step 3 a
-//! second lib run on the shipped feature set beside an `a8-read-in-place` one, the interpreter's
-//! unit tests judged on both programs). [`shared_build_refusals`] pins both, and [`dependency_profile_refusals`] the dependencies' opt-level in the test profile
+//! second lib run on the shipped feature set beside an `internal-test-doors` one, the unit
+//! tests judged on the crate a consumer builds too). [`shared_build_refusals`] pins both, and [`dependency_profile_refusals`] the dependencies' opt-level in the test profile
 //! (a step writing the cargo home's configuration from a name rust-cache hashes into its key).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
@@ -1823,7 +1823,7 @@ fn every_scripts_test_file_is_named_by_checks() {
 /// Speed loop three (#672): in the Test Suite job exactly one step runs the lib's unit tests (the
 /// unit step's `--lib`; a whole-suite `--tests` runs them again, `--test '*'` does not, so a job
 /// without the unit step runs them nowhere: the #691 fold's refusal), save one more on the
-/// shipped feature set where the first carries `a8-read-in-place` (#601 step 3), and the
+/// shipped feature set where the other carries `internal-test-doors` (#601 step 3), and the
 /// steps that name binaries (`--test <name>`) and the doc step build on one feature set, so the
 /// library is built once for them. Each refusal one line.
 fn shared_build_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
@@ -1839,20 +1839,20 @@ fn shared_build_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<Strin
             "ci.yml: no Test Suite step runs the lib's unit tests (`--lib`); a whole-suite `--test '*'` does not run them".to_owned(),
         );
     }
-    // #601 step 3: a lib run on a feature set carrying the unstable `a8-read-in-place` runs
-    // the interpreter's unit tests on the Bytes program, so the shipped path's are judged by
-    // one more lib run on a feature set without it, and that second run is the only one.
-    let unstable = |s: &Step| s.features.contains(UNSTABLE_READ);
-    if let Some(first) = libs.iter().find(|s| unstable(s)) {
-        if !libs.iter().any(|s| !unstable(s)) {
+    // #601 step 3: a lib run on a feature set carrying the test doors judges a crate no
+    // consumer builds, so the shipped crate's unit tests are judged by one more lib run on a
+    // feature set without them, and that second run is the only one.
+    let doors = |s: &Step| s.features.contains(TEST_DOORS);
+    if let Some(first) = libs.iter().find(|s| doors(s)) {
+        if !libs.iter().any(|s| !doors(s)) {
             errors.push(format!(
-                "ci.yml:{}: the lib's unit tests run with `{UNSTABLE_READ}` alone; no step runs them on the shipped feature set (#601)",
+                "ci.yml:{}: the lib's unit tests run with `{TEST_DOORS}` alone; no step runs them on the shipped feature set (#601)",
                 first.line
             ));
         }
     }
     for step in libs.iter().skip(1) {
-        let shipped_twin = libs.len() == 2 && unstable(libs[0]) != unstable(step);
+        let shipped_twin = libs.len() == 2 && doors(libs[0]) != doors(step);
         if !shipped_twin {
             errors.push(format!(
                 "ci.yml:{}: the lib's unit tests run again (ci.yml:{} runs them); a whole-suite step names `--test '*'`, not `--tests`",
@@ -1875,8 +1875,8 @@ fn shared_build_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<Strin
     errors
 }
 
-/// The unstable feature under which the interpreter runs the Bytes program (#601 step 3).
-const UNSTABLE_READ: &str = "a8-read-in-place";
+/// The feature of the crate's test doors, no part of the crate a consumer builds.
+const TEST_DOORS: &str = "internal-test-doors";
 
 /// The job's name for the dependencies' level and the configuration table the step writes.
 const LEVEL_NAME: &str = "CARGO_DEPENDENCIES_TEST_OPT_LEVEL";
@@ -2688,38 +2688,37 @@ fn the_lib_runs_once_and_the_named_steps_share_one_build() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("ci.yml: no Test Suite step runs the lib's unit tests"));
 
-    // #601 step 3: with the unstable feature in the manifest, an all-features lib run alone
+    // #601 step 3: with the test doors in the manifest, an all-features lib run alone
     // leaves the shipped path's unit tests unjudged; one shipped run beside it is held, a
     // third lib run or a second all-features one is refused
-    let unstable = MANIFEST.replace(
+    let with_doors = MANIFEST.replace(
         "[dependencies]",
-        "a8-read-in-place = [\"primitives\"]\n[dependencies]",
+        "internal-test-doors = [\"primitives\"]\n[dependencies]",
     );
-    let unstable_table = feature_table(&unstable);
-    let errors = shared_build_refusals(ci, &unstable_table);
+    let doors_table = feature_table(&with_doors);
+    let errors = shared_build_refusals(ci, &doors_table);
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(
-        errors[0].starts_with("ci.yml:1: the lib's unit tests run with `a8-read-in-place` alone")
-    );
+    assert!(errors[0]
+        .starts_with("ci.yml:1: the lib's unit tests run with `internal-test-doors` alone"));
     let shipped = ci.replace(
         "run: cargo nextest run --lib --all-features\n",
         "run: cargo nextest run --lib --all-features\nrun: cargo nextest run --lib --features \"full,http\"\n",
     );
     assert_eq!(
-        shared_build_refusals(&shipped, &unstable_table),
+        shared_build_refusals(&shipped, &doors_table),
         <[String; 0]>::default()
     );
     let third = shipped.replace(
         "run: cargo nextest run --lib --features \"full,http\"\n",
         "run: cargo nextest run --lib --features \"full,http\"\nrun: cargo nextest run --lib --features full\n",
     );
-    let errors = shared_build_refusals(&third, &unstable_table);
+    let errors = shared_build_refusals(&third, &doors_table);
     assert_eq!(errors.len(), 2, "{errors:?}");
     assert!(errors
         .iter()
         .all(|e| e.contains("the lib's unit tests run again")));
-    let both_unstable = shipped.replace("--lib --features \"full,http\"", "--lib --all-features");
-    let errors = shared_build_refusals(&both_unstable, &unstable_table);
+    let both_doors = shipped.replace("--lib --features \"full,http\"", "--lib --all-features");
+    let errors = shared_build_refusals(&both_doors, &doors_table);
     assert_eq!(errors.len(), 2, "{errors:?}");
 
     // the tracing step on its own feature set builds the library a second time

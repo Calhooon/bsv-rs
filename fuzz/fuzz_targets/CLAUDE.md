@@ -2,9 +2,8 @@
 
 1. Every target `fuzz/Cargo.toml` builds is in the nightly's fuzz matrix and has a checked-in
    seed corpus (`tests/arch_fuzz_targets_dispatched.rs`).
-2. The shipped path is fuzzed as it ships: a target builds `--features shipped`, which turns
-   nothing on, save the targets of `a8-read-in-place`, built under the fuzz crate's `a8`
-   feature alone, the matrix naming each with its feature
+2. The shipped path is fuzzed as it ships: every target builds `--features shipped`, the
+   fuzz crate's one feature, which turns nothing on, and no target requires a feature
    (`tests/arch_fuzz_targets_dispatched.rs`); the interpreter's targets so run a script
    given as bytes read in place, as every build does.
 3. The checked-in corpus is what `fuzz/corpus-gen/` writes, byte for byte on a rerun: a seed

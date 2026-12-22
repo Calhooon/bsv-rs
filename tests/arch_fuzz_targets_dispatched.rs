@@ -119,7 +119,7 @@ fn the_default_mode_spend_target_is_fuzzed_without_a_sanitizer() {
     );
     assert!(
         job.contains(
-            "          - target: fuzz_script_read_in_place\n            features: a8\n            sanitizer: none\n"
+            "          - target: fuzz_script_read_in_place\n            sanitizer: none\n"
         ),
         "the nightly's fuzz matrix builds fuzz_script_read_in_place with `sanitizer: none` \
          (#601 step 3: two evaluations per mode under the node's 100 MB policy figure)"
@@ -203,30 +203,11 @@ fn the_guards_tests_hold_on_a_fuzz_job_that_gained_a_second_run_909() {
     });
 }
 
-/// The targets that require the fuzz crate's `a8` feature (`required-features`
-/// in `fuzz/Cargo.toml`), in the manifest's order.
-fn a8_targets() -> Vec<String> {
-    let manifest = read("fuzz/Cargo.toml");
-    let mut out = Vec::new();
-    let mut name = None;
-    for line in manifest.lines() {
-        if line == "[[bin]]" {
-            name = None;
-        } else if let Some(rest) = line.strip_prefix("name = ") {
-            name = Some(rest.trim_matches('"').to_string());
-        } else if line == "required-features = [\"a8\"]" {
-            out.push(name.clone().expect("required-features follows a name"));
-        }
-    }
-    out
-}
-
 #[test]
 fn the_shipped_targets_fuzz_the_crate_as_a_consumer_builds_it_601() {
-    // The fuzz crate turns `a8-read-in-place` on only through its `a8`
-    // feature, so every interpreter target fuzzes the crate a consumer builds
-    // (#601: a script given as bytes runs the Bytes program in every build,
-    // and the feature turns nothing on beyond `script`).
+    // The fuzz crate has one feature set, `shipped`, which turns nothing on, so every
+    // target, the interpreter's among them, fuzzes the crate a consumer builds (#601: a
+    // script given as bytes runs the Bytes program in every build).
     let manifest = read("fuzz/Cargo.toml");
     let dependency = manifest
         .split("[dependencies.bsv-rs]")
@@ -240,44 +221,35 @@ fn the_shipped_targets_fuzz_the_crate_as_a_consumer_builds_it_601() {
     assert_eq!(
         features,
         ["features = [\"full\", \"http\", \"websocket\", \"internal-test-doors\"]"],
-        "the fuzz crate's bsv-rs dependency names its features once, without the unstable feature"
+        "the fuzz crate's bsv-rs dependency names its features once"
     );
-    assert!(
-        manifest.contains("\nshipped = []\n"),
-        "the fuzz crate has a `shipped` feature that turns nothing on"
-    );
-    assert!(
-        manifest.contains("a8 = [\"bsv-rs/a8-read-in-place\"]\n"),
-        "the fuzz crate's `a8` feature is the unstable feature alone"
-    );
-    let a8 = a8_targets();
+    let table: Vec<&str> = manifest
+        .split("\n[features]\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n[").next())
+        .expect("fuzz/Cargo.toml has a [features] table")
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .collect();
     assert_eq!(
-        a8,
-        [
-            "fuzz_script_cursor",
-            "fuzz_script_into_source_bytes",
-            "fuzz_script_read_in_place"
-        ],
-        "the targets of the unstable feature, and no interpreter target of the shipped path"
+        table,
+        ["shipped = []"],
+        "the fuzz crate has one feature, `shipped`, which turns nothing on"
     );
-    // The nightly builds and runs each `a8` target under the feature, every
-    // other target under `shipped`.
-    let job = fuzz_job();
-    for target in &a8 {
-        assert!(
-            job.contains(&format!(
-                "          - target: {target}\n            features: a8\n"
-            )),
-            "the nightly's matrix builds {target} with `features: a8`"
-        );
-    }
+    // A target behind a feature is one a build without that feature leaves out.
     assert!(
-        job.contains("      FUZZ_FEATURES: ${{ matrix.features || 'shipped' }}\n"),
-        "the fuzz job reads the matrix's features, `shipped` by default"
+        !manifest.contains("required-features"),
+        "a fuzz target requires a feature, so `--features shipped` does not build it"
+    );
+    // The nightly builds and runs every target under `shipped`, the matrix naming no other.
+    let job = fuzz_job();
+    assert!(
+        job.contains("      FUZZ_FEATURES: shipped\n") && !job.contains("            features: "),
+        "the fuzz job builds every target with `--features shipped`"
     );
     for command in ["cargo fuzz build -O", "cargo fuzz run -O"] {
         // Every command line (a comment naming it aside) passes the
-        // matrix's features, however many runs the job holds (#909).
+        // job's features, however many runs the job holds (#909).
         let lines: Vec<_> = job
             .lines()
             .filter(|line| line.contains(command) && !line.trim_start().starts_with('#'))
@@ -286,14 +258,14 @@ fn the_shipped_targets_fuzz_the_crate_as_a_consumer_builds_it_601() {
         for line in lines {
             assert!(
                 line.contains("--features \"$FUZZ_FEATURES\" "),
-                "`{command}` passes the matrix's features: {line}"
+                "`{command}` passes the job's features: {line}"
             );
         }
     }
 }
 
 #[test]
-fn a_second_run_without_the_matrix_features_is_refused_601() {
+fn a_second_run_without_the_jobs_features_is_refused_601() {
     let step = "      - name: A second run without the features\n        run: |\n          cargo fuzz build -O -s \"$FUZZ_SANITIZER\" \"${{ matrix.target }}\"\n          cargo fuzz run -O -s \"$FUZZ_SANITIZER\" \"${{ matrix.target }}\" \"fuzz/corpus/${{ matrix.target }}\" -- -runs=0\n";
     let nightly = grown::in_job_by(&read(".github/workflows/nightly.yml"), "fuzz", |job| {
         format!("{}\n\n{step}\n", job.trim_end())

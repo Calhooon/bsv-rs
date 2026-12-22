@@ -233,6 +233,9 @@ impl SpendRun<'_> {
         }
         let top = self.copy_element(self.stack_top()?)?;
         let len = top.len();
+        // OP_TUCK inserts rather than pushes, so it charges its copied bytes
+        // here (as `push_stack` does for every other element written).
+        self.charge_stack_bytes(len)?;
         self.stack
             .try_reserve(1)
             .map_err(|_| self.allocation_declined(len))?;

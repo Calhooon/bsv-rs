@@ -88,11 +88,18 @@
 //! serialized preimage and uncached BIP-143 midstates. A signature check also
 //! charges the bytes it reads to build the signature's scriptCode: the base
 //! length once, plus one `FindAndDelete` scan per signature without
-//! `SIGHASH_FORKID` (an empty signature among them). Every charge precedes its
-//! work. Overflow declines, and charged work never exceeds the budget.
-//! `None` preserves the unbounded evaluation. This is a local resource bound,
-//! not a clock or a node rule: parsing, allocation, arithmetic and EC costs
-//! are not byte-hash measurements. A declined spend must be reset to run again.
+//! `SIGHASH_FORKID` (an empty signature among them). It also charges the bytes
+//! of each element written onto either stack: an arithmetic or shift result, a
+//! concatenation or `OP_NUM2BIN` build, a bitwise result and every element
+//! copy. So a configured budget bounds the running cost of the size-dependent
+//! opcodes (the big-number arithmetic that is superlinear in operand size among
+//! them), not the opcode count alone; the bounded operand size keeps a byte
+//! count a true bound on that work. Every charge precedes its work. Overflow
+//! declines, and charged work never exceeds the budget. `None` preserves the
+//! unbounded evaluation. This is a local resource bound, not a clock or a node
+//! rule: parsing and EC costs are not byte measurements, and a repositioning
+//! stack op counts the bytes it writes back. A declined spend must be reset to
+//! run again.
 //!
 //! # Example
 //!
@@ -134,7 +141,7 @@ mod bitwise;
 mod conditional;
 mod crypto;
 // The in-process differential of the Bytes and Chunks programs (#601 step 3),
-// built only beside the unstable feature and the test doors.
+// built only with the `internal-test-doors` feature.
 mod differential;
 // The opcode dispatch, split out to keep this file under the ratchet ceiling.
 mod dispatch;

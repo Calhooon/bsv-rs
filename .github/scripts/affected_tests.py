@@ -63,7 +63,7 @@ APART = {"memory_profiling", "wire_tracing_sink", "script_read_in_place_peak_601
 # The memory step's binaries (dhat's global allocator; `--all-features`): #601 step 3's peak pin.
 MEMORY = ("memory_profiling", "script_read_in_place_peak_601")
 # The tracing step's binaries (`--all-features`, which carries `tracing`; #672), and #601
-# step 3's differential, gated on the unstable `a8-read-in-place` that feature set carries.
+# step 3's differential, gated on `internal-test-doors`, which that feature set carries.
 TRACING = ("wire_tracing_sink", "wire_error_frames", "fixtures_replay",
            "script_read_in_place_differential_601")
 # Names too common to stand for one file when a source names them alone.

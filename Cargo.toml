@@ -1,6 +1,6 @@
 [package]
 name = "bsv-rs"
-version = "0.9.15"
+version = "0.10.0"
 edition = "2021"
 # the lowest toolchain the library builds on (1.87 refuses slice::as_chunks); the gate's msrv job (bsv-stack-lean #139)
 rust-version = "1.88"
@@ -384,17 +384,6 @@ websocket = ["auth", "dep:tokio-tungstenite", "dep:futures-util"]
 # all already required by `auth`), so enabling it cannot break a wasm32
 # `auth` build.
 socketio = ["auth"]
-# UNSTABLE, off by default and NOT in `full` (#601): the flag the interpreter's
-# in-place script cursor was built behind. The interpreter reads a script given
-# as bytes in place in every build now (a script built from chunks runs its
-# chunk list, the oracle of the differential), so the feature turns nothing on
-# beyond `script`; it stays so that a manifest naming it still builds. It
-# carries no semver guarantee and may be removed.
-a8-read-in-place = ["script"]
-# DOES NOTHING: the crate's own number engine is the default since this release (#1520); the
-# name is kept so a manifest that names it still resolves, no `cfg` reads it, and it goes
-# away at 0.10 (docs/MIGRATION-0.10.md, row 1). It turns on `script`, as it did.
-a8-numbers = ["script"]
 dhat-profiling = ["dep:dhat"]
 # A diagnostics sink, not a module, so not in `full`: `full` builds are unchanged.
 tracing = ["dep:tracing"]

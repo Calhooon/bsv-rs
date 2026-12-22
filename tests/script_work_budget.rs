@@ -24,6 +24,7 @@ struct Fixture {
     parent: Vec<u8>,
     raw: Vec<u8>,
     work: u64,
+    pushes: u64,
 }
 impl Fixture {
     fn spend(&self, work_limit: Option<u64>) -> Spend {
@@ -110,6 +111,12 @@ fn witness(n: usize, scope: u32) -> Fixture {
         + 3;
     let digest = compute_sighash_dispatched_for_signing(&params);
     let sig = TransactionSignature::new(key.sign(&digest).unwrap(), scope).to_checksig_format();
+    // Every element written onto the stack is charged its bytes: the unlocking
+    // signature push, then per check the OP_DUP of the signature, the push of
+    // the 33-byte key and the one-byte TRUE that OP_CHECKSIGVERIFY pushes before
+    // it pops it, and the trailing OP_1.
+    let pushes = sig.len() as u64 * (n as u64 + 1) + pubkey.len() as u64 * n as u64 + n as u64 + 1;
+    let work = work + pushes;
     let mut unlock = Script::new();
     unlock.write_bin(&sig);
     let mut raw = Writer::new();
@@ -130,6 +137,7 @@ fn witness(n: usize, scope: u32) -> Fixture {
         parent,
         raw: raw.into_bytes(),
         work,
+        pushes,
     }
 }
 
@@ -207,19 +215,30 @@ fn simple(lock: Script, unlock: Script, limit: Option<u64>) -> Spend {
 
 #[test]
 fn hash_bytes_are_reserved_before_the_hash_and_zero_before_an_opcode() {
-    for (op, second) in [(0xa6, 0), (0xa7, 0), (0xa8, 0), (0xa9, 32), (0xaa, 32)] {
+    for (op, second, result) in [
+        (0xa6, 0, 20),
+        (0xa7, 0, 20),
+        (0xa8, 0, 32),
+        (0xa9, 32, 20),
+        (0xaa, 32, 32),
+    ] {
         let mut unlock = Script::new();
         unlock.write_bin(&[7; 64]);
         let mut lock = Script::new();
         lock.write_opcode(op);
-        let total = 2 + 64 + second;
+        // Two opcode steps and the 64-byte unlocking push, then the hash input
+        // (with its intermediate for the double hashes), then the pushed digest.
+        let before_hash = 2 + 64;
+        let hashed = 64 + second;
+        let total = before_hash + hashed + result;
         let mut exact = simple(lock.clone(), unlock.clone(), Some(total));
         assert!(exact.validate().unwrap());
         assert_eq!(exact.work_spent(), total);
-        let mut low = simple(lock.clone(), unlock.clone(), Some(total - 1));
+        // One below the hash's own reservation: its input bytes do not commit.
+        let mut low = simple(lock.clone(), unlock.clone(), Some(before_hash + hashed - 1));
         let error = low.validate().unwrap_err().resource_limit.unwrap();
-        assert_eq!(error.work_spent, Some(2));
-        assert_eq!(error.attempted, total);
+        assert_eq!(error.work_spent, Some(before_hash));
+        assert_eq!(error.attempted, before_hash + hashed);
         let mut zero = simple(lock, unlock, Some(0));
         assert_eq!(
             zero.step().unwrap_err().resource_limit.unwrap().work_spent,
@@ -229,11 +248,12 @@ fn hash_bytes_are_reserved_before_the_hash_and_zero_before_an_opcode() {
         assert_eq!(exact.work_spent(), 0);
         assert!(exact.validate().unwrap());
     }
-    // A skipped HASH256 does not hash, but visited branch opcodes cost units.
+    // A skipped HASH256 does not hash, but visited branch opcodes cost units,
+    // and OP_1 pushes its one byte.
     let lock = Script::from_asm("0 OP_IF OP_HASH256 OP_ENDIF OP_1").unwrap();
-    let mut spend = simple(lock, Script::new(), Some(5));
+    let mut spend = simple(lock, Script::new(), Some(6));
     assert!(spend.validate().unwrap());
-    assert_eq!(spend.work_spent(), 5);
+    assert_eq!(spend.work_spent(), 6);
 }
 
 #[test]
@@ -269,17 +289,26 @@ fn checks_inside_one_multisig_propagate_a_work_decline() {
     })
     .len() as u64
         + 32;
-    // Seven opcodes, the scriptCode base built once (the locking script, the
-    // one signature carrying SIGHASH_FORKID so no scan), one failed check
-    // (wrong key), then the correct key.
+    // Seven opcodes and their operand pushes (the empty dummy, the signature,
+    // OP_1 and OP_2 one byte each, the two 33-byte keys), the scriptCode base
+    // built once (the locking script, the one signature carrying SIGHASH_FORKID
+    // so no scan), one failed check (wrong key), then the correct key; the
+    // pushed result on completion.
     let base = lock.to_binary().len() as u64;
-    let total = 7 + base + 2 * bytes;
-    let mut low = simple(lock.clone(), unlock.clone(), Some(total - 1));
+    let pushed = sig.len() as u64 + 2 + 2 * 33;
+    let through_first = 7 + pushed + base + bytes;
+    let mut low = simple(
+        lock.clone(),
+        unlock.clone(),
+        Some(through_first + bytes - 1),
+    );
     let resource = low.validate().unwrap_err().resource_limit.unwrap();
     assert_eq!(resource.resource, ScriptResource::Work);
-    assert_eq!(resource.work_spent, Some(7 + base + bytes));
-    assert_eq!(resource.attempted, total);
-    assert!(simple(lock, unlock, Some(total)).validate().unwrap());
+    assert_eq!(resource.work_spent, Some(through_first));
+    assert_eq!(resource.attempted, through_first + bytes);
+    assert!(simple(lock, unlock, Some(through_first + bytes + 1))
+        .validate()
+        .unwrap());
 }
 
 #[test]
@@ -366,15 +395,17 @@ fn forkid_charges_missing_midstates_once_and_fixed_preimages_each_check() {
         + 8
         + 5
         + fixture.transaction.outputs()[0].script.len() as u64
-        + 32;
+        + 32
+        + fixture.pushes;
     let mut spend = fixture.spend(Some(expected));
     assert!(spend.validate().unwrap());
     assert_eq!(spend.work_spent(), expected);
-    // Same Arc: every ALL midstate is now covered; only the preimages and the
-    // scriptCode base reads cost.
-    let mut warm = fixture.spend(Some(15 + 4 * preimage + base));
-    assert!(warm.validate().unwrap());
-    assert_eq!(warm.work_spent(), 15 + 4 * preimage + base);
+    // Same Arc: every ALL midstate is now covered; only the preimages, the
+    // scriptCode base reads and the stack writes cost.
+    let warm = 15 + 4 * preimage + base + fixture.pushes;
+    let mut spend = fixture.spend(Some(warm));
+    assert!(spend.validate().unwrap());
+    assert_eq!(spend.work_spent(), warm);
 }
 
 struct Chunk(Option<Vec<u8>>);

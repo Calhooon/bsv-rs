@@ -716,7 +716,7 @@ fn a_memory_and_a_work_decline_are_declined_and_a_larger_budget_judges_855() {
                 &base.with_memory_limit(1 << 20).with_work_limit(1_000),
             )
             .unwrap();
-        assert_eq!(judged.work_spent, 7);
+        assert_eq!(judged.work_spent, 208);
     }
 }
 

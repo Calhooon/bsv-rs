@@ -322,16 +322,19 @@ pub enum Error {
     /// The SDK reports the server's promise; it cannot check it.
     /// `HttpWalletJson` reads it from the body's code (`STORE_BUSY`,
     /// `ERR_SERVER_BUSY`), never from the HTTP status; a 503 without that
-    /// code is [`Error::WalletTransport`].
+    /// code is [`Error::WalletTransport`]. Its wait, the gateway answer's
+    /// and a 429's are read from `Retry-After` by one reader.
     #[cfg(feature = "wallet")]
     #[error("wallet busy: {detail}")]
     WalletBusy {
         /// What was busy, in the wallet's words.
         detail: String,
         /// How long the wallet asks the caller to wait before repeating the
-        /// call, in milliseconds; `None` when it did not say. Unbounded: the
-        /// server's word, not checked (a huge `Retry-After` saturates to
-        /// `u64::MAX`), so a caller caps its own wait.
+        /// call, in milliseconds, read from `Retry-After` as a 429's wait is
+        /// (delta seconds, or an HTTP date from now by the crate's clock, a
+        /// date passed 0); `None` when it did not say or said it unreadably.
+        /// Unbounded: the server's word, not checked (a huge `Retry-After`
+        /// saturates to `u64::MAX`), so a caller caps its own wait.
         retry_after_ms: Option<u64>,
     },
 
@@ -344,10 +347,11 @@ pub enum Error {
     /// wallet code, a connection error (refused, reset, DNS) and a timeout;
     /// every other failure, and every refusal, stays [`Error::WalletError`];
     /// `HttpWalletWire` answers it for a 502, 503 or 504 and the same
-    /// connection errors and timeout. A 503 whose `Retry-After` names a wait
-    /// is answered here on both substrates, and that wait is not carried:
-    /// this variant holds no wait (a 429's wait is carried by
-    /// [`Error::TransportFault`]). The crate never retries by itself.
+    /// connection errors and timeout. A 502, 503 or 504 whose `Retry-After`
+    /// names a wait is answered here on both substrates with that wait in
+    /// `retry_after_ms` (a 429's wait is carried by
+    /// [`Error::TransportFault`]). The crate never waits or retries by
+    /// itself: a wallet call is not idempotent.
     #[cfg(feature = "wallet")]
     #[error("wallet transport fault: {detail}")]
     WalletTransport {
@@ -357,6 +361,13 @@ pub enum Error {
         status: Option<u16>,
         /// What failed, in the transport's words.
         detail: String,
+        /// The wait the answer's `Retry-After` names, in milliseconds, read
+        /// as a 429's wait is (delta seconds, or an HTTP date from now by
+        /// the crate's clock, a date passed 0); `None` when no answer
+        /// arrived, it named none or one unreadable. Unbounded: the
+        /// server's word, not checked (a huge wait saturates to
+        /// `u64::MAX`), so a caller caps its own wait.
+        retry_after_ms: Option<u64>,
     },
 
     /// A wallet call was cut at a deadline the caller set: its outcome is unknown.

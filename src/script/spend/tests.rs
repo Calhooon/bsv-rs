@@ -661,7 +661,7 @@ fn a_spend_read_in_place_runs_the_same_again_after_reset_601() {
     let mut spend = spend_of_bytes_601(&[OP_1, OP_2], &[OP_ADD, OP_3, OP_EQUAL]);
 
     let opening = run_601(&mut spend);
-    assert_eq!(opening, (Ok(true), 3, 3, 5));
+    assert_eq!(opening, (Ok(true), 3, 3, 10));
 
     spend.reset();
     assert_eq!(run_601(&mut spend), opening);
@@ -687,7 +687,7 @@ fn reset_puts_every_position_of_the_in_place_program_back_601() {
     // instruction, so the counter ends at 3 and the byte position at 4.
     let mut returned = spend_of_bytes_601(&[], &[OP_1, OP_CODESEPARATOR, OP_RETURN, OP_0]);
     let opening = run_601(&mut returned);
-    assert_eq!(opening, (Ok(true), 3, 4, 3));
+    assert_eq!(opening, (Ok(true), 3, 4, 4));
     assert_eq!(positions(&returned), (4, 0, 2, true));
     returned.reset();
     assert_eq!(positions(&returned), (0, 0, 0, false));
@@ -701,7 +701,7 @@ fn reset_puts_every_position_of_the_in_place_program_back_601() {
             Err("Every OP_IF, OP_NOTIF, or OP_ELSE must be terminated with OP_ENDIF prior to the end of the script.".to_string()),
             2,
             2,
-            2
+            3
         )
     );
     assert_eq!(positions(&open), (2, 1, 0, false));
@@ -718,6 +718,6 @@ fn reset_puts_every_position_of_the_in_place_program_back_601() {
 #[test]
 fn a_top_level_return_in_the_unlocking_script_leaves_the_locking_script_walked_601() {
     let mut spend = spend_of_bytes_601(&[OP_1, OP_RETURN, OP_0], &[OP_2, OP_ADD, OP_RETURN, OP_0]);
-    assert_eq!(run_601(&mut spend), (Ok(true), 3, 4, 5));
+    assert_eq!(run_601(&mut spend), (Ok(true), 3, 4, 8));
     assert_eq!(spend.stack, vec![vec![3u8]]);
 }

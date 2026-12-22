@@ -295,8 +295,8 @@ fn run_errors(features: &str) -> Vec<String> {
         cases.push((format!(" {id},{id}\n"), vec![*id]));
     }
     cases.push((
-        "tests-a8-read-in-place, tests-32-bit".into(),
-        vec!["tests-32-bit", "tests-a8-read-in-place"],
+        "tests-32-bit, wasm32-slices".into(),
+        vec!["wasm32-slices", "tests-32-bit"],
     ));
     for (requested, expected) in cases {
         match run(&script, &known, &requested) {
@@ -394,7 +394,7 @@ fn each_planted_breach_of_the_text_is_refused() {
         (
             "a job selected by another's id",
             plant(
-                "    if: contains(fromJSON(needs.select.outputs.jobs), 'tests-a8-read-in-place')\n",
+                "    if: contains(fromJSON(needs.select.outputs.jobs), 'wasm32-slices')\n",
                 "    if: contains(fromJSON(needs.select.outputs.jobs), 'tests-32-bit')\n",
             ),
         ),
@@ -407,13 +407,13 @@ fn each_planted_breach_of_the_text_is_refused() {
         ),
         (
             "a job missing from KNOWN",
-            plant(" tests-a8-read-in-place\n", "\n"),
+            plant(" wasm32-combined-sizes tests-32-bit\n", " wasm32-combined-sizes\n"),
         ),
         (
             "KNOWN naming no job",
             plant(
-                " tests-a8-read-in-place\n",
-                " tests-a8-read-in-place tests-64-bit\n",
+                " wasm32-combined-sizes tests-32-bit\n",
+                " wasm32-combined-sizes tests-32-bit tests-64-bit\n",
             ),
         ),
         (
@@ -424,14 +424,14 @@ fn each_planted_breach_of_the_text_is_refused() {
             "a cache shared between two jobs",
             plant(
                 "          shared-key: features-tests-32-bit\n",
-                "          shared-key: features-tests-a8-read-in-place\n",
+                "          shared-key: features-features\n",
             ),
         ),
         (
             "a job without its cache",
             plant(
-                "          shared-key: features-tests-a8-read-in-place\n",
-                "          shared-ky: features-tests-a8-read-in-place\n",
+                "          shared-key: features-tests-32-bit\n",
+                "          shared-ky: features-tests-32-bit\n",
             ),
         ),
         (
@@ -493,7 +493,7 @@ fn each_planted_breach_of_the_script_is_refused() {
             "every request running every job",
             plant(
                 "          echo \"jobs=[$jobs]\" >> \"$GITHUB_OUTPUT\"\n",
-                "          echo \"jobs=[\\\"features\\\",\\\"wasm32-slices\\\",\\\"wasm32-combined-sizes\\\",\\\"tests-32-bit\\\",\\\"tests-a8-read-in-place\\\"]\" >> \"$GITHUB_OUTPUT\"\n",
+                "          echo \"jobs=[\\\"features\\\",\\\"wasm32-slices\\\",\\\"wasm32-combined-sizes\\\",\\\"tests-32-bit\\\"]\" >> \"$GITHUB_OUTPUT\"\n",
             ),
         ),
         (

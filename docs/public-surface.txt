@@ -817,7 +817,7 @@ error.rs	enum Error	#[cfg(feature = "wallet")]	WalletError(String)
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletFault(WalletFault)
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletRefusal { class: WalletRefusalClass, message: String}
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletReviewActions(Box<crate::wallet::ReviewActionsRefusal>)
-error.rs	enum Error	#[cfg(feature = "wallet")]	WalletTransport { status: Option<u16>, detail: String}
+error.rs	enum Error	#[cfg(feature = "wallet")]	WalletTransport { status: Option<u16>, detail: String, retry_after_ms: Option<u64>}
 error/decline.rs			macro_rules! classed { ($value:expr; $($(#[$cfg:meta])? $answer:literal: $($variant:ident)|+;)+) => { match $value { $($(#[$cfg])? $(Error::$variant { .. })|+ => $answer)+ } }; }
 error/decline.rs	impl Error		pub fn is_decline(&self) -> bool
 error/unresolved_payment.rs			impl std::fmt::Debug for UnresolvedPayment
