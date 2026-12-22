@@ -384,6 +384,10 @@ property of step 1 is the standing anti-drift binding while the two walks coexis
 | The default. BUILT on its own pull request, held for the 0.10.0 cut: `select_program` under no `cfg`, so a never-parsed source-bytes script runs the `Bytes` program in every build and a parsed or hand-built one the `Chunks` program, the differential's oracle; `charge_bytes_headers` kept, so no decline moves; the feature kept, turning nothing on beyond `script`; the test doors under `internal-test-doors` alone, so the differential and the peak pin run wherever the doors are built | `src/script/{cursor,script,script_cache,mod}.rs`, `src/script/spend/{mod,program,step,flow,crypto,differential,tests}.rs`, `Cargo.toml`, the two test files' heads | `a_script_given_as_bytes_is_read_in_place_by_default_601` in `src/script/spend/tests.rs` (compile-RED in a default build before it: no `Bytes` variant; RED by value on a planted `select_program` that returns `Chunks`, as is the peak pin) | about 200 lines, most of them `cfg` lines removed |
 | 7. Optional: `script_code` returns bytes (rows 17 and 19), behind the same flag | `script_code.rs`, `crypto.rs` | the differential (green), a dhat pin on a script of many signature checks (RED before) | about 60 lines |
 
+Each row says what stood when its step was built. The flag, its job in `features.yml`
+with that job's test, its commands in `ci.yml` and the fuzz crate's `a8` feature are
+removed since (`docs/MIGRATION-0.10.md`, row 3).
+
 The measurements and the record of the flip fold into the flip commit (`docs/a8/`,
 `benches/baseline.json`); the flag is turned on on the measured numbers, not in a
 build step. Step 5 turns nothing on: the flag stays off by default and outside `full`,
