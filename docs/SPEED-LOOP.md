@@ -350,6 +350,18 @@ reverted, or mended by a change that follows it; its entry then stays `OPEN`,
 naming those rows, until a run of every target on the pair of its A and the
 mending change's commit on the line reads none of them `SLOWER`, and then
 reads `KEEP` naming both runs.
+Where a claimed row of such an entry does not read `FASTER` on both runs, and
+the second reads no row `SLOWER`, its `KEEP` claims the claimed rows that do,
+at least one, and nothing else, the entry naming them after `kept:` and every
+other claimed row after `not kept:`; where its own change moved a pin, so that
+no guards run can judge its pair, the guards are green when it names after
+`the guards:`, each by its run, a guards run of the change red for that pin
+alone, every guard `success` on both its sides, the conformance and
+node-oracle guards' `success` on the landed commit, the mend's probe with no
+mutant missed, and the conformance totals and the node's column unchanged from
+its A to the mend. A change that has not landed is still judged whole on its
+one run, and a landed change whose `SLOWER` rows nothing mends is still
+`REVERT`.
 
 **What is not a speed change.** A change that gives up a check, a bound, a
 refusal, a typed shape or one of the reference's answers for time is a design

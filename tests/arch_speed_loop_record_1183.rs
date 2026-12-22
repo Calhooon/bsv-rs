@@ -42,6 +42,10 @@
 //!   an entry's clause is refused where a count at B is below its count at A,
 //!   where the row is one the entry claims or names nowhere before it, and
 //!   where the run is the change's own (#1349);
+//! - the rule says what the `KEEP` of a landed change that a later one mends claims, and a
+//!   kept entry of that case names its landed change and the landed mend, both runs, each
+//!   claimed row it writes in a code span as kept or not kept, and its guards by a run
+//!   other than those two (#601);
 //! - a timing, when one is taken, judges each side by the least of its three
 //!   link layouts, naming `tools/bench-compare --layouts 3 --ab`, and the tool
 //!   parses `--layouts` (#1346);
@@ -57,8 +61,9 @@
 //! red.
 //!
 //! What it does not hold: that a figure is the measurement of a run (the
-//! entry names where its runs live; a reader compares), or that a pull
-//! request named exists.
+//! entry names where its runs live; a reader compares), that a pull request
+//! named exists, that a claimed row written in plain words stands under a
+//! mended entry's `not kept:`, or what the runs under its `the guards:` read.
 
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
@@ -100,6 +105,27 @@ reverted, or mended by a change that follows it; its entry then stays `OPEN`,
 naming those rows, until a run of every target on the pair of its A and the
 mending change's commit on the line reads none of them `SLOWER`, and then
 reads `KEEP` naming both runs.";
+/// What such an entry's `KEEP` claims when a claimed row is not `FASTER` on both runs, what
+/// stands for its guards when its own change moved a pin, and what it leaves refused (#601).
+const MENDED_KEEP: &str =
+    "Where a claimed row of such an entry does not read `FASTER` on both runs, and
+the second reads no row `SLOWER`, its `KEEP` claims the claimed rows that do,
+at least one, and nothing else, the entry naming them after `kept:` and every
+other claimed row after `not kept:`; where its own change moved a pin, so that
+no guards run can judge its pair, the guards are green when it names after
+`the guards:`, each by its run, a guards run of the change red for that pin
+alone, every guard `success` on both its sides, the conformance and
+node-oracle guards' `success` on the landed commit, the mend's probe with no
+mutant missed, and the conformance totals and the node's column unchanged from
+its A to the mend. A change that has not landed is still judged whole on its
+one run, and a landed change whose `SLOWER` rows nothing mends is still
+`REVERT`.";
+/// How a mended entry's figures name the run on its A and the mend, read in lower case (#601).
+const MEND_RUN: &str = "the mend, run ";
+/// What opens a mended entry's claimed rows that are not kept, read in lower case (#601).
+const NOT_KEPT: &str = "; not kept: ";
+/// What opens the evidence that stands for a mended entry's guards, read in lower case (#601).
+const THE_GUARDS: &str = "; the guards: ";
 /// The judgement over layouts the rule names (#1346).
 const LAYOUTS_AB: &str = "`tools/bench-compare --layouts 3 --ab`";
 
@@ -437,6 +463,9 @@ fn refusals(doc: &str, files: &[(String, String)], tool: &str) -> Vec<String> {
                         .to_string(),
                 );
             }
+            if !rule.contains(&format!("{LANDED_SLOWER}\n{MENDED_KEEP}\n")) {
+                out.push("the rule does not say what a mended entry's `KEEP` claims".to_string());
+            }
             if !rule.contains(OPENING_COUNT_RULE) {
                 out.push("the rule does not say how an opening count is settled".to_string());
             }
@@ -574,7 +603,10 @@ fn refusals(doc: &str, files: &[(String, String)], tool: &str) -> Vec<String> {
         }
         // A kept entry may name a row `SLOWER` only beside the revert's counts that acquit it.
         let lower = figures.to_ascii_lowercase();
-        if word == "KEEP" && lower.contains("`slower`") && !lower.contains(ACQUITTED) {
+        let mended = lower.contains(MEND_RUN) || lower.contains(NOT_KEPT);
+        if word == "KEEP" && mended {
+            out.extend(mend_refusals(n, change, claimed, figures, runs));
+        } else if word == "KEEP" && lower.contains("`slower`") && !lower.contains(ACQUITTED) {
             out.push(format!(
                 "entry {n} is `KEEP`, names a row `SLOWER` and gives no revert's counts"
             ));
@@ -724,6 +756,87 @@ fn acquittal_refusals(n: usize, figures: &str, claimed: &str, runs: &str) -> Vec
     out
 }
 
+/// The code spans of `text`, in order.
+fn spans(text: &str) -> impl Iterator<Item = &str> {
+    text.split('`').skip(1).step_by(2)
+}
+
+/// What is wrong with a kept entry whose landed change a later landed change mends (#601).
+fn mend_refusals(n: usize, change: &str, claimed: &str, figures: &str, runs: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let landed = |text: &str| text.split("landed as ").skip(1).any(names_a_commit);
+    let both_landed = change
+        .split_once("mended by ")
+        .is_some_and(|(own, mend)| landed(own) && names_a_pull_request(mend) && landed(mend));
+    if !both_landed {
+        out.push(format!(
+            "entry {n} is kept as mended and does not name its landed change and the landed mend"
+        ));
+    }
+    let lower = figures.to_ascii_lowercase();
+    let own = first_run(runs);
+    let mend = lower
+        .split_once(MEND_RUN)
+        .and_then(|(_, rest)| first_run(&format!("run {rest}")));
+    let names = |text: &str, run: Option<u64>| {
+        run.is_some_and(|run| text.to_ascii_lowercase().contains(&format!("run {run}")))
+    };
+    if own == mend || !names(figures, own) || !names(runs, mend) {
+        out.push(format!(
+            "entry {n} is kept as mended and does not name both runs"
+        ));
+    }
+    // The run on its A and the mend, by its own line `rows <n> moved <n> faster <n> slower 0`.
+    let level = lower
+        .split_once(MEND_RUN)
+        .and_then(|(_, rest)| rest.split_once(" slower "))
+        .is_some_and(|(_, rest)| rest.starts_with("0 "));
+    if !level {
+        out.push(format!(
+            "entry {n} is kept as mended and its mend's run does not read `slower 0`"
+        ));
+    }
+    // `Kept: <rows>; not kept: <rows>; the guards: <runs>`, in that order.
+    let clause = lower.rfind(NOT_KEPT).and_then(|not| {
+        let kept = lower[..not].rfind("kept: ")? + "kept: ".len();
+        let guards = not + lower[not..].find(THE_GUARDS)?;
+        Some((
+            &figures[kept..not],
+            &figures[not + NOT_KEPT.len()..guards],
+            &figures[guards + THE_GUARDS.len()..],
+        ))
+    });
+    let Some((kept, not_kept, guards)) = clause else {
+        out.push(format!(
+            "entry {n} is kept as mended and does not name its rows kept, its rows not kept and its guards"
+        ));
+        return out;
+    };
+    let kept_row = |row: &str| spans(kept).any(|s| s.starts_with(row));
+    let listed = |row: &str| {
+        spans(kept)
+            .chain(spans(not_kept))
+            .any(|s| s.starts_with(row))
+    };
+    if !spans(claimed).any(kept_row) || not_kept.trim().is_empty() || !spans(claimed).all(listed) {
+        out.push(format!(
+            "entry {n} is kept as mended and leaves a claimed row neither kept nor not kept"
+        ));
+    }
+    let guarded = guards
+        .to_ascii_lowercase()
+        .split("run ")
+        .skip(1)
+        .filter_map(|rest| first_run(&format!("run {}", rest.split(' ').next()?)))
+        .any(|run| Some(run) != own && Some(run) != mend);
+    if !guarded {
+        out.push(format!(
+            "entry {n} is kept as mended and names no run of its guards"
+        ));
+    }
+    out
+}
+
 fn tool() -> String {
     read("tools/bench-compare/src/main.rs")
 }
@@ -800,8 +913,8 @@ fn an_opening_count_is_one_commit_and_one_build_and_such_a_decline_is_an_opening
     // the phrase, is no opening count and is not refused for lacking it.
     let feature_declined = planted_entry(
         &files,
-        "steps 5 to 7 are what is left) | `OPEN` |",
-        "steps 5 to 7 are what is left) | `DECLINE` |",
+        "`tests/sibling/column.json` | `KEEP` |",
+        "`tests/sibling/column.json` | `DECLINE` |",
     );
     let found = refusals(&doc, &feature_declined, &tool);
     assert!(found.is_empty(), "{found:?}");
@@ -1548,6 +1661,108 @@ fn a_landed_changes_slower_row_holds_its_entry_open_514() {
         assert!(
             refusals(&planted, &files, &tool).iter().any(|r| r == words),
             "{name}: taken"
+        );
+    }
+}
+
+/// The entry of a landed change that a later one mends is `KEEP` in the rule's own form, and
+/// each thing it must name is refused when it is gone; so is the rule's paragraph, whole or
+/// with one of its bounds taken out (#601).
+#[test]
+fn a_mended_entry_names_both_runs_its_rows_and_its_guards_601() {
+    let doc = read(RECORD);
+    let files = entries();
+    let tool = tool();
+    let found = refusals(&doc, &files, &tool);
+    assert!(found.is_empty(), "{found:?}");
+    let landed = "does not name its landed change and the landed mend";
+    let runs = "does not name both runs";
+    let clause = "does not name its rows kept, its rows not kept and its guards";
+    let rows = "leaves a claimed row neither kept nor not kept";
+    let guards = "names no run of its guards";
+    let (_, entry) = files
+        .iter()
+        .find(|(name, _)| name == "2026-12-03-601-read-in-place.md")
+        .expect("the entry of #601");
+    let (_, evidence) = entry.split_once(THE_GUARDS).expect("its guards");
+    let (evidence, _) = evidence.split_once(" | `KEEP`").expect("its verdict");
+    let (_, rest) = entry.split_once("Kept: ").expect("its rows kept");
+    let (kept, rest) = rest.split_once(NOT_KEPT).expect("its rows not kept");
+    let (not_kept, _) = rest.split_once(THE_GUARDS).expect("its guards");
+    let both = format!("{kept}{NOT_KEPT}{not_kept}");
+    // The claimed rows all named: none of them kept, then no row under `not kept:`.
+    let no_row_kept = format!("none{NOT_KEPT}`script_spend/seed_block`, {not_kept}");
+    let all_rows_kept = format!("{kept}, `script_bench`{NOT_KEPT}");
+    let faults: [(&str, &str, &str); 17] = [
+        // A change that has not landed, and one that nothing landed mends.
+        ("#1585, landed as `4aae3e86a0`", "#1585", landed),
+        (" are mended by pull request #1802,", " stand,", landed),
+        ("#1802, landed as `bd762e9bd4`", "#1802", landed),
+        ("mended by pull request #1802", "mended by a change", landed),
+        // The mend's run still reads a row slower.
+        (
+            "faster 15 slower 0",
+            "faster 14 slower 1",
+            "does not read `slower 0`",
+        ),
+        // Either run gone, or one run given for both.
+        (
+            "run 51058388475 and run 51073328193",
+            "run 51058388475",
+            runs,
+        ),
+        (
+            "run 51058388475 and run 51073328193",
+            "run 51073328193",
+            runs,
+        ),
+        ("landed pair, run 51058388475", "landed pair, a run", runs),
+        (
+            "The mend, run 51073328193",
+            "The mend, run 51058388475",
+            runs,
+        ),
+        // The rows not kept unnamed, the guards unnamed, a claimed row left out, no row kept.
+        ("; not kept: ", "; and ", clause),
+        ("; the guards: ", "; and ", clause),
+        (
+            "the script rows of `script_bench`, `LEVEL`",
+            "others, `LEVEL`",
+            rows,
+        ),
+        ("Kept: `script_spend/seed_block`", "Kept: some", rows),
+        (&both, &no_row_kept, rows),
+        (&both, &all_rows_kept, rows),
+        (evidence, "green", guards),
+        (evidence, "run 51058388475 and run 51073328193", guards),
+    ];
+    for (from, to, words) in faults {
+        let found = refusals(&doc, &planted_entry(&files, from, to), &tool);
+        assert!(
+            found.iter().any(|r| r.contains(words)),
+            "`{from}` replaced: `{words}` not among {found:?}"
+        );
+    }
+    for (from, to) in [
+        (MENDED_KEEP, ""),
+        ("the second reads no row `SLOWER`, its", "its"),
+        ("at least one, and nothing else", "or none"),
+        (
+            "every guard `success` on both its sides",
+            "whatever it read",
+        ),
+        ("A change that has not landed is still", "A change is"),
+        (
+            "nothing mends is still\n`REVERT`",
+            "nothing mends is\n`KEEP`",
+        ),
+    ] {
+        let found = refusals(&planted(&doc, from, to), &files, &tool);
+        assert!(
+            found
+                .iter()
+                .any(|r| r == "the rule does not say what a mended entry's `KEEP` claims"),
+            "`{from}` replaced: {found:?}"
         );
     }
 }
