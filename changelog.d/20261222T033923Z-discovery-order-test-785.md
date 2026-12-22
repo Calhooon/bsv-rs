@@ -1,0 +1,3 @@
+### Tests: the discovery order test sets which tracker answers earlier (#785)
+
+`the_discovered_hosts_keep_the_trackers_answer_order_785` left the arrival order of its two scripted trackers to the clock: the reputation record ranks the trackers by the milliseconds the discoveries before took, and the better ranked is asked ahead. A gate in the test's facilitator now sets which tracker answers earlier, and the test pins ten discoveries with each tracker leading, the trailing one ranked ahead by its record. `a_tracker_answer_is_cut_to_its_share_785`, three discoveries on one pair of trackers, is gated the same way. No library line changes.

@@ -1,10 +1,11 @@
 //! `run_in`, the whole run but the build, over planted measurements: `--check --base` refuses
 //! every total that rises against the base's own measurement, a count moved between modules
-//! only when the total rises, a hard limit's site whatever the base holds, and a floor lowered
-//! or removed; a fall passes and is printed. No record is read or written.
+//! only when the total rises, a hard limit's site and a duplicate window above the ceiling
+//! whatever the base holds, a floor lowered or removed, and a ceiling raised; a fall passes and
+//! is printed. No record is read or written.
 
 use crate::details::{Details, Diagnostic};
-use crate::floors::Floors;
+use crate::floors::{Floors, Kept};
 use crate::model::{Metrics, MutationFloor, HARD_LIMITS};
 use crate::record::Record;
 use crate::{run_in, Arguments, Mode, Result, Side};
@@ -80,10 +81,24 @@ fn floors(percent: u32) -> Floors {
     )])
 }
 
-/// `--check --base BASE` with the head measured as `head` (its floors `head_floors`) and the
-/// base as the unedited tree (its floors at 80%): the verdict and the lines printed into the
-/// summary file. No record is read or written: the folder is empty before and after.
+/// The limits a commit keeps: `mutation_floors`, and the ceiling at the unedited tree's count.
+fn kept(mutation_floors: Floors) -> Kept {
+    Kept {
+        mutation_floors,
+        duplicate_ceiling: Some(20),
+    }
+}
+
+/// `by_base_kept` with the head's floors `head_floors` and the ceiling unmoved.
 fn by_base(head: impl FnOnce(&mut Record), head_floors: Floors) -> Result<(bool, String)> {
+    by_base_kept(head, kept(head_floors))
+}
+
+/// `--check --base BASE` with the head measured as `head` (its limits `head_kept`) and the base
+/// as the unedited tree (its floors at 80%, its ceiling at its count): the verdict and the lines
+/// printed into the summary file. No record is read or written: the folder is empty before and
+/// after.
+fn by_base_kept(head: impl FnOnce(&mut Record), head_kept: Kept) -> Result<(bool, String)> {
     let root = crate::test_support::folder("ratchet-base")?;
     let summary = crate::test_support::folder("ratchet-summary")?.join("summary.md");
     let arguments = Arguments {
@@ -109,9 +124,9 @@ fn by_base(head: impl FnOnce(&mut Record), head_floors: Floors) -> Result<(bool,
         },
         |_, side| {
             Ok(match side {
-                Side::Head(None) => head_floors.clone(),
-                Side::Base("BASE") => floors(80),
-                _ => unreachable!("no other floors are read"),
+                Side::Head(None) => head_kept.clone(),
+                Side::Base("BASE") => kept(floors(80)),
+                _ => unreachable!("no other limits are read"),
             })
         },
     )?;
@@ -209,6 +224,41 @@ fn a_mutation_floor_lowered_or_removed_fails_and_a_raised_one_passes() -> Result
     Ok(())
 }
 
+/// The run itself judges the ceiling: a window above it, a ceiling raised to let that window in
+/// and a ceiling taken out each fail; a ceiling lowered with its count passes.
+#[test]
+fn a_window_above_the_ceiling_or_a_ceiling_raised_or_removed_fails_1332() -> Result<()> {
+    let run = |count: usize, ceiling: Option<usize>| {
+        by_base_kept(
+            |r| r.module("wallet").metrics.duplicate_windows_40 = count - 10,
+            Kept {
+                mutation_floors: floors(80),
+                duplicate_ceiling: ceiling,
+            },
+        )
+    };
+    for (count, ceiling, words) in [
+        (
+            21,
+            Some(20),
+            "duplicate_windows_40: 21 > 20 (+1); the ceiling",
+        ),
+        (20, Some(21), "duplicate ceiling raised: 21 > 20 (+1;"),
+        (20, None, "records no `duplicate_windows_40_ceiling`"),
+    ] {
+        let (passed, said) = run(count, ceiling)?;
+        assert!(!passed, "{count} under {ceiling:?} passed");
+        assert!(said.contains(words), "{said}");
+    }
+    let (passed, said) = run(19, Some(19))?;
+    assert!(passed, "{said}");
+    assert!(
+        said.contains("| duplicate_windows_40, the ceiling | 20 | 19 | |"),
+        "{said}"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_fall_passes_and_is_printed_with_no_file_written() -> Result<()> {
     let (passed, words) = by_base(
@@ -231,8 +281,8 @@ fn a_fall_passes_and_is_printed_with_no_file_written() -> Result<()> {
 }
 
 #[test]
-fn with_no_base_the_hard_limits_and_the_floors_are_judged() -> Result<()> {
-    let run = |plant: bool| -> Result<bool> {
+fn with_no_base_the_hard_limits_the_ceiling_and_the_floors_are_judged() -> Result<()> {
+    let run = |missing_docs: usize, ceiling: Option<usize>| -> Result<bool> {
         let root = crate::test_support::folder("ratchet-no-base")?;
         let arguments = Arguments {
             mode: Mode::Check,
@@ -248,20 +298,25 @@ fn with_no_base_the_hard_limits_and_the_floors_are_judged() -> Result<()> {
             |_: &Path, revision| {
                 assert!(revision.is_none(), "a base was measured");
                 Ok(measured(|r| {
-                    r.module("auth").metrics.missing_docs = usize::from(plant)
+                    r.module("auth").metrics.missing_docs = missing_docs
                 }))
             },
             |_, side| match side {
-                Side::Head(None) => Ok(floors(80)),
-                _ => Err("no base's floors are read".into()),
+                Side::Head(None) => Ok(Kept {
+                    mutation_floors: floors(80),
+                    duplicate_ceiling: ceiling,
+                }),
+                _ => Err("no base's limits are read".into()),
             },
         )?;
         std::fs::remove_dir_all(&root)?;
         Ok(passed)
     };
-    assert!(run(false)?);
-    assert!(!run(true)?);
-    // A floors file out of its form at the head stops the run before any build.
+    assert!(run(0, Some(20))?);
+    assert!(!run(1, Some(20))?);
+    assert!(!run(0, Some(19))?, "a count above the ceiling passed");
+    assert!(!run(0, None)?, "a head with no ceiling passed");
+    // A file of limits out of its form at the head stops the run before any build.
     let root = crate::test_support::folder("ratchet-bad-floors")?;
     std::fs::create_dir_all(root.join("docs/ratchets"))?;
     std::fs::write(
@@ -280,7 +335,7 @@ fn with_no_base_the_hard_limits_and_the_floors_are_judged() -> Result<()> {
         &root,
         &root,
         |_: &Path, _| Err("measured".into()),
-        crate::read_floors,
+        crate::read_kept,
     );
     let words = refused.err().map(|e| e.to_string()).unwrap_or_default();
     assert!(words.contains("unknown field"), "{words}");
@@ -322,7 +377,7 @@ fn a_function_of(lines: usize) -> Result<(bool, bool, String)> {
             &fixture.path,
             &fixture.path,
             measure,
-            |_, _| Ok(Floors::new()),
+            |_, _| Ok(kept(Floors::new())),
         )?);
     }
     let words = std::fs::read_to_string(&summary)?;

@@ -63,6 +63,7 @@ fn agrees_with_refuses_each_differing_reading() {
     let r = |work, steps, a: &[u8], b: &[u8]| Reading {
         work,
         steps,
+        counted: 1,
         script_codes: [a.to_vec(), b.to_vec()],
     };
     let one = r(1, 1, &[1], &[2]);
@@ -71,6 +72,9 @@ fn agrees_with_refuses_each_differing_reading() {
     assert!(one.agrees_with(&r(1, 2, &[1], &[2]), "t").is_err());
     assert!(one.agrees_with(&r(1, 1, &[9], &[2]), "t").is_err());
     assert!(one.agrees_with(&r(1, 1, &[1], &[9]), "t").is_err());
+    let mut counted_more = r(1, 1, &[1], &[2]);
+    counted_more.counted = 2;
+    assert!(one.agrees_with(&counted_more, "t").is_err());
 }
 
 #[test]
@@ -261,6 +265,7 @@ fn reading(work: u64, steps: u64, code: &[u8]) -> Reading {
     Reading {
         work,
         steps,
+        counted: 0,
         script_codes: [code.to_vec(), Vec::new()],
     }
 }
@@ -325,4 +330,224 @@ fn the_door_refuses_by_name_a_run_past_its_bound() {
     // program's name: an honest run ends inside it.
     assert_eq!(run_once(&u, &l, true), Ok(true));
     assert_eq!(run_once(&u, &l, false), Ok(true));
+}
+
+/// The scripts at the step bound of `tests/script_read_in_place_differential_601.rs`,
+/// pushes and flow opcodes at the boundary: one-byte instructions alone (the
+/// bound of both programs), a push of two bytes last (one under the in-place
+/// program's), and a last instruction that fails.
+const AT_THE_BOUND: [(&[u8], &[u8]); 9] = [
+    (&[0x51], &[0x75, 0x51]),
+    (&[0x51], &[0x75, 0x01, 0x11]),
+    (&[0x51], &[0x75, 0x02, 0x11]),
+    (&[0x51, 0x51], &[]),
+    (&[0x51], &[0x63, 0x51, 0x68]),
+    (&[0x00], &[0x63, 0x02, 0xaa, 0xbb, 0x68, 0x51]),
+    (&[0x51], &[0x51, 0x6a]),
+    (&[0x51], &[0x76, 0x68]),
+    (&[0x51], &[0x75, 0x00, 0x69]),
+];
+
+/// One run of `program` with the interpreter's count written to `left`
+/// before `validate`: its result, the steps the count took and the
+/// instructions reached.
+fn counted_run(
+    unlocking: &[u8],
+    locking: &[u8],
+    version: i32,
+    mode: Mode,
+    force_bytes: bool,
+    left: Option<usize>,
+) -> (Result<bool, ScriptEvaluationError>, usize, u64) {
+    let mut spend = build(unlocking, locking, version, None, force_bytes).expect("built");
+    apply(&mut spend, mode);
+    if let Some(left) = left {
+        spend.steps_left = left;
+    }
+    let written = spend.steps_left;
+    let result = spend.validate();
+    (
+        result,
+        written.saturating_sub(spend.steps_left),
+        spend.executed_steps(),
+    )
+}
+
+/// The count at the step bound, both programs, every mode: written one over
+/// what the run takes, exactly what it takes and one under it. Over and
+/// exactly, the run is judged as when unwritten; one under, the step that
+/// would take the count past it is refused in the count's words, with no
+/// resource limit, after its instruction ran, with the same `pc`, stacks and
+/// instruction count on both programs, its words naming each program's own
+/// bound (`Spend::step_bound`).
+#[test]
+fn the_count_at_the_step_bound_is_the_same_on_both_programs_601() {
+    const PAST_BOUND: &str = "The interpreter took more steps than";
+    for (unlocking, locking) in AT_THE_BOUND {
+        for (version, mode) in modes() {
+            let at = format!("{unlocking:02x?} / {locking:02x?}, version {version}");
+            let (whole, takes, _) = counted_run(unlocking, locking, version, mode, false, None);
+            let (whole_bytes, takes_bytes, _) =
+                counted_run(unlocking, locking, version, mode, true, None);
+            assert!(same_result(&whole, &whole_bytes), "{at}: unwritten");
+            assert_eq!(takes, takes_bytes, "{at}: the steps counted");
+            let lefts = [Some(takes + 1), Some(takes), takes.checked_sub(1)];
+            for (n, left) in lefts.into_iter().enumerate() {
+                let Some(left) = left else { continue };
+                let chunks = counted_run(unlocking, locking, version, mode, false, Some(left));
+                let mut bytes = counted_run(unlocking, locking, version, mode, true, Some(left));
+                if n == 2 {
+                    // The refusal names its own program's bound: the script's
+                    // bytes for the in-place program, its chunks for the other.
+                    let bound = |force_bytes| {
+                        build(unlocking, locking, version, None, force_bytes)
+                            .expect("built")
+                            .step_bound()
+                    };
+                    let words = |bound: usize| {
+                        format!("{PAST_BOUND} the {bound} instructions its scripts hold: a defect of the interpreter, not a verdict on the script.")
+                    };
+                    if let (Err(b), Err(c)) = (&mut bytes.0, &chunks.0) {
+                        assert_eq!(b.message, words(bound(true)), "{at}");
+                        assert_eq!(c.message, words(bound(false)), "{at}");
+                        b.message.clone_from(&c.message);
+                    }
+                }
+                assert!(
+                    same_result(&chunks.0, &bytes.0),
+                    "{at}, written {left}: bytes {} chunks {}",
+                    shown(&bytes.0),
+                    shown(&chunks.0)
+                );
+                assert_eq!(
+                    (chunks.1, chunks.2),
+                    (bytes.1, bytes.2),
+                    "{at}, written {left}"
+                );
+                if n < 2 {
+                    assert!(same_result(&chunks.0, &whole), "{at}, written {left}");
+                } else {
+                    let error = chunks.0.expect_err("refused one under");
+                    assert!(
+                        error.message.starts_with(PAST_BOUND),
+                        "{at}: {}",
+                        error.message
+                    );
+                    assert_eq!(error.resource_limit, None, "{at}");
+                }
+            }
+        }
+    }
+}
+
+/// The steps the interpreter's count takes on each program, counted by hand
+/// (`Spend::steps_counted`, the figure the differential's door compares): one
+/// step a fetched instruction, whatever it does. A run of pushes, one of them
+/// carrying two bytes; a branch not taken, whose push is fetched and counted
+/// though it does not run; the hand-over from the unlocking to the locking
+/// script, which is no step of its own, the locking script's opening
+/// instruction running at the step that makes it; and an empty locking
+/// script. The differential compares the two programs' counts with each
+/// other, so a count wrong by the same figure on both passes it; this test
+/// holds the figure itself, on both programs, nothing counted before the run.
+#[test]
+fn the_steps_counted_are_the_instructions_each_run_fetches_601() {
+    let cases: [(&[u8], &[u8], usize); 4] = [
+        // OP_1, a push of two bytes, OP_2; then OP_2DROP.
+        (&[0x51, 0x02, 0xaa, 0xbb, 0x52], &[0x6d], 4),
+        // OP_0; then OP_IF, a push of two bytes not taken, OP_ENDIF, OP_1.
+        (&[0x00], &[0x63, 0x02, 0xaa, 0xbb, 0x68, 0x51], 5),
+        // OP_1; then OP_DROP, OP_1.
+        (&[0x51], &[0x75, 0x51], 3),
+        // OP_1 OP_1; then nothing.
+        (&[0x51, 0x51], &[], 2),
+    ];
+    for (unlocking, locking, steps) in cases {
+        for force_bytes in [false, true] {
+            let at = format!("{unlocking:02x?} / {locking:02x?}, bytes {force_bytes}");
+            let mut spend = build(unlocking, locking, 2, None, force_bytes).expect("built");
+            assert_eq!(spend.steps_counted(), 0, "{at}: before the run");
+            assert_eq!(spend.validate().ok(), Some(true), "{at}");
+            assert_eq!(spend.steps_counted(), steps, "{at}");
+        }
+    }
+}
+
+/// A position past the script's end, which no step leaves, fails closed on
+/// each program in its fetch's words, with no resource limit, where the end
+/// itself answers that the script is done (`Spend::chunks_done`,
+/// `Spend::bytes_done`). No script reaches it: the test writes the position,
+/// as the step bound's tests write the count. The locking script is in force,
+/// so the hand-over (which reads any position at or past the unlocking
+/// script's end as its end) is behind the step.
+#[test]
+fn a_position_past_the_scripts_end_fails_closed_on_both_programs_601() {
+    for force_bytes in [false, true] {
+        for (position, done) in [(2usize, true), (3, false)] {
+            let mut spend = build(&[0x51], &[0x51, 0x51], 2, None, force_bytes).expect("built");
+            // The unlocking script's OP_1, then the locking script's opening one.
+            assert_eq!(spend.step().ok(), Some(true));
+            assert_eq!(spend.step().ok(), Some(true));
+            assert_eq!(spend.context, ExecutionContext::LockingScript);
+            if force_bytes {
+                spend.byte_pos = position;
+            } else {
+                spend.program_counter = position;
+            }
+            let answer = spend.step();
+            let at = format!("bytes {force_bytes}, position {position}");
+            if done {
+                assert_eq!(answer.ok(), Some(false), "{at}");
+                continue;
+            }
+            let error = answer.expect_err(&at);
+            let words = if force_bytes {
+                "The script cannot be read at byte 3 (pc=1)."
+            } else {
+                "The script cannot be read at chunk 3."
+            };
+            assert_eq!(error.message, words, "{at}");
+            assert_eq!(error.resource_limit, None, "{at}");
+        }
+    }
+}
+
+/// The bound itself, on both programs: a run of one-byte instructions takes
+/// exactly it, and one step more is refused at that step in the count's
+/// words, naming the bound's own figure, with no resource limit. The step
+/// more is made by writing the position back one instruction after the run,
+/// which no script does. The script given as bytes and its chunk list hold
+/// the same figure here (three one-byte instructions); a push of two bytes
+/// moves the in-place bound alone. A bound one larger on either program, or
+/// a count set one larger, lets the step more run.
+#[test]
+fn one_step_past_the_bound_is_refused_at_that_step_on_both_programs_601() {
+    const WORDS: &str = "The interpreter took more steps than the 3 instructions its scripts hold: a defect of the interpreter, not a verdict on the script.";
+    let (unlocking, locking) = ([0x51u8], [0x75u8, 0x51]);
+    assert_eq!(step_bound(&unlocking, &locking), 3);
+    for force_bytes in [false, true] {
+        let mut spend = build(&unlocking, &locking, 2, None, force_bytes).expect("built");
+        assert_eq!(spend.step_bound(), 3, "bytes {force_bytes}");
+        assert_eq!(spend.validate().ok(), Some(true), "bytes {force_bytes}");
+        assert_eq!(spend.steps_left, 0, "bytes {force_bytes}");
+        // The locking script's OP_1 again: the fourth step.
+        if force_bytes {
+            spend.byte_pos = 1;
+        } else {
+            spend.program_counter = 1;
+        }
+        let error = spend.step().expect_err("one step past the bound");
+        assert_eq!(error.message, WORDS, "bytes {force_bytes}");
+        assert_eq!(error.resource_limit, None, "bytes {force_bytes}");
+    }
+    // A push of two bytes is one instruction of three bytes: the in-place
+    // bound counts bytes, the chunk list its chunks.
+    let (unlocking, locking) = ([0x02u8, 0xaa, 0xbb], [0x75u8, 0x51]);
+    assert_eq!(step_bound(&unlocking, &locking), 5);
+    let bound = |force_bytes| {
+        build(&unlocking, &locking, 2, None, force_bytes)
+            .expect("built")
+            .step_bound()
+    };
+    assert_eq!((bound(true), bound(false)), (5, 3));
 }

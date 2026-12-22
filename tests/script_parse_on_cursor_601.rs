@@ -17,11 +17,9 @@
 //! script targets, every byte string of one and two bytes, every push form cut
 //! at every offset, and a seeded generated run.
 //!
-//! Built beside the unstable `a8-read-in-place` feature and the test doors,
-//! the same strings are also read through the cursor's own door
-//! (`cursor_walk_for_test`) and compared instruction for instruction with the
-//! chunks, so the parse is the cursor's output with the flag on as with it
-//! off.
+//! Built beside the test doors, the same strings are also read through the
+//! cursor's own door (`cursor_walk_for_test`) and compared instruction for
+//! instruction with the chunks, so the parse is the cursor's output.
 #![cfg(feature = "script")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)] // Test assertions.
 
@@ -122,14 +120,14 @@ fn check(bytes: &[u8]) {
         want
     );
 
-    with_the_flag(bytes, &want);
+    with_the_doors(bytes, &want);
 }
 
-/// Beside the unstable flag and the test doors: the cursor's own walk, read
-/// through its door, is the chunk list instruction for instruction.
-#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+/// Beside the test doors: the cursor's own walk, read through its door, is the
+/// chunk list instruction for instruction.
+#[cfg(feature = "internal-test-doors")]
 #[track_caller]
-fn with_the_flag(bytes: &[u8], want: &[OpData]) {
+fn with_the_doors(bytes: &[u8], want: &[OpData]) {
     let steps = bsv_rs::script::cursor_walk_for_test(bytes);
     assert_eq!(steps.len(), want.len(), "instruction count on {bytes:02x?}");
     let truncated = oracle_truncated(bytes);
@@ -146,8 +144,8 @@ fn with_the_flag(bytes: &[u8], want: &[OpData]) {
     }
 }
 
-#[cfg(not(all(feature = "a8-read-in-place", feature = "internal-test-doors")))]
-fn with_the_flag(_bytes: &[u8], _want: &[OpData]) {}
+#[cfg(not(feature = "internal-test-doors"))]
+fn with_the_doors(_bytes: &[u8], _want: &[OpData]) {}
 
 /// Every string value of a JSON document that is hex of whole bytes, as bytes.
 fn hex_strings(value: &serde_json::Value, out: &mut Vec<Vec<u8>>) {

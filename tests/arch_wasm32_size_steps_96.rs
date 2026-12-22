@@ -3,7 +3,7 @@
 //! `tools/wasm-probe/`, then uploads both files the two steps write, then holds the probe's size
 //! to the slice's ceiling in that file (#1353).
 //!
-//! The seven cells of the `wasm32-slices` matrix share that job's steps, so the job is held: its
+//! The eight cells of the `wasm32-slices` matrix share that job's steps, so the job is held: its
 //! measure step, its probe step, its upload of `wasm-sizes.json` and `wasm-attribution.json` and
 //! its check against the ceiling, in that order and with no condition on any of them; and the
 //! matrix is `fail-fast: false`, since a raise of the ceilings takes every cell's figure from

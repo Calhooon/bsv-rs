@@ -33,24 +33,25 @@ pub(crate) fn with_bearer(request: RequestBuilder, api_key: Option<&str>) -> Req
 /// A caller's cap on a configured service's response body, judged as the
 /// reference's setter judges `maxResponseBytes`: zero, or a value above
 /// JavaScript's maximum safe integer, refused as the error `refusal` builds.
-pub(crate) fn response_cap(
+pub(crate) fn response_cap<E>(
     max_response_bytes: usize,
-    refusal: fn(String) -> crate::Error,
-) -> crate::Result<usize> {
+    refusal: fn(String) -> E,
+) -> Result<usize, E> {
     validate_max(max_response_bytes).map_err(|m| refusal(m.to_string()))
 }
 
-/// A broadcaster's client, built by the shared no-redirect builder, and the
-/// cap on its service's response body before it is buffered (default 8 MiB,
-/// changed by the broadcaster's `with_max_response_bytes`).
-pub(super) struct Outward {
+/// A configured service's client, built by the shared no-redirect builder,
+/// and the cap on its response body before it is buffered (default 8 MiB,
+/// changed by the holder's `with_max_response_bytes`): held by each
+/// broadcaster and each chain tracker.
+pub(crate) struct Outward {
     client: reqwest::Client,
     max_response_bytes: usize,
 }
 
 impl Outward {
     /// The shared outward client and the default cap.
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             client: crate::outward_client::outward_client(),
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
@@ -62,10 +63,30 @@ impl Outward {
         self.client.post(url)
     }
 
+    /// A GET of `url` on this client.
+    pub(crate) fn get(&self, url: &str) -> RequestBuilder {
+        self.client.get(url)
+    }
+
+    /// The cap on the response body.
+    pub(crate) fn cap(&self) -> usize {
+        self.max_response_bytes
+    }
+
     /// Set the cap after judging it as [`response_cap`] does, refused as
     /// `Error::TransactionError` and the cap left as it was.
     pub(super) fn set_cap(&mut self, max_response_bytes: usize) -> crate::Result<()> {
-        self.max_response_bytes = response_cap(max_response_bytes, crate::Error::TransactionError)?;
+        self.set_cap_or(max_response_bytes, crate::Error::TransactionError)
+    }
+
+    /// Set the cap after judging it as [`response_cap`] does, refused as the
+    /// error `refusal` builds and the cap left as it was.
+    pub(crate) fn set_cap_or<E>(
+        &mut self,
+        max_response_bytes: usize,
+        refusal: fn(String) -> E,
+    ) -> Result<(), E> {
+        self.max_response_bytes = response_cap(max_response_bytes, refusal)?;
         Ok(())
     }
 

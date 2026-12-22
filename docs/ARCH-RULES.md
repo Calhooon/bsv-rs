@@ -282,8 +282,8 @@ an OS) is a finding, never a pass. The guard refuses, naming the file:
 | --- | --- | --- |
 | `tests/memory_profiling.rs` | `--test memory_profiling --all-features` (nextest, `RUST_TEST_THREADS=1` on the step) | `dhat-profiling` installs a global allocator; its step runs it alone, nextest giving each test a process of its own and `RUST_TEST_THREADS=1` keeping libtest single-threaded |
 | `tests/wire_tracing_sink.rs` | `--all-features --test wire_tracing_sink` (since speed loop three, #672: the memory and doc steps' feature set, one library build) | the `tracing` feature is a diagnostics sink outside `full` (#212); its step adds it |
-| `tests/script_read_in_place_peak_601.rs` | `--test memory_profiling --test script_read_in_place_peak_601 --all-features` (the memory step) | gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; dhat installs a global allocator, so the memory step runs it |
-| `tests/script_read_in_place_differential_601.rs` | `--all-features --test wire_tracing_sink ... --test script_read_in_place_differential_601` (the all-features step) | gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; the all-features step runs it |
+| `tests/script_read_in_place_peak_601.rs` | `--test memory_profiling --test script_read_in_place_peak_601 --all-features` (the memory step) | gated on `internal-test-doors`, outside the house features; dhat installs a global allocator, so the memory step runs it |
+| `tests/script_read_in_place_differential_601.rs` | `--all-features --test wire_tracing_sink ... --test script_read_in_place_differential_601` (the all-features step) | gated on `internal-test-doors`, outside the house features; the all-features step runs it |
 
 To add a test file: nothing. The `cargo nextest run --features
 "full,http,websocket" --test '*'` step runs every file that feature set compiles, this guard included.
@@ -539,10 +539,10 @@ tests do not run) or when a unit-test file (`*_tests.rs`, `tests.rs`,
 under no `cfg(test)` (on itself, an inline module around it, a declaration
 above it or the file's own `#![cfg(test)]`) or under a `cfg` other than `test`
 (`not(test)`, `any()`, a feature alone). A form the walk does not resolve fails
-with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the four
-forms `all(test, feature = "http")`, `all(test, feature = "websocket")`,
-`all(test, feature = "a8-read-in-place")` and `all(test, feature = "script")` (the number
-engine's unit tests that read the script number, #1520) the tree uses today, held to
+with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the three
+forms `all(test, feature = "http")`, `all(test, feature = "websocket")` and
+`all(test, feature = "script")` (the number engine's unit tests that read the
+script number, #1520) the tree uses today, held to
 `TEST_CFGS`, in order, by the test. It replaces the one-file
 pins each file split added for its own test files (#1187); a split adds no pin
 of its own.
@@ -624,8 +624,8 @@ refuses the folder without its `README.md` and a base no fold wrote. **Allowlist
 reason)`: the unit tests' oracle of `BigNumber`, which builds `bignum.rs` a
 second time in a private module whose items are the public type's and stay
 `pub`, and the cursor's three fuzz doors, `pub` for the re-export beside
-`a8-read-in-place` and `internal-test-doors` and built by the unit tests
-without those features too, each door allowed in the unit-test build alone.
+`internal-test-doors` and built by the unit tests without that feature too,
+each door allowed in the unit-test build alone.
 A listed allowance gone from its file, or written there another number of
 times than its row says, fails.
 
@@ -806,10 +806,10 @@ dev-dependency feature unification. Each command of the job's two build steps ru
 after a red one, and each step ends with `feature_sets.py verdict`, which names every red set in
 the step's summary with its first error line and fails the step (#1183; held by
 `tests/arch_feature_gated_targets.rs` and `.github/scripts/test_feature_sets.py`); `ci.yml`'s
-Clippy step runs each of its commands through the same runner and ends with the same verdict. The eight `wasm32` slices
+Clippy step runs each of its commands through the same runner and ends with the same verdict. The nine `wasm32` slices
 (`wasm32 (combined)`, a step of `ci.yml`'s `checks` on every event, which also builds
 `full,wasm` since #96 and the combined slice with the unstable `a8-read-in-place` since #601's
-build step 5, and since #1354 holds the combined slice's probe to its ceiling; the other seven
+build step 5, and since #1354 holds the combined slice's probe to its ceiling; the other eight
 in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
 
 | Consumer | Features |
@@ -817,6 +817,7 @@ in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
 | Combined | `auth,wallet,transaction,overlay,socketio,wasm` |
 | Watchtower | `wallet,auth,transaction,wasm` |
 | Monitor | `transaction,wasm` |
+| Beef-reader | `wallet` |
 | Chaintracks | `block` |
 | Overlay | `overlay,wasm` |
 | Relay | `auth,socketio,wasm` |
@@ -879,7 +880,7 @@ input, holding that none panics. The lookup door is built without the library's
 `http` feature (no slice names it), so its resolver's facilitator refuses a
 question before any host is asked; the test runs it on a question and on an
 empty input. A dispatch of `features.yml` uploads both files for each slice:
-the seven cells' as `wasm-sizes-<slice>`, and the combined slice's, with the
+the eight cells' as `wasm-sizes-<slice>`, and the combined slice's, with the
 probe's test, from the job `wasm32 (combined) sizes`. After the upload each of
 the two jobs holds the probe's size, raw and gzip, to the slice's ceiling in
 `docs/wasm-budgets.json` (#1353):
@@ -899,7 +900,7 @@ compiler it was measured under, the crates that grew or entered most since the
 record, and the command that records every slice again; a slice with no
 ceiling, or a record that does not name its compiler, is refused. A raise is
 its own pull request: every slice recorded again, each crate that grew or
-entered named. The check runs where the size jobs run, before a tag, on the
+entered named. A slice added between two raises enters with its own record alone. The check runs where the size jobs run, before a tag, on the
 weekly run and on a dispatch of `features.yml`, every slice there; and the
 combined slice's on every event of `ci.yml`, a pull request among them, in the
 last lines of `checks`' step `wasm32 (combined)` (#1354): the probe built under
@@ -912,6 +913,12 @@ pin with them. The script's own tests (`test_wasm_sizes.py`, on planted modules 
 planted runs, and the repository's ceilings held equal to the script's own
 from their records) run on every pull request, in the plan step of `ci.yml`'s
 `checks` job.
+
+The slice `beef-reader` (`wallet` alone) is a consumer that reads a BEEF and
+verifies nothing: its probe exports the reading door and no door that runs a
+script (the probe's own feature `signer`, which `auth` and `overlay` turn on,
+brings the others), so a reader that links the interpreter again is over its
+ceiling, where every other slice that names `transaction` links it anyway.
 
 The probe is built by no pull request's run, so two architecture tests hold
 it from the Test Suite. `tests/arch_wasm_probe_surface_96.rs` reads the probe's

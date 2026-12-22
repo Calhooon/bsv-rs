@@ -55,6 +55,51 @@ impl OverlayLookupFacilitator for Scripted {
     }
 }
 
+/// A [`Scripted`] facilitator of two trackers whose answers arrive in the
+/// order the test sets: the tracker `leads` answers when it is asked, the
+/// other only once `leads` has answered, whichever the resolver asks ahead.
+/// It asks the better ranked ahead, and a rank follows the milliseconds
+/// earlier discoveries took, so a test that discovers more than once on
+/// answers ready at once leaves their order to the clock.
+pub(crate) struct Leading {
+    inner: Arc<Scripted>,
+    leads: &'static str,
+    answered: tokio::sync::Notify,
+}
+
+impl Leading {
+    pub(crate) fn new(
+        leads: &'static str,
+        script: Vec<(&str, bsv_rs::Result<LookupAnswer>)>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            inner: Scripted::new(script).0,
+            leads,
+            answered: tokio::sync::Notify::new(),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl OverlayLookupFacilitator for Leading {
+    async fn lookup(
+        &self,
+        url: &str,
+        question: &LookupQuestion,
+        timeout_ms: Option<u64>,
+    ) -> bsv_rs::Result<LookupAnswer> {
+        if url == self.leads {
+            // One permit a discovery, taken by the other tracker's answer
+            self.answered.notify_one();
+        } else {
+            tokio::time::timeout(Duration::from_secs(30), self.answered.notified())
+                .await
+                .expect("the leading tracker is asked beside this one");
+        }
+        self.inner.lookup(url, question, timeout_ms).await
+    }
+}
+
 /// An output list of `count` outputs, each a BEEF of `beef_bytes` bytes (no
 /// BEEF: the bounds are judged before any is parsed).
 pub(crate) fn output_list(count: usize, beef_bytes: usize) -> LookupAnswer {

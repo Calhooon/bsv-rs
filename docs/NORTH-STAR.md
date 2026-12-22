@@ -41,7 +41,7 @@ with `ratchet` containing `ratchets/tree.json`; wasm artifacts
 named with `wasm` containing `wasm-sizes.json`; and mutation artifacts named with
 `mutant` or `mutation` containing `mutation-summary.json`. Paths may have a
 directory prefix. Repository baselines (`benches/baseline.json`,
-`docs/ratchets/tree.json`, the mutation floors, `docs/wasm-budgets.json`) are collected separately; the ratchet's counters are in no file, so the collector holds no figure of them. The collector reads artifacts
+`docs/ratchets/tree.json`, the mutation floors and the duplicate windows' ceiling, `docs/wasm-budgets.json`) are collected separately; the ratchet's counters are in no file, so the collector holds no figure of them. The collector reads artifacts
 from its own run only, so the nightly run's `mutation-summary` stays in that
 run and is read there. This avoids treating an earlier run as the current
 PR's mutation score and preserves the reusable release workflow's existing

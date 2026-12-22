@@ -51,7 +51,7 @@ fn stop_with_evaluation(evaluation: &Evaluation, coin: u32, tip_height: u32) -> 
         let result = match element.unwrap() {
             Element::Bump(bump) => index.fold_bump_decoded(&bump, true),
             element => index
-                .fold_one(&element, 0, &mut || false, evaluation, tip)
+                .fold_one::<true>(&element, 0, &mut || false, evaluation, tip)
                 .map(|_| ()),
         };
         if let Err(stop) = result {

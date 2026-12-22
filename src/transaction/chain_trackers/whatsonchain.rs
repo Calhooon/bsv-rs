@@ -36,8 +36,7 @@
 
 use async_trait::async_trait;
 
-#[cfg(feature = "http")]
-use super::request::{read_answer, response_cap};
+use super::request::Service;
 use crate::transaction::{ChainTracker, ChainTrackerError};
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
@@ -99,12 +98,10 @@ pub struct WhatsOnChainTracker {
     base_url_override: Option<String>,
     /// Per-request timeout, in milliseconds (default [`DEFAULT_WOC_TIMEOUT_MS`]).
     timeout_ms: u64,
-    #[cfg(feature = "http")]
-    client: reqwest::Client,
-    /// The cap on the configured service's response body before it is buffered
-    /// (default 8 MiB); changed with [`Self::with_max_response_bytes`].
-    #[cfg(feature = "http")]
-    max_response_bytes: usize,
+    /// The client and the cap on the configured service's response body
+    /// before it is buffered (default 8 MiB); the cap changed with
+    /// `with_max_response_bytes`.
+    service: Service,
 }
 
 impl WhatsOnChainTracker {
@@ -123,30 +120,23 @@ impl WhatsOnChainTracker {
     /// Create a tracker for the specified network.
     #[must_use]
     pub fn new(network: WocNetwork) -> Self {
-        Self {
-            network,
-            base_url_override: None,
-            timeout_ms: DEFAULT_WOC_TIMEOUT_MS,
-            #[cfg(feature = "http")]
-            client: crate::outward_client::outward_client(),
-            #[cfg(feature = "http")]
-            max_response_bytes:
-                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
-        }
+        Self::holding(network, None)
     }
 
     /// Create a tracker with a custom base URL (useful for testing).
     #[must_use]
     pub fn with_base_url(base_url: &str, network: WocNetwork) -> Self {
+        Self::holding(network, Some(base_url.to_string()))
+    }
+
+    /// A tracker of `network` at its own URL or at `base_url_override`, the
+    /// default timeout and cap.
+    fn holding(network: WocNetwork, base_url_override: Option<String>) -> Self {
         Self {
             network,
-            base_url_override: Some(base_url.to_string()),
+            base_url_override,
             timeout_ms: DEFAULT_WOC_TIMEOUT_MS,
-            #[cfg(feature = "http")]
-            client: crate::outward_client::outward_client(),
-            #[cfg(feature = "http")]
-            max_response_bytes:
-                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
+            service: Service::new(),
         }
     }
 
@@ -185,7 +175,7 @@ impl WhatsOnChainTracker {
         mut self,
         max_response_bytes: usize,
     ) -> Result<Self, ChainTrackerError> {
-        self.max_response_bytes = response_cap(max_response_bytes)?;
+        self.service.set_cap(max_response_bytes)?;
         Ok(self)
     }
 
@@ -202,7 +192,6 @@ impl WhatsOnChainTracker {
     }
 
     /// Get the effective base URL.
-    #[cfg(feature = "http")]
     fn base_url(&self) -> &str {
         self.base_url_override
             .as_deref()
@@ -231,7 +220,6 @@ impl std::fmt::Debug for WhatsOnChainTracker {
 
 #[async_trait]
 impl ChainTracker for WhatsOnChainTracker {
-    #[cfg(feature = "http")]
     async fn is_valid_root_for_height(
         &self,
         root: &str,
@@ -245,28 +233,15 @@ impl ChainTracker for WhatsOnChainTracker {
         }
 
         let url = format!("{}/block/{}/header", self.base_url(), height);
-        let header: BlockHeader = read_answer(
-            self.client.get(&url),
-            self.timeout_ms,
-            Some(height),
-            self.max_response_bytes,
-        )
-        .await?;
+        let header: BlockHeader = self
+            .service
+            .ask(&url, None, self.timeout_ms, Some(height))
+            .await?;
 
         // Compare merkle roots case-insensitively
         Ok(header.merkleroot.to_lowercase() == root.to_lowercase())
     }
 
-    #[cfg(not(feature = "http"))]
-    async fn is_valid_root_for_height(
-        &self,
-        _root: &str,
-        _height: u32,
-    ) -> Result<bool, ChainTrackerError> {
-        Err(super::http_not_enabled())
-    }
-
-    #[cfg(feature = "http")]
     async fn current_height(&self) -> Result<u32, ChainTrackerError> {
         use serde::Deserialize;
 
@@ -276,20 +251,9 @@ impl ChainTracker for WhatsOnChainTracker {
         }
 
         let url = format!("{}/chain/info", self.base_url());
-        let info: ChainInfo = read_answer(
-            self.client.get(&url),
-            self.timeout_ms,
-            None,
-            self.max_response_bytes,
-        )
-        .await?;
+        let info: ChainInfo = self.service.ask(&url, None, self.timeout_ms, None).await?;
 
         Ok(info.blocks)
-    }
-
-    #[cfg(not(feature = "http"))]
-    async fn current_height(&self) -> Result<u32, ChainTrackerError> {
-        Err(super::http_not_enabled())
     }
 }
 

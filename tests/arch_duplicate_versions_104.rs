@@ -10,8 +10,9 @@
 //! This guard reads four files and nothing else (no cargo, no network, no environment), at
 //! the string level, and names what it misses:
 //!
-//! - the list: every row four cells with a reason, one row a crate in name order (no space in
-//!   a name), the graphs known and in order, the lines two or more, distinct and in order
+//! - the list: every row four cells with a reason, the crates in name order (no space in a
+//!   name), a crate's rows together, by their earliest graph and with no graph in two of them
+//!   (`place_errors`, the script's rule), the graphs known and in order, the lines two or more, distinct and in order
 //!   (the script's rule, written out below), and the totals pinned here (`ROWS`, `TOTALS`,
 //!   `LINES`), so a row added, dropped, widened to another graph or widened by a line is a
 //!   change of this file in the same diff;
@@ -46,6 +47,11 @@
 //! white space or line ends that Python's `strip` and `splitlines` take and Rust's `trim`
 //! and `lines` do not.
 //!
+//! The rule for a crate's rows is held the same way: `REFUSED_ROWS` and `READ_ROWS` are read by
+//! the script's tests too, and each side runs every pair of rows over the four graphs against
+//! the rule in its plainest form. Which of a crate's two rows holds a graph's lines is the
+//! script's to judge: this file reads no graph.
+//!
 //! The bound: the pinned totals say the list did not grow unseen; whether the graphs hold
 //! what the list says is the script's run in CI, on the lockfile that run resolves (the crate
 //! commits none), never this file's.
@@ -57,8 +63,9 @@ const LIST: &str = "docs/duplicate-versions.txt";
 const SCRIPT: &str = ".github/scripts/duplicate_versions.py";
 const CI: &str = ".github/workflows/ci.yml";
 
-/// The rows of the list: one a crate held in more than one version in some graph.
-const ROWS: usize = 4;
+/// The rows of the list: one a crate held in more than one version in some graph, and two for
+/// `windows-sys`, whose graphs hold other lines since rustix 1.1.7 of 2026-12-22.
+const ROWS: usize = 5;
 
 /// The rows naming each graph, in the list's order of graphs: `cargo deny`'s duplicate
 /// warnings on the same lockfile for `all`, `wasm32` and `default` (4, 1 and 3: 4 and 1 since
@@ -67,9 +74,9 @@ const ROWS: usize = 4;
 /// windows-link 0.101 of 2026-12-20), `native` (`full,http,websocket`) the same four as `all`.
 const TOTALS: [(&str, usize); 4] = [("all", 4), ("native", 4), ("wasm32", 1), ("default", 3)];
 
-/// The lines the rows hold, summed over the rows (four pairs): a row that
+/// The lines the rows hold, summed over the rows (four pairs and one of three): a row that
 /// admits a third line moves this, so it cannot be widened in the list alone.
-const LINES: usize = 8;
+const LINES: usize = 11;
 
 const RUN_TESTS: &str =
     "          python3 -B -m unittest discover -s .github/scripts -p 'test_duplicate_versions.py' || result=1\n";
@@ -142,13 +149,77 @@ const READ_LINES: [&str; 7] = [
     "0.10,0.11",
 ];
 
+/// Rows of one crate the script refuses, each text the rows' `graphs` cells split on ` / `, each
+/// one fault. The script's tests read this table from this file and refuse each text too.
+const REFUSED_ROWS: [&str; 9] = [
+    // a graph named by two rows
+    "all / all",
+    "all, native / native, default",
+    "all, native / all, default",
+    "all, default / native / default",
+    // out of order
+    "default / all, native",
+    "native / all",
+    "all / wasm32 / native",
+    // a row that names no graph
+    "all, native / ",
+    "all, native / linux",
+];
+
+/// Rows of one crate the script reads, read here too.
+const READ_ROWS: [&str; 5] = [
+    "all, native, wasm32, default",
+    "all, native / default",
+    "all, default / native, wasm32",
+    "all / native, default / wasm32",
+    "all / native / wasm32 / default",
+];
+
+/// A row's place among its crate's, the script's `earliest_graph`: its earliest graph's place in
+/// `TOTALS`, and after every graph for a row that names none.
+fn earliest_graph(graphs: &[&str]) -> usize {
+    TOTALS
+        .iter()
+        .position(|(graph, _)| graphs.contains(graph))
+        .unwrap_or(TOTALS.len())
+}
+
+/// What is wrong with a row's place after the rows before it, the script's `place_errors`:
+/// crates by name, the rows of one crate together and by their earliest graph, and no graph
+/// named by two of them.
+fn place_errors(before: &[(&str, Vec<&str>)], name: &str, graphs: &[&str]) -> Vec<String> {
+    let mut errors = Vec::new();
+    if let Some((last, held)) = before.last() {
+        if name < *last {
+            errors.push(format!(
+                "`{name}` is not after `{last}` (by name, the rows of a crate together)"
+            ));
+        }
+        if name == *last && earliest_graph(graphs) < earliest_graph(held) {
+            errors.push(format!(
+                "{name}: the crate's rows are not in the order of their earliest graphs"
+            ));
+        }
+    }
+    for (graph, _) in TOTALS {
+        let named = before
+            .iter()
+            .any(|(other, held)| *other == name && held.contains(&graph));
+        if named && graphs.contains(&graph) {
+            errors.push(format!(
+                "{name}: `{graph}` is named by two of the crate's rows"
+            ));
+        }
+    }
+    errors
+}
+
 /// What is wrong with the list's text: its form, then its totals against the pins.
 fn list_errors(text: &str) -> Vec<String> {
     let mut errors = Vec::new();
     let mut counts = [0usize; 4];
-    let mut rows = 0usize;
     let mut held_lines = 0usize;
-    let mut last = String::new();
+    let mut rows: Vec<(&str, Vec<&str>)> = Vec::new();
     for (at, line) in text.lines().enumerate() {
         if line.trim().is_empty() || line.starts_with('#') {
             continue;
@@ -162,7 +233,6 @@ fn list_errors(text: &str) -> Vec<String> {
             ));
             continue;
         };
-        rows += 1;
         let named: Vec<&str> = graphs.split(',').map(str::trim).collect();
         let ordered: Vec<&str> = TOTALS
             .iter()
@@ -194,16 +264,15 @@ fn list_errors(text: &str) -> Vec<String> {
         if reason.is_empty() {
             errors.push(format!("{LIST}:{number}: {name}: no reason"));
         }
-        if name.contains(' ') {
+        if name.is_empty() || name.contains(' ') {
             errors.push(format!("{LIST}:{number}: `{name}` is no crate name"));
         }
-        if name.is_empty() || name <= last.as_str() {
-            errors.push(format!(
-                "{LIST}:{number}: `{name}` is not after `{last}` (one row a crate, by name)"
-            ));
+        for error in place_errors(&rows, name, &named) {
+            errors.push(format!("{LIST}:{number}: {error}"));
         }
-        last = name.to_owned();
+        rows.push((name, named));
     }
+    let rows = rows.len();
     if rows != ROWS {
         errors.push(format!(
             "{LIST}: {rows} rows, pinned {ROWS}: a duplicate version added or ended is a finding; read it, then move ROWS in the same diff"
@@ -338,10 +407,10 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     assert_eq!(
         list_errors(&added),
         [
-            format!("{LIST}: 5 rows, pinned 4: a duplicate version added or ended is a finding; read it, then move ROWS in the same diff"),
+            format!("{LIST}: 6 rows, pinned 5: a duplicate version added or ended is a finding; read it, then move ROWS in the same diff"),
             format!("{LIST}: 5 rows name `all`, pinned 4: read the change, then move TOTALS in the same diff"),
             format!("{LIST}: 5 rows name `native`, pinned 4: read the change, then move TOTALS in the same diff"),
-            format!("{LIST}: 10 lines over the rows, pinned 8: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"),
+            format!("{LIST}: 13 lines over the rows, pinned 11: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"),
         ]
     );
 
@@ -352,13 +421,13 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     let dropped = format!("{}{}", &list[..at], &list[end..]);
     let errors = list_errors(&dropped);
     assert_eq!(errors.len(), 5, "{errors:?}");
-    assert!(errors[0].contains("3 rows, pinned 4"), "{errors:?}");
+    assert!(errors[0].contains("4 rows, pinned 5"), "{errors:?}");
     assert!(
         errors[3].contains("2 rows name `default`, pinned 3"),
         "{errors:?}"
     );
     assert!(
-        errors[4].contains("6 lines over the rows, pinned 8"),
+        errors[4].contains("9 lines over the rows, pinned 11"),
         "{errors:?}"
     );
 
@@ -380,7 +449,7 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     assert_eq!(
         list_errors(&by_a_line),
         [format!(
-            "{LIST}: 9 lines over the rows, pinned 8: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"
+            "{LIST}: 12 lines over the rows, pinned 11: a row widened or narrowed by a line is a finding; read it, then move LINES in the same diff"
         )]
     );
 }
@@ -445,6 +514,62 @@ fn a_duplicate_row_without_a_reason_or_out_of_form_is_refused_104() {
         with("all, native | aaa | 0.10, 0.11 | r"),
         "`aaa` is not after `syn`",
     );
+}
+
+/// `list_errors` on the rows of one crate, `cells` their `graphs` cells, without the totals'.
+fn rows_errors(cells: &[&str]) -> Vec<String> {
+    let rows: Vec<String> = cells
+        .iter()
+        .map(|graphs| format!("{graphs} | syn | 2, 3 | r\n"))
+        .collect();
+    let mut errors = list_errors(&rows.concat());
+    errors.retain(|e| !e.contains(", pinned "));
+    errors
+}
+
+#[test]
+fn a_crate_holds_a_second_row_only_over_other_graphs_together_and_in_order_104() {
+    for text in REFUSED_ROWS {
+        let cells: Vec<&str> = text.split(" / ").collect();
+        let errors = rows_errors(&cells);
+        assert_eq!(errors.len(), 1, "`{text}`: {errors:?}");
+    }
+    for text in READ_ROWS {
+        let cells: Vec<&str> = text.split(" / ").collect();
+        assert_none(&rows_errors(&cells));
+    }
+
+    // Every pair of rows: read exactly when no graph is in both and the earlier row holds the
+    // earliest graph of the two. Bit 0 is `all`, so that graph is the lowest bit of both.
+    let sets: Vec<(usize, String)> = (1usize..16)
+        .map(|bits| {
+            let graphs: Vec<&str> = (0..4)
+                .filter(|at| bits >> at & 1 == 1)
+                .map(|at| TOTALS[at].0)
+                .collect();
+            (bits, graphs.join(", "))
+        })
+        .collect();
+    let mut read = 0;
+    for (one, before) in &sets {
+        for (two, after) in &sets {
+            let both = one | two;
+            let fits = one & two == 0 && one & (both & both.wrapping_neg()) != 0;
+            let errors = rows_errors(&[before, after]);
+            assert_eq!(errors.is_empty(), fits, "{before} / {after}: {errors:?}");
+            read += usize::from(fits);
+        }
+    }
+    assert_eq!(read, 25, "the pairs of disjoint sets of four graphs");
+
+    // rows of one crate apart, by either neighbour's name
+    for between in ["aaa", "zzz"] {
+        let errors = list_errors(&format!(
+            "all | syn | 2, 3 | r\nall | {between} | 2, 3 | r\ndefault | syn | 2, 3 | r\n"
+        ));
+        let apart = errors.iter().filter(|e| e.contains("is not after")).count();
+        assert_eq!(apart, 1, "{between}: {errors:?}");
+    }
 }
 
 #[test]

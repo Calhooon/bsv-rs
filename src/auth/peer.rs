@@ -376,24 +376,9 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
             .get_authenticated_session(identity_key, max_wait_time)
             .await?;
 
-        // Build general message
-        let my_identity = self.get_identity_key().await?;
-        let mut msg = AuthMessage::new(MessageType::General, my_identity);
-
-        // Use simple random bytes for message nonce (not HMAC-based)
-        // This matches TypeScript's behavior: Utils.toBase64(Random(32))
-        msg.nonce = Some(to_base64(&crate::primitives::random::try_bytes32()?));
-
-        msg.your_nonce = session.peer_nonce.clone();
+        let mut msg = self.session_message(MessageType::General, &session).await?;
         msg.payload = Some(message.to_vec());
-
-        // Sign message
-        self.sign_message(&mut msg, &session).await?;
-
-        // Send
-        self.transport()?.send(&msg).await?;
-
-        Ok(())
+        self.sign_and_send(msg, &session).await
     }
 
     /// Gets or creates an authenticated session with a peer.

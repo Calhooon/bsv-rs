@@ -4,8 +4,8 @@
 //! `next_op`'s instruction sequence, `count_from`'s count and `push_only`'s
 //! verdict agree with the chunk parse (`Script::chunks`, `is_push_only`) over
 //! every byte string, and the `truncated` bit sits on the instruction
-//! `Script::truncated_push` names. The chunk parse is the oracle the flag-off
-//! verify path keeps; this property is the standing anti-drift binding while the
+//! `Script::truncated_push` names. The chunk parse is the oracle the `Chunks`
+//! program keeps; this property is the standing anti-drift binding while the
 //! walker and the chunk parse coexist (design section 5). It is RED before
 //! `cursor.rs` exists (compile error: the walker is not defined).
 

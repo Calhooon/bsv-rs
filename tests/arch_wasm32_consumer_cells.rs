@@ -27,6 +27,7 @@ use cargo_features::{closure, features};
 const CELLS: &[(&str, &str)] = &[
     ("watchtower", "wallet,auth,transaction,wasm"),
     ("monitor", "transaction,wasm"),
+    ("beef-reader", "wallet"),
     ("chaintracks", "block"),
     ("overlay", "overlay,wasm"),
     ("relay", "auth,socketio,wasm"),
@@ -317,7 +318,7 @@ fn a_rules_count_of_slices_that_differs_is_named() {
     let rules = rules::document();
     let section = rules::flatten(rules::section(&rules, "Feature"));
     let held = format!("The {} `wasm32` slices", rules::words(CELLS.len() + 1));
-    let planted = section.replacen(&held, "The nine `wasm32` slices", 1);
+    let planted = section.replacen(&held, "The twelve `wasm32` slices", 1);
     assert_ne!(planted, section, "the plant found no count of slices");
     assert_eq!(
         rules::first_missing_phrase("Feature", &planted, &rules_counts()),

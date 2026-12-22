@@ -147,8 +147,8 @@ mod num;
 // The interpreter's number arm (#514).
 mod num_int;
 mod pre_genesis;
-// The program a Spend runs: the parsed chunk list, or (behind the unstable
-// `a8-read-in-place` feature) the script's bytes read in place (#601 step 3).
+// The program a Spend runs: the script's bytes read in place (#601 step 3), or
+// the parsed chunk list.
 mod program;
 mod push;
 mod reference_read;
@@ -191,7 +191,7 @@ pub const STEP_PEAK_MUL_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_MUL;
 pub const STEP_PEAK_MUL_TRANSFORM_FOR_TEST: u64 = arithmetic_room::STEP_PEAK_MUL_TRANSFORM;
 /// The differential door of #601 step 3, re-exported to this repository's fuzz
 /// crate alone; no part of the API.
-#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[cfg(feature = "internal-test-doors")]
 #[doc(hidden)]
 pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test};
 
@@ -452,35 +452,30 @@ pub struct Spend {
     /// (`interpreter.cpp:856-871` with `482`).
     returning: bool,
 
-    /// The program each script runs (`program.rs`, #601): the parsed chunk
-    /// list materialised under the budget (`Chunks`, the only program a default
-    /// build runs), or behind the unstable `a8-read-in-place` feature the
-    /// script's bytes read in place by the cursor (`Bytes`). With the feature
-    /// off both are `Chunks` and the step loop is byte-identical to before #601.
+    /// The program each script runs (`program.rs`, #601): the script's bytes
+    /// read in place by the cursor (`Bytes`, a never-parsed script built from
+    /// bytes), or the parsed chunk list materialised under the budget
+    /// (`Chunks`, every other script).
     unlocking_program: Program,
     locking_program: Program,
     /// The byte position into the script in force, beside `program_counter`
     /// (the `Bytes` program; design row 25, committed at the end of a
     /// successful step). Unused by the `Chunks` program.
-    #[cfg(feature = "a8-read-in-place")]
     byte_pos: usize,
     /// The lexical conditional depth the cursor carries, beside the byte
     /// position (the `Bytes` program): up on `OP_IF`/`OP_NOTIF`/`OP_VERIF`/
     /// `OP_VERNOTIF`, down on `OP_ENDIF`, no floor.
-    #[cfg(feature = "a8-read-in-place")]
     lex_depth: i64,
     /// The byte offset the scriptCode starts at, the byte after the last
     /// executed `OP_CODESEPARATOR` or 0 (the `Bytes` program; design row 16).
-    #[cfg(feature = "a8-read-in-place")]
     codesep_byte: usize,
     /// Set by a top-level `OP_RETURN` so the end-of-step commit keeps the byte
     /// position it moved to the script's end (the `Bytes` program; design row
     /// 14). Reset each step.
-    #[cfg(feature = "a8-read-in-place")]
     bytes_jumped: bool,
     /// The number of instructions reached, for the differential's count check
     /// (`program::read_in_place_agree_for_test`); no part of the evaluation.
-    #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+    #[cfg(feature = "internal-test-doors")]
     step_marker: u64,
     // A chunk decline at construction (`materialise`), reported first; or a
     // walk of a script that stalled there, which no script can cause.
@@ -640,15 +635,11 @@ impl Spend {
             stack_memory_policy: DEFAULT_STACK_MEMORY_USAGE_POLICY,
             stack_memory_consensus: 0,
             returning: false,
-            #[cfg(feature = "a8-read-in-place")]
             byte_pos: 0,
-            #[cfg(feature = "a8-read-in-place")]
             lex_depth: 0,
-            #[cfg(feature = "a8-read-in-place")]
             codesep_byte: 0,
-            #[cfg(feature = "a8-read-in-place")]
             bytes_jumped: false,
-            #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+            #[cfg(feature = "internal-test-doors")]
             step_marker: 0,
             construction_stop: None,
             steps_left: 0,
@@ -663,7 +654,6 @@ impl Spend {
         self.context = ExecutionContext::UnlockingScript;
         self.program_counter = 0;
         self.last_code_separator = None;
-        #[cfg(feature = "a8-read-in-place")]
         {
             self.byte_pos = 0;
             self.lex_depth = 0;
@@ -761,6 +751,11 @@ impl Spend {
 
 #[cfg(test)]
 mod tests;
+
+/// The step of #601's default: the arithmetic loop on both programs and the
+/// form of the step, one read of the program's kind an instruction.
+#[cfg(test)]
+mod step_tests;
 
 /// The flag words on the interpreter: every gate `set_flags` derives, exercised
 /// on the smallest script that reaches it, against the TypeScript default

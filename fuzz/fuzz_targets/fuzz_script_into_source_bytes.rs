@@ -1,6 +1,6 @@
 #![no_main]
-//! The selector primitive `Script::into_source_bytes` (#601 step 2, behind the
-//! unstable `a8-read-in-place` feature) on any bytes: a `from_binary` script
+//! The selector primitive `Script::into_source_bytes` (#601 step 2) on any
+//! bytes: a `from_binary` script
 //! yields its exact source bytes, moved out (their parse is the chunk path's by
 //! construction, since they are the bytes given). Never panics.
 use bsv_rs::script::source_bytes_of_binary_for_test;

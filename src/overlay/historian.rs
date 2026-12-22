@@ -263,10 +263,9 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
             }
         }
 
-        let mut visited: SeededHashSet<String> = SeededHashSet::default();
         let mut results: Vec<T> = Vec::new();
 
-        self.traverse(start_transaction, context, &mut visited, &mut results)
+        self.traverse(start_transaction, context, &mut results)
             .await?;
 
         // Reverse for chronological order (oldest first)
@@ -331,22 +330,14 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
         &self,
         start: &Transaction,
         context: Option<&C>,
-        visited: &mut SeededHashSet<String>,
         results: &mut Vec<T>,
     ) -> Result<()> {
-        let mut stack: Vec<&Transaction> = vec![start];
-        while let Some(tx) = stack.pop() {
-            let txid = tx.id();
-
-            // Prevent cycles
-            if visited.contains(&txid) {
-                if self.debug {
-                    eprintln!("[Historian] Skipping visited: {txid}");
-                }
-                continue;
+        let mut walk = Ancestry::new(start);
+        while let Some((tx, txid)) = walk.next(|txid| {
+            if self.debug {
+                eprintln!("[Historian] Skipping visited: {txid}");
             }
-            visited.insert(txid.clone());
-
+        }) {
             if self.debug {
                 eprintln!("[Historian] Processing: {txid}");
             }
@@ -361,15 +352,11 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
                 }
             }
 
-            // Traverse input sources: pushed last to first, so the first
-            // input's ancestry is walked first.
-            for input in tx.inputs().iter().rev() {
-                if let Some(ref source_tx) = input.source_transaction {
-                    stack.push(source_tx);
-                } else if self.debug {
+            walk.push_sources(tx, || {
+                if self.debug {
                     eprintln!("[Historian] Input missing source transaction");
                 }
-            }
+            });
         }
 
         Ok(())
@@ -470,10 +457,9 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     ///
     /// Returns values in chronological order (oldest first).
     pub fn build_history(&self, start_transaction: &Transaction, context: Option<&C>) -> Vec<T> {
-        let mut visited: SeededHashSet<String> = SeededHashSet::default();
         let mut results: Vec<T> = Vec::new();
 
-        self.traverse(start_transaction, context, &mut visited, &mut results);
+        self.traverse(start_transaction, context, &mut results);
 
         // Reverse for chronological order (oldest first)
         results.reverse();
@@ -516,23 +502,9 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     /// on entry, sources in input order, a txid visited once, on an explicit
     /// stack.
     #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
-    fn traverse(
-        &self,
-        start: &Transaction,
-        context: Option<&C>,
-        visited: &mut SeededHashSet<String>,
-        results: &mut Vec<T>,
-    ) {
-        let mut stack: Vec<&Transaction> = vec![start];
-        while let Some(tx) = stack.pop() {
-            let txid = tx.id();
-
-            // Prevent cycles
-            if visited.contains(&txid) {
-                continue;
-            }
-            visited.insert(txid.clone());
-
+    fn traverse(&self, start: &Transaction, context: Option<&C>, results: &mut Vec<T>) {
+        let mut walk = Ancestry::new(start);
+        while let Some((tx, txid)) = walk.next(|_| {}) {
             if self.debug {
                 eprintln!("[SyncHistorian] Processing: {txid}");
             }
@@ -544,11 +516,52 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
                 }
             }
 
-            // Traverse input sources, the first input's ancestry first
-            for input in tx.inputs().iter().rev() {
-                if let Some(ref source_tx) = input.source_transaction {
-                    stack.push(source_tx);
-                }
+            walk.push_sources(tx, || {});
+        }
+    }
+}
+
+/// A transaction's ancestry in the order both historians walk it: each
+/// input's whole ancestry before the next input's, on an explicit stack, the
+/// linked input sources pushed in reverse so the earliest input's ancestry is
+/// walked before the others', a txid visited once.
+struct Ancestry<'a> {
+    stack: Vec<&'a Transaction>,
+    visited: SeededHashSet<String>,
+}
+
+impl<'a> Ancestry<'a> {
+    /// The walk from `start`, nothing visited yet.
+    fn new(start: &'a Transaction) -> Self {
+        Self {
+            stack: vec![start],
+            visited: SeededHashSet::default(),
+        }
+    }
+
+    /// The next transaction not yet visited and its txid, each txid already
+    /// visited (a cycle or a shared ancestor) handed to `skipped` on the way.
+    fn next(&mut self, mut skipped: impl FnMut(&str)) -> Option<(&'a Transaction, String)> {
+        while let Some(tx) = self.stack.pop() {
+            let txid = tx.id();
+            if self.visited.contains(&txid) {
+                skipped(&txid);
+                continue;
+            }
+            self.visited.insert(txid.clone());
+            return Some((tx, txid));
+        }
+        None
+    }
+
+    /// `tx`'s linked input sources, pushed so they are walked next, the
+    /// earliest input's before the others; `missing` called once for each
+    /// input with no linked source.
+    fn push_sources(&mut self, tx: &'a Transaction, mut missing: impl FnMut()) {
+        for input in tx.inputs().iter().rev() {
+            match input.source_transaction {
+                Some(ref source_tx) => self.stack.push(source_tx),
+                None => missing(),
             }
         }
     }
