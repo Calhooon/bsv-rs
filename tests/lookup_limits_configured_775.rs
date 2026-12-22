@@ -26,7 +26,7 @@ use bsv_rs::overlay::{
     LookupResolverConfig, Protocol,
 };
 use bsv_rs::primitives::PrivateKey;
-use limits::{output_list, record, Scripted};
+use limits::{output_list, record, Leading, Scripted};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -210,8 +210,10 @@ async fn a_tracker_answer_is_cut_to_its_share_785() {
         ))
     };
     let build = |limits| {
-        let (facilitator, _asked) =
-            Scripted::new(vec![(A, script(&[1, 1, 2, 3])), (B, script(&[2, 4, 5]))]);
+        // Three discoveries on one pair of trackers: A set to answer ahead,
+        // whatever the discoveries before were timed at.
+        let facilitator =
+            Leading::new(A, vec![(A, script(&[1, 1, 2, 3])), (B, script(&[2, 4, 5]))]);
         LookupResolver::new(tracking(&[A, B], limits).with_facilitator(Some(facilitator)))
             .expect("a resolver")
     };

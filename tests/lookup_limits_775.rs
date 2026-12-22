@@ -41,7 +41,7 @@ use bsv_rs::overlay::{
     LookupResolverConfig, Protocol,
 };
 use bsv_rs::primitives::PrivateKey;
-use limits::{output_list, record, Scripted};
+use limits::{output_list, record, Leading, Scripted};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -164,8 +164,47 @@ async fn a_tracker_answer_of_4097_outputs_is_malformed_and_names_no_host_775() {
     assert_eq!(record(NAMING), Some((0, 1)));
 }
 
-/// The strength read's test of #783 (`tests/lookup_discovery_779.rs` sorted
-/// before comparing, because the order could not be pinned).
+/// Ten discoveries through trackers A, answering `[h2, h1]`, and B,
+/// answering `[h1, h3]`, `leads` made to answer before `trails`: the hosts
+/// of each. `trails` starts with the better record, so the resolver ranks
+/// it and asks it ahead: the order asked is not the order answered.
+async fn ten_discoveries_led_by(
+    service: &str,
+    [a, b]: [&str; 2],
+    leads: &'static str,
+    trails: &str,
+    [h1, h2, h3]: [&str; 3],
+) -> Vec<Vec<String>> {
+    let reputation = bsv_rs::overlay::get_overlay_host_reputation_tracker();
+    reputation.record_success(leads, 1000);
+    reputation.record_success(trails, 1);
+    let trackers = [a.to_string(), b.to_string()];
+    assert_eq!(reputation.rank_hosts(&trackers)[0].entry.host, trails);
+    let facilitator = Leading::new(
+        leads,
+        vec![
+            (a, Ok(advertising(service, &[h2, h1]))),
+            (b, Ok(advertising(service, &[h1, h3]))),
+        ],
+    );
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(facilitator))
+            .with_slap_trackers(Some(trackers.to_vec())),
+    )
+    .expect("a resolver");
+    let mut discovered = Vec::new();
+    for _ in 0..10 {
+        discovered.push(resolver.find_competent_hosts(service).await.unwrap());
+    }
+    discovered
+}
+
+/// The trackers in the order their answers arrive, which the test sets both
+/// ways, each tracker's hosts in its own order and a host both name kept
+/// once, at its earliest place. Until the test set the arrival order it
+/// failed where the milliseconds of a discovery ranked B ahead of A: B was
+/// asked and answered ahead in the next one.
 #[tokio::test]
 async fn the_discovered_hosts_keep_the_trackers_answer_order_785() {
     const SERVICE: &str = "ls_limits_order_order";
@@ -174,22 +213,18 @@ async fn the_discovered_hosts_keep_the_trackers_answer_order_785() {
     const H1: &str = "https://h1.order.limits-785.invalid";
     const H2: &str = "https://h2.order.limits-785.invalid";
     const H3: &str = "https://h3.order.limits-785.invalid";
-    let (facilitator, _asked) = Scripted::new(vec![
-        (A, Ok(advertising(SERVICE, &[H2, H1]))),
-        (B, Ok(advertising(SERVICE, &[H1, H3]))),
-    ]);
-    let resolver = LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(facilitator))
-            .with_slap_trackers(Some(vec![A.to_string(), B.to_string()])),
-    )
-    .expect("a resolver");
+    // The pair led by its other tracker has no record from the pair before it.
+    const C: &str = "https://c.order.limits-785.invalid";
+    const D: &str = "https://d.order.limits-785.invalid";
+    let hosts = [H1, H2, H3];
 
     // A fresh hasher per call on the base: ten discoveries, one order.
-    for _ in 0..10 {
-        let hosts = resolver.find_competent_hosts(SERVICE).await.unwrap();
-        assert_eq!(hosts, [H2, H1, H3]);
-    }
+    let led_by_a = ten_discoveries_led_by(SERVICE, [A, B], A, B, hosts).await;
+    assert_eq!(led_by_a, vec![[H2, H1, H3]; 10]);
+
+    // The tracker configured last leads.
+    let led_by_d = ten_discoveries_led_by(SERVICE, [C, D], D, C, hosts).await;
+    assert_eq!(led_by_d, vec![[H1, H3, H2]; 10]);
 }
 
 #[tokio::test]
