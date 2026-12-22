@@ -286,3 +286,36 @@ fn a_zero_work_limit_declines_at_the_first_charge_1793() {
         "nothing is charged before the decline"
     );
 }
+
+/// The scriptCode's charge is the same on both programs: each locking script
+/// of this file, run from its chunks and read in place, gives the same answer
+/// or the same decline, spends the same work and stops at the same
+/// instruction, with the budget its run takes, one unit less, and the length
+/// of the script alone.
+#[test]
+fn the_scriptcode_charge_is_the_same_on_both_programs_1793() {
+    let read = |lock: Script, limit: u64, in_place: bool| {
+        let mut spend = spend_with_budget(lock, Some(limit));
+        assert_eq!(
+            matches!(spend.locking_program, super::super::Program::Bytes { .. }),
+            in_place
+        );
+        let answer = spend.validate().map_err(|e| (e.message, e.resource_limit));
+        (answer, spend.work_spent(), spend.program_counter)
+    };
+    for lock in [
+        empty_checksig_over(4096),
+        forkid_checksig_over(4096),
+        empty_multisig_over(4096, 3),
+    ] {
+        let bytes = lock.to_binary();
+        let (answer, spent, _) = read(lock.clone(), u64::MAX, false);
+        assert_eq!(answer, Ok(true));
+        for limit in [spent, spent - 1, bytes.len() as u64] {
+            let by_chunks = read(lock.clone(), limit, false);
+            assert_eq!(by_chunks.0.is_ok(), limit == spent, "limit {limit}");
+            let in_place = Script::from_binary(&bytes).unwrap();
+            assert_eq!(read(in_place, limit, true), by_chunks, "limit {limit}");
+        }
+    }
+}
