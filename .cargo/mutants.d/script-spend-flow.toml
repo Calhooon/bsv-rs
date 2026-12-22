@@ -8,5 +8,5 @@ exclude_re = [
   # site, `execute_flow` in dispatch.rs), so the count is 1 at least and both comparisons are true; a `Bytes` program
   # (the unstable `a8-read-in-place`) returns before the line. Three independent reads accept it
   # as equivalent.
-  '^src/script/spend/flow\.rs:204:37: replace > with >= in Spend::op_return$',
+  '^src/script/spend/flow\.rs:202:37: replace > with >= in Spend::op_return$',
 ]

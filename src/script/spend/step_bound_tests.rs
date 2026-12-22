@@ -458,7 +458,6 @@ fn no_walk_of_a_generated_script_is_stopped_601() {
             assert_eq!(stop, None);
             assert!(chunks.len() <= bytes.len());
             // The in-place walk's charge: the same count, never stopped.
-            #[cfg(feature = "a8-read-in-place")]
             if fold {
                 assert_eq!(
                     super::super::program::charge_bytes_headers(&bytes, unit, usize::MAX),
@@ -483,14 +482,12 @@ fn no_walk_of_a_generated_script_is_stopped_601() {
 /// resource limit. The same script's honest walk charges as before.
 #[test]
 fn a_walk_that_does_not_advance_is_stopped_at_its_length_by_every_door_601() {
-    #[cfg(feature = "a8-read-in-place")]
     let unit = size_of::<ScriptChunk>();
     let bytes = [OP_1, OP_NOP, OP_NOP];
     for fold in [true, false] {
         let (chunks, stop) = parse_chunks_within(&bytes, fold, usize::MAX);
         assert_eq!((chunks.len(), stop), (3, None));
     }
-    #[cfg(feature = "a8-read-in-place")]
     assert_eq!(
         super::super::program::charge_bytes_headers(&bytes, unit, usize::MAX),
         Ok(3 * unit)
@@ -503,7 +500,6 @@ fn a_walk_that_does_not_advance_is_stopped_at_its_length_by_every_door_601() {
             assert_eq!((chunks.len(), stop), (3, Some(WalkStop::Stalled(3))));
         }
     }
-    #[cfg(feature = "a8-read-in-place")]
     for budget in [DEFAULT_CHUNK_HEADER_LIMIT, usize::MAX] {
         assert_eq!(
             super::super::program::charge_bytes_headers(&bytes, unit, budget),

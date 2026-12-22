@@ -1,6 +1,5 @@
 #![no_main]
-//! The in-place instruction cursor (#601, behind the unstable
-//! `a8-read-in-place` feature) against the chunk parse on any bytes: the
+//! The in-place instruction cursor (#601) against the chunk parse on any bytes: the
 //! cursor's walk yields the chunk parse's opcodes and data in order, the
 //! truncated bit sits on the instruction `Script::truncated_push` names,
 //! `count_from` from every instruction boundary at the depth the walk carried
