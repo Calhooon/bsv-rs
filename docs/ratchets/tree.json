@@ -1,5 +1,4 @@
 {
-  "duplicate_windows_40_ceiling": 2514,
   "mutation_floors": {
     "src/identity/client_attributes.rs": {
       "percent": 93,

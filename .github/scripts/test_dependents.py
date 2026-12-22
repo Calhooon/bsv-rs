@@ -413,6 +413,80 @@ class Aggregate(unittest.TestCase):
         self.assertEqual(self.status(check="skipped", count="0"), (0, line, "", line))
 
 
+class TheGroupsChange(unittest.TestCase):
+    """`plan --base`: a group of documents and tests alone builds no consumer, and any other
+    change, or a base that cannot be read, builds every one the version admits."""
+
+    LOCK = ('schema = 1\n[[consumer]]\nid = "one"\nrepository = "o/one"\nrev = "' + "a" * 40 +
+            '"\nprivate = false\nrequirement = "0.9"\nmanifests = ["Cargo.toml"]\n')
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.git("init", "-q")
+        self.write("Cargo.toml", '[package]\nname = "x"\nversion = "0.9.1"\n')
+        self.write("docs/dependents.lock", self.LOCK)
+        self.write("src/lib.rs", "")
+        self.base = self.commit()
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                               "-c", "commit.gpgsign=false", "-c", "gc.auto=0", *args],
+                              cwd=self.root, check=True, capture_output=True, text=True).stdout.strip()
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "c")
+        return self.git("rev-parse", "HEAD")
+
+    def count(self, base):
+        output = self.root.parent / (self.root.name + ".out")
+        self.addCleanup(output.unlink, missing_ok=True)
+        output.write_text("")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            dependents.plan(self.root, output, base)
+        return re.search(r"^count=(\d+)$", output.read_text(), re.MULTILINE).group(1)
+
+    def test_documents_and_tests_alone_build_no_consumer(self):
+        for name in ("README.md", "src/wallet/CLAUDE.md", "docs/public-surface.txt", "tests/a.rs",
+                     "tests/vectors/v.json", "changelog.d/x.md"):
+            self.write(name, "x\n")
+        self.commit()
+        self.assertEqual(self.count(self.base), "0")
+
+    def test_one_file_a_consumer_builds_or_is_listed_by_builds_them(self):
+        for name in ("src/lib.rs", "Cargo.toml", "build.rs", "docs/dependents.lock", ".cargo/config.toml",
+                     "benches/b.rs", ".github/scripts/dependents.py", ".github/workflows/ci.yml"):
+            with self.subTest(name):
+                self.write("docs/notes.md", name)
+                path = self.root / name
+                self.write(name, (path.read_text() if path.exists() else "") + "# moved\n")
+                self.commit()
+                self.assertEqual(self.count(self.base), "1")
+                self.git("reset", "-q", "--hard", self.base)
+
+    def test_a_source_moved_into_the_tests_is_a_source_removed(self):
+        self.write("src/gone.rs", "fn a() {}\n" * 20)
+        base = self.commit()
+        self.git("mv", "src/gone.rs", "docs/gone.rs")
+        self.commit()
+        self.assertEqual(self.count(base), "1")
+
+    def test_no_base_an_unread_one_and_an_empty_change_build_every_consumer(self):
+        self.write("README.md", "x\n")
+        self.commit()
+        self.assertEqual(self.count(self.base), "0")
+        for base in (None, "", "0" * 40, "HEAD~1", "--output=x", self.git("rev-parse", "HEAD")):
+            with self.subTest(base):
+                self.assertEqual(self.count(base), "1")
+
+
 class Workflow(unittest.TestCase):
     """ci.yml hands each cell's verdict to the status: a matrix's outputs are combined by
     name, so every cell writes a slot of its own, and the job declares each slot."""
@@ -434,6 +508,12 @@ class Workflow(unittest.TestCase):
         self.assertIn("        id: check\n", check)
         self.assertIn("          SLOT: ${{ strategy.job-index }}\n", check)
         self.assertIn(' --slot "$SLOT" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"\n', check)
+
+    def test_the_plan_is_given_the_groups_base_and_the_history_to_read_it(self):
+        plan = self.job("dependents-plan")
+        self.assertIn("          GROUP_BASE: ${{ github.event.merge_group.base_sha }}\n", plan)
+        self.assertIn(' --base "$GROUP_BASE" ', plan)
+        self.assertIn("          fetch-depth: 0\n", plan)
 
     def test_the_status_reads_every_slot_through_the_script(self):
         status = self.job("dependents")

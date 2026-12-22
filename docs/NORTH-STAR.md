@@ -82,7 +82,7 @@ green collector authorizes a release or a pin move.
 4. Run mutation and fuzz on demand (the complete mutation run for a release that
    moves the minor version, `RELEASING.md` step 3, decided on 2026-12-02); the
    weekly run builds the benches and runs the scoreboard, and a speed claim is
-   measured by the speed loop ([SPEED-LOOP.md](SPEED-LOOP.md)). A survivor,
+   measured by the counts of `speed-stage1.yml`. A survivor,
    crash or regression becomes an issue and a replayable witness.
 
 Every claim carries its command and output tail: `[X]` means run, `[D]` means

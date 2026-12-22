@@ -25,7 +25,7 @@ The gate, as the issue states it (decided on 2026-12-01):
 
 The gate asks four numbers (time and allocations, each on the bench and on the corpus) and
 names no threshold of its own. The thresholds used here are the speed loop's
-([SPEED-LOOP.md](../SPEED-LOOP.md), "What decides"): a time row has moved when its median
+(`SPEED-LOOP.md`, "What decides"): a time row has moved when its median
 differs by more than 5% and by more than 50 ns in both of two interleaved attempts; a count
 of allocations repeats exactly, so it has no share and no floor.
 

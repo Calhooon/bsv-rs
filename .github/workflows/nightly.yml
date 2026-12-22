@@ -145,7 +145,7 @@ jobs:
   # before the dispatch; the give-up at 115 minutes; the conclusion read), so
   # main's dispatch never starts beside it:
   # the bench's run holds two jobs, then the scoreboard, and this job's one
-  # runner. tests/arch_nightly_cap.rs refuses the edge or the wait removed.
+  # runner.
   bench:
     name: Bench (weekly)
     needs: [mutants, fuzz]
@@ -513,7 +513,6 @@ jobs:
     # moves it. The waves the plan projects past the window's end are the tail,
     # `mutants-tail` below at the shared figure (#791's fold, the keeper's word of 18:0xZ); this
     # job's matrix is the window's waves, every shard when there is no tail.
-    # tests/arch_nightly_cap.rs refuses this line removed or a literal.
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.source.outputs.max_parallel) }}
@@ -721,8 +720,7 @@ jobs:
   # projected past 09:00Z run here, after the window's job, at the plan's
   # `max_parallel_tail` (twenty; six until 2026-12-02), never the window's forty
   # into the day or another repository's window.
-  # The same steps as `mutants` (tests/arch_nightly_cap.rs pins them byte for
-  # byte), the same artifact names, so the score reads one
+  # The same steps as `mutants` byte for byte, the same artifact names, so the score reads one
   # `mutants-<label>-attempt-<n>` per shard and attempt whichever job ran it. `!cancelled()`, not `always()` (the cap rule of
   # #709): a red shard in the window still runs the tail; a cancelled run does not.
   mutants-tail:
@@ -990,8 +988,7 @@ jobs:
       # #602: 80% on the gate paths (src/script/**, src/transaction/beef*.rs,
       # src/transaction/merkle_path.rs, src/transaction/merkle_path_walk.rs, #93); elsewhere the floor is the checked-out
       # floors file's `mutation_floors` member (docs/ratchets/tree.json), the measured
-      # score rounded down with its improvement issue, which `tools/ratchet/run --check
-      # --base` refuses to lower or remove. Cut 7: the night's files are
+      # score rounded down with its improvement issue, never lowered or removed. Cut 7: the night's files are
       # judged as before; a carried figure below its floor is listed with its
       # run, a finding and never a failure of the night. The merged record (every
       # file's figure, `night` or `carried`, with its run's id and sha) is the
@@ -1047,8 +1044,7 @@ jobs:
       fail-fast: false
       # The plan's figure for the stage after the last shard (#791: 40 inside the
       # run's window, 20 outside, the dispatch input over both; since the fold, 20
-      # after a tail, which ends past the window; its owner loop four's #675;
-      # tests/arch_nightly_cap.rs refuses a literal here).
+      # after a tail, which ends past the window; its owner loop four's #675).
       max-parallel: ${{ fromJSON(needs.source.outputs.max_parallel_fuzz) }}
       matrix:
         target:

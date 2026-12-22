@@ -1,1 +1,0 @@
-| `arch_network_sites.rs` | 6 | default | none | Network clients live at transport boundaries (`docs/ARCH-RULES.md`): a walk of `src/`; it holds the tables and counts that section 1 of `docs/ARCH-RULES.md` restates of its lists equal to them, naming the first that differs |

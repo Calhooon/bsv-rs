@@ -4,6 +4,9 @@
 `run` judges this tree for the breaks it causes. A consumer whose command fails against
 this tree is run once more without it (`baseline`); one that fails that way too is not
 judged, and `aggregate`, the one required status, says which were and which were not.
+
+`plan --base` names the base commit of a group of the merge queue: a group that changes
+documents and tests alone, which no consumer builds, plans no consumer.
 """
 
 import argparse
@@ -87,11 +90,35 @@ def records(sdk):
     return rows
 
 
-def plan(sdk, output):
+def builds_in_no_consumer(path):
+    """A file no consumer's build reads: Markdown, a record under `docs/`, a changelog
+    fragment, or a test. `docs/dependents.lock` is the list of consumers itself, so it is not."""
+    if path == "docs/dependents.lock":
+        return False
+    return path.endswith(".md") or path.startswith(("docs/", "tests/", "changelog.d/"))
+
+
+def nothing_to_build(sdk, base):
+    """Whether the change from `base` to this tree's HEAD is documents and tests alone. No base,
+    a diff that cannot be read and an empty one are not: every consumer is built."""
+    if not re.fullmatch(r"[0-9a-f]{40}", base or ""):
+        return False
+    # -z, so a path is read as it is written; no rename, so a moved file is read at both names
+    done = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD"],
+                          cwd=sdk, capture_output=True, text=True, check=False)
+    paths = [path for path in done.stdout.split("\0") if path]
+    return done.returncode == 0 and bool(paths) and all(builds_in_no_consumer(path) for path in paths)
+
+
+def plan(sdk, output, base=None):
     version = read_toml(sdk / "Cargo.toml")["package"]["version"]
     included = []
+    rows = records(sdk)
+    if nothing_to_build(sdk, base):
+        print("SKIP every consumer: the group changes documents and tests alone", file=sys.stderr)
+        rows = []
     has_token = os.environ.get("HAS_READ_TOKEN") == "true"
-    for row in records(sdk):
+    for row in rows:
         if row["private"] and not has_token:
             print(f"::warning::SKIP {row['id']}: private; DEPENDENTS_READ_TOKEN absent", file=sys.stderr)
         elif row["requirement"] and admits(row["requirement"], version):
@@ -342,6 +369,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["plan", "run", "aggregate"])
     parser.add_argument("--sdk", type=Path, required=True)
+    parser.add_argument("--base", help="plan: the base commit of the merge queue's group, empty for none")
     parser.add_argument("--output", type=cli_paths.output_path)
     parser.add_argument("--checkout", type=cli_paths.output_path)
     parser.add_argument("--consumer")
@@ -351,7 +379,7 @@ def main():
     try:
         sdk = args.sdk.resolve()
         if args.mode == "plan":
-            plan(sdk, args.output)
+            plan(sdk, args.output, args.base)
         elif args.mode == "aggregate":
             verdicts = json.loads(os.environ.get("VERDICTS") or "{}") or {}
             if not isinstance(verdicts, dict):

@@ -61,7 +61,7 @@ jobs:
   # (RELEASING.md step 4). On a dispatch alone: a tag's call skips it, release.yml calling
   # release-checks.yml itself. This workflow is on the default branch, so its dispatch at
   # `--ref <line>` runs the line's copy of both files; release-checks.yml asks nothing written,
-  # so this door cannot sign or publish (tests/arch_release_checks_dispatch_99.rs).
+  # so this door cannot sign or publish.
   release-checks:
     name: release checks
     if: github.event_name == 'workflow_dispatch'
@@ -73,8 +73,7 @@ jobs:
   # number: a block that fails for another reason (a misspelt path, a missing import) reads
   # `compile fail ... ok` on the required cell. A nightly rustdoc requires the number a block
   # names among its errors, so this job is the doc suite on the dated nightly the fuzz job builds with
-  # (nightly.yml's FUZZ_TOOLCHAIN, one date in the tree; tests/arch_ci_doc_error_numbers_908.rs
-  # pins this job whole and the two dates equal). On a dispatch alone: a tag's call skips it.
+  # (nightly.yml's FUZZ_TOOLCHAIN, one date in the tree). On a dispatch alone: a tag's call skips it.
   doc-error-numbers:
     name: doc error numbers
     if: github.event_name == 'workflow_dispatch'

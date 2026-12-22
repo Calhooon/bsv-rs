@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The counts of every bench row on a speed change's two commits (#1345).
 
-The counts are the speed loop's judge (`docs/SPEED-LOOP.md`, "The rule"; #1348), and no timing
+The counts are the judge of a speed change (#1348), and no timing
 is: `.github/workflows/speed-stage1.yml` reads, on a hosted runner and for both commits, A (`base`) and B (`head`), two counts of every bench row that a machine's load does
 not move:
 
@@ -60,8 +60,8 @@ moved or same). A row is unstable when any of its counts is, and else moved when
 counts is. A claimed row that is unstable is a
 row the run cannot judge, and the run says so of it by name.
 
-A row that B alone holds is new and a row that A and A' alone hold is removed (`docs/SPEED-LOOP.md`,
-case (a); `RELEASING.md` step 4): neither is compared, each is named (`NEW <row>`, `REMOVED
+A row that B alone holds is new and a row that A and A' alone hold is removed
+(`RELEASING.md` step 4): neither is compared, each is named (`NEW <row>`, `REMOVED
 <row>`, and in `stage1.json` under `new` and `removed`), and neither is a refusal, so `compare` exits 0
 on a run whose only finding is such rows. A row is so named only where every cell of its bench was
 found, one a side: a row that one read of a side holds and the other does not (A without A', or
@@ -165,11 +165,11 @@ those five and for a target whose row names paths, whose bound is those paths: a
 leaves out cannot move.
 
 `verdict` reads a `stage1.json` and prints the run's verdict line first (`VERDICT: ...`,
-`run_verdict`; `docs/SPEED-LOOP.md`, "The run's verdict"), then one line, `rows <n> moved <n>
+`run_verdict`), then one line, `rows <n> moved <n>
 faster <n> slower <n> new <n> removed <n>`, then `SLOWER <row>: ...` for each slower row,
 `NOT EXACT <row>` for each row the run could not judge, `NO TARGET COUNTED: ...` when the run counted no bench target and
-`REFUSED <reason>` for each refusal, by the rule of `docs/SPEED-LOOP.md` ("Each row's reading", the one
-form of it in code is `row_reading`): a row is slower when its instructions rise by more than
+`REFUSED <reason>` for each refusal, by one rule
+(`row_reading`): a row is slower when its instructions rise by more than
 `SLOWER_PERCENT` percent and by more than `SLOWER_INSTRUCTIONS`, or its heap blocks or bytes rise
 at all; faster when it is not slower and its instructions fall by both bounds or its heap blocks
 or bytes fall; level otherwise. Rows whose counts are not exact on the run are read by neither.
@@ -203,8 +203,7 @@ the same object files and places them. The cell records the setting (a cell that
 linked unchanged), `compare` refuses cells of two settings, naming them, and prints which layout
 was counted beside its heading.
 
-An engine behind its flag (#1519; `docs/SPEED-LOOP.md`, "The large sizes of an engine behind its
-flag"). `benches --base-features <f>,<f> --head-features <f>,<f>` names the
+An engine behind its flag (#1519). `benches --base-features <f>,<f> --head-features <f>,<f>` names the
 features each side is built with beside `FEATURES` (`side_features`: each a feature of B's
 manifest, else refused; none named, `FEATURES` alone, the build of every run before them), and
 prints them as `features_base` and `features_head`; `--narrow true`, the narrowing the run uses
@@ -266,7 +265,7 @@ EVERY_TARGET = "every target"
 NO_TARGET = "none"
 
 # The section of `benches/README.md` that maps each bench target to the subtrees of `src/` it can
-# reach (#1348; held to the tree by `tests/arch_speed_stage1_1345.rs`).
+# reach (#1348).
 MAP_HEADING = "## Which benches reach which modules (#1348)"
 
 # The inputs of every bench target's build outside `src/`: a change to one reaches every target
@@ -298,7 +297,7 @@ PATH_LITERAL = re.compile(r'"(/?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]*)*)"')
 INCLUDE_MACRO = re.compile(r"\binclude_(?:str|bytes)!\s*\(")
 MANIFEST_DIR = re.compile(r"\bCARGO_MANIFEST_DIR\b")
 
-# The rule of `docs/SPEED-LOOP.md`, "Each row's reading": instructions move a row only past both
+# The rule each row is read by: instructions move a row only past both
 # bounds; a heap count moves it by any difference (`row_reading`).
 SLOWER_PERCENT = 1
 SLOWER_INSTRUCTIONS = 50
@@ -1745,7 +1744,7 @@ def compare(
 
 
 def row_reading(entry: dict[str, Any]) -> str:
-    """One row of `stage1.json` read by the rule of `docs/SPEED-LOOP.md` ("Each row's reading"):
+    """One row of `stage1.json` read by the one rule:
     `slower`, `faster` or `level`; `not exact` for a row whose counts the run could not judge."""
     if "unstable" in entry["status"].values():
         return "not exact"
@@ -1808,8 +1807,7 @@ def no_row_reason(result: dict[str, Any]) -> str:
 
 
 def run_verdict(result: dict[str, Any]) -> tuple[str, bool]:
-    """The run's one verdict line and whether it is green, by the rule of `docs/SPEED-LOOP.md`
-    ("The run's verdict"), each row read by `row_reading`. A refusal, or any row the run cannot
+    """The run's one verdict line and whether it is green, each row read by `row_reading`. A refusal, or any row the run cannot
     read (a count not exact, a claimed row not read or read on one side alone), is `UNJUDGED`;
     a run that compared no row is `NO ROW READ`, with its reason (`no_row_reason`); a run of two
     feature sets is `RECORD ONLY` and judges nothing; a run that claims rows is `KEEP` when every

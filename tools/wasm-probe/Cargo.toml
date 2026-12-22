@@ -7,7 +7,7 @@ rust-version = "1.95"
 
 # The size a Worker can reach (#96): a consumer-shaped cdylib that exports a named list of
 # this crate's public doors, built for wasm32 in release with dead code removed. A crate of
-# its own outside the package, as tools/ratchet/ is: its own workspace, no lockfile checked
+# its own outside the package: its own workspace, no lockfile checked
 # in (the library has none: each build resolves as a consumer's first build does). Built and
 # measured by `.github/scripts/wasm_sizes.py probe <slice>`, with the slice's features.
 [workspace]

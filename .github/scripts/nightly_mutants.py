@@ -2676,9 +2676,7 @@ NIGHT_SHARD_MINUTES = 45
 # 14, 6 and 20). Decided that day: a heavy run takes at most forty, ACCOUNT_SLOTS less
 # RESERVED_SLOTS, and always leaves twenty for the pull requests of every repository of
 # the account: forty inside this crate's window, twenty inside another repository's
-# window and by day, the dispatch input's bound 1 to 40. tests/arch_nightly_cap.rs
-# refuses the window's figure above 40, the shared one above 20, the input's bound above
-# 40, and a window's figure or an input's bound that leaves fewer than twenty of the sixty.
+# window and by day, the dispatch input's bound 1 to 40.
 ACCOUNT_SLOTS = 60
 RESERVED_SLOTS = 20
 WINDOW_PARALLEL = 40
@@ -3397,8 +3395,7 @@ SET_MUTANTS = {"script": 2606, "beef": 1612, "merkle": 222, "wire": 746,
 # partial record the judge reads as incomplete by time (`run`, `collect`), leaving the
 # rest for the setup before it (about 4 minutes measured) and the package and upload
 # after it. The workflow's `timeout-minutes` and `--deadline-minutes` are these literals
-# (tests/arch_nightly_cap.rs pins the two jobs' steps alike; the scripts' tests pin the
-# figures to these constants).
+# (the scripts' tests pin the figures to these constants).
 JOB_TIMEOUT_MINUTES = 345
 SHARD_DEADLINE_MINUTES = 315
 # `run`'s exit code for a shard stopped at its deadline (`timeout`'s own code).

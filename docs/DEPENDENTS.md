@@ -74,9 +74,7 @@ cell of `features.yml` (`--no-default-features`, run on a dispatch and before
 every tag) or the combined step of `ci.yml`'s `checks`. Default features add
 nothing to these sets: `default` is `primitives,script`, and `transaction`
 implies both, so a list that names `transaction` resolves to the same set with
-default features on or off (`tests/arch_wasm32_consumer_cells.rs` fails if
-`default` gains a feature `transaction` does not imply, and holds each line's
-resolved set equal to its cell's).
+default features on or off.
 
 | Consumer line | Its features | Held by |
 | --- | --- | --- |
@@ -654,8 +652,7 @@ baseline is the commit the pull request is tested on (`HEAD^1` of the merge
 ref) and the release type is named, `--release-type minor`, since the tool,
 left to infer the type, reads any prerelease step as a major one and runs no
 check; a lint failure passes only under the `api-break` label, read live
-before the check (`RELEASING.md` step 2,
-`tests/arch_ci_semver_holds_beta_886.rs`). The stable rule, for any other
+before the check (`RELEASING.md` step 2). The stable rule, for any other
 base: the baseline is the newest stable tag behind the base commit (a
 prerelease's tag is never one), and a version whose `major.minor` is the
 baseline's is held to `--release-type patch`, any other move inferred by the

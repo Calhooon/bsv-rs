@@ -37,8 +37,7 @@ pub(crate) fn normalize(text: &str) -> String {
 }
 
 /// FNV-1a, 64 bits: the digest every text pin of the architecture rules takes
-/// (`sealed` in `arch_field_writes_843.rs`, the macro file in
-/// `arch_non_exhaustive_pins_819.rs`).
+/// (`sealed` in `arch_field_writes_843.rs`).
 pub(crate) fn fnv(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -303,8 +302,7 @@ fn after_item(tokens: &[Token<'_>], mut i: usize) -> usize {
 
 /// Every token of a text as written, no attribute and no cfg-gated item
 /// skipped (comments and literals still opaque): [`Source::raw_tokens`] on a
-/// text, for a rule that weighs each `cfg` itself
-/// (`tests/arch_number_engine_no_bridge_514.rs`).
+/// text, for a rule that weighs each `cfg` itself.
 pub(crate) fn raw_text_tokens(source: &str) -> Vec<Token<'_>> {
     lex(source)
 }
@@ -469,8 +467,7 @@ pub(crate) fn joined(tokens: &[Token<'_>]) -> String {
 /// its tokens inside `#[..]` joined (`path = "x.rs"`, `cfg ( test )`); a
 /// visibility before the item is passed over. Comments are not tokens, so a
 /// doc comment is no attribute here (a `#[doc = ..]` is). Shared by rule 14's
-/// module declarations (`tests/arch_field_writes_843.rs`) and #819's
-/// (`tests/arch_non_exhaustive_pins_819.rs`).
+/// module declarations (`tests/arch_field_writes_843.rs`).
 pub(crate) fn attributes_before(tokens: &[Token<'_>], mut at: usize) -> Vec<String> {
     let mut names = Vec::new();
     // Skip a visibility.

@@ -9269,17 +9269,12 @@ def fuzz_alone_refusals(workflow: str, manifest: str) -> list[str]:
     that it does not skip (a step that reads a probe's input exempt by its name alone), the fuzz
     stage's slots not read for it, or a fuzz step that does not print its log through the filter
     or does not end on the target's verdict."""
-    import speed_guards
     out = []
     if "\n      fuzz_only:\n        description: " not in workflow or \
             "\n        type: boolean\n        default: false\n      weekly:" not in workflow:
         out.append("nightly.yml: no `fuzz_only` input off by default")
     jobs = job_blocks(workflow)
-    try:
-        targets = sorted(speed_guards.fuzz_settings(workflow)["targets"])
-    except SystemExit as refusal:
-        targets = []
-        out.append(f"nightly.yml: the fuzz job's targets unread ({refusal})")
+    targets = re.findall(r"^          - (fuzz_\w+)$", jobs.get("fuzz", ""), flags=re.MULTILINE)
     missing = sorted(set(fuzz_bins(manifest)) - set(targets))
     if missing:
         out.append(f"nightly.yml fuzz: leaves out {', '.join(missing)}")

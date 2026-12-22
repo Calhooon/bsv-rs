@@ -1,6 +1,6 @@
 # The measurement the speed loop's layouts rest on (#1346)
 
-[SPEED-LOOP.md](SPEED-LOOP.md), "The rule", judges a change by its counts and
+`speed-stage1.yml` judges a change by its counts and
 takes a timing, when one is taken as a confirmation, as A against B with each
 side read at the least of its three link layouts. This page holds the measurement of
 2026-12-07 that rule rests on: its parameters and its tables, copied from the
@@ -163,6 +163,6 @@ judgement narrowed by `--only` stays seconds a row.
 - The hosted A against B (`bench.yml`) measured one build a side when this
   was written; since #1346 it reads each side at the least of three layouts,
   and whether that passes an unchanged tree on a hosted runner is read by the
-  dispatches recorded in `SPEED-LOOP.md`.
+  dispatches recorded at the time.
 - A real slowdown of +3 percent is not named by R2(3), by design: the rule's
   share is 5 percent.

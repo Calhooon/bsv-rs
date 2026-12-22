@@ -4,13 +4,11 @@ The eight added benches use Criterion, as do the four existing ones. None judges
 an interpreter verdict. A refusal is timed and black-boxed; conformance belongs
 to the sibling evaluator and this crate's witness tests.
 
-A change made for speed is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md), the record of every such change with the rule that decides a keep or a revert (#1183).
-
 A speed change, a function cut on a measured path and a release are judged by
 the counts `speed-stage1.yml` reads on hosted runners (instructions and heap,
-A against B), not by a timing (#1348; the rule in
-[docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md), the release in `RELEASING.md` step
-4). The timings below are the scoreboard and the record; a timing on the quiet
+A against B), not by a timing (#1348; a row is slower when its instructions rise
+by more than 1 percent and by more than 50, or its heap blocks or bytes rise at
+all; the release in `RELEASING.md` step 4). The timings below are the scoreboard and the record; a timing on the quiet
 host is a confirmation a change may bring, never a gate.
 
 ## Which benches reach which modules (#1348)
@@ -21,8 +19,7 @@ code can reach. It is derived in two steps, by reading the benches: the
 modules each target and the support files it includes name (`bsv_rs::<module>`
 in `benches/<target>.rs`, `benches/support/` and `benches/wire_codec/`), then
 every module those may use by the crate's module order
-(`primitives -> {script, block} -> transaction -> wallet`, held by
-`tests/arch_module_graph_1331.rs`). It is a bound, not a call graph: a target
+(`primitives -> {script, block} -> transaction -> wallet`). It is a bound, not a call graph: a target
 can reach every subtree listed and no other, and a change under none of a
 target's subtrees cannot move its counts. `src/util/`, `src/error.rs`,
 `src/error/` and `src/lib.rs` stand under every module, so a change there
@@ -43,11 +40,10 @@ broadcasters, trackers and fee policy); the table does not name it, so
 No target reaches `auth`, `messages`, `overlay`, `storage`, `registry`,
 `kvstore`, `identity`, `compat`, `totp`, `public_address.rs` or `send_rule`
 (the `Send` rule's witnesses, built and never called): a change confined to
-those moves no count, and its speed, where it claims one, needs a bench of its own first
-(`docs/SPEED-LOOP.md`, "Rows added for a later entry"). A target added, or a
-module a target starts to name, changes this table in the same pull request;
-`tests/arch_speed_stage1_1345.rs` refuses a target with no row, a path that
-does not exist, and a top-level module of `src/` this section does not name.
+those moves no count, and its speed, where it claims one, needs a bench of its own first. A target added, or a
+module a target starts to name, changes this table in the same pull request:
+no test holds a target with no row, a path that does not exist, or a top-level
+module of `src/` this section does not name.
 
 A row that names paths below a subtree, and no subtree, is narrower than the
 module bound by choice: `numbers_mib`. Its six rows time `BigNumber::mul` and
@@ -131,8 +127,7 @@ The counts build each side with `cargo bench --no-run --features wallet` under
 the bench profile with one codegen unit (`CARGO_PROFILE_BENCH_CODEGEN_UNITS`,
 the input `codegen_units`, `1` by default for a pull request's counts and a
 release's alike), so a row's count does not move with how the compiler splits
-the crate into units (`docs/SPEED-LOOP.md`, "The rule", names the two runs that
-showed it). A dispatch with the word `manifest`, `-f codegen_units=manifest`,
+the crate into units. A dispatch with the word `manifest`, `-f codegen_units=manifest`,
 counts both sides as each commit's manifest sets the profile, as the counts
 were built before, and one with another number builds both sides with it; `16`
 is not the build of before, as the compiler merges its small units only when
@@ -143,8 +138,8 @@ set to 1 on every side.`). The plan takes a whole number from 1 to 256 or that
 word and refuses anything else. The comparison's heading names the build it
 read, and cells built with two settings are refused. `python3 -B
 .github/scripts/speed_stage1.py verdict stage1.json` prints the run's one
-line, `rows <n> moved <n> faster <n> slower <n> new <n> removed <n>`, by the
-rule of `docs/SPEED-LOOP.md`, and names each slower row; a run that counted no
+line, `rows <n> moved <n> faster <n> slower <n> new <n> removed <n>`, by that
+rule, and names each slower row; a run that counted no
 target adds the line `NO TARGET COUNTED: ...`, so its `rows 0` is never read as
 a clean pass.
 
@@ -339,8 +334,7 @@ pair is exit 2), judges the named rows by the rule above, and prints
 `NARROWED to <n> rows (--only): <ids>; ...` after its verdict; a narrowed run
 is no whole run, so `--from-run` and `--record` refuse it. A row of
 `script_spend` needs `BSV_SCRIPT_CORPUS` as a whole run does. On the quiet
-host a narrowed run is held to the same load rule as a whole one
-([docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md), "The rule"): a measurement
+host a narrowed run is held to the same load rule as a whole one: a measurement
 taken at load enters no cell of the table, whatever its length. The hosted
 comparison (`bench.yml`) runs every row and does not use it.
 
@@ -415,13 +409,13 @@ where the row is under 1000 ns on both sides of both attempts and the counts
 hold it (#1346, below), and as `UNRESOLVED`, never a pass, otherwise.
 To read an `UNRESOLVED` row: its four numbers are the two attempts' changes;
 read the two commits' counts by `speed-stage1.yml`, the judge of a speed change
-and of a release (`docs/SPEED-LOOP.md`, "The rule"; #1348), and, where a timing
+and of a release (#1348), and, where a timing
 is wanted as a confirmation, time that row on the quiet host (the entry below),
 where a build's repeats agree to under 1% on most rows.
 A row read by its counts (#1346): six A against A runs of this check, two
 trees of one code, left rows over +5% in both attempts and under 50 ns in
 both in four of them, on three processor models, the last at the least of
-three link layouts (`docs/SPEED-LOOP.md`, "The timing record, A against A");
+three link layouts;
 none of those rows held a median over 676.09 ns. A shared runner does not time
 a row that short to one part in twenty, and its instructions and heap counts
 are exact on every runner, so the tool leaves such a row to them: a row of the
@@ -433,10 +427,9 @@ Two limits: a row over +5% and over 50 ns in both attempts is a `REGRESSION`
 whatever its time and its counts (a cache or a layout effect moves no count,
 so equal counts never clear a timing two attempts agree on), and a row of a
 bench the counts read no row of (`numbers_large`, `counts::NOT_COUNTED`, held
-to `speed_stage1.py`'s `EXCLUDED` by `tests/arch_bench_ab_1107.rs` on its text
-and by `test_speed_stage1.py`'s `TimingToolNotCounted` on its value) stays
+to `speed_stage1.py`'s `EXCLUDED` by `test_speed_stage1.py`'s `TimingToolNotCounted` on its value) stays
 `UNRESOLVED`. The run's summary lists each such row under the verdict. What
-the rule leaves is `docs/SPEED-LOOP.md`'s, "A row read by its counts": a short
+the rule leaves is the counts': a short
 row slower by under 50 ns with equal counts passes this comparison.
 In CI the job's warning gives the count, the run's summary lists the rows,
 and the `A/B every row resolved` job is skipped (never green); it runs, green,
@@ -461,7 +454,7 @@ the linker puts each function moves its offset in a cache line and a page and
 the distance of its calls, and on the quiet host one layout of five read a
 33 us row 5.1% slower than the others with every function's instructions the
 same. One build a side therefore judges the layout each side drew as much as
-the change. The speed loop (`docs/SPEED-LOOP.md`, "The rule") measures each
+the change. A timing on the quiet host measures each
 side in three layouts and reads a row's median for that side as the least of
 the three:
 
@@ -538,7 +531,7 @@ what it was; it refuses a base and a head of other layouts as runs of other
 settings.
 
 The rule rests on a measurement of 2026-12-07 on the quiet host
-(`docs/SPEED-LOOP.md`, "The measurement the layouts rest on"; its parameters
+(its parameters
 and tables in [docs/SPEED-LOOP-LAYOUTS.md](../docs/SPEED-LOOP-LAYOUTS.md)): one tree in five
 layouts, judged against itself, named a row by one build a side and none by
 the least of three, and three slowdowns planted at about 5 percent were named
@@ -879,8 +872,7 @@ cargo bench --features transaction --bench chain_tracker
 
 `numbers`, `numbers_mib` and `numbers_large` measure the script numbers'
 arithmetic, so that a later change to the number type has rows to stand on. They claim no speed:
-a speed change is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md) and
-decided there, A against B by the counts of `speed-stage1.yml`.
+a speed change is decided, A against B by the counts of `speed-stage1.yml`.
 
 | rows | one timed operation |
 |---|---|
@@ -1009,7 +1001,7 @@ ends with one sentence: `bench: BUILD ONLY at <sha>: every bench was built
 (cargo bench --no-run --all-features --locked) and the scoreboard ran, as a
 tag's run does; NO benchmark was measured and NO speed was compared, so this
 green says nothing about a regression (a comparison is a dispatch of
-bench.yml without bench_build_only, or the speed loop, docs/SPEED-LOOP.md).`
+bench.yml without bench_build_only, or the speed loop).`
 A build-only run has its own concurrency mark, so it never waits behind a
 comparison dispatched on the same ref.
 The weekly run (`weekly.yml`, #1025) dispatches it so: its charter is what a
@@ -1022,8 +1014,7 @@ green), so the week's leg was red or warning by the runner and not by the
 line. The comparison still runs on a plain dispatch (before a tag,
 `RELEASING.md` step 4) and on `nightly.yml`'s bench leg (its `weekly` input),
 which exercise its plumbing (the base's choice, the corpus rule); a claim or
-a loss of speed is decided by the counts of `speed-stage1.yml`
-(`docs/SPEED-LOOP.md`, "The rule"), and so is a release before its tag
+a loss of speed is decided by the counts of `speed-stage1.yml`, and so is a release before its tag
 (`RELEASING.md` step 4, #1348): this A/B is the scoreboard's timing, the
 record, and holds no tag but for a row of the rule's case (b), not exact on
 both stage-1 runs of a release, read by its own line of this record.
@@ -1404,9 +1395,8 @@ What they do not hold:
 - That an entry is the measurement of a run. Nothing compares an entry with
   its run's evidence; the review of a record's pull request does (the
   artifact's entry against the committed one, byte for byte).
-- Any pull request. (The workflow's A/B shape is held on every pull request
-  by `tests/arch_bench_ab_1107.rs`, a test of the crate.) The tool's tests run in `ci.yml`'s `lint` job on every pull request
-  (its ratchet step, #1247) and in `bench.yml`'s `benchmarks` job on a
+- Any pull request. The tool's tests run in `ci.yml`'s job `weekly checks`
+  (each week and on a tag) and in `bench.yml`'s `benchmarks` job on a
   dispatch that compares; a build-only dispatch and a tag's call skip that
   job.
 

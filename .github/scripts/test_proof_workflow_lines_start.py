@@ -121,8 +121,7 @@ class EveryWorkflowLineIsRead(unittest.TestCase):
 
     def test_the_isolated_workflows_are_among_the_runs(self):
         isolated = {script for options, script, _ in workflow_runs()[0] if "-I" in options}
-        for script in (".github/scripts/speed_stage1.py", ".github/scripts/speed_guards.py"):
-            self.assertIn(script, isolated)
+        self.assertIn(".github/scripts/speed_stage1.py", isolated)
 
 
 class EveryScriptStarts(unittest.TestCase):

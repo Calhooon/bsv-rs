@@ -2,8 +2,7 @@
 # platform (lane fix-windows-crlf): the tests read the documents, the
 # workflows and the sources as text and compare them by line and by sentence
 # with LF text, and a Windows runner's checkout (core.autocrlf=true) handed
-# them CRLF. Six tests of tests/arch_ci_runs_every_test.rs and
-# tests/front_page.rs were red there alone on the full matrix of 2026-11-16.
+# them CRLF. Six tests that read documents were red there alone on the full matrix of 2026-11-16.
 # One rule for all text, not a list of the paths those six read: a list goes
 # stale with the next test that reads a file (bsv-rs#367 mended such readers
 # one at a time). The index holds no CRLF, so no file is renormalized. The

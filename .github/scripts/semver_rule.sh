@@ -8,8 +8,7 @@
 #   stable  any other base: the newest stable tag behind the base as the baseline (a
 #           prerelease's tag is never one), and a version whose major.minor is the
 #           baseline's held to a patch, any other move inferred by the tool.
-# Read by `.github/workflows/ci.yml`'s semver job; tests/arch_ci_semver_holds_beta_886.rs
-# runs these functions in repositories it builds.
+# Read by `.github/workflows/ci.yml`'s semver job.
 
 # The version a commit's manifest reads, as the label rule reads it: its earliest
 # `version = "..."` line, whole; nothing when none is read.

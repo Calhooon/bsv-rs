@@ -1,7 +1,7 @@
 """Run, on a contributor's machine, the gates of the required checks of `ci.yml` that such a
-machine can run: the steps of the jobs `test`, `test-integration`, `lint`, `checks`,
-`scripts-tests` and `semver` (`test-verdict` and `checks-verdict`, which report the Test Suite and
-`checks` for their two parts, read their results). The required checks
+machine can run: the steps of the jobs `test`, `test-integration`, `lint`, `checks`
+and `semver` (`test-verdict`, which reports the Test Suite for its two parts, reads their
+results). The required checks
 it cannot run are rows of the table with their reasons (`dependents`, which builds other
 repositories against the tree on hosted runners; `sibling-judge`, another workflow's, whose
 file-class rule runs here as a gate); `--list` names them.
@@ -12,11 +12,7 @@ selection with no option is CI's own: the plan script the Test Suite runs (`affe
 run on the files the working tree changes against the line, and each step's `if:` read against
 its outputs. Written for the Python 3 of a stock Mac (3.9) and the bash 3.2 of `/bin/bash`.
 
-    tools/gates/run [--list | --fast | --all | --only NAME] [--quiet] [--body FILE]
-
-`--body FILE` names the file that holds the pull request's body; a gate's `env` reads its text
-as `{body}` (the gate `public-text` reads it as a pull request's), and as nothing when none is
-named.
+    tools/gates/run [--list | --fast | --all | --only NAME] [--quiet]
 """
 
 import argparse
@@ -426,7 +422,6 @@ class Runner:
             raise Refusal(f"CARGO_TARGET_DIR must be an absolute path outside the checkout: {target}")
         self.target = target
         self.base = ""
-        self.body = ""
         self.outputs: Dict[str, str] = {}
 
     def say(self, line: str, always: bool = False) -> None:
@@ -469,7 +464,7 @@ class Runner:
         overrides = {}
         for item in gate.get("env", []):
             key, _, value = item.partition("=")
-            overrides[key] = value.replace("{base}", self.base).replace("{body}", self.body)
+            overrides[key] = value.replace("{base}", self.base)
         job = self.workflow["jobs"].get(gate["job"], {})
         # the step's own env serves its whole block; a gate of some lines or of the table
         # takes the workflow's and the job's alone
@@ -871,7 +866,6 @@ def main(argv: Optional[List[str]] = None, out=sys.stdout) -> int:
     choice.add_argument("--all", action="store_true", help="every gate, on a plan of everything")
     choice.add_argument("--only", metavar="NAME", help="the one gate of that name")
     parser.add_argument("--quiet", action="store_true", help="print only what did not pass")
-    parser.add_argument("--body", type=Path, help="the file holding the pull request's body")
     parser.add_argument("--root", type=Path, default=HERE.parent.parent, help=argparse.SUPPRESS)
     parser.add_argument("--table", type=Path, default=HERE / "gates.toml", help=argparse.SUPPRESS)
     if argv and argv[0] == "judge-class":
@@ -901,11 +895,6 @@ def main(argv: Optional[List[str]] = None, out=sys.stdout) -> int:
         return 2
     try:
         runner = Runner(root, table, workflow, home_dir(root), args.quiet, out)
-        if args.body is not None:
-            try:
-                runner.body = args.body.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as error:
-                raise Refusal(f"the body {args.body} cannot be read: {error}")
         planned = runner.plan(whole=args.all)
     except Refusal as refusal:
         print(f"gates: {refusal}", file=sys.stderr)

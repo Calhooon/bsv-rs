@@ -6,7 +6,7 @@ Written from `origin/main` at `df5468b6`. The type `Int` and its small form are 
 issue's fourth pull request: the large form's own engine, written in this crate, the best known
 algorithm at each operand size, proven against today's engine as its oracle. It changes no line
 of `src/`, no test and no bench; nothing a caller sees changes, and no figure here is a claim of
-this crate's speed (a claim is an entry of [`docs/SPEED-LOOP.md`](../SPEED-LOOP.md), read by the
+this crate's speed (a claim is an entry of `docs/SPEED-LOOP.md`, read by the
 hosted counts).
 
 The direction this page proposes: the large form becomes this crate's own engine, not the
@@ -562,7 +562,7 @@ engine; the flag's figures are every build's on the transform (its 7 for a produ
 charged) and `STEP_PEAK_MUL` is 5, the rungs below it; the flag's job's suite runs on the default
 build, and `tests/arch_number_engine_no_bridge_514.rs` reads the crate as every build compiles it
 outside the tests. What it owes measured is its entry,
-[`docs/speed-loop.d/2026-12-17-514-the-switch.md`](../speed-loop.d/2026-12-17-514-the-switch.md).
+`docs/speed-loop.d/2026-12-17-514-the-switch.md`.
 
 **The scope.** The steps build the engine the prototypes measured, made whole: the three-prime
 transform in its two forms, the square and the unbalanced path, the lengths that are not a power

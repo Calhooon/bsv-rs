@@ -1,5 +1,9 @@
 # Code-health ratchets
 
+> **The ratchet, the proofs and their workflow are gone.** Of this page the mutation floors
+> stand, judged by the nightly from `docs/ratchets/tree.json`. What each event runs is
+> `docs/RULES.md`, rule 18.
+
 The ratchet step of the `lint` job in [.github/workflows/ci.yml](../.github/workflows/ci.yml)
 measures the library twice, at the change and at its base, and refuses any
 total that rises: `tools/ratchet/run --check --base BASE`. No file holds a
@@ -78,7 +82,7 @@ every measurement that the parts sum to the count the windows give
 ## Run
 
 The Rust binary is a separate crate at
-[tools/ratchet/Cargo.toml](../tools/ratchet/Cargo.toml), outside the library's
+`tools/ratchet/Cargo.toml`, outside the library's
 workspace, run by `tools/ratchet/run`.
 
 ```sh
@@ -139,7 +143,7 @@ mode leaves a script's folder off the import path, so a script that imports
 a module beside it puts its own file's folder ahead of every other); the extraction
 check is the tool `tools/extract-check` (#1317), its own crate and lockfile,
 whose format, lints and tests the lint job's ratchet step runs. The `proof` job
-of [proof.yml](../.github/workflows/proof.yml) runs them on a pull request
+of `proof.yml` runs them on a pull request
 whose labels ask (`lint`: P2 and P3; `cut`: P3, with the cut's two kinds
 `moved-to-helper` and `new-function`, and the extraction check), reads the
 body's `Proof-lints:` and `Proof-mutant-kinds:` lines, prints which ran and is
@@ -306,7 +310,7 @@ diagnostic stream is an error, never an empty warning count.
 
 ## Proof and the six lane tests
 
-The [independent tool tests](../tools/ratchet/src/) check exclusions,
+The `independent tool tests` check exclusions,
 threshold boundaries, duplicate-window accounting, diagnostic scoping,
 the comparison with the base and each independent counter's rejection. Run them with:
 

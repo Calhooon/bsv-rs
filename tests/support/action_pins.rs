@@ -6,13 +6,8 @@
 //! compares a workflow's text reads it through [`masked`]: every well-formed pin becomes
 //! [`PIN`], and the test's own text writes `owner/repo@PINNED_COMMIT`. The mark stands for "a
 //! full commit id with its version" and for nothing less: a tag, a short id or a pin without its
-//! version is left as written, so a test that asks for the mark still refuses it. That every
-//! workflow names an action by a well-formed id, one id within the workflows the updates reach
-//! and one within the judge's two, is held by `tests/arch_ci_scanning_1342.rs`; which id it is
-//! (the release's two attestation actions' among them) no test holds, save
-//! `Swatinem/rust-cache`'s in `ci.yml`, which `tests/arch_ci_pr_runs_the_required_set.rs` holds
-//! to the commit whose hashing rule it derives the push trigger's paths by: every other id is
-//! read in the workflow's diff.
+//! version is left as written, so a test that asks for the mark still refuses it. Every id is
+//! read in the workflow's diff, and the week's `workflows` step refuses an action not named by one.
 #![allow(dead_code)] // Each test that includes this file uses a part of it.
 
 use std::collections::{BTreeMap, BTreeSet};

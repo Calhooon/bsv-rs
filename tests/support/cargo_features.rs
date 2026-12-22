@@ -1,6 +1,5 @@
 //! This crate's own `[features]` table read from `Cargo.toml`, and the set of own features a
-//! list enables, resolved as cargo resolves them. Shared by `arch_wasm32_consumer_cells.rs` and
-//! `arch_wasm_slices.rs`, which compare a consumer's feature list with a wasm32 slice's by the
+//! list enables, resolved as cargo resolves them. Read by `arch_wasm_slices.rs`, which compares a consumer's feature list with a wasm32 slice's by the
 //! sets the two resolve to.
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -40,7 +40,7 @@ import unittest
 from unittest import mock
 
 import changelog_fragments as cf
-import guides_check
+import rows_from_sources
 import front_pages as fp
 
 CHANGELOG = """# Changelog
@@ -464,17 +464,13 @@ class ChangelogFragments(unittest.TestCase):
         self.assertEqual(whole.split("\n## [", 2)[2], file.split("\n## [", 2)[2])
 
 
-# The checkers of `checks`' plan step that read the tree's documents, each run on the
-# folded copy as the step runs it: a command, or the tests of a script (`unittest`).
+# The checkers that read the tree's documents, each run on the folded copy as the week's
+# step runs it: a command, or the tests of a script (`unittest`).
 FOLDED_CHECKS = (
-    ("guides_check.py", "--check"),
-    ("links_check.py", "--check"),
     ("rows_from_sources.py", "--check"),
     ("changelog_fragments.py", "--check"),
     ("public_surface.py", "--check"),
     ("unittest", "test_front_pages.py"),
-    ("unittest", "test_guides_check.py"),
-    ("unittest", "test_links_check.py"),
     ("unittest", "test_changelog_breaks.py"),
     ("unittest", "test_line_summary.py"),
     ("unittest", "test_rows_from_sources.py"),
@@ -489,8 +485,8 @@ class TheFoldedTree(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory(prefix="changelog-folded-")
         self.addCleanup(scratch.cleanup)
         copy = Path(scratch.name) / "tree"
-        # the repository's files as the guides check lists them (`walk` of `guides_check.py`)
-        for name in guides_check.walk(cf.ROOT):
+        # the repository's files as the row writer lists them (`walk` of `rows_from_sources.py`)
+        for name in rows_from_sources.walk(cf.ROOT):
             source = cf.ROOT / name
             if source.is_symlink() or not source.is_file():
                 continue
