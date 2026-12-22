@@ -86,6 +86,10 @@ Also on record `[X]`: #67's figure at v0.7.0, about 213 B a link (the comment on
 
 #67's answer on #91 (gap 6): in one pass no entry can be dropped, since any later input may name it and the atomic walk reads every edge at the end (`atomic_unreached`); the floor is the Lean's `Index.size`. Then `CLAUDE.md`'s contracts line, `src/transaction/CLAUDE.md`, the changelog, the scoreboard cell from the producer's run.
 
+### Not taken: the arriving element's vector brought to its length
+
+A transaction's raw bytes arrive in one vector that doubles as it grows (`take_run` in `beef_stream/decoder.rs`, `absorb` in `beef_stream/memory_budget.rs`), so it may stand at up to twice the bytes arrived. A step that would take it to the element's length was designed twice and is not taken: no code of it was built or measured. Both designs reserve by the length of a script the peer has claimed and not yet sent, against the decoder's own rule that a count read from the stream reserves nothing; in a model, a claim of 1 GiB with 100,000 bytes sent asks for 1.07 GB, where the vector as it is asks for 111,072. The shape that reserves by arrived bytes alone, a claim only ever lowering the doubling, copies the element again on a long tail: when the last large script ends the length of what follows is not known, so the room is either left spare or paid for by a move. In a model, a 1 MB script followed by 2,000 P2PKH outputs grows 16 times where the vector as it is grows 11, and moves up to 6.4 times the element's bytes where it moves 1.6. So the vector keeps its doubling, and a caller bounds what the reader holds of an element with the budget they set, `StreamMemoryBudget`, which is judged before the bytes a length promises are kept. That budget counts the bytes and not the vector's spare room, so a caller allows for as much again.
+
 ## 5. The slicing
 
 | Lane | Waits on | Gate | Files |
