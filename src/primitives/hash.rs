@@ -513,6 +513,12 @@ pub const HKDF_SHA512_MAX_OKM: usize = 255 * 64;
 /// any length: a key longer than the block size is hashed, a shorter one padded
 /// with zeros (RFC 2104 §2), so the call never fails. hmac 0.13 offers no
 /// infallible constructor from a slice, so the invariant is written here once.
+///
+/// # Panics
+///
+/// Never for the `Hmac<D>` this module passes, whose constructor refuses no
+/// key length. An `M` whose `KeyInit::new_from_slice` refuses the length of
+/// `key` would panic here.
 fn keyed_mac<M: Mac + KeyInit>(key: &[u8]) -> M {
     #[allow(
         clippy::expect_used,
