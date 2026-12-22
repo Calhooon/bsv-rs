@@ -134,7 +134,7 @@ mod bitwise;
 mod conditional;
 mod crypto;
 // The in-process differential of the Bytes and Chunks programs (#601 step 3),
-// built only beside the unstable feature and the test doors.
+// built only with the `internal-test-doors` feature.
 mod differential;
 // The opcode dispatch, split out to keep this file under the ratchet ceiling.
 mod dispatch;
