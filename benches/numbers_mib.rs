@@ -1,6 +1,6 @@
 //! The number rows of #514 at 1 MiB: the product, the square and the quotient, each through
 //! `num-bigint` called directly (`oracle`) and through `BigNumber` (`engine`), so one run holds
-//! both. A measurement: no row claims a speed (docs/SPEED-LOOP.md).
+//! both. A measurement: no row claims a speed.
 //! The six rows carry the groups of `numbers.rs` (`numbers/mul`, `numbers/sqr`,
 //! `numbers/divrem`) and stand beside that bench's rows at 4 KiB and 64 KiB; they are a target
 //! of their own for what they cost under the hosted counts, which read this target on a whole

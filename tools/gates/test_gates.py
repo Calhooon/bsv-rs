@@ -766,7 +766,7 @@ MORE_TABLE = TABLE + textwrap.dedent("""\
     step = "Expression"
     cargo = false
     source = "ci"
-    env = ["WHAT=named", "BASE={base}", "BODY={body}"]
+    env = ["WHAT=named", "BASE={base}"]
     """)
 
 
@@ -917,18 +917,7 @@ class MoreRunning(Scratch):
         runner, by_name = self.runner()
         over = by_name["overridden"]
         env = runner.environment(over, runner.step_of(over))
-        self.assertEqual((env["WHAT"], env["BASE"], env["BODY"]), ("named", self.base, ""))
-
-    def test_a_gates_env_reads_the_body_the_caller_names(self):
-        runner, by_name = self.runner()
-        runner.body = "## What changes\n\nA body.\n"
-        over = by_name["overridden"]
-        self.assertEqual(runner.environment(over, runner.step_of(over))["BODY"], runner.body)
-        body = Path(self.dir.name) / "body.md"
-        body.write_text("a body\n")
-        self.assertEqual(self.run_tool("--only", "overridden", "--body", str(body)),
-                         (0, ["overridden ok"]))
-        self.assertEqual(self.run_tool("--only", "overridden", "--body", str(body) + "-gone")[0], 2)
+        self.assertEqual((env["WHAT"], env["BASE"]), ("named", self.base))
 
     def test_a_path_the_caller_names_is_kept_over_an_expression(self):
         os.environ["WHAT"] = "the caller's"

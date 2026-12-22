@@ -244,9 +244,7 @@
 //! type, so a URL held in a field whose name says nothing of it is outside
 //! it, whatever its type (`endpoint: url::Url` is outside it,
 //! `.field("endpoint", &self.inner)` too), and so is a derived `Debug` of
-//! such a field. A `url::Url` in a public signature or a bare `pub` field is
-//! refused by `tests/arch_no_foreign_type_843d23.rs`, which reads no private
-//! field. Outside it too: a URL in a tuple struct or in a type a macro defines (the
+//! such a field. Outside it too: a URL in a tuple struct or in a type a macro defines (the
 //! form test reads named fields of a `struct` or `enum` written in the
 //! source); a body a macro writes from tokens it does not see (`$f`); two
 //! types of one name are one type to it (it holds the `Debug` of both).

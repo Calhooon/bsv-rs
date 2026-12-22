@@ -159,26 +159,23 @@ class ReachTests(unittest.TestCase):
         self.assertEqual(self.plan([fragment, "tests/tx_b.rs"])["integration"],
                          self.plan(["tests/tx_b.rs"])["integration"])
 
-    def test_code_the_measured_readme_or_nothing_is_no_docs_only_change(self):
+    def test_code_or_nothing_is_no_docs_only_change(self):
         for changed in (["src/script/spend.rs"], ["docs/notes.md", "tests/tx_b.rs"],
-                        ["Cargo.toml"], ["README.md"], ["docs/notes.md", ".github/x.yml"], []):
+                        ["Cargo.toml"], ["docs/notes.md", ".github/x.yml"], []):
             with self.subTest(changed=changed):
                 self.assertFalse(affected.docs_only(self.plan(changed)))
         self.assertTrue(self.plan(["src/script/spend.rs"])["build"])
         self.assertTrue(self.plan(["Cargo.toml"])["build"])
 
-    def test_a_data_file_under_docs_or_the_ratchet_code_is_no_docs_only_change(self):
+    def test_a_data_file_under_docs_is_no_docs_only_change(self):
         # #688 fold: a file under docs/ that is not Markdown is data a tool reads
-        # (docs/ratchets/tree.json the mutation floors, which `lint` checks), and the ratchet's
-        # own tree is its code, Markdown included: neither is ever docs only
+        # (docs/ratchets/tree.json the mutation floors): never docs only
         for changed in (["docs/ratchets/tree.json"], ["docs/notes.md", "docs/ratchets/tree.json"],
-                        ["docs/dependents.lock"], ["docs/census/legs-2026-11-01.json"],
-                        ["tools/ratchet/README.md"], ["tools/ratchet/run"],
-                        ["tools/ratchet/src/main.rs"], ["tools/ratchet/library.Cargo.lock"]):
+                        ["docs/dependents.lock"], ["docs/census/legs-2026-11-01.json"]):
             with self.subTest(changed=changed):
                 self.assertFalse(affected.docs_only(self.plan(changed)))
                 self.assertEqual(affected.outputs(self.plan(changed))["docs_only"], "false")
-        self.assertTrue(affected.docs_only(self.plan(["docs/notes.md", "docs/lanes/x.md"])))
+        self.assertTrue(affected.docs_only(self.plan(["docs/notes.md", "docs/lanes/x.md", "README.md"])))
 
     def test_a_file_named_only_in_prose_is_not_read(self):
         self.assertEqual(self.plan(["docs/notes.md"])["integration"], [])
@@ -1037,16 +1034,14 @@ class DocumentsTests(PlanRepository):
 
     def test_the_record_equals_what_the_build_names(self):
         target = self.build("src/../docs/notes.md", "src/script/CLAUDE.md.txt", "/dev/null",
-                            "src/../CHANGELOG.md", "src/../README.md")
+                            "src/../CHANGELOG.md")
         (self.root / "src/script/CLAUDE.md.txt").write_text("no document\n")
-        (self.root / "README.md").write_text("# the measured page, no document\n")
         self.commit("the files the build names")
         status, printed, lines = self.documents(target)
         self.assertEqual((status, lines), (1, []))
         for path in ("CHANGELOG.md", "docs/notes.md"):
             self.assertIn(f"::error::{path}: a compilation reads it and {affected.RECORD} has "
                           "no line for it", printed)
-        self.assertNotIn("README.md: a compilation", printed)
         status, printed, lines = self.documents(target, write=True)
         self.assertEqual((status, lines), (0, ["CHANGELOG.md", "docs/notes.md"]))
         self.assertEqual(self.documents(target)[0], 0)
@@ -1388,7 +1383,7 @@ STUB_PYTHON = """#!/bin/sh
 printf '%s\\n' "python3 $*" >> "$STUB_LOG"
 if [ "$1" = -m ] && [ "$2" = venv ]; then
   mkdir -p "$3/bin"
-  for tool in python typos taplo; do
+  for tool in python; do
     printf '#!/bin/sh\\nexit 0\\n' > "$3/bin/$tool"
     chmod +x "$3/bin/$tool"
   done

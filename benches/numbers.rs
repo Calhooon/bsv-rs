@@ -2,7 +2,7 @@
 //! its operands' bytes to its result's (`ScriptNum` and `BigNumber`), a loop of opcodes through
 //! `Spend`, and the larger operations
 //! side by side through `num-bigint` called directly (`oracle`) and through `BigNumber`
-//! (`engine`), so one run holds both. A measurement: no row claims a speed (docs/SPEED-LOOP.md).
+//! (`engine`), so one run holds both. A measurement: no row claims a speed.
 //! The sum, the product, the square and the quotient are read at 32 to 512 bytes, the sizes
 //! most numbers a wallet or a script meets, between the small rows and 1 KiB.
 //! The product, the square and the quotient are also read at 4 KiB and 64 KiB, two of the three

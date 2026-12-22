@@ -15,9 +15,9 @@ tool's own count of failures (`failed to run <n> commands`) must equal the sets 
 a command that exits non-zero with no red set found is named red whole: a reading that falls
 short never reads green.
 
-`slices` prints the feature slices of `ci.yml`'s Clippy step, its loop's words one a line, as
-`tests/arch_feature_gated_targets.rs` reads them: the one list of the slices whose tests
-`ci.yml`'s job `tests-feature-sets` builds on every pull request (#1772), so that job keeps no
+`slices` prints the feature slices of `ci.yml`'s Clippy step, its loop's words one a line:
+the one list of the slices whose tests
+`ci.yml`'s job `tests-feature-sets` builds each week and before a tag (#1772), so that job keeps no
 second list. A workflow with no such step or loop prints nothing and exits 1.
 
 Usage:
@@ -26,7 +26,7 @@ Usage:
     feature_sets.py slices <workflow>
 
 Read by `.github/workflows/features.yml` and `ci.yml`'s Clippy step and its job
-`tests-feature-sets`; held by `test_feature_sets.py` and `tests/arch_feature_gated_targets.rs`.
+`tests-feature-sets`; held by `test_feature_sets.py`.
 """
 
 import argparse

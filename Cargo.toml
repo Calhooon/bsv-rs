@@ -13,15 +13,15 @@ keywords = ["bitcoin", "bsv", "blockchain", "cryptocurrency", "sdk"]
 # slugs crates.io lists (https://crates.io/api/v1/category_slugs, read 2026-11-11), at most five
 categories = ["cryptography::cryptocurrencies", "cryptography", "encoding", "parser-implementations", "wasm"]
 # the package leaves out the workflows (`.github/`), the documents under `docs/`, the release
-# guide, the root guide, the gitleaks allowlist, `HANDOFF.md` (a session record, never a
-# user's) and the ruff configuration; every other tracked file stays in it (the sources and
+# guide, the root guide, the gitleaks allowlist and `HANDOFF.md` (a session record, never a
+# user's); every other tracked file stays in it (the sources and
 # their guides, the tests and their vectors, the benches, the examples, the fuzz crate, the
 # tools, the changelog and its fragments, the other tools' configurations). `docs/` is read in
 # the repository: no build, library test or documentation page reads it, and the integration
 # tests that read it or `.github/` are not run from the package. So the package stays under the
 # registry's upload limit, a bound `package_size.py` holds in CI. No `homepage`: it repeated `repository` (cargo warns), and
 # the About rule reads `documentation` (front_pages.py's `about`)
-exclude = ["/.github/", "/docs/", "/RELEASING.md", "/CLAUDE.md", "/.gitleaksignore", "/HANDOFF.md", "/ruff.toml"]
+exclude = ["/.github/", "/docs/", "/RELEASING.md", "/CLAUDE.md", "/.gitleaksignore", "/HANDOFF.md"]
 
 # docs.rs builds every module, each item labelled with the feature that enables it
 # (`doc_cfg` under `--cfg docsrs`, src/lib.rs); the default features alone showed three modules
@@ -36,8 +36,7 @@ ignored = ["primeorder", "crypto-bigint"]
 # The `semver` check's tool rates an added `#[must_use]` as a minor change; these two of its
 # lints are allowed in a patch (#1361). An added `#[must_use]` changes no byte, answer or
 # signature: a build that drops such a result is told so by the `unused_must_use` warning.
-# `allow` is the tool's form for a change a patch may carry. No other lint is configured here:
-# `tests/arch_semver_lint_allowance_1361.rs` holds this table to these two entries.
+# `allow` is the tool's form for a change a patch may carry. No other lint is configured here.
 [package.metadata.cargo-semver-checks.lints]
 # `#[must_use]` added to a public function
 function_must_use_added = "allow"
@@ -78,7 +77,7 @@ cbc = { version = "0.2", features = ["alloc"] }
 # The wallet substrates narrow their numbers by `num_traits::ToPrimitive`.
 num-traits = "0.2"
 
-# Randomness: read by `src/primitives/random.rs` alone (`tests/arch_one_random_source.rs`).
+# Randomness: read by `src/primitives/random.rs` alone.
 # `wasm_js` on every build, so a wasm32-unknown-unknown build compiles with or without this
 # crate's `wasm` feature (getrandom 0.4 has no backend there without it); on that target the
 # host must provide `globalThis.crypto.getRandomValues`.
@@ -213,120 +212,12 @@ disallowed_types = "allow"
 # `serde_json`'s readers are called in the library by its one reader alone (`#![deny]` in
 # `src/lib.rs`, the list in `clippy.toml`, #1670); a test keeps them as its oracle
 disallowed_methods = "allow"
-# The nursery and cargo lints are adopted by name, never as a group, each denied where it has
-# no site in any target, and the ones declined are allowed here with their reasons (#1334).
-# They were read on Clippy 1.100.1; a later toolchain can rename, add or move one.
-# Every lint of the nursery group as that toolchain lists it is denied or declined here, none
-# left out: `tests/arch_nursery_cargo_lints_1334.rs` holds the group's names.
-# `const` on a public function is a promise no later release can take back.
-missing_const_for_fn = "allow"
-# Its rewrite turns a `pub(crate)` item of a private module into the `pub` that the denied
-# `unreachable_pub` refuses.
-redundant_pub_crate = "allow"
-# Its rewrite to a fused multiply-add changes a floating-point answer.
-suboptimal_flops = "allow"
-# A style with no fault behind it, and no machine fix.
-option_if_let_else = "allow"
-# A guard's scope moved by hand, with no fault behind it, and no machine fix.
-significant_drop_tightening = "allow"
-# Its rewrite names the never type `!` as a type, which the crate's `rust-version` refuses.
-empty_enums = "allow"
-# Its rewrite to a more exact method changes a floating-point answer, where the reference's arithmetic in a double is written operation for operation (`src/transaction/transaction/sign_fee.rs`).
-imprecise_flops = "allow"
-# A style with no fault behind it; its rewrite to `iter::empty()` changes the iterator's type, which its use may not take.
-iter_on_empty_collections = "allow"
-# A second lookup saved, with no fault behind it; it fires on a `contains` kept before an `insert` to spare the clone of a borrowed value.
-set_contains_or_insert = "allow"
-# A style with no fault behind it; a pattern compiled once and matched against many inputs can outrun the `str` method its rewrite names (`src/identity/client_attributes.rs`).
-trivial_regex = "allow"
-# A style with no fault behind it; it fires on a copy from a base that cannot be moved out of.
-unnecessary_struct_initialization = "allow"
-# A dependency's release would fail an unchanged tree; the `deny` step holds each duplicate
-# against `docs/duplicate-versions.txt` with its reason.
-multiple_crate_versions = "allow"
+# Clippy's default groups stand, and these four of its cargo group. The library's casts are
+# denied in `src/lib.rs`.
 cargo_common_metadata = "deny"
 negative_feature_names = "deny"
 redundant_feature_names = "deny"
 wildcard_dependencies = "deny"
-# The nursery lints adopted.
-as_ptr_cast_mut = "deny"
-branches_sharing_code = "deny"
-clear_with_drain = "deny"
-coerce_container_to_any = "deny"
-collection_is_never_read = "deny"
-debug_assert_with_mut_call = "deny"
-derive_partial_eq_without_eq = "deny"
-doc_link_code = "deny"
-equatable_if_let = "deny"
-fallible_impl_from = "deny"
-future_not_send = "deny"
-iter_on_single_items = "deny"
-iter_with_drain = "deny"
-large_stack_frames = "deny"
-literal_string_with_formatting_args = "deny"
-needless_collect = "deny"
-needless_pass_by_ref_mut = "deny"
-needless_type_cast = "deny"
-non_send_fields_in_send_ty = "deny"
-or_fun_call = "deny"
-path_buf_push_overwrite = "deny"
-read_zero_byte_vec = "deny"
-redundant_clone = "deny"
-search_is_some = "deny"
-significant_drop_in_scrutinee = "deny"
-single_option_map = "deny"
-string_lit_as_bytes = "deny"
-suspicious_operation_groupings = "deny"
-# An item's first doc paragraph is its one-line summary in every list rustdoc makes.
-too_long_first_doc_paragraph = "deny"
-trailing_empty_array = "deny"
-trait_duplication_in_bounds = "deny"
-transmute_undefined_repr = "deny"
-tuple_array_conversions = "deny"
-type_repetition_in_bounds = "deny"
-uninhabited_references = "deny"
-unused_peekable = "deny"
-unused_rounding = "deny"
-# A type names itself `Self` inside its own impl, so a rename moves the one line that names it
-# (#1334, its sites read on 1.100.1 under every feature, slice and target).
-use_self = "deny"
-useless_let_if_seq = "deny"
-volatile_composites = "deny"
-while_float = "deny"
-# The pedantic group is denied whole, in every target (#1369); each lint of it declined is
-# allowed below once, with its reason on the line above, and every other allowance of one of
-# its lints is a site `tests/arch_pedantic_style_denied_1359.rs` lists.
-pedantic = { level = "deny", priority = -1 }
-# The library's records of switches are BRC-100's option objects and `Spend`'s rule flags, an enum in their place would retype a public field; a test's record of flags is one case's facts.
-struct_excessive_bools = "allow"
-# The opcode table is imported whole by the files that name most of it, and a file split from its parent reads the parent's items with `use super::*`.
-wildcard_imports = "allow"
-# `format!` pushed onto a `String` stands where `write!` would return a `Result` to discard: the BEEF log writer, the result tree writer and the tests' text builders.
-format_push_string = "allow"
-# An arm kept apart from an equal one names its own case.
-match_same_arms = "allow"
-# The letters are the mathematics' own: r, s, k, x, y and the points' coordinates.
-many_single_char_names = "allow"
-# A JSON member absent, null or present: three states the reference tells apart.
-option_option = "allow"
-# A field's name is the reference's member name, which can repeat its record's name.
-struct_field_names = "allow"
-# A parameter read under one feature alone, and a value held for its drop.
-no_effect_underscore_binding = "allow"
-# A parameter read under one feature alone, and a value held for its drop.
-used_underscore_binding = "allow"
-# It fires where `unused_async` does, on an `async fn` that awaits nothing; that lint is denied, and each of its sites keeps an allowance with the reason the signature stays `async`.
-unused_async_trait_impl = "allow"
-# Denied for the library by `src/lib.rs` (#1197); outside it a cast narrows a test's or a bench's own figures, never outside bytes.
-cast_possible_truncation = "allow"
-# Denied for the library by `src/lib.rs`; outside it a cast converts a test's or a bench's own figures, never outside bytes.
-cast_sign_loss = "allow"
-# Denied for the library by `src/lib.rs`; outside it a cast converts a test's or a bench's own figures, never outside bytes.
-cast_possible_wrap = "allow"
-# Denied for the library by `src/lib.rs`; outside it a cast reads a test's or a bench's own figures as a float, for a ratio or a rate.
-cast_precision_loss = "allow"
-# Denied for the library by `src/lib.rs` at `clippy.toml`'s bound; outside it a test function reads as one scenario.
-too_many_lines = "allow"
 
 [dev-dependencies]
 rand = "0.10"

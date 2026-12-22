@@ -3,8 +3,7 @@
 //! A row over `+MARGIN` in both attempts whose change is not over [`FLOOR_NS`] in both is one
 //! the two bars of the rule disagree on. That can happen only to a short row: 5% of a row of
 //! [`TIME_FLOOR_NS`] or more is already over the floor of change. Six A against A runs of
-//! `bench.yml` (two trees of one code, `docs/SPEED-LOOP.md`, "The timing record, A against
-//! A") left such rows in four of them, on three processor models, whatever the link layout:
+//! `bench.yml` (two trees of one code) left such rows in four of them, on three processor models, whatever the link layout:
 //! a shared runner does not time a row this short to one part in twenty. Its instructions and
 //! its heap blocks and bytes are exact on every runner (`speed-stage1.yml`), so they judge it,
 //! and the A/B says so with the row's figures in place of calling it unresolved.

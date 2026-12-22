@@ -33,16 +33,13 @@ for the file (a shared row's union cell is not kept: it is no file's); it never 
 description, so a binary without a row is printed, not added. With `--check` it writes
 nothing and refuses the folder's form (`form_refusals`), a binary without a row, a stem
 named in two rows (#712), a row naming fewer modules than its source, a shared row without
-a part per file, a row dropping a frozen module and a Tests cell the writer would move: the
-reading `tests/arch_tests_claude_rows_name_modules_706.rs` pins in the Rust suite (the
-count apart, which is this script's alone), and CI runs `--check` beside the plan's own
-tests. `--table` prints the rows as one table.
+a part per file, a row dropping a frozen module and a Tests cell the writer would move.
+Its own tests run `--check` on the tree each week. `--table` prints the rows as one table.
 
 On a tree `--check` passes the writer is the identity, byte for byte (since
 2026-11-12): it rewrites only a cell that moves (`with_cell`), a `|` inside a code span or
 escaped is text to the reader (`affected_tests.cell_spans`), and a row file is read and
-written as UTF-8 bytes; `test_rows_from_sources.py` holds it, run in the plan step beside
-`--check`.
+written as UTF-8 bytes; `test_rows_from_sources.py` holds it.
 
 The tests that are no Rust binary, the Python test files (`test_*.py`, anywhere in the tree),
 have their rows too, one file a test file (#1330): `tests/script_rows/<stem>.md`, one
@@ -55,7 +52,7 @@ opening file's stem, and the tests' guide naming a script test other than `NAMED
 (or no longer naming one of them) are each refused, so a test's description never grows the
 guide again. The guide's check is one of tokens: it refuses a script test's file name or stem
 as a whole word anywhere in the guide (a code span, a path, plain prose); prose that names no
-test is held by the guide's size ceiling alone (`tests/arch_guides_1331.rs`), and since the
+test is not refused, and since the
 rows are held equal to the tests, a test loses nothing by having no paragraph there.
 """
 
@@ -63,6 +60,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 # The modules beside this file are found in its own folder, searched ahead of every other,
@@ -72,7 +70,6 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import affected_tests as affected  # noqa: E402
 import cli_paths  # noqa: E402
-from guides_check import walk  # noqa: E402
 
 # Never named in a row: a change to `src/error*` reaches every target already
 # (`affected_tests.EVERYTHING`), and `util` is crate-private.
@@ -125,6 +122,36 @@ ATTRIBUTE_RUN = re.compile(r"(?:\s*#\[[^\]]*\])*")
 MACRO = re.compile(r"\bmacro_rules\s*!\s*\w+\s*([({\[])")
 INCLUDE = re.compile(r"\binclude\s*!")
 CLOSING = {"(": ")", "{": "}", "[": "]"}
+
+
+# Folders the walk passes over: build output, the VCS, dependencies.
+SKIP_DIRS = {".git", "target", "node_modules", "artifacts"}
+
+
+def walk(root):
+    """Every file of the tree under `root`, relative, in sorted order: in a git checkout the
+    files git holds or would add (`--cached --others --exclude-standard`, so build output and
+    other ignored files are no part of it, and another repository checked out inside the tree
+    is listed as its folder alone; a host's own ignore file is not read), else every file but
+    the skipped folders', the hidden ones but `.github` and a folder holding its own `.git`
+    entry (another checkout put inside the tree)."""
+    # A host's own ignore file is not read, so every host lists one set.
+    listed = subprocess.run(["git", "-C", str(root), "-c", "core.excludesFile=" + os.devnull,
+                             "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                            capture_output=True)
+    top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True)
+    if listed.returncode == 0 and top.returncode == 0 \
+            and Path(top.stdout.strip()).resolve() == Path(root).resolve():
+        names = sorted({n for n in listed.stdout.decode().split("\0") if n})
+        return [Path(n) for n in names if (Path(root) / n).is_file()]
+    out = []
+    for here, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and (d == ".github" or not d.startswith("."))
+                         and not os.path.lexists(os.path.join(here, d, ".git")))
+        rel = Path(here).relative_to(root)
+        out.extend(rel / f for f in sorted(files))
+    return out
 
 
 def code(text):
@@ -428,7 +455,7 @@ def form_refusals(root):
 
 def script_tests(root):
     """The tree's script tests, each path (POSIX, relative) by its file name: the files git
-    holds or would add, or every file where `root` is no checkout (`guides_check.walk`)."""
+    holds or would add, or every file where `root` is no checkout (`walk`)."""
     return sorted(p.as_posix() for p in walk(root) if SCRIPT_TEST.fullmatch(p.name))
 
 

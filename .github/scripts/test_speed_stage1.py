@@ -22,7 +22,6 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-import speed_guards  # noqa: E402
 import speed_stage1  # noqa: E402
 
 # The workflow the script's counts are run by, and the word its `codegen_units` input takes for
@@ -2075,14 +2074,6 @@ class Verdict(unittest.TestCase):
         self.assertEqual(lines[0], "rows 2 moved 0 faster 0 slower 0 new 0 removed 0")
         self.assertTrue(lines[1].startswith(f"NOT EXACT {ROW}:"))
 
-    def test_the_rule_is_the_one_the_speed_loop_states(self) -> None:
-        doc = " ".join((ROOT / "docs" / "SPEED-LOOP.md").read_text(encoding="utf-8").split())
-        phrase = (
-            f"its instructions at B rise over A's by more than {speed_stage1.SLOWER_PERCENT} percent and by "
-            f"more than {speed_stage1.SLOWER_INSTRUCTIONS} instructions, or its heap blocks or its heap bytes rise at all"
-        )
-        self.assertIn(phrase, doc)
-
     def test_the_command_prints_the_line_and_exits_by_the_verdict(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "stage1.json"
@@ -2135,7 +2126,7 @@ HEAP_ALONE = {ROW: counts(1700, 2, 50), OTHER: counts(4021, 3, 121)}
 
 
 class RunVerdict(unittest.TestCase):
-    """The run's one verdict line (#1183; docs/SPEED-LOOP.md, "The run's verdict"), read by
+    """The run's one verdict line (#1183), read by
     `run_verdict`, the function the `verdict` command prints and exits by and the workflow's
     last step runs: each word, and each planted fault that must not read green."""
 
@@ -2289,11 +2280,19 @@ class RunVerdict(unittest.TestCase):
         self.assertIn("the job `stage1` or a step of it continues on an error", verdict_step_refusals(lone))
 
 
+def job_text(workflow: str, job: str) -> str:
+    """A job's lines of a workflow: from `  <job>:` to the next key at two spaces."""
+    lines = workflow.splitlines()
+    start = lines.index(f"  {job}:")
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^  [A-Za-z0-9_-]+:", lines[i])), len(lines))
+    return "\n".join(lines[start:end])
+
+
 def verdict_step_refusals(workflow: str) -> list[str]:
     """What the job `stage1` must hold of its verdict: the step that runs `verdict` comes after
     the upload of stage1.json, both under `always()`, and the step's command is the verdict's
     own, piped to the summary alone (`pipefail` keeps its exit)."""
-    job = speed_guards.job_text(workflow, "stage1")
+    job = job_text(workflow, "stage1")
     steps = job.split("\n      - ")[1:]
     upload = next((i for i, step in enumerate(steps) if step.startswith("name: Upload stage1.json")), None)
     verdict = next((i for i, step in enumerate(steps) if "speed_stage1.py verdict" in step), None)

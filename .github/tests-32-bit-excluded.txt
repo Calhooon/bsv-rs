@@ -1,4 +1,4 @@
-# The tests excluded from every run on a 32-bit target, one a line: `<test name>  # <reason>`.
-# Read by features.yml's `tests (32-bit)` and ci.yml's `tests (32-bit, affected)` alike; a line
-# without a reason, a name that is no test's or that is part of another test's name is refused
-# by tests/arch_ci_32_bit_96.rs. Empty: every test runs.
+# The tests excluded from every run on a 32-bit target, one a line: `<test name>  # <reason>`,
+# never a line without a reason.
+# Read by features.yml's `tests (32-bit)` and ci.yml's `tests (32-bit, affected)` alike.
+# Empty: every test runs.

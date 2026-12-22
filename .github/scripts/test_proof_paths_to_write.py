@@ -6,8 +6,7 @@ where to write is a row of `WRITERS`: each answers `--help` and `-h` with its us
 nothing, and refuses in words each of its paths to write when the value begins with `-`, before
 anything is written. Each is run in an empty folder, and the folder must stay empty. A script
 that writes no path given to it is a row of `OUTSIDE` with its reason, so a new script is a row
-of one or the other; the Rust tools that write a path (`tools/ratchet`, `tools/bench-compare`,
-`fuzz/corpus-gen`) hold the same rule in their own tests, and the judge's `sibling_words.rs` is
+of one or the other; the Rust tools that write a path (`tools/bench-compare`, `fuzz/corpus-gen`) hold the same rule in their own tests, and the judge's `sibling_words.rs` is
 left to a pull request of the judge alone.
 
 A path is one to write when any run of the script itself writes it or a file under it (what a
@@ -58,15 +57,8 @@ WRITERS = {
         ["plan", "--output=-x"],
         ["latest-record", "--dest=-x"],
     ],
-    ".github/scripts/proof_plan.py": [["-x"], ["--output"]],
     ".github/scripts/public_surface.py": [["--root=-x"]],
     ".github/scripts/rows_from_sources.py": [["--root=-x"]],
-    ".github/scripts/speed_guards.py": [
-        ["plan", "--output=-x"],
-        ["vectors-step", "--output=-x"],
-        ["cell", "--output=-x"],
-        ["verdict", "--output=-x"],
-    ],
     ".github/scripts/speed_stage1.py": [
         ["measure", "--output=-x"],
         ["measure", "--scratch=-x"],
@@ -80,23 +72,16 @@ WRITERS = {
     "tools/layouts/measure.py": [["--layouts", "1", "--output", "-x"]],
 }
 # The rows whose script reads its arguments by hand, and so takes no STOP.
-BY_HAND = {".github/scripts/proof_plan.py", "tools/layouts/mkorder.py", "tools/layouts/measure.py"}
+BY_HAND = {"tools/layouts/mkorder.py", "tools/layouts/measure.py"}
 
 # script -> why it is no row of WRITERS.
 OUTSIDE = {
     ".github/scripts/changelog_fragments.py": "writes CHANGELOG.md and changelog.d at the repository's root, no path given",
     ".github/scripts/cli_paths.py": "the rule itself, a module no command line runs",
-    ".github/scripts/duplicate_versions.py": "reads its root and writes nothing",
-    ".github/scripts/guides_check.py": "reads its root and writes nothing",
     ".github/scripts/indexing_allowed.py": "writes tests/indexing_allowed at the repository's root, no path given",
-    ".github/scripts/landing_commit.py": "reads an event file and writes nothing",
     ".github/scripts/line_summary.py": "writes CHANGELOG.md at the repository's root, no path given",
-    ".github/scripts/links_check.py": "reads the tree and writes nothing",
     ".github/scripts/package_size.py": "reads the package cargo writes and writes nothing of its own",
-    ".github/scripts/proof_lint_cells.py": "reads two commits and writes nothing",
     ".github/scripts/published_base.py": "reads the tags and the registry's index and prints a tag, writing nothing",
-    ".github/scripts/proof_mutant_listing.py": "reads two commits and writes nothing",
-    ".github/scripts/public_text.py": "reads the tree, its history and a body file and writes nothing",
     ".github/scripts/semver_rule.sh": "prints the rule and writes nothing",
     ".github/scripts/test-runner-memory-ceiling.sh": "writes the file an environment variable names, no argument",
     ".github/scripts/sibling_harness.py": "the node oracle judge's own file, changed only by a pull request of the "
@@ -158,14 +143,6 @@ class APathToWriteIsNoFlag(unittest.TestCase):
                     self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
                     self.assertIn(REFUSED, done.stdout + done.stderr)
                     self.assertEqual(left, [], f"{script} {args} wrote {left}")
-
-    def test_proof_plan_takes_exactly_one_path(self):
-        for args in ([], ["a", "b"]):
-            with self.subTest(args=args):
-                done, left = run(".github/scripts/proof_plan.py", args)
-                self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
-                self.assertIn("one argument, the file to write", done.stdout)
-                self.assertEqual(left, [], f"proof_plan.py {args} wrote {left}")
 
     def test_a_name_written_with_its_folder_is_taken(self):
         import cli_paths

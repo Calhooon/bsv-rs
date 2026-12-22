@@ -698,7 +698,7 @@ fn the_guard_finds_each_form_it_names_1670() {
 
 /// Code under a wasm32 `cfg`, or under its `not`, is read as any code,
 /// whatever target the test runs on, as the lint job's wasm32 Clippy line
-/// lints it (`tests/arch_ci_clippy_wasm32_1670.rs`).
+/// lints it.
 #[test]
 fn the_guard_reads_code_under_the_wasm32_cfg_1670() {
     let text = "#[cfg(target_arch = \"wasm32\")] fn f(t: &str) -> T { serde_json::from_str(t).unwrap() }\n\

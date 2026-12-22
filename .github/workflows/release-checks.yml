@@ -6,7 +6,7 @@ name: Release checks
 # step 4), which calls this file at the line's tip with no tag, the tag then `v` and the
 # manifest's version. Nothing here can publish or sign: no job asks `id-token`, `attestations`
 # or any `write` scope, and no step names `cargo publish`, the registry's token exchange, an
-# attestation action or a Release (tests/arch_release_checks_dispatch_99.rs). The signing
+# attestation action or a Release. The signing
 # (`attest`) and the publish stay in release.yml, which a tag alone starts. A workflow GitHub
 # dispatches must be on the default branch, so this file's own dispatch serves once it is
 # there; until then docs.yml's dispatch is the door.

@@ -10,7 +10,7 @@ name: Bench
 # and the scoreboard runs, no benchmark is measured and no speed is compared, and the summary
 # says so in one sentence (the weekly run's dispatch, weekly.yml; #1247). The A/B is the
 # scoreboard's timing and no gate: a speed change, and a release before its tag, are judged by
-# the counts of speed-stage1.yml (docs/SPEED-LOOP.md, "The rule"; RELEASING.md step 4, #1348);
+# the counts of speed-stage1.yml (RELEASING.md step 4, #1348);
 # its default base is the last published release, the base those counts read too.
 on:
   workflow_dispatch:
@@ -775,9 +775,7 @@ jobs:
                               "artifact": artifact,
                               "file": relative.as_posix(),
                           })
-              # the ratchet's one record is its mutation floors and the duplicate windows' ceiling,
-              # docs/ratchets/tree.json: its counters are in no file, measured against the base by
-              # ci.yml's ratchet step and read in that job's summary; the wasm32 slices' sizes
+              # docs/ratchets/tree.json is the mutation floors; the wasm32 slices' sizes
               # and ceilings are docs/wasm-budgets.json (#1352)
               baselines = [("benchmarks", "benches/baseline.json"), ("wasm_sizes", "docs/wasm-budgets.json"), ("ratchets", "docs/ratchets/tree.json")]
               for key, filename in baselines:
@@ -807,4 +805,4 @@ jobs:
       - name: Say what a build-only run judged
         if: ${{ inputs.bench_build_only == true && needs.benchmarks-build.result == 'success' }}
         run: |
-          echo "bench: BUILD ONLY at $GITHUB_SHA: every bench was built (cargo bench --no-run --all-features --locked) and the scoreboard ran, as a tag's run does; NO benchmark was measured and NO speed was compared, so this green says nothing about a regression (a comparison is a dispatch of bench.yml without bench_build_only, or the speed loop, docs/SPEED-LOOP.md)." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "bench: BUILD ONLY at $GITHUB_SHA: every bench was built (cargo bench --no-run --all-features --locked) and the scoreboard ran, as a tag's run does; NO benchmark was measured and NO speed was compared, so this green says nothing about a regression (a comparison is a dispatch of bench.yml without bench_build_only, or the speed loop)." | tee -a "$GITHUB_STEP_SUMMARY"

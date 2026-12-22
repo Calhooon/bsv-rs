@@ -402,7 +402,7 @@ class Producers(unittest.TestCase):
         # the job the block reads it from runs that test with its output shown
         self.assertIn('["CI / vectors", "CI / checks (gates)", "CI / checks"]', self.source())
         ci = self.jobs(".github/workflows/ci.yml")
-        runner = [b for n, b in ci.items() if n in ("vectors", "checks (gates)") and "--test conformance_scripts" in b]
+        runner = [b for n, b in ci.items() if n in ("vectors", "checks (gates)", "checks") and "--test conformance_scripts" in b]
         self.assertTrue(runner, "no vectors or checks job of ci.yml runs --test conformance_scripts")
         self.assertIn("--nocapture", runner[0])
 

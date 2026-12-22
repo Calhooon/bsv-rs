@@ -37,7 +37,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // docs.rs labels each item with the feature that enables it (Cargo.toml's [package.metadata.docs.rs])
 // A hashed map or set the library holds keys through `SeededState` or carries an allowance with
-// its reason (`clippy.toml`, `tests/arch_seeded_collection_hashers.rs`; #1166). The unit tests'
+// its reason (`clippy.toml`, #1166). The unit tests'
 // own collections (`cfg(test)`) are not the library's and keep the standard ones.
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 // Every JSON the library reads goes through `util::json`, which reads a struct
@@ -47,34 +47,25 @@
 // A value read from outside bytes at 64 bits is judged at full width and
 // narrowed through `primitives::saturating_usize`, never cast down (#1197); a
 // remaining narrowing is a conscious, bounded one carrying its own allowance
-// with a reason, guarded by `tests/arch_narrowing_guard_1197.rs`. The unit
-// tests' own casts (`cfg(test)`) are outside the guard.
+// with a reason. The unit tests' own casts (`cfg(test)`) are outside it.
 #![cfg_attr(not(test), deny(clippy::cast_possible_truncation))]
 // Every allowance in the library states its reason (`reason = "..."`), so what
-// a lint was lowered for is read beside it (#1332); held by
-// `tests/arch_allow_reason_denied_1332.rs`. The unit tests (`cfg(test)`) are
+// a lint was lowered for is read beside it (#1332). The unit tests (`cfg(test)`) are
 // outside the denial.
 #![cfg_attr(not(test), deny(clippy::allow_attributes_without_reason))]
-// The pedantic lints are denied as a group by `Cargo.toml`'s `[lints.clippy]` in every target,
-// the library among them (#1369). Four of the lints that table allows for the tests, the benches
-// and the examples hold the library: a cast that changes a sign, wraps or loses precision, and a
-// function longer than `clippy.toml`'s `too-many-lines-threshold`; the narrowing cast is the one
-// above (#1197). The unit tests' own code (`cfg(test)`) is outside this denial. Each allowance of
-// a pedantic lint the table does not decline, and each under `src/` of the four above, is a site
-// `tests/arch_pedantic_style_denied_1359.rs` lists, with its reason beside it.
+// A cast that changes a sign, wraps or loses precision is denied in the library as the
+// narrowing cast above is (#1197); the unit tests' own code (`cfg(test)`) is outside this denial.
 #![cfg_attr(
     not(test),
     deny(
         clippy::cast_sign_loss,
         clippy::cast_possible_wrap,
-        clippy::cast_precision_loss,
-        clippy::too_many_lines
+        clippy::cast_precision_loss
     )
 )]
 // A `pub` item of the library is one a caller outside the crate can reach:
 // an item only the crate uses is written `pub(super)` or `pub(crate)`, so
-// every `pub` item is a line of `docs/public-surface.txt` a caller sees, held
-// to its budget by `tests/arch_public_surface_budget_1331.rs` (#1331). The
+// every `pub` item is a line of `docs/public-surface.txt` a caller sees (#1331). The
 // lint is denied in every target by `Cargo.toml`'s `[lints.rust]` (#1336);
 // this attribute stays, as the crate root's attributes are a line of the
 // surface's text, which the lint's adoption leaves as it was.

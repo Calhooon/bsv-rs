@@ -13,7 +13,7 @@ a line that says what the figures give it at most.
   `sign_paths` changes no line under `src/`, so its rows ran over that library.
 - **The machine.** An Apple M1 Max, 10 cores, 32 GB, NOT the quiet host: its one-minute load
   read 6 to 8 during the timings and 15 to 16 during the profile. By
-  [SPEED-LOOP.md](../SPEED-LOOP.md), "A timing, when one is taken", item (a), a timing taken
+  `SPEED-LOOP.md`, "A timing, when one is taken", item (a), a timing taken
   at load is not a timing: the figures below are a census and fill no cell of a comparison.
   The judge of every later entry is the counts of `speed-stage1.yml`, A against B.
 - **The toolchain.** `rustc 1.100.1 (20ddd0171 2026-11-25)`, the bench profile as the manifest

@@ -4,10 +4,8 @@
 //! block it reads running to the next line of content no deeper than the block's key, blank
 //! lines and comments inside it skipped. It reads no other job and no key of the shards' job but
 //! `strategy:` and `if:`, and a form of those it does not know (a flow mapping, an anchor) is
-//! refused, not followed. Read by `tests/arch_ci_32_bit_96.rs` (the 32-bit run) and
-//! `tests/arch_ci_pr_runs_the_required_set.rs` (the corpus replay and the Windows run), and its
-//! [`job`] and [`job_steps`] by `tests/arch_ci_runs_every_test.rs` (the job reporting `checks`,
-//! the Test Suite's parts and their plan step).
+//! refused, not followed. Its [`job`] and [`job_steps`] are read by
+//! `tests/arch_ci_runs_every_test.rs` (the Test Suite's parts and their plan step).
 #![allow(dead_code)] // Each test reads the part its check needs.
 
 /// A required context fed by three shards: the shards' job, the gate's job, the context the

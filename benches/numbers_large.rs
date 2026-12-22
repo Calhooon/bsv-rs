@@ -1,7 +1,7 @@
 //! The number rows of #514 at the sizes of #378: multiplication, division and the truncated
 //! remainder of operands of 1 to 16 MiB, each through `num-bigint` called directly (`oracle`)
 //! and through `BigNumber` (`engine`) in one run, and one `OP_MUL` of two 16 MiB operands
-//! through `Spend` (`op_mul_step`). A measurement: no row claims a speed (docs/SPEED-LOOP.md).
+//! through `Spend` (`op_mul_step`). A measurement: no row claims a speed.
 //! Ten samples a row, one iteration each, set in the group (a group's setting takes precedence
 //! over the command line's). A hosted runner skips this bench (`--skip numbers_large`,
 //! benches/README.md).

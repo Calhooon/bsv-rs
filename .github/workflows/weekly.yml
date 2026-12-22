@@ -30,7 +30,6 @@ name: weekly
 # hosted arm64 macOS runner (macos-arm64.yml, which gates nothing). Its token dispatches and reads
 # runs (`actions: write` on the seven waiting jobs), and reads runs and writes issues (the last
 # job, `actions: read` and `issues: write`); it holds no secret, and ci.yml and bench.yml read their own on their dispatched runs.
-# tests/arch_ci_weekly_1025.rs pins its shape.
 on:
   schedule:
     - cron: "41 4 * * 0"
@@ -478,7 +477,7 @@ jobs:
           case "$conclusion" in
             success)
               # What a tag's run witnesses and no more (#1247): nothing was measured or compared.
-              echo "${LINE_REF}'s bench.yml run $run built every bench and ran the scoreboard, as a tag's run does; no benchmark was measured and no speed was compared (a comparison is a dispatch of bench.yml without bench_build_only, or the speed loop, docs/SPEED-LOOP.md)" ;;
+              echo "${LINE_REF}'s bench.yml run $run built every bench and ran the scoreboard, as a tag's run does; no benchmark was measured and no speed was compared (a comparison is a dispatch of bench.yml without bench_build_only, or of speed-stage1.yml)" ;;
             "")
               echo "::error::${LINE_REF}'s bench.yml run $run was still in progress at 55 minutes"
               exit 1 ;;

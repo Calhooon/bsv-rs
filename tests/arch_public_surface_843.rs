@@ -5,7 +5,7 @@
 //! `docs/public-surface.txt` holds every item the sources declare `pub`, and every macro
 //! with its body, one a line with its whole signature, written by `.github/scripts/public_surface.py` from the sources
 //! alone (no compiler: it runs on the stable toolchain the Test Suite uses, and on none);
-//! `checks`' plan step runs `--check` and the script's tests on every pull request,
+//! `checks`' plan step runs `--check` on every pull request,
 //! so a pull request that retypes a door carries the moved line in its own diff.
 //!
 //! The script is the snapshot's one writer and its whole reader. This guard is the Rust
@@ -19,7 +19,7 @@
 //! - the `pub fn` lines of each file the snapshot names are as many as the snapshot's
 //!   function lines for it: a function added or removed without the snapshot is a count
 //!   that differs;
-//! - ci.yml's plan step runs the check and the script's tests, before the docs-only exit.
+//! - ci.yml's plan step runs the check, before the docs-only exit.
 //!
 //! The failure names the one command that writes the file:
 //! `python3 -B .github/scripts/public_surface.py`.
@@ -244,9 +244,7 @@ fn a_retype_without_the_snapshot_is_refused_843() {
         .any(|e| e.contains("header")));
 }
 
-/// The plan step runs the check on every pull request, before the plan and its docs-only exit,
-/// and `scripts-tests` the script's tests on every event `checks` runs on, each failing its
-/// step; the script writes and reads the one path, and its failure names the command.
+/// The plan step runs the check on every pull request, before the plan and its docs-only exit; the script writes and reads the one path, and its failure names the command.
 #[test]
 fn the_plan_step_holds_the_snapshot_on_every_pull_request_843() {
     let ci = arch_support::read(CI);
@@ -254,13 +252,10 @@ fn the_plan_step_holds_the_snapshot_on_every_pull_request_843() {
     assert_eq!(errors, Vec::<String>::new());
 
     let check = "          python3 -B .github/scripts/public_surface.py --check\n";
-    let tests =
-        "          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'\n";
     for (what, planted, refusal) in [
         ("the check without `--check`", ci.replace(check, "          python3 -B .github/scripts/public_surface.py\n"), "does not run"),
         ("the check absorbed", ci.replace(check, &check.replace("--check\n", "--check || true\n")), "does not run"),
         ("the check removed", ci.replace(check, ""), "does not run"),
-        ("the tests removed", ci.replace(tests, ""), "does not run"),
         (
             "the check moved behind the plan",
             ci.replace(check, "").replace(
@@ -281,28 +276,6 @@ fn the_plan_step_holds_the_snapshot_on_every_pull_request_843() {
     assert!(script.contains("`{REGENERATE}` and commit {SNAPSHOT}"));
 }
 
-/// The lines of the step of `scripts-tests` that runs the scripts' own tests, each trimmed.
-fn scripts_tests_step(ci: &str) -> Vec<&str> {
-    let Some(start) = ci.find("\n  scripts-tests:\n").and_then(|job| {
-        ci[job..]
-            .find("      - name: Run the scripts' own tests\n")
-            .map(|at| job + at)
-    }) else {
-        return Vec::new();
-    };
-    let step = &ci[start..];
-    let end = [
-        step[1..].find("\n      - "),
-        step[1..].find("\n  # "),
-        step[1..].find("\n\n  "),
-    ]
-    .into_iter()
-    .flatten()
-    .min()
-    .map_or(step.len(), |at| at + 1);
-    step[..end].lines().map(str::trim).collect()
-}
-
 fn plan_refusals(ci: &str) -> Vec<String> {
     // `checks`' plan step: the name `lint` and `semver` give their plan steps too, so it is
     // found inside the job
@@ -320,21 +293,15 @@ fn plan_refusals(ci: &str) -> Vec<String> {
     let lines: Vec<&str> = step[..end].lines().map(str::trim).collect();
     let at = |whole: &str| lines.iter().position(|line| *line == whole);
     let check = at("python3 -B .github/scripts/public_surface.py --check");
-    // the script's tests run in `scripts-tests`, beside `checks` on every event, with no
-    // docs-only exit, under the one context `checks` (#1773)
-    let scripts = scripts_tests_step(ci);
-    let tests = scripts.iter().any(|line| {
-        *line == "python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'"
-    }) && scripts.contains(&"set -euo pipefail");
     let plan = lines
         .iter()
         .position(|line| line.contains("affected_tests.py plan"));
     let strict = at("set -euo pipefail").is_some();
     match (check, plan) {
-        (Some(check), Some(plan)) if strict && tests && check < plan => Vec::new(),
+        (Some(check), Some(plan)) if strict && check < plan => Vec::new(),
         _ => vec![format!(
-            "ci.yml: the plan step does not run `{REGENERATE} --check` and the script's tests, \
-             each whole on a line of its own under `set -euo pipefail`, before the plan: a pull \
+            "ci.yml: the plan step does not run `{REGENERATE} --check`, \
+             whole on a line of its own under `set -euo pipefail`, before the plan: a pull \
              request could retype a door with the snapshot left as it was"
         )],
     }

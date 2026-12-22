@@ -1,5 +1,9 @@
 # Architecture rules
 
+> **Most of the tests this page describes are gone.** The checks were cut to what caught a real
+> fault: a section whose test is not under `tests/` states a rule no test holds any more. What
+> each event runs is `docs/RULES.md`, rule 18.
+
 These source guards implement [#80](https://github.com/Calhooon/bsv-rs/issues/80).
 They run in the existing CI test matrix, without contacting a service. They
 scan every Rust file under `src/`, independent of the features enabled for the

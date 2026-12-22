@@ -69,11 +69,6 @@ TRACING = ("wire_tracing_sink", "wire_error_frames", "fixtures_replay",
 # Names too common to stand for one file when a source names them alone.
 GENERIC_NAMES = {"CLAUDE.md", "README.md", "mod.rs", "main.rs", "lib.rs", "Cargo.toml"}
 LABEL = "full-suite"
-# The one Markdown file a gate of `lint` reads: the ratchet measures it (tools/ratchet/src/tree.rs).
-MEASURED_MARKDOWN = {"README.md"}
-# The trees a gate of `lint` runs as its own code: the ratchet's (tools/ratchet/run), whose
-# Markdown is never docs only either (#688 fold).
-GATE_TREES = ("tools/ratchet/",)
 
 
 def binaries(root):
@@ -197,8 +192,7 @@ def row_modules(row, modules, stem=None):
     point at other files' witnesses that way (`src/identity/client_field_value_261_tests.rs`
     in an auth binary's row), which put a binary in a module it never reaches. A row of
     four cells is the table before #706 (read at an older commit, or a fixture of its
-    shape), read by the night's two patterns as it was then; the guard refuses one in the
-    tree (`tests/arch_tests_claude_rows_name_modules_706.rs`). A row shared by several files
+    shape), read by the night's two patterns as it was then. A row shared by several files
     names each file's modules apart (`shared_cell`), and `stem`'s part is its reading: the
     row's union is no file's (#708 fold: the #537 and #544 rows put twelve binaries in
     modules their sources never name)."""
@@ -389,7 +383,7 @@ def reach(changed, root=Path("."), base_rows=None, tree=None):
             continue
         reached, why = set(), []
         # the walkers of src/ read its Rust sources (`tests/arch_support/mod.rs` keeps the `.rs`
-        # files; `arch_tests_claude_rows_name_modules_706` lists the module directories): a
+        # files): a
         # module's Markdown is documentation no walk reads (#689)
         walkers = set() if path.startswith("src/") and is_documentation(path) else tree.walkers(path)
         namers = tree.namers(path) - walkers
@@ -470,14 +464,10 @@ def finish(plan, changed, whole_reason=None):
 
 def is_documentation(path):
     """A path a docs-only change may touch (#668, the #688 fold): Markdown (`*.md`, under
-    `docs/` or anywhere), other than the Markdown a gate measures and any file of a gate's
-    own tree. A file under `docs/` that is not Markdown is data a tool reads, never docs only:
-    `docs/ratchets/tree.json` holds the mutation floors the ratchet judges against the base
-    (`tools/ratchet/src/floors.rs`), and a pull request lowering one that skipped the ratchet
-    would land red on the line's next scheduled run;
+    `docs/` or anywhere). A file under `docs/` that is not Markdown is data a tool reads, never docs only:
+    `docs/ratchets/tree.json` holds the mutation floors the nightly judges against;
     `docs/dependents.lock` is the dependents job's list, the census JSON the oracle's."""
-    return (path.endswith(".md") and path not in MEASURED_MARKDOWN
-            and not path.startswith(GATE_TREES))
+    return path.endswith(".md")
 
 
 def docs_only(result, runs=()):

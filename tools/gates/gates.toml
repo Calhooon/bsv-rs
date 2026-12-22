@@ -1,12 +1,12 @@
 # The gates `tools/gates/run` runs on a contributor's machine: every `run:` step of the jobs of
 # `.github/workflows/ci.yml` named by `jobs` below (`test-verdict`, which reports the Test
 # Suite's Linux stable cell, and the two parts it needs, `test` and `test-integration`;
-# `lint`; `checks-verdict`, which reports `checks`, and the two jobs it needs, `checks` and
-# `scripts-tests`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
+# `lint`; `checks`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
 # with its reason. Every other required check of the line is a `[[left-to-ci]]` row with its
 # reason: `dependents` builds other repositories against the tree on hosted runners, and
-# `sibling-judge` is another workflow's. `tests/arch_gates_table.rs` holds both classes, the
-# second against the list of the line's required checks the tree already holds.
+# `sibling-judge` is another workflow's. The scripts' tests, the workflows' lint, the documentation's
+# build and the package's size are the job `weekly-checks`, no part of a change's path, so no
+# gate here.
 #
 # A gate's `source` says where its command is read from:
 #   "ci"     the step's `run:` block, read from `ci.yml` as it stands, with the lines that
@@ -33,7 +33,7 @@ line = "main"
 
 # The jobs of `ci.yml` that report a required check of the line, or that such a job needs, and
 # whose `run:` steps this table covers, each step a gate or a not-local row.
-jobs = ["test", "test-integration", "test-verdict", "lint", "checks", "scripts-tests", "checks-verdict", "semver"]
+jobs = ["test", "test-integration", "test-verdict", "lint", "checks", "semver"]
 
 # The number of the toolchain CI installs as `stable` (read from the newest run of `ci.yml` on
 # the line: the `Install Rust` step's log). A gate of a job whose toolchain is `stable` runs
@@ -59,16 +59,6 @@ python3 -B .github/scripts/affected_tests.py plan $GATES_PLAN_RANGE --runs "$GAT
 '''
 
 [[gate]]
-name = "plan-tests"
-job = "test"
-step = "Plan the targets the change reaches"
-cargo = false
-source = "lines"
-match = ["python3 -B "]
-# the plan itself is the gate `plan`
-drop = ["python3 -B .github/scripts/affected_tests.py plan "]
-
-[[gate]]
 name = "plan-checks"
 job = "checks"
 step = "Plan whether the change is docs only"
@@ -77,54 +67,6 @@ source = "lines"
 match = ["python3 -B "]
 # the plan itself is the gate `plan`
 drop = ["python3 -B .github/scripts/affected_tests.py plan "]
-
-# the scripts' own tests, beside `checks` (#1773): every `python3 -B ` line of the step, the
-# spelling and TOML checks' tests each under its tool below
-[[gate]]
-name = "scripts-tests"
-job = "scripts-tests"
-step = "Run the scripts' own tests"
-cargo = false
-source = "lines"
-match = ["python3 -B "]
-
-[[gate]]
-name = "typos-tests"
-job = "scripts-tests"
-step = "Run the scripts' own tests"
-cargo = false
-source = "lines"
-match = ["TYPOS="]
-needs = ["venv typos .github/typos-requirements.txt"]
-
-[[gate]]
-name = "taplo-tests"
-job = "scripts-tests"
-step = "Run the scripts' own tests"
-cargo = false
-source = "lines"
-match = ["TAPLO="]
-needs = ["venv taplo .github/taplo-requirements.txt"]
-
-[[gate]]
-name = "typos"
-job = "checks"
-step = "Plan whether the change is docs only"
-cargo = false
-source = "lines"
-match = ['"$RUNNER_TEMP/typos/', "TYPOS="]
-drop = ['"$RUNNER_TEMP/typos/bin/python" -m pip ']
-needs = ["venv typos .github/typos-requirements.txt"]
-
-[[gate]]
-name = "taplo"
-job = "checks"
-step = "Plan whether the change is docs only"
-cargo = false
-source = "lines"
-match = ["mapfile -t toml", '"$RUNNER_TEMP/taplo/', "TAPLO="]
-drop = ['"$RUNNER_TEMP/taplo/bin/python" -m pip ']
-needs = ["venv taplo .github/taplo-requirements.txt"]
 
 [[gate]]
 name = "judge-class"
@@ -213,13 +155,6 @@ step = "Run doc tests"
 cargo = true
 source = "ci"
 
-[[gate]]
-name = "doc-pins"
-job = "test"
-step = "Read every pin's lines in the doc suite"
-cargo = true
-source = "ci"
-
 # -- lint --------------------------------------------------------------------------------------
 
 # rustfmt builds nothing: `--fast` runs it, and every run takes it before the gates that build.
@@ -230,23 +165,6 @@ step = "Rustfmt"
 cargo = true
 fast = true
 source = "ci"
-
-[[gate]]
-name = "ruff"
-job = "lint"
-step = "ruff"
-also = ["lint/Install ruff 0.17.6 and mypy 2.4.1"]
-cargo = false
-source = "ci"
-needs = ["venv python-lint .github/lint-requirements.txt"]
-
-[[gate]]
-name = "mypy"
-job = "lint"
-step = "mypy"
-cargo = false
-source = "ci"
-needs = ["venv python-lint .github/lint-requirements.txt"]
 
 [[gate]]
 name = "clippy"
@@ -263,80 +181,7 @@ cargo = true
 source = "ci"
 needs = ["tool cargo-deny 0.20.2 cargo-deny --version"]
 
-[[gate]]
-name = "ratchet"
-job = "lint"
-step = "ratchet"
-cargo = true
-source = "ci"
-prepare = ['mkdir -p "$RUNNER_TEMP/bsv-rs-ratchet-target"']
-# a working tree is no merge commit: the step's push branch, its previous tip the merge-base
-env = ["GITHUB_EVENT_NAME=push", "PUSHED_OVER={base}", "PR_HEAD=", "GROUP_BASE=", "GROUP_REF="]
-
-[[gate]]
-name = "public-text"
-job = "lint"
-step = "public text"
-cargo = false
-source = "ci"
-# a working tree is no merge commit: the step's push form, its previous tip the merge-base; the
-# body is the file `--body` names, else none
-env = ["GITHUB_EVENT_NAME=push", "PUSHED_OVER={base}", "GROUP_BASE=", "PR_BODY={body}", "PR_OPENER="]
-
 # -- checks ------------------------------------------------------------------------------------
-
-[[gate]]
-name = "mutants-entries"
-job = "checks"
-step = "mutants-entries"
-cargo = true
-source = "ci"
-drop = ["cargo install "]
-needs = ["tool cargo-mutants {env:CARGO_MUTANTS_VERSION} cargo-mutants mutants --version"]
-
-[[gate]]
-name = "front-pages"
-job = "checks"
-step = "front-pages"
-cargo = false
-source = "ci"
-
-[[gate]]
-name = "judge-tests"
-job = "checks"
-step = "judge-tests"
-cargo = false
-source = "ci"
-
-[[gate]]
-name = "workflows"
-job = "checks"
-step = "workflows"
-cargo = false
-source = "ci"
-drop = [
-  "mkdir -p ",
-  "curl ",
-  'echo "${',
-  "tar ",
-  "install ",
-  "(cd ",
-  'python3 -m venv "$RUNNER_TEMP/zizmor"',
-  '"$RUNNER_TEMP/zizmor/bin/python" -m pip ',
-]
-needs = [
-  "tool shellcheck {env:SHELLCHECK_VERSION} shellcheck --version",
-  "tool actionlint {env:ACTIONLINT_VERSION} actionlint --version",
-  "venv zizmor .github/zizmor-requirements.txt",
-]
-
-[[gate]]
-name = "zizmor"
-job = "checks"
-step = "zizmor"
-cargo = false
-source = "ci"
-needs = ["venv zizmor .github/zizmor-requirements.txt"]
 
 [[gate]]
 name = "vectors"
@@ -354,13 +199,6 @@ cargo = true
 source = "ci"
 
 [[gate]]
-name = "front-page"
-job = "checks"
-step = "front page"
-cargo = true
-source = "ci"
-
-[[gate]]
 name = "secrets"
 job = "checks"
 step = "Scan the commits the event brings"
@@ -371,36 +209,12 @@ needs = ["tool gitleaks {env:GITLEAKS_VERSION} gitleaks version"]
 env = ["PR_BASE_SHA={base}", "GROUP_BASE_SHA="]
 
 [[gate]]
-name = "landing-commit"
-job = "checks"
-step = "The queued pull request is one commit carrying its landing message"
-cargo = false
-source = "ci"
-# the check reads the merge queue's event; on a pull request it judges nothing
-drop = ["python3 -B .github/scripts/landing_commit.py check "]
-env = ["GH_TOKEN=", "REPOSITORY="]
-
-[[gate]]
-name = "documentation"
-job = "checks"
-step = "Documentation"
-cargo = true
-source = "ci"
-
-[[gate]]
 name = "wasm32"
 job = "checks"
 step = "wasm32 (combined)"
 cargo = true
 source = "ci"
 needs = ["target wasm32-unknown-unknown"]
-
-[[gate]]
-name = "package-size"
-job = "checks"
-step = "package size"
-cargo = true
-source = "ci"
 
 [[gate]]
 name = "msrv"
@@ -448,23 +262,11 @@ RUSTFLAGS=--cap-lints=warn cargo-semver-checks check-release --baseline-rev "$ba
 
 [[left-to-ci]]
 check = "dependents"
-reason = "builds other repositories at their locked revisions on hosted runners"
+reason = "builds other repositories at their locked revisions on hosted runners, in the merge queue"
 
 [[left-to-ci]]
 check = "tests (32-bit, affected)"
-reason = "runs the tests a change reaches on i686 in three shards on hosted runners; a 32-bit target is no part of a contributor's toolchain"
-
-[[left-to-ci]]
-check = "fuzz corpus replay"
-reason = "builds the reached fuzz targets in three shards on hosted runners with the nightly's toolchain, sanitizers and cargo-fuzz, which a contributor's machine need not hold"
-
-[[left-to-ci]]
-check = "tests (feature sets)"
-reason = "builds every test, bench and example under each slice of the Clippy step on a hosted runner, near six minutes there; no gate of this table runs it"
-
-[[left-to-ci]]
-check = "tests (windows, affected)"
-reason = "runs the tests a change reaches on Windows in three shards on hosted runners; no contributor's machine here is Windows"
+reason = "runs the tests a change reaches on i686 in three shards on hosted runners, in the merge queue; a 32-bit target is no part of a contributor's toolchain"
 
 [[left-to-ci]]
 check = "sibling-judge"
@@ -476,11 +278,6 @@ reason = "another workflow's check, the node oracle judge's; its file-class rule
 job = "test-verdict"
 step = "Both parts passed"
 reason = "reads the results of `test` and `test-integration`, which a hosted run alone has; each part's steps are gates here"
-
-[[not-local]]
-job = "checks-verdict"
-step = "Both parts passed"
-reason = "reads the results of `checks` and `scripts-tests`, which a hosted run alone has; each part's steps are gates here"
 
 [[not-local]]
 job = "semver"

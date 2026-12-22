@@ -199,7 +199,7 @@ jobs:
   # commits none), and the publish waits for it: nothing is released with an advisory nobody has
   # looked at. A red job here spends the tag as any red job before the publish does, so the
   # line's issue is read, and the daily workflow dispatched, before the tag is made (RELEASING.md
-  # step 2; tests/arch_advisories_1034.rs).
+  # step 2).
   advisories:
     name: Advisories
     needs: version

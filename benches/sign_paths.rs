@@ -7,12 +7,12 @@
 //! Every key is read from fixed bytes at set-up, so each row's input is the
 //! same in every run. A row timed through `iter_batched` or
 //! `iter_batched_ref` builds its input in the set-up closure, which the counts
-//! of `speed-stage1.yml` read with the routine (`docs/SPEED-LOOP.md`), so that
+//! of `speed-stage1.yml` read with the routine, so that
 //! closure builds only what the routine consumes (a transaction to sign, a key
 //! not asked before, a new key ID): every key, public key and protocol a row
 //! reads is made once, outside the measured closure. The
 //! rows carry no speed claim: they are the rows the later entries of #92
-//! claim (`docs/SPEED-LOOP.md`, the entry of #92's opening step), and they
+//! claim (#92), and they
 //! stand outside `tools/bench-compare`'s inventory.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: benchmark setup
 #![allow(missing_docs)] // #135: Criterion entry point

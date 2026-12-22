@@ -1,5 +1,9 @@
 # Architecture: the primitives, the transaction model, the wallet interface and the substrates, in one picture
 
+> **The checks were cut to what caught a real fault.** Where a line below names a test that is not
+> under `tests/`, or a gate that is no step of a workflow, no check holds it any more. What each
+> event runs is [RULES.md](RULES.md), rule 18.
+
 The crate's shape for whoever changes it ([#88](https://github.com/Calhooon/bsv-rs/issues/88)).
 [CLAUDE.md](../CLAUDE.md) carries the rules, [README.md](../README.md) the guide, each
 module its own `CLAUDE.md`; this page is the map between them. Every invariant
@@ -242,7 +246,7 @@ A new one is refused beside cargo-deny, in the same step:
 `.github/scripts/duplicate_versions.py` reads the four graphs the crate ships
 from the resolved lockfile (the three above and `full,http,websocket`) and
 fails on a crate held in two versions that
-[duplicate-versions.txt](duplicate-versions.txt) does not hold, on a row
+`duplicate-versions.txt` does not hold, on a row
 whose semver lines moved and on a row whose pair ended; the list is one row
 a crate with its graphs, lines and reason, or a row a set of graphs where a crate's graphs
 hold other lines (no graph in two rows of a crate), its totals (5 rows; 4, 4, 1

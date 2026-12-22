@@ -12,13 +12,12 @@ name: macos-arm64
 #
 # What it runs is what the Test Suite's macOS cell runs on a dispatch: the whole suite, on
 # stable, with the same profile (ci.yml's workflow-level env and the Test Suite's job env). The
-# cargo commands are the Test Suite's own, held equal to ci.yml's by
-# tests/arch_ci_macos_arm64_leg_792.rs, which pins this file's shape. No cache is
+# cargo commands are the Test Suite's own. No cache is
 # restored or saved: one run a week builds its dependencies once.
 on:
   workflow_dispatch:
 
-# ci.yml's workflow-level env, held equal by tests/arch_ci_macos_arm64_leg_792.rs: a warning the
+# ci.yml's workflow-level env: a warning the
 # Test Suite refuses is refused here
 env:
   CARGO_TERM_COLOR: always
@@ -91,13 +90,6 @@ jobs:
       - name: Run the tracing sink tests
         run: cargo nextest run --all-features --test wire_tracing_sink --test wire_error_frames --test fixtures_replay --test script_read_in_place_differential_601 --no-fail-fast --cargo-verbose
 
-      # nextest runs no doc tests; the log is the next step's evidence (#819)
+      # nextest runs no doc tests
       - name: Run doc tests
-        shell: bash
-        run: cargo test --doc --all-features 2>&1 | tee "$RUNNER_TEMP/doc-suite.log"
-
-      - name: Read every pin's lines in the doc suite
-        shell: bash
-        env:
-          BSV_DOC_SUITE_LOG: ${{ runner.temp }}/doc-suite.log
-        run: cargo test --all-features --test arch_non_exhaustive_pins_819 -- --ignored --exact the_doc_suite_ran_every_pinned_block_819
+        run: cargo test --doc --all-features
