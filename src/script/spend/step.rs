@@ -3,13 +3,16 @@
 //! extraction in place into its stages, in the order they run (#1323): the stops, the
 //! switch to the locking script, then one read of the program's kind whose arm fetches
 //! the instruction, charges the work, runs the instruction's checks and its run and
-//! commits the byte position (#601), then the step count.
+//! commits the byte position (#601), then the step count. Beside it, `validate`'s run of
+//! the two scripts, which takes the script in force once a script, its bytes read in place
+//! or its chunk list, and runs the same stages over it (#91).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 use super::{
     is_minimal_push, is_opcode_disabled, opcode_to_name, ActiveHandle, ExecutionContext,
     ScriptEvaluationError, ScriptResource, Spend, MAX_SCRIPT_ELEMENT_SIZE, OP_ENDIF, OP_IF,
     OP_PUSHDATA4,
 };
+use crate::script::ScriptChunk;
 
 impl Spend {
     /// Executes a single instruction (step).
@@ -46,44 +49,136 @@ impl Spend {
         match self.active_handle() {
             // The chunk at `program_counter`; none left, the script is done.
             ActiveHandle::Chunks(chunks, truncated) => {
-                let Some(operation) = chunks.get(self.program_counter) else {
-                    return self.chunks_done(chunks.len());
-                };
-                self.charge_step()?;
-                let is_truncated = truncated == Some(self.program_counter);
-                self.run_instruction(operation.op, operation.data.as_deref(), is_truncated)?;
+                if !self.step_chunk(&chunks, truncated)? {
+                    return Ok(false);
+                }
             }
-            // The cursor's read at `byte_pos` (design row 4), which answers
-            // `None` at the script's end and past it and nowhere else: the one
-            // bounds read of the step.
+            // The cursor's read at `byte_pos` over the handle's bytes.
             ActiveHandle::Bytes(bytes) => {
-                let mut depth = self.lex_depth;
-                let Some(op) = crate::script::cursor::next_op(&bytes, self.byte_pos, &mut depth)
-                else {
-                    return self.bytes_done(bytes.len());
-                };
-                self.charge_step()?;
-                self.bytes_jumped = false;
-                // The cursor names a range inside the script, so a miss is
-                // unreachable; it fails closed (`bytes_unreadable`).
-                let data = match op.data {
-                    Some(range) => Some(bytes.get(range).ok_or_else(|| self.bytes_unreadable())?),
-                    None => None,
-                };
-                self.run_instruction(op.op, data, op.truncated)?;
-                // Commit the byte position and the lexical depth of a
-                // successful step (design row 25), unless a top-level
-                // `OP_RETURN` already moved the byte position to the script's
-                // end (`bytes_jumped`, design row 14).
-                if !self.bytes_jumped {
-                    self.byte_pos = op.next;
-                    self.lex_depth = depth;
+                if !self.step_bytes(&bytes)? {
+                    return Ok(false);
                 }
             }
         }
         // Counted once a step that ran an instruction, after its run and
         // whichever program ran it (#1603).
         self.count_step()
+    }
+
+    /// `validate`'s run of the two scripts, with the script in force taken
+    /// once a script and not once an instruction (#91): one clone of the
+    /// handle before the script's opening step, its bytes read in place or its
+    /// chunk list, and every step of that script reads what is held.
+    ///
+    /// Each step is [`Spend::step`]'s, in its order: the stops, the switch to
+    /// the locking script, the fetch, charge, run and commit
+    /// ([`Spend::step_bytes`] or [`Spend::step_chunk`]), the count
+    /// ([`Spend::count_step`]), then `validate`'s test of the locking script's
+    /// end. The script in force changes at the switch alone, and there the
+    /// hold is taken again: the locking script may be either program. The
+    /// stops run again before the locking script's opening instruction, which
+    /// [`Spend::step`] does not do, with the same answer: the switch changes
+    /// nothing they read but the alt stack's charge, which it sets to 0. The
+    /// run starts from the context and the position in force, so a spend
+    /// stepped by hand, then run, reads on from where its steps left it.
+    #[inline]
+    pub(super) fn run_scripts(&mut self) -> Result<(), ScriptEvaluationError> {
+        loop {
+            let unlocking = self.context == ExecutionContext::UnlockingScript;
+            let over = match self.active_handle() {
+                ActiveHandle::Bytes(bytes) => self.run_held(
+                    unlocking,
+                    |spend| spend.byte_pos >= bytes.len(),
+                    |spend| spend.step_bytes(&bytes),
+                )?,
+                ActiveHandle::Chunks(chunks, truncated) => self.run_held(
+                    unlocking,
+                    |spend| spend.program_counter >= chunks.len(),
+                    |spend| spend.step_chunk(&chunks, truncated),
+                )?,
+            };
+            if over {
+                return Ok(());
+            }
+        }
+    }
+
+    /// The steps of the one script held, the script in force, read through
+    /// `at_end` (its position at its end or past it) and `step` (one
+    /// instruction's fetch, charge, run and commit: `Ok(true)` when an
+    /// instruction ran, not yet counted, `Ok(false)` at the script's end), so
+    /// both programs take their steps in this one order. `Ok(true)` when the
+    /// run is over, `Ok(false)` at the switch to the locking script.
+    #[inline]
+    fn run_held(
+        &mut self,
+        unlocking: bool,
+        at_end: impl Fn(&Self) -> bool,
+        mut step: impl FnMut(&mut Self) -> Result<bool, ScriptEvaluationError>,
+    ) -> Result<bool, ScriptEvaluationError> {
+        loop {
+            self.refuse_a_stopped_run()?;
+            if unlocking && at_end(self) {
+                self.switch_to_the_locking_script()?;
+                return Ok(false);
+            }
+            if !step(self)? {
+                return Ok(true);
+            }
+            self.count_step()?;
+            if !unlocking && at_end(self) {
+                return Ok(true);
+            }
+        }
+    }
+
+    /// One instruction of a chunk list: the chunk at `program_counter`, which
+    /// answers `None` at the list's end and past it and nowhere else; then the
+    /// charge and the run, which moves `program_counter` on. `Ok(true)` when an
+    /// instruction ran (not yet counted), `Ok(false)` at the script's end.
+    #[inline]
+    fn step_chunk(
+        &mut self,
+        chunks: &[ScriptChunk],
+        truncated: Option<usize>,
+    ) -> Result<bool, ScriptEvaluationError> {
+        let Some(operation) = chunks.get(self.program_counter) else {
+            return self.chunks_done(chunks.len());
+        };
+        self.charge_step()?;
+        let is_truncated = truncated == Some(self.program_counter);
+        self.run_instruction(operation.op, operation.data.as_deref(), is_truncated)?;
+        Ok(true)
+    }
+
+    /// One instruction of a script read in place: the cursor's read at
+    /// `byte_pos` (design row 4), which answers `None` at the script's end and
+    /// past it and nowhere else, the one bounds read of the step; then the
+    /// charge, the run and the commit of the position. `Ok(true)` when an
+    /// instruction ran (not yet counted), `Ok(false)` at the script's end.
+    #[inline]
+    fn step_bytes(&mut self, bytes: &[u8]) -> Result<bool, ScriptEvaluationError> {
+        let mut depth = self.lex_depth;
+        let Some(op) = crate::script::cursor::next_op(bytes, self.byte_pos, &mut depth) else {
+            return self.bytes_done(bytes.len());
+        };
+        self.charge_step()?;
+        self.bytes_jumped = false;
+        // The cursor names a range inside the script, so a miss is
+        // unreachable; it fails closed (`bytes_unreadable`).
+        let data = match op.data {
+            Some(range) => Some(bytes.get(range).ok_or_else(|| self.bytes_unreadable())?),
+            None => None,
+        };
+        self.run_instruction(op.op, data, op.truncated)?;
+        // Commit the byte position and the lexical depth of a successful step
+        // (design row 25), unless a top-level `OP_RETURN` already moved the
+        // byte position to the script's end (`bytes_jumped`, design row 14).
+        if !self.bytes_jumped {
+            self.byte_pos = op.next;
+            self.lex_depth = depth;
+        }
+        Ok(true)
     }
 
     /// The stops before any instruction: a walk stalled at construction, the
@@ -207,7 +302,8 @@ impl Spend {
     /// made whether it executes or not (the truncated push, the era's check
     /// before it, the oversized push, the disabled opcodes), then the push or
     /// the opcode, then the era's check after it and the instruction counter.
-    /// Called from each arm of [`Spend::step`], with what the arm read, so the
+    /// Called from [`Spend::step_chunk`] and from
+    /// [`Spend::step_bytes`], with what each read, so the
     /// program's kind is read once a step and not again here: the step that
     /// read the kind at its end test, its fetch, its commit and its drop cost
     /// each of six `numbers/spend_loop` rows 96,306 instructions (about 32 a
@@ -303,8 +399,10 @@ impl Spend {
     /// coin from before Genesis each build a `Spend` of their own and are
     /// counted by it.
     ///
-    /// The count is here and not in `validate`, so a caller that steps a
-    /// `Spend` itself is held by it too. The refusal carries no resource
+    /// The count is taken by the step and not by `validate`'s loop, so a
+    /// caller that steps a `Spend` itself is held by it too; `validate`'s run
+    /// of the two scripts (`Spend::run_scripts`) takes it at the same
+    /// point of its steps. The refusal carries no resource
     /// limit, as the fetch's `cannot be read` does: it is a defect of the
     /// interpreter, failed closed, and no budget of the caller's.
     #[inline]
@@ -332,3 +430,7 @@ impl Spend {
 #[cfg(test)]
 #[path = "step_bound_tests.rs"]
 mod step_bound_tests;
+
+#[cfg(test)]
+#[path = "run_in_place_tests.rs"]
+mod run_in_place_tests;

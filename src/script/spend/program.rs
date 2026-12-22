@@ -216,8 +216,8 @@ impl Spend {
 
     /// Whether the active script has no instruction left to run: the chunk list
     /// exhausted by the instruction index (`Chunks`) or the byte cursor at the
-    /// end (`Bytes`). The switch from the unlocking to the locking script and
-    /// `validate`'s loop break read this of the script in force.
+    /// end (`Bytes`). The switch from the unlocking to the locking script reads
+    /// this of the script in force; `validate`'s run asks it of what it holds.
     pub(super) fn at_script_end(&self) -> bool {
         match self.active_program() {
             Program::Chunks { chunks, .. } => self.program_counter >= chunks.len(),

@@ -710,14 +710,9 @@ impl Spend {
             ));
         }
 
-        // Execute both scripts. The loop ends: `step` counts itself against
-        // the most steps the two scripts allow (`Spend::count_step`).
-        while self.step()? {
-            // Continue until script ends
-            if self.context == ExecutionContext::LockingScript && self.at_script_end() {
-                break;
-            }
-        }
+        // Execute both scripts, each held once a script (`run_scripts`). The run
+        // ends: each step counts itself (`Spend::count_step`).
+        self.run_scripts()?;
 
         // Verify every conditional is closed (all OP_IF matched by OP_ENDIF)
         if !self.conditionals.is_empty() {
