@@ -214,7 +214,7 @@ impl BeefIndex {
         self.fold_checked_from(element, 0, &mut || false, &evaluation, tip)
             .map(|paused| debug_assert!(paused.is_none(), "a budget never spent"))?;
         while self
-            .release_one(0, &mut || false, &evaluation, tip)?
+            .release_one::<true>(0, &mut || false, &evaluation, tip)?
             .is_some()
         {}
         Ok(())
@@ -238,7 +238,7 @@ impl BeefIndex {
         evaluation: &Evaluation,
         tip: Option<ChainTip>,
     ) -> Result<Option<u32>, Stop> {
-        match self.fold_one(element, from, spent, evaluation, tip)? {
+        match self.fold_one::<true>(element, from, spent, evaluation, tip)? {
             Folded::Paused(input) => return Ok(Some(input)),
             Folded::In { txid, new: true } => self.deferred.wake(&txid),
             Folded::Held | Folded::In { new: false, .. } => {}
@@ -246,8 +246,8 @@ impl BeefIndex {
         Ok(None)
     }
 
-    /// One element folded in, or held ([`Folded`]).
-    pub(super) fn fold_one(
+    /// One element folded in, or held ([`Folded`]); `SPENDS` as [`fold_tx`](Self::fold_tx)'s.
+    pub(super) fn fold_one<const SPENDS: bool>(
         &mut self,
         element: &Element,
         from: u32,
@@ -286,7 +286,7 @@ impl BeefIndex {
                     None => {}
                 }
                 let coinbase = is_coinbase(&body.inputs);
-                self.fold_tx(
+                self.fold_tx::<_, SPENDS>(
                     *offset, txid, bump_index, coinbase, body, from, spent, evaluation, tip,
                 )
             }
@@ -382,12 +382,13 @@ impl BeefIndex {
 
     /// An unproven transaction whose inputs resolve, or a proven one, folded
     /// in from its fields: read in order ([`TxBody`](super::TxBody)) or released from the
-    /// held set ([`HeldTx`](super::deferred::HeldTx)), one fold for both.
+    /// held set ([`HeldTx`](super::deferred::HeldTx)), one fold for both. Without `SPENDS` no
+    /// spend is checked, whatever the index says, and the interpreter is not linked.
     #[allow(
         clippy::too_many_arguments,
         reason = "the element's frame fields and its resumed spend"
     )]
-    pub(super) fn fold_tx<T: TxFields>(
+    pub(super) fn fold_tx<T: TxFields, const SPENDS: bool>(
         &mut self,
         offset: u64,
         txid: &Hash32,
@@ -403,7 +404,7 @@ impl BeefIndex {
         // bytes.
         let seen = self.txs.get(txid).is_some_and(|e| e.raw);
         let n_inputs = body.input_count();
-        if self.check_spends && !seen {
+        if SPENDS && self.check_spends && !seen {
             if bump_index.is_none() {
                 refuse_p2sh_output(txid, body, evaluation, tip)?;
                 refuse_non_final(offset, txid, body, n_inputs, tip)?;

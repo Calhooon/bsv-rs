@@ -78,7 +78,7 @@ impl Judge {
                     .or_insert(bump.root);
                 self.index.fold_bump_decoded(bump, root == bump.root)
             }
-            other => self.index.fold_decoded(other, &self.leading_roots),
+            other => self.index.fold_structure(other),
         };
         // A structure-only index stops for invalid bytes alone.
         if let Err(Stop::Invalid(refusal)) = folded {
@@ -256,4 +256,47 @@ fn collect_element(
 /// 0.8.3 the height was cut to its low 32 bits and the root keyed there.
 fn in_memory_bump(bump: &Bump) -> Result<MerklePath> {
     bump.in_memory().map_err(|r| refusal_error(&r))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // Test code: a failed unwrap is the test failing.
+mod judge_tests {
+    use super::{BeefDecoder, Judge, Step};
+    use crate::primitives::sha256d;
+
+    /// One spend of output 0 of `prev`, one output of `script`, `lock_time`.
+    fn raw(prev: [u8; 32], script: &[u8], lock_time: u32) -> Vec<u8> {
+        let mut v = vec![1, 0, 0, 0, 1];
+        v.extend(prev);
+        v.extend([0; 5]); // output 0, no unlocking script
+        v.extend([0; 4]); // a sequence that is not final
+        v.push(1);
+        v.extend(1u64.to_le_bytes());
+        v.push(u8::try_from(script.len()).unwrap());
+        v.extend(script);
+        v.extend(lock_time.to_le_bytes());
+        v
+    }
+
+    /// The whole reader's judge enters an unproven transaction whose spend fails, whose output is
+    /// pay-to-script-hash and whose lock time no tip judges: each is a verifier's check.
+    #[test]
+    fn the_judge_of_the_whole_reader_checks_no_spend_1794() {
+        let parent = raw([0xAA; 32], &[0x00], 0);
+        let p2sh = [&[0xa9, 0x14][..], &[7; 20], &[0x87]].concat();
+        for (script, lock_time) in [(&[0x51][..], 0), (&p2sh, 0), (&[0x51], 9)] {
+            let child = raw(sha256d(&parent), script, lock_time);
+            let mut bytes = vec![1, 0, 0xbe, 0xef, 1, 1, 1, 2, 0, 2];
+            bytes.extend(sha256d(&parent)); // one BUMP: the parent and a duplicate beside it
+            bytes.extend([1, 1, 2]);
+            bytes.extend([&parent[..], &[1, 0], &child, &[0]].concat());
+            let (mut decoder, mut judge) = (BeefDecoder::collecting(), Judge::new());
+            let mut input = &bytes[..];
+            while let Step::Element(element) = decoder.next_raw(&mut input).unwrap() {
+                judge.fold(&element);
+            }
+            assert!(judge.refused.is_none());
+            assert_eq!(judge.index.steps(), 3, "the BUMP and both transactions");
+        }
+    }
 }

@@ -15,7 +15,8 @@
 //! - `block`: `probe_block_header`
 //! - `transaction`: `probe_script_parse`, `probe_transaction_parse`, `probe_transaction_verify`, `probe_beef_verify`,
 //!   `probe_merkle_path_root`, `probe_input_verify`
-//! - `wallet`: `probe_wallet_signature`, `probe_wallet_wire`
+//! - `wallet`: `probe_beef_read`, alone in the slice of a consumer that verifies nothing
+//! - `signer` (`auth` and `overlay` turn it on): `probe_wallet_signature`, `probe_wallet_wire`
 //! - `auth`: `probe_certificate_verify`, `probe_auth_nonce`, `probe_message_sign`
 //! - `socketio`: `probe_socketio_decode`
 //! - `overlay`: `probe_overlay_token`, `probe_overlay_lookup`
@@ -40,8 +41,9 @@ pub const EXPORTS: &[(&str, &str)] = &[
     ("transaction", "probe_beef_verify"),
     ("transaction", "probe_merkle_path_root"),
     ("transaction", "probe_input_verify"),
-    ("wallet", "probe_wallet_signature"),
-    ("wallet", "probe_wallet_wire"),
+    ("wallet", "probe_beef_read"),
+    ("signer", "probe_wallet_signature"),
+    ("signer", "probe_wallet_wire"),
     ("auth", "probe_certificate_verify"),
     ("auth", "probe_auth_nonce"),
     ("auth", "probe_message_sign"),
@@ -198,9 +200,24 @@ pub mod door {
         answer(verify_input(&[0x51], 1, &input(), 0, &InputRules::reference_default()).is_ok())
     }
 
+    /// Reads the input as a BEEF by both whole readers, `Beef::from_binary` and
+    /// `Transaction::from_beef`, and verifies nothing: the BEEF's entries and its subject's
+    /// outputs, counted together.
+    #[cfg(feature = "wallet")]
+    pub fn beef_read() -> u32 {
+        let bytes = input();
+        let Ok(beef) = bsv_rs::transaction::Beef::from_binary(&bytes) else {
+            return 0;
+        };
+        match bsv_rs::transaction::Transaction::from_beef(&bytes, None) {
+            Ok(tx) => (beef.txs().len() + tx.outputs().len()) as u32,
+            Err(_) => 0,
+        }
+    }
+
     /// Asks a `ProtoWallet` for a signature over the input and verifies it, through the wallet
     /// interface.
-    #[cfg(feature = "wallet")]
+    #[cfg(feature = "signer")]
     pub fn wallet_signature() -> u32 {
         use bsv_rs::wallet::{
             Counterparty, CreateSignatureArgs, ProtoWallet, Protocol, SecurityLevel,
@@ -241,7 +258,7 @@ pub mod door {
 
     /// Hands the input to a wallet wire processor over a `ProtoWallet` and answers the length of
     /// its result frame.
-    #[cfg(feature = "wallet")]
+    #[cfg(feature = "signer")]
     pub fn wallet_wire() -> u32 {
         use bsv_rs::wallet::{wire::WalletWireProcessor, ProtoWallet};
         let processor = WalletWireProcessor::new(ProtoWallet::new(Some(key())));
@@ -417,14 +434,20 @@ export!(
 );
 
 export!(
-    /// [`door::wallet_signature`], exported.
+    /// [`door::beef_read`], exported.
     #[cfg(feature = "wallet")]
+    probe_beef_read => door::beef_read
+);
+
+export!(
+    /// [`door::wallet_signature`], exported.
+    #[cfg(feature = "signer")]
     probe_wallet_signature => door::wallet_signature
 );
 
 export!(
     /// [`door::wallet_wire`], exported.
-    #[cfg(feature = "wallet")]
+    #[cfg(feature = "signer")]
     probe_wallet_wire => door::wallet_wire
 );
 

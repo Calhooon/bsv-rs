@@ -31,8 +31,8 @@ use crate::primitives::{bounded_capacity, Reader, Writer};
 use crate::transaction::chain_tracker::ChainTracker;
 
 use super::{
-    AsyncStreamVerifier, AsyncVerifyError, BeefIndex, ChainTip, Evaluation, Folded, Hash32,
-    InputRef, Judge, Pending, RawProof, Stop, TxBody, Verdict, MAX_MONEY,
+    AsyncStreamVerifier, AsyncVerifyError, BeefIndex, ChainTip, Element, Evaluation, Folded,
+    Hash32, InputRef, Judge, Pending, RawProof, Stop, TxBody, Verdict, MAX_MONEY,
 };
 use crate::primitives::{SeededHashMap, SeededHashSet};
 /// An input of a held transaction: where it lies and the outpoint it spends.
@@ -463,7 +463,7 @@ impl BeefIndex {
     /// run from input `from` with `spent` asked between inputs: `None` when
     /// none is ready. A pause or a refusal leaves it held and the index
     /// unchanged; folded in, its txid wakes what waits on it.
-    pub(super) fn release_one(
+    pub(super) fn release_one<const SPENDS: bool>(
         &mut self,
         from: u32,
         spent: &mut dyn FnMut() -> bool,
@@ -476,7 +476,7 @@ impl BeefIndex {
         let Some(held) = self.deferred.take_ready(at) else {
             return Ok(None);
         };
-        let folded = self.fold_tx(
+        let folded = self.fold_tx::<_, SPENDS>(
             held.offset,
             &held.txid,
             None,
@@ -505,6 +505,23 @@ impl BeefIndex {
             }
         }
     }
+
+    /// A transaction or a txid-only entry, and every held one it releases, folded into a
+    /// structure-only index with no spend check compiled in: what a program that only reads
+    /// a BEEF links.
+    pub(crate) fn fold_structure(&mut self, element: &Element) -> Result<(), Stop> {
+        debug_assert!(!self.check_spends, "an index that checks spends");
+        let evaluation = Evaluation::NONE;
+        let folded = self.fold_one::<false>(element, 0, &mut || false, &evaluation, None)?;
+        if let Folded::In { txid, new: true } = folded {
+            self.deferred.wake(&txid);
+        }
+        while self
+            .release_one::<false>(0, &mut || false, &evaluation, None)?
+            .is_some()
+        {}
+        Ok(())
+    }
 }
 
 /// The reader's side: one released transaction per step.
@@ -527,7 +544,8 @@ impl Judge {
             }
             _ => 0,
         };
-        Some(match self.index.release_one(from, spent, evaluation, tip) {
+        let released = self.index.release_one::<true>(from, spent, evaluation, tip);
+        Some(match released {
             Ok(Some(Folded::Paused(input))) => {
                 self.resume_at = Some(Pending {
                     offset: at,
