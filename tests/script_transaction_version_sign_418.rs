@@ -600,3 +600,37 @@ fn a_non_push_only_unlocking_script_at_or_above_2_31_is_refused_under_a_word_418
         );
     }
 }
+
+/// The public door passes a caller's MINIMALDATA override on to its run, both
+/// ways, and tells the word it was given (#91).
+#[test]
+fn a_callers_minimal_override_and_word_reach_the_run_91() {
+    // `OP_PUSHDATA1 01 05`: a push of 5 that is not minimally encoded.
+    let judged = |version, require| {
+        let mut s = Spend::new(SpendParams {
+            source_txid: [0; 32],
+            source_output_index: 0,
+            source_satoshis: 1,
+            locking_script: LockingScript::from_hex("4c0105").unwrap(),
+            transaction_version: version,
+            other_inputs: vec![],
+            outputs: vec![],
+            input_index: 0,
+            unlocking_script: UnlockingScript::from_hex("").unwrap(),
+            input_sequence: u32::MAX,
+            lock_time: 0,
+            memory_limit: None,
+            work_limit: None,
+        });
+        assert_eq!(s.flags(), None);
+        s.set_require_minimal(require);
+        let answer = verdict(&mut s);
+        let word = ScriptFlags::block(ProtocolEra::PostChronicle);
+        s.set_flags(word);
+        assert_eq!(s.flags(), Some(word));
+        answer
+    };
+    assert_eq!(judged(1, false), Ok(true));
+    let refused = judged(2, true).unwrap_err();
+    assert!(refused.contains("not minimally-encoded"), "{refused}");
+}

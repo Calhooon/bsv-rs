@@ -665,32 +665,26 @@ comparison, `--record`, and the head of an `--ab`; `src/memory.rs`):
   row within it is printed `FLAT ...`. The slack is measured: in `structure`
   mode `bytes` grows 161,474 bytes for an element of 99,999 (45,091 over one
   element and one chunk; the element is built in a vector that doubles).
-- Measured on the tree at `e059c7af4`
-  (`tools/bench-compare/tests/fixtures/memory_line_e059c7af4.json`, the
+- Measured on the tree whose reader lends the interpreter an element's
+  scripts where they lie
+  (`tools/bench-compare/tests/fixtures/memory_line_lent_scripts.json`, the
   bench's own lines), growth from 1 MB to 100 MB with the retained scripts
   off, against the bound: `bytes/structure` 161,474 against 181,919;
-  `bytes/scripts` 490,547 against 281,918, **208,629 bytes past it** (4.9
-  largest elements against 2); `outputs/scripts` 95,185 against 281,918 (its
-  peak is 100,372,445 bytes, of which 99,921,952 are retained scripts);
-  `outputs/two_pass` 190,757 against 281,918. The four rows at 10 MB grow
-  11,215 to 18,000 bytes and are within their bounds. So one row of the eight
-  fails today: `bytes/scripts` at 100 MB.
-- That row is held by one allowance, named and dated in the tool's source
-  (`ALLOWED` of `src/memory.rs`): `91-scripts-row-above-two-elements`, of
-  2026-12-18, for `bytes/scripts` at 100 MB alone, under a ceiling of 490,547
-  bytes of growth, the figure measured the day it was granted (the larger of
-  the two platforms `benches/baseline.json` records: 490,547 on
-  macos-aarch64, 490,531 on linux-x86_64). The row is printed
-  `ALLOWED PAST ITS FACTOR bytes/scripts/100 MB: ...` with the allowance's
-  name, date, ceiling and the bytes the row is past its bound, and counted in
-  the verdict's line: never a silent pass. Past the ceiling the row is
-  `NOT FLAT`; within its factor it is `NOT FLAT` too ("take the allowance off
-  the list"), so the allowance leaves with the change that brings the reader
-  to its factor. The ceiling only falls:
-  `the_allowance_is_the_scripts_row_at_100_mb_alone_and_its_ceiling_only_falls_91`
-  holds the list to that one row and the ceiling to at most 490,547.
+  `bytes/scripts` 190,372 against 281,918 (1.9 largest elements against 2);
+  `outputs/scripts` 94,795 against 281,918 (its peak is 100,372,055 bytes, of
+  which 99,921,952 are retained scripts); `outputs/two_pass` 190,367 against
+  281,918. The four rows at 10 MB grow 10,825 to 18,000 bytes. All eight are
+  within their bounds, and no row is let past its own.
+- A reader that copies an input's scripts for the run is past the bound in
+  one row: at `e059c7af4`
+  (`tools/bench-compare/tests/fixtures/memory_line_e059c7af4.json`)
+  `bytes/scripts` at 100 MB grew 490,547 bytes, 208,629 past it, and the
+  tool's tests hold that such a run fails. One entry of
+  `benches/baseline.json`, the AMD EPYC 9V74's, was recorded on such a tree:
+  given to `--from-run` it fails by that row until it is recorded again. A
+  comparison judges the head's memory line, never the entry's.
 - A run none of whose rows carries `retained_output_script_bytes` was
-  recorded before the bench printed it (the entries of `benches/baseline.json`
+  recorded before the bench printed it (two entries of `benches/baseline.json`
   as they stand). A row with no count cannot be held to a factor, so its
   `bytes` and `outputs` rows are neither passed nor failed: the run is
   printed `NOT JUDGED BY ITS FACTORS: ...` in the rows' place, and its
@@ -709,8 +703,7 @@ comparison, `--record`, and the head of an `--ab`; `src/memory.rs`):
   `NOT FLAT PER ENTRY count/<mode>: ...` and exit 1. Measured: 250.9 and
   205.3 bytes in both modes.
 
-The verdict's line is `PASS (memory line): <n> rows not flat; <n> rows allowed
-past their factor`, `FAIL (memory line): ...`, or, for a run recorded before
+The verdict's line is `PASS (memory line): <n> rows not flat`, `FAIL (memory line): ...`, or, for a run recorded before
 the count with no failing row, `NOT JUDGED BY ITS FACTORS (memory line): ...`.
 A run with no row of the families (an
 entry of `benches/baseline.json` recorded before the bench, a base tree
@@ -739,7 +732,7 @@ run, refused without its counts where it is measured.
 `BSV_BEEF_PLANT=hold` plants a source that keeps a copy of every byte it has
 handed out, as a reader that buffered the body would. Its rows
 (`tools/bench-compare/tests/fixtures/memory_line_planted_hold.json`, beside
-the tree's own, `memory_line_e059c7af4.json`) fail all eight rows judged by a
+the tree's own, `memory_line_lent_scripts.json`) fail all eight rows judged by a
 factor and both `count` rows, and the tool's tests hold that.
 
 The proof fixture has 2^20 distinct synthetic leaves. All 10,000 paths belong
@@ -1271,15 +1264,13 @@ a run holding every row of a bench or none, a large row's and a 1 MiB row's
 ten samples, the rows `numbers` gained later held whole or not at all (an
 entry recorded before them a sound run, named, and no fresh run), the
 one skip an entry may carry and an extra feature on one side of an A/B and
-never in a record. Eleven
-(`src/memory_tests.rs`) and nine (`tests/memory_line.rs`) hold the memory
-line (#91) on the two recordings named under "The memory line": the tree's
-rows pass with `bytes/scripts` at 100 MB named as allowed past its factor,
-the planted rows fail, each mode's factor holds to the byte on both sides (a
+never in a record. Ten
+(`src/memory_tests.rs`) and ten (`tests/memory_line.rs`) hold the memory
+line (#91) on the three recordings named under "The memory line": the tree's
+rows pass, every one within its factor, those of a reader that copies the
+scripts it runs fail by `bytes/scripts` at 100 MB alone, the planted rows fail, each mode's factor holds to the byte on both sides (a
 `structure` row at the bound of `scripts` fails), the one-pass `outputs` row
-fails when its retained scripts are not taken off, the allowance is that one
-row with a ceiling of at most 490,547 and the row fails one byte past it and
-once it is within its factor, a run recorded before the count says its rows
+fails when its retained scripts are not taken off, a run recorded before the count says its rows
 were not judged, in the binary's own lines and in its verdict's line, which
 never opens with `PASS`: with `NOT JUDGED BY ITS FACTORS` where no row of its
 `count` family fails and with `FAIL` where one does (a run with no memory row

@@ -13,7 +13,7 @@ use super::limits::{reserve_element, MAX_SCRIPT_ELEMENT_SIZE};
 use super::num::number_text;
 use super::num::{Num, Number};
 use super::reference_read;
-use super::Spend;
+use super::SpendRun;
 
 /// `OP_NUM2BIN`'s refusal of a size too small for the value.
 const NUM2BIN_TOO_SMALL: &str = "OP_NUM2BIN requires that the size expressed in the top stack item is large enough to hold the value expressed in the second-from-top stack item.";
@@ -24,7 +24,7 @@ const NUM2BIN_TOO_SMALL: &str = "OP_NUM2BIN requires that the size expressed in 
 /// `Spend.ts:29-30`, in every mode since bsv-rs#1079).
 const SPLICE_OPERAND_MAX_BYTES: usize = 9;
 
-impl Spend {
+impl SpendRun<'_> {
     pub(super) fn op_size(&mut self) -> Result<(), ScriptEvaluationError> {
         if self.stack.is_empty() {
             return Err(self.error("OP_SIZE requires at least one item to be on the stack."));
@@ -321,7 +321,7 @@ impl Spend {
         &mut self,
         opcode: u8,
         name: &str,
-        num: &NumberRead,
+        num: &NumberRead<Self>,
     ) -> Result<(), ScriptEvaluationError> {
         // (x n -- x << n) / (x n -- x >> n), on script numbers
         let n_bytes = self.pop_stack()?;
@@ -553,7 +553,7 @@ impl Spend {
 }
 
 /// The number reader `op_chronicle_splice` lends its shift arm, `op_shift_num`.
-type NumberRead = dyn Fn(&Spend, &[u8]) -> Result<Num, ScriptEvaluationError>;
+type NumberRead<R> = dyn Fn(&R, &[u8]) -> Result<Num, ScriptEvaluationError>;
 
 /// The length [`Number::encode`] would write for `x`, from the magnitude's
 /// bits alone (`ScriptNum::encoded_len`: one byte for each 8 bits and the

@@ -513,7 +513,7 @@ fn options(repo: &Path) -> Result<Options> {
                     Every mode but --measure also judges the run's memory line (beef_stream_memory, run with\n\
                     beef_stream): a row of the bytes or outputs family that grows, its retained output scripts\n\
                     taken off, by more than its mode's factor of its largest element (structure 1, scripts 2),\n\
-                    one chunk and the slack, and that no named allowance holds, or an entry's cost in the count\n\
+                    one chunk and the slack, or an entry's cost in the count\n\
                     family over its pin or dearer at 100 MB than at 10 MB, exits 1. A saved run whose rows carry\n\
                     no count of retained output scripts is NOT JUDGED BY ITS FACTORS: neither passed nor failed.\n\
                     --measure runs the benches of DIR (default this checkout) and writes run.json; it compares nothing.\n\

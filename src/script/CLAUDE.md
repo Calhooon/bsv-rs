@@ -4,7 +4,7 @@ Reference: ts-stack packages/sdk/src/script/ Spend.ts, Script.ts and OP.ts for t
 
 ## Who judges a spend
 
-1. Outside this module a `Spend` is built for an input in one place alone, `judge_input` in `src/transaction/spending.rs`; the one-input door, `Transaction::verify` and the streaming reader all call it (`tests/arch_one_input_core.rs`).
+1. Outside this module a run is built for an input in one place, `judge_input` in `src/transaction/spending.rs`; the one-input door, `Transaction::verify` and the streaming reader all call it (`tests/arch_one_input_core.rs`).
 2. Every default-mode door (the whole-transaction verifier, the streaming reader and the one-input door) runs the pay-to-script-hash redeem step on a coin of that shape, and under a word none does (`tests/p2sh_redeem_step.rs`).
 
 ## Modes and words
@@ -38,4 +38,4 @@ Reference: ts-stack packages/sdk/src/script/ Spend.ts, Script.ts and OP.ts for t
 
 ## The two programs
 
-17. Bytes never parsed always run in place (`Bytes`); a script built from chunks, parsed or edited runs its chunks (`Chunks`, the oracle). Both give the same verdict, error, work and steps, each counted once at one point (`tests/script_read_in_place_differential_601.rs`).
+17. Bytes never parsed run in place (`Bytes`), owned or lent; a script built from chunks, parsed or edited runs its chunks (`Chunks`, the oracle). Both give the same verdict, error, work and steps, each counted once at one point (`tests/script_read_in_place_differential_601.rs`).

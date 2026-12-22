@@ -13,9 +13,9 @@ use crate::script::ScriptEvaluationError;
 use super::crypto::is_valid_signature_encoding;
 use super::hash_type::relaxed_by_default;
 use super::signature_read::{self, ScriptSignature};
-use super::Spend;
+use super::SpendRun;
 
-impl Spend {
+impl SpendRun<'_> {
     pub(super) fn check_signature_encoding(&self, sig: &[u8]) -> Result<(), ScriptEvaluationError> {
         if sig.is_empty() {
             return Ok(());
@@ -108,7 +108,7 @@ mod tests {
             .unwrap();
         let unlock = from_hex(case["unlock"].as_str().unwrap()).unwrap();
         let sig = signature_read::by_default(&unlock[1..]).unwrap();
-        let spend = Spend::new(SpendParams {
+        let spend = SpendRun::new(SpendParams {
             source_txid: [0; 32],
             source_output_index: 0,
             source_satoshis: 1,
@@ -160,7 +160,7 @@ mod tests {
             .find(|c| c["name"] == "undefined-hash-type-and-high-s")
             .unwrap();
         let unlock = from_hex(case["unlock"].as_str().unwrap()).unwrap();
-        let spend = Spend::new(SpendParams {
+        let spend = SpendRun::new(SpendParams {
             source_txid: [0; 32],
             source_output_index: 0,
             source_satoshis: 1,

@@ -37,7 +37,9 @@ use crate::script::{
     op::{OP_16, OP_2DIV, OP_2MUL, OP_NOP2, OP_VERIF, OP_VERNOTIF},
 };
 
+#[cfg(doc)]
 use super::Spend;
+use super::SpendRun;
 
 /// `MAX_SCRIPT_ELEMENT_SIZE_BEFORE_GENESIS` (`src/script/script.h:29`).
 const ELEMENT: usize = 520;
@@ -66,7 +68,7 @@ const DISABLE_FLAG: i64 = 1 << 31;
 const TYPE_FLAG: i64 = 1 << 22;
 const MASK: i64 = 0xffff;
 
-impl Spend {
+impl SpendRun<'_> {
     /// Judges the coin as one created before Genesis: the refusals above, in
     /// the default mode (a word carries its own era), and the opcodes of a
     /// coin from before Chronicle.
@@ -107,7 +109,7 @@ impl Spend {
         self.pre_genesis_rules_before(opcode, data)
     }
 
-    /// [`Spend::pre_genesis_before`]'s rules, for a coin judged as one from
+    /// [`SpendRun::pre_genesis_before`]'s rules, for a coin judged as one from
     /// before Genesis.
     #[inline(never)]
     fn pre_genesis_rules_before(
@@ -255,10 +257,9 @@ mod driver {
 
     use crate::primitives::bsv::sighash::TxSighashCache;
     use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError};
-    use crate::script::p2sh_redeem::Redeem;
-    use crate::script::{LockingScript, UnlockingScript};
+    use crate::script::p2sh_redeem::judge;
 
-    use super::super::{Spend, TxSpendParams};
+    use super::super::{LentInput, Spend};
     use super::SCRIPT;
 
     impl Spend {
@@ -280,30 +281,25 @@ mod driver {
                     "A coin created before Genesis: a script exceeds {SCRIPT} bytes (SCRIPT_ERR_SCRIPT_SIZE)."
                 )));
             }
-            let built = LockingScript::from_binary(locking).and_then(|locking_script| {
-                let params = TxSpendParams {
-                    transaction: Arc::clone(transaction),
-                    input_index,
-                    source_satoshis,
-                    locking_script,
-                    unlocking_script: UnlockingScript::from_binary(unlocking)?,
-                    memory_limit,
-                    work_limit: None,
-                };
-                let step = Redeem::of(locking, unlocking, &params, true);
-                Ok((step, Self::with_transaction(params)?))
-            });
-            let (step, mut spend) = match built {
-                Ok(built) => built,
-                Err(error) => return Some(refusal(&error.to_string())),
+            let input = LentInput {
+                transaction,
+                input_index,
+                source_satoshis,
+                locking,
+                unlocking,
+                memory_limit,
+                work_limit: None,
             };
-            spend.set_pre_genesis();
-            match Redeem::judge(step, spend, Self::set_pre_genesis).0 {
-                Ok(true) => None,
-                Ok(false) => Some(refusal(
+            let judged = judge(&input, true, |run| {
+                run.set_pre_genesis();
+            });
+            match judged.map(|(verdict, _)| verdict) {
+                Err(error) => Some(refusal(&error.to_string())),
+                Ok(Ok(true)) => None,
+                Ok(Ok(false)) => Some(refusal(
                     "A coin created before Genesis: the script did not succeed.",
                 )),
-                Err(error) => Some(error),
+                Ok(Err(error)) => Some(error),
             }
         }
     }

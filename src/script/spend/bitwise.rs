@@ -8,9 +8,9 @@ use crate::script::{
     op::{opcode_to_name, OP_AND, OP_EQUALVERIFY, OP_LSHIFT, OP_OR},
 };
 
-use super::Spend;
+use super::SpendRun;
 
-impl Spend {
+impl SpendRun<'_> {
     pub(super) fn op_invert(&mut self) -> Result<(), ScriptEvaluationError> {
         if self.stack.is_empty() {
             return Err(self.error("OP_INVERT requires at least one item to be on the stack."));

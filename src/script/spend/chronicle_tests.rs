@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::crypto::has_forkid_bit;
+use super::owner::OwnedRun as Spend;
 use super::*;
 use crate::script::flags::ProtocolEra;
 

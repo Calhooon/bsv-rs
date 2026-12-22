@@ -16,7 +16,7 @@
 //! decode, the arithmetic's scratch, the result and its encoding, not the
 //! result alone; and, for a step that takes the transform, its tables) is
 //! charged against the step memory budget
-//! ([`Spend::step_memory_budget`], bsv-rs#1244): a plain comparison, before
+//! ([`SpendRun::step_memory_budget`], bsv-rs#1244): a plain comparison, before
 //! any allocation, so where the budget is finite (a caller's `memory_limit`,
 //! or the node's count under a word) a host that would grant the memory then
 //! be killed when the pages are touched is bounded all the same. With no
@@ -43,7 +43,7 @@ use crate::script::{
 use super::limits::MAX_SCRIPT_ELEMENT_SIZE;
 use super::num::{Num, Number};
 use super::reference_read::{self, magnitude_bits};
-use super::Spend;
+use super::SpendRun;
 use crate::primitives::number::Rungs;
 #[cfg(test)]
 use std::cell::Cell;
@@ -103,7 +103,7 @@ pub(super) const STEP_PEAK_DIV: u64 = 12;
 #[cfg(target_pointer_width = "64")]
 pub(super) const STEP_PEAK_DIV: u64 = 6;
 
-impl Spend {
+impl SpendRun<'_> {
     /// Room for `opcode`'s result on `operands` (in stack order, the deepest
     /// first), before any is decoded; their encodings judged from the top, as
     /// the reference reads them (`bn2` first, `Spend.ts:1560-1561`). The
@@ -174,7 +174,7 @@ impl Spend {
     /// `peak` bytes past its operands (`in_hand` of them off the stacks),
     /// checked before the allocator is asked (bsv-rs#1244): a resource decline
     /// ([`ScriptResource::Stack`]) carrying the budget in force
-    /// ([`Spend::step_memory_budget`]), so a caller tells it from a verdict and
+    /// ([`SpendRun::step_memory_budget`]), so a caller tells it from a verdict and
     /// knows a larger [`SpendParams::memory_limit`](crate::script::SpendParams::memory_limit)
     /// admits the step.
     fn step_over_budget(

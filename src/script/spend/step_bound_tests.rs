@@ -8,7 +8,7 @@
 //! walk that takes more reads than its script has bytes
 //! (`chunk_budget::WalkStop::Stalled`).
 
-use super::super::{Spend, SpendParams};
+use super::super::{owner::OwnedRun as Spend, SpendParams};
 use crate::script::chunk_budget::{
     bound_at, ceiling_at, parse_chunks_within, walk_ceiling, walk_stop, WalkStop,
     DEFAULT_CHUNK_HEADER_LIMIT,

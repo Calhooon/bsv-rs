@@ -6,9 +6,7 @@
 //!   reader's own count, are taken off both peaks. What is left may grow by at most the
 //!   mode's factor ([`FACTORS`]: one in `structure`, two where scripts run) times the row's
 //!   largest element, one chunk of the reader and [`SLACK`]. A row past that is `NOT FLAT`
-//!   and fails the run, unless it is the row of an allowance ([`ALLOWED`]), which is printed
-//!   `ALLOWED PAST ITS FACTOR` with its name, its date and its figures and held under the
-//!   growth measured when it was granted.
+//!   and fails the run: no row is let past its factor.
 //! - `count` (the element count grows): the bytes an added entry costs, read against the
 //!   1 MB row, are at most [`ENTRY_PIN`] at 10 and at 100 MB and do not rise from one to the
 //!   other.
@@ -55,41 +53,11 @@ pub(crate) const RETAINED: &str = "retained_output_script_bytes";
 /// spends, and its second keeps those alone.
 const NO_INDEX: &str = "two_pass";
 
-/// One row let past its factor for a time: a named, dated allowance of that row alone.
-/// Such a row never passes in silence: it is printed with the allowance's name, date and
-/// figures and counted in the verdict's line; it fails past its ceiling; and it fails once
-/// it is within its factor, so the allowance leaves this list with the change that mends
-/// the row. The ceiling is the growth measured when the allowance was granted and only
-/// falls (`memory_tests.rs` pins the list to its one row and its ceiling).
-pub(crate) struct Allowance {
-    pub(crate) name: &'static str,
-    pub(crate) granted: &'static str,
-    pub(crate) family: &'static str,
-    pub(crate) mode: &'static str,
-    pub(crate) bytes: u64,
-    /// The most the row may grow from its 1 MB row, the retained output scripts taken off.
-    pub(crate) ceiling: u64,
-    pub(crate) why: &'static str,
-}
-
-pub(crate) const ALLOWED: [Allowance; 1] = [Allowance {
-    name: "91-scripts-row-above-two-elements",
-    granted: "2026-12-18",
-    family: "bytes",
-    mode: "scripts",
-    bytes: 100 * MB,
-    ceiling: 490_547,
-    why: "while an input's scripts run the reader holds more copies of the element than its \
-          two; #91's next change brings the reader to the factor and removes this allowance",
-}];
-
 /// What the rule made of a run's rows.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Line {
     /// Each row that fails the run, as it is printed.
     pub(crate) failures: Vec<String>,
-    /// Each row of an allowance found past its factor and under its ceiling, as printed.
-    pub(crate) allowed: Vec<String>,
     /// The run was recorded before the bench printed the count of retained outputs: its
     /// rows of the families judged by a factor were not judged.
     pub(crate) before_the_count: bool,
@@ -178,7 +146,7 @@ fn held(rows: &[&Value], family: &str, mode: &str, bytes: u64) -> Result<(u64, u
 }
 
 /// One row of a family judged by its mode's factor, at `bytes` against its 1 MB row: one
-/// line, and whether it fails or is allowed.
+/// line, and whether it fails.
 fn judge_factor(
     rows: &[&Value],
     family: &str,
@@ -212,48 +180,13 @@ fn judge_factor(
         growth as f64 / element as f64
     );
     let name = format!("{family}/{mode}/{size} MB");
-    let allowance = ALLOWED
-        .iter()
-        .find(|a| a.family == family && a.mode == mode && a.bytes == bytes);
-    let over = growth.saturating_sub(bound);
-    let text = match (growth <= bound, allowance) {
-        (true, None) => format!("FLAT {name}: {figures}"),
-        (true, Some(a)) => {
-            let text = format!(
-                "NOT FLAT {name}: the row is within its factor and the allowance {} of {} \
-                 still names it: take the allowance off the list; {figures}",
-                a.name, a.granted
-            );
-            line.failures.push(text.clone());
-            text
-        }
-        (false, Some(a)) if growth <= a.ceiling => {
-            let text = format!(
-                "ALLOWED PAST ITS FACTOR {name}: {figures}; {over} bytes past it, a failure \
-                 held off by the allowance {} of {}, for this row alone, under a ceiling of \
-                 {} bytes of growth: {}",
-                a.name, a.granted, a.ceiling, a.why
-            );
-            line.allowed.push(text.clone());
-            text
-        }
-        (false, Some(a)) => {
-            let text = format!(
-                "NOT FLAT {name}: {figures}; {over} bytes past it and {} past the ceiling \
-                 ({}) of the allowance {} of {}",
-                growth - a.ceiling,
-                a.ceiling,
-                a.name,
-                a.granted
-            );
-            line.failures.push(text.clone());
-            text
-        }
-        (false, None) => {
-            let text = format!("NOT FLAT {name}: {figures}; {over} bytes past it");
-            line.failures.push(text.clone());
-            text
-        }
+    let text = if growth <= bound {
+        format!("FLAT {name}: {figures}")
+    } else {
+        let over = growth - bound;
+        let text = format!("NOT FLAT {name}: {figures}; {over} bytes past it");
+        line.failures.push(text.clone());
+        text
     };
     println!("{text}");
     Ok(())
@@ -363,10 +296,9 @@ pub(crate) fn fails(memory: &[Value]) -> Result<bool> {
         return Ok(false);
     };
     println!(
-        "{} (memory line): {} rows not flat; {} rows allowed past their factor{}",
+        "{} (memory line): {} rows not flat{}",
         word(&line),
         line.failures.len(),
-        line.allowed.len(),
         if line.before_the_count {
             "; the bytes and outputs rows not judged"
         } else {

@@ -14,7 +14,7 @@ use crate::primitives::from_hex;
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::flags::{ProtocolEra, ScriptFlags};
 use crate::script::op::{OP_1, OP_CHECKMULTISIG, OP_CHECKSIG, OP_NOT};
-use crate::script::spend::{Spend, SpendParams};
+use crate::script::spend::{owner::OwnedRun as Spend, SpendParams};
 use crate::script::{LockingScript, Script, UnlockingScript};
 
 const P: &str = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f";

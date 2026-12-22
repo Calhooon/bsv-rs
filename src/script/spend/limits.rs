@@ -6,7 +6,9 @@
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
 use crate::script::flags::DEFAULT_STACK_MEMORY_USAGE_POLICY;
 
+#[cfg(doc)]
 use super::Spend;
+use super::SpendRun;
 use crate::script::chunk_budget::WalkStop;
 #[cfg(test)]
 use std::cell::Cell;
@@ -63,33 +65,9 @@ const WORD_MEMORY_LIMIT: usize = DEFAULT_STACK_MEMORY_USAGE_POLICY;
 /// Maximum number of keys in a multisig (`i32::MAX` for BSV)
 pub(super) const MAX_MULTISIG_KEY_COUNT: i64 = i32::MAX as i64;
 
-impl Spend {
-    /// The LOCAL memory budget in force: `SpendParams::memory_limit` when it
-    /// is `Some`, in every mode (in the TypeScript default mode each stack
-    /// apart, counting the bytes alone, as that SDK counts). Otherwise, in
-    /// the default mode, none: `usize::MAX`, uncapped, as the reference's
-    /// `Spend` is without a `memoryLimit` (`Number.POSITIVE_INFINITY`,
-    /// `ts-stack@edf6e03` `Spend.ts:295-296`; bsv-rs#331), an allocation the
-    /// allocator refuses a decline, the 1 GiB element bound held at a push,
-    /// `OP_CAT`, `OP_NUM2BIN` and `OP_LSHIFTNUM`, and at an arithmetic result
-    /// a decline judged before `BigNumber` allocates it (bsv-rs#374,
-    /// `arithmetic_room.rs`), and a memory budget bounds memory, never time
-    /// (`work_limit` does); a caller that wants a figure passes it
-    /// (`Some(32_000_000)` was `None`'s); under a word, 100,000,000 bytes on the node's count,
-    /// one budget over both stacks with [`STACK_ELEMENT_OVERHEAD`](crate::script::flags::STACK_ELEMENT_OVERHEAD) bytes per
-    /// element (the node's policy default, `src/policy/policy.h:153`, on the
-    /// block path as on the mempool path: a node's block-path budget is its
-    /// operator's mandatory `-maxstackmemoryusageconsensus`,
-    /// `src/bitcoind.cpp:140-157`, 0 meaning `INT64_MAX`,
-    /// `src/configscriptpolicy.cpp:280-283`, so there is no protocol figure to
-    /// adopt; `Some(usize::MAX)` models a node run with 0, and `Some(X)` a node
-    /// set to `X` only as a decline above `X`: that node's verdict is
-    /// [`set_stack_memory_consensus`](Self::set_stack_memory_consensus)). Exhausting it stops
-    /// the evaluation with a resource limit
-    /// ([`ScriptEvaluationError::resource_limit`]): the evaluator declines to go
-    /// on, it does not decide, and a caller that judges validity must not read
-    /// that `Err` as invalid.
-    pub fn memory_limit(&self) -> usize {
+impl SpendRun<'_> {
+    /// [`Spend::memory_limit`].
+    pub(crate) fn memory_limit(&self) -> usize {
         self.memory_limit.unwrap_or_else(|| {
             if self.flags.is_some() {
                 WORD_MEMORY_LIMIT
@@ -132,43 +110,19 @@ impl Spend {
         self.memory_limit.map_or(u64::MAX, |bytes| bytes as u64)
     }
 
-    /// The mempool path's stack memory budget whose excess is a VERDICT, in
-    /// force: `None` in the default mode and on the block path (whose verdict
-    /// is [`stack_memory_consensus`](Self::stack_memory_consensus)); on the
-    /// mempool path the policy of
-    /// [`set_stack_memory_policy`](Self::set_stack_memory_policy)
-    /// ([`ScriptFlags::max_stack_memory_usage`](crate::script::ScriptFlags::max_stack_memory_usage)). A growth that would take the
-    /// node's count above it is refused before it happens, as the reference
-    /// refuses it (`limitedstack.cpp:202-205`, `SCRIPT_ERR_STACK_SIZE`,
-    /// `interpreter.cpp:1815-1817`): `Stack size limit exceeded: N bytes, the
-    /// stack memory policy is M bytes.`
-    pub fn stack_memory_policy(&self) -> Option<usize> {
+    /// [`Spend::stack_memory_policy`].
+    pub(crate) fn stack_memory_policy(&self) -> Option<usize> {
         self.flags
             .and_then(|word| word.max_stack_memory_usage(self.stack_memory_policy))
     }
 
-    /// The node's `-maxstackmemoryusagepolicy` for a word on the mempool path
-    /// (`src/policy/policy.h:153`, 100,000,000 bytes by default; 0 selects no
-    /// policy verdict, as the node sets a policy of 0 to `INT64_MAX`,
-    /// `src/configscriptpolicy.cpp:289-292`). A block word and the default
-    /// mode ignore it. The local budget is `SpendParams::memory_limit`, a
-    /// separate knob: the policy's verdict fires at its figure whatever the
-    /// local budget, and the local budget stops the evaluation below it.
-    pub fn set_stack_memory_policy(&mut self, bytes: usize) {
+    /// [`Spend::set_stack_memory_policy`].
+    pub(crate) fn set_stack_memory_policy(&mut self, bytes: usize) {
         self.stack_memory_policy = bytes;
     }
 
-    /// The block path's stack memory budget whose excess is a VERDICT, in
-    /// force: the figure of
-    /// [`set_stack_memory_consensus`](Self::set_stack_memory_consensus) under a
-    /// word without the mempool bits, when it is not 0; `None` otherwise (the
-    /// default mode, the mempool word, no figure given). The node picks it on
-    /// that path (`GetMaxStackMemoryUsage`, `src/configscriptpolicy.cpp:139-154`
-    /// at bitcoin-sv v1.2.3) and refuses a growth above it before it happens
-    /// (`limitedstack.cpp:202-205`, `SCRIPT_ERR_STACK_SIZE`,
-    /// `interpreter.cpp:1815-1817`): `Stack size limit exceeded: N bytes, the
-    /// stack memory consensus limit is M bytes.` (bsv-rs#38).
-    pub fn stack_memory_consensus(&self) -> Option<usize> {
+    /// [`Spend::stack_memory_consensus`].
+    pub(crate) fn stack_memory_consensus(&self) -> Option<usize> {
         match self.flags {
             Some(word) if !word.is_mempool_word() && self.stack_memory_consensus != 0 => {
                 Some(self.stack_memory_consensus)
@@ -177,16 +131,8 @@ impl Spend {
         }
     }
 
-    /// The node's `-maxstackmemoryusageconsensus` for a word on the block path,
-    /// a setting the node does not start without (`src/bitcoind.cpp:140-157`);
-    /// 0, the default here, selects no verdict, as the node sets 0 to
-    /// `INT64_MAX` (`src/configscriptpolicy.cpp:280-287`,
-    /// `src/consensus/consensus.h:82`). The mempool word and the default mode
-    /// ignore it. The node refuses at start a policy above it (`:298-305`);
-    /// this interpreter takes both figures as given and judges each path by its
-    /// own. The local budget (`SpendParams::memory_limit`) is a separate knob:
-    /// below this figure it stops the evaluation first, with a decline.
-    pub fn set_stack_memory_consensus(&mut self, bytes: usize) {
+    /// [`Spend::set_stack_memory_consensus`].
+    pub(crate) fn set_stack_memory_consensus(&mut self, bytes: usize) {
         self.stack_memory_consensus = bytes;
     }
 
@@ -250,7 +196,7 @@ impl Spend {
     ///
     /// A walk that stalled at construction ([`WalkStop::Stalled`], which no
     /// script can cause) is reported in its own words with no resource limit,
-    /// as [`Spend::count_step`]'s refusal is.
+    /// as [`SpendRun::count_step`]'s refusal is.
     #[cold]
     pub(super) fn construction_error(&self, stop: WalkStop) -> ScriptEvaluationError {
         let limit = match stop {
@@ -397,9 +343,8 @@ impl Spend {
         Ok(element)
     }
 
-    /// Work charged in this evaluation when a work budget is configured.
-    /// Unbounded evaluations do not calculate hash costs.
-    pub fn work_spent(&self) -> u64 {
+    /// [`Spend::work_spent`].
+    pub(crate) fn work_spent(&self) -> u64 {
         self.work_spent
     }
 

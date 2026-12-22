@@ -14,11 +14,11 @@
 //! that over all 256 bytes.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::Spend;
+use super::SpendRun;
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::op::*;
 
-impl Spend {
+impl SpendRun<'_> {
     /// Dispatches an opcode to the function of its family by its range; that
     /// function's `match` sends it on to its handler in the module of its
     /// group, each arm a direct call. `data` is the push data of the

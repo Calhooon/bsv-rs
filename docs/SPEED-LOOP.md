@@ -337,10 +337,9 @@ item 4) are decided so:
   of entries a row's peak, less the script bytes of the outputs the reader
   reports as retained, may grow with the BEEF by at most its mode's factor
   times its largest element (1 in `structure`, 2 where scripts run), one read
-  chunk and the tool's slack. A row past that fails the run. One row,
-  `bytes/scripts` at 100 MB, is past it today and is held by a named, dated
-  allowance under the growth measured when it was granted; the rule in full,
-  its figures and the allowance are `benches/README.md`, "The memory line".
+  chunk and the tool's slack. A row past that fails the run. No row
+  is let past it; the rule in full and its figures are `benches/README.md`,
+  "The memory line".
 
 An entry is `KEEP` when every row it claims is kept by its own kind's line, no
 row of the counts reads `SLOWER` but a row a revert's counts acquit, and the

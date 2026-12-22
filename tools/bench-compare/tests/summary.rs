@@ -46,9 +46,9 @@ fn with_rows(mut run: Value, rows: Vec<Value>) -> Value {
     run
 }
 
-/// The tree's memory line as recorded: it passes, with its one known row.
+/// The tree's memory line as recorded: it passes.
 fn flat() -> Value {
-    with_rows(recorded(), fixture("memory_line_e059c7af4.json"))
+    with_rows(recorded(), fixture("memory_line_lent_scripts.json"))
 }
 
 /// The planted reader that keeps every byte: the memory line fails.
@@ -241,7 +241,7 @@ fn an_attempt_that_passes_is_said_to_pass_with_its_memory_line_91() {
     assert!(!red, "{summary}");
     assert_eq!(
         said(&summary),
-        "A/B: PASS (0 rows over in attempt 1; 0 unresolved); memory line PASS: 0 rows not flat; 1 rows allowed past their factor"
+        "A/B: PASS (0 rows over in attempt 1; 0 unresolved); memory line PASS: 0 rows not flat"
     );
     let (red, summary) = ab_job("unmeasured", &[(recorded(), recorded())]);
     assert!(!red, "{summary}");
@@ -256,7 +256,7 @@ fn an_attempt_that_passes_is_said_to_pass_with_its_memory_line_91() {
 /// not judged by its factors, never passed, beside the verdict its medians gave.
 #[test]
 fn a_head_recorded_before_the_count_is_said_not_judged_and_never_passed_91() {
-    let mut rows = fixture("memory_line_e059c7af4.json");
+    let mut rows = fixture("memory_line_lent_scripts.json");
     for row in &mut rows {
         row.as_object_mut()
             .unwrap()
@@ -266,7 +266,7 @@ fn a_head_recorded_before_the_count_is_said_not_judged_and_never_passed_91() {
     assert!(!red, "{summary}");
     assert_eq!(
         said(&summary),
-        "A/B: PASS (0 rows over in attempt 1; 0 unresolved); memory line NOT JUDGED BY ITS FACTORS: 0 rows not flat; 0 rows allowed past their factor; the bytes and outputs rows not judged"
+        "A/B: PASS (0 rows over in attempt 1; 0 unresolved); memory line NOT JUDGED BY ITS FACTORS: 0 rows not flat; the bytes and outputs rows not judged"
     );
     assert!(!summary.contains("memory line PASS"), "{summary}");
 }
@@ -277,10 +277,7 @@ fn a_head_recorded_before_the_count_is_said_not_judged_and_never_passed_91() {
 fn an_attempt_whose_memory_line_fails_is_said_to_fail_whatever_its_medians_91() {
     let (red, summary) = ab_job("memory", &[(recorded(), not_flat())]);
     assert!(red, "{summary}");
-    assert_eq!(
-        said(&summary),
-        "A/B: FAIL (memory line: 10 rows not flat; 0 rows allowed past their factor)"
-    );
+    assert_eq!(said(&summary), "A/B: FAIL (memory line: 10 rows not flat)");
     // Each failing row is in the summary too, ahead of the verdict.
     assert!(
         summary.contains("\nNOT FLAT bytes/structure/100 MB: ")
@@ -290,10 +287,7 @@ fn an_attempt_whose_memory_line_fails_is_said_to_fail_whatever_its_medians_91() 
     let slow = scaled(&not_flat(), 1.2, None);
     let (red, summary) = ab_job("memory-again", &[(recorded(), slow)]);
     assert!(red, "{summary}");
-    assert_eq!(
-        said(&summary),
-        "A/B: FAIL (memory line: 10 rows not flat; 0 rows allowed past their factor)"
-    );
+    assert_eq!(said(&summary), "A/B: FAIL (memory line: 10 rows not flat)");
 }
 
 #[test]
@@ -305,7 +299,7 @@ fn two_attempts_are_said_as_the_tool_ends_them_with_the_memory_line_91() {
         &[
             (
                 recorded(),
-                with_rows(slow.clone(), fixture("memory_line_e059c7af4.json")),
+                with_rows(slow.clone(), fixture("memory_line_lent_scripts.json")),
             ),
             (recorded(), flat()),
         ],
@@ -323,12 +317,9 @@ fn two_attempts_are_said_as_the_tool_ends_them_with_the_memory_line_91() {
         &[(recorded(), slow.clone()), (recorded(), not_flat())],
     );
     assert!(red, "{summary}");
-    assert_eq!(
-        said(&summary),
-        "A/B: FAIL (memory line: 10 rows not flat; 0 rows allowed past their factor)"
-    );
+    assert_eq!(said(&summary), "A/B: FAIL (memory line: 10 rows not flat)");
     // Over in both: a failure, with the memory line after it, passed or failed.
-    let slow_flat = with_rows(slow.clone(), fixture("memory_line_e059c7af4.json"));
+    let slow_flat = with_rows(slow.clone(), fixture("memory_line_lent_scripts.json"));
     let (red, summary) = ab_job(
         "two-fail",
         &[(recorded(), slow.clone()), (recorded(), slow_flat)],
@@ -340,8 +331,7 @@ fn two_attempts_are_said_as_the_tool_ends_them_with_the_memory_line_91() {
         "{summary}"
     );
     assert!(
-        said(&summary)
-            .ends_with("; memory line PASS: 0 rows not flat; 1 rows allowed past their factor"),
+        said(&summary).ends_with("; memory line PASS: 0 rows not flat"),
         "{summary}"
     );
     let slow_hold = scaled(&not_flat(), 1.2, None);
@@ -352,14 +342,13 @@ fn two_attempts_are_said_as_the_tool_ends_them_with_the_memory_line_91() {
     assert!(red, "{summary}");
     assert!(said(&summary).starts_with("A/B: FAIL ("), "{summary}");
     assert!(
-        said(&summary)
-            .ends_with("; memory line FAIL: 10 rows not flat; 0 rows allowed past their factor"),
+        said(&summary).ends_with("; memory line FAIL: 10 rows not flat"),
         "{summary}"
     );
     // Over +5% in both and not over 50 ns in both, a row of 70 ns that the counts hold: read
     // by its counts (#1346), a pass that says its count and carries the row's line.
     let short = scaled(&recorded(), 1.2, Some("sha256"));
-    let short_flat = with_rows(short.clone(), fixture("memory_line_e059c7af4.json"));
+    let short_flat = with_rows(short.clone(), fixture("memory_line_lent_scripts.json"));
     let (red, summary) = ab_job(
         "two-by-counts",
         &[(recorded(), short), (recorded(), short_flat)],
@@ -379,7 +368,7 @@ fn two_attempts_are_said_as_the_tool_ends_them_with_the_memory_line_91() {
     // (exit 5, the step's success).
     let base = with_median(&recorded(), "sha256", 990.0);
     let small = with_median(&recorded(), "sha256", 1040.0);
-    let small_flat = with_rows(small.clone(), fixture("memory_line_e059c7af4.json"));
+    let small_flat = with_rows(small.clone(), fixture("memory_line_lent_scripts.json"));
     let (red, summary) = ab_job(
         "two-unresolved",
         &[(base.clone(), small.clone()), (base.clone(), small_flat)],
@@ -398,10 +387,7 @@ fn two_attempts_are_said_as_the_tool_ends_them_with_the_memory_line_91() {
         &[(base.clone(), small), (base, small_hold)],
     );
     assert!(red, "{summary}");
-    assert_eq!(
-        said(&summary),
-        "A/B: FAIL (memory line: 10 rows not flat; 0 rows allowed past their factor)"
-    );
+    assert_eq!(said(&summary), "A/B: FAIL (memory line: 10 rows not flat)");
 }
 
 #[test]
@@ -417,7 +403,7 @@ fn an_end_with_no_verdict_or_a_verdict_the_exit_denies_is_a_tooling_failure_91()
     );
     // Exit 2 after the medians' verdict line: the count family holds no more entries at 10 MB
     // than at 1 MB, an error of the memory line's judgment, read after `PASS (A/B attempt 1)`.
-    let mut rows = fixture("memory_line_e059c7af4.json");
+    let mut rows = fixture("memory_line_lent_scripts.json");
     for row in rows
         .iter_mut()
         .filter(|r| r["family"] == "count" && r["bytes"] == 10_000_000)
@@ -520,7 +506,7 @@ fn the_baseline_job_says_each_exit_and_a_failed_memory_line_91() {
     let (code, line) = compare("baseline-entry", &other);
     assert_eq!(code, 3, "{line}");
     assert_eq!(line, "baseline: NO ENTRY for the runner's key");
-    let mut short = fixture("memory_line_e059c7af4.json");
+    let mut short = fixture("memory_line_lent_scripts.json");
     short.pop();
     let (code, line) = compare("baseline-tooling", &with_rows(recorded(), short));
     assert_eq!(code, 2, "{line}");

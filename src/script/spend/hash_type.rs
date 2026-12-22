@@ -9,7 +9,7 @@ use crate::primitives::bsv::sighash::{
 };
 use crate::script::{ScriptEvaluationError, ScriptFlags};
 
-use super::Spend;
+use super::SpendRun;
 
 /// The default mode's relaxation as the reference computes it: `#isRelaxed()`
 /// is `transactionVersion > 1` (`Spend.ts:319-321` at `ts-stack@edf6e03`) on
@@ -20,7 +20,7 @@ pub(super) const fn relaxed_by_default(version: i32) -> bool {
     version.cast_unsigned() > 1
 }
 
-impl Spend {
+impl SpendRun<'_> {
     pub(super) fn check_signature_hash_type(
         &self,
         scope: u32,

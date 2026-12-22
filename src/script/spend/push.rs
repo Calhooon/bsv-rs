@@ -8,7 +8,7 @@ use crate::script::{
     op::{OP_1, OP_1NEGATE, OP_PUSHDATA1, OP_PUSHDATA2},
 };
 
-use super::Spend;
+use super::SpendRun;
 
 /// Checks whether an instruction `(op, data)` uses minimal push encoding, the
 /// same rule the chunk path read from a `ScriptChunk` (design row 9): a slice
@@ -38,7 +38,7 @@ pub(super) fn is_minimal_push(op: u8, data: Option<&[u8]>) -> bool {
     true
 }
 
-impl Spend {
+impl SpendRun<'_> {
     /// Pushes -1 as a script number: its magnitude 1 with the sign bit set,
     /// one byte.
     pub(super) fn op_1negate(&mut self) -> Result<(), ScriptEvaluationError> {

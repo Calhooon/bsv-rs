@@ -1,8 +1,8 @@
 //! One core judges an input (#855): outside `src/script/`, every construction
 //! of the interpreter for one input of a transaction (`Spend::new(`,
-//! `Spend::with_transaction(`, a `SpendParams {` or `TxSpendParams {`
-//! literal; a `Spend::` written `Self::` inside an `impl` of `Spend` is the
-//! same site, and an `impl` of either params type is one by its header) sits
+//! `Spend::with_transaction(`, a `SpendParams {`, `TxSpendParams {` or
+//! `LentInput {` literal, the last what the crate's core judges, #91; a `Spend::` written `Self::` inside an `impl` of `Spend` is the
+//! same site, and an `impl` of either params type or of `LentInput` is one by its header) sits
 //! in `src/transaction/spending.rs`, the file of the door and
 //! the crate-private core `Transaction::verify` and the streaming reader call.
 //! A third site is refused by its `file:line`, so the door, the whole
@@ -15,7 +15,7 @@
 
 mod arch_support;
 
-/// The one file allowed to build a `Spend` outside the interpreter.
+/// The one file allowed to build an evaluation outside the interpreter.
 const CORE_FILE: &str = "src/transaction/spending.rs";
 
 fn is_test_file(path: &str) -> bool {
@@ -46,6 +46,7 @@ fn construction_sites(tokens: &[arch_support::Token<'_>]) -> Vec<(usize, &'stati
             }
             "SpendParams" if text(at + 1) == Some(("{", false)) => "SpendParams {",
             "TxSpendParams" if text(at + 1) == Some(("{", false)) => "TxSpendParams {",
+            "LentInput" if text(at + 1) == Some(("{", false)) => "LentInput {",
             _ => continue,
         };
         sites.push((token.line, what));
@@ -78,13 +79,13 @@ fn every_spend_built_for_an_input_outside_the_interpreter_sits_in_the_one_core_8
         .collect();
     assert!(
         stray.is_empty(),
-        "a Spend is built for an input outside {CORE_FILE}: route it through the core \
+        "an evaluation is built for an input outside {CORE_FILE}: route it through the core \
          (`spending::judge_input`) instead:\n{}",
         stray.join("\n")
     );
     assert!(
         sites.iter().any(|(path, _, _)| path == CORE_FILE),
-        "{CORE_FILE} builds no Spend: the core moved, so this rule names the wrong file"
+        "{CORE_FILE} builds no evaluation: the core moved, so this rule names the wrong file"
     );
 }
 
@@ -97,6 +98,8 @@ fn b() { let t = \"Spend::with_transaction(\"; }
 fn c() { let s = Spend::with_transaction(TxSpendParams { y: 2 }); }
 #[cfg(test)]
 mod tests { fn d() { Spend::new(p); } }
+fn e() { judge(&LentInput { z: 3 }); }
+// LentInput { in a comment
 ";
     let tokens = arch_support::code_tokens(probe, false);
     let found = construction_sites(&tokens);
@@ -107,6 +110,7 @@ mod tests { fn d() { Spend::new(p); } }
             (1, "SpendParams {"),
             (4, "Spend::with_transaction("),
             (4, "TxSpendParams {"),
+            (7, "LentInput {"),
         ]
     );
 }

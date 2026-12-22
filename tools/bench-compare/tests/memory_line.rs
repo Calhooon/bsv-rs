@@ -95,16 +95,14 @@ fn a_run_whose_planted_reader_holds_every_byte_fails_the_comparison_91() {
     assert!(stdout.contains("NOT FLAT bytes/structure/100 MB: the peak grows 133330626 bytes"));
     assert!(stdout.contains("NOT FLAT bytes/scripts/100 MB: "));
     assert!(stdout.contains("NOT FLAT outputs/scripts/100 MB: "));
-    assert!(
-        stdout.contains("FAIL (memory line): 10 rows not flat; 0 rows allowed past their factor")
-    );
+    assert!(stdout.contains("FAIL (memory line): 10 rows not flat"));
     // Every time row is the baseline's own: the memory line alone fails the run.
     assert!(stdout.contains("PASS (9 of 11 benches measured)"));
 }
 
 #[test]
-fn the_tree_as_recorded_passes_and_names_its_allowed_row_91() {
-    let run = with_rows(fixture("memory_line_e059c7af4.json"));
+fn the_tree_as_recorded_passes_with_every_row_flat_91() {
+    let run = with_rows(fixture("memory_line_lent_scripts.json"));
     let (code, stdout) = from_run("tree", &run);
     assert_eq!(code, Some(0), "{stdout}");
     let line = |start: &str| stdout.lines().any(|l| l.starts_with(start));
@@ -112,37 +110,42 @@ fn the_tree_as_recorded_passes_and_names_its_allowed_row_91() {
         "FLAT bytes/structure/100 MB: the peak grows 161474 bytes"
     ));
     assert!(line(
-        "ALLOWED PAST ITS FACTOR bytes/scripts/100 MB: the peak grows 490547 bytes"
-    ));
-    assert!(stdout.contains(
-        "208629 bytes past it, a failure held off by the allowance \
-         91-scripts-row-above-two-elements of 2026-12-18, for this row alone, under a ceiling \
-         of 490547 bytes of growth"
+        "FLAT bytes/scripts/100 MB: the peak grows 190372 bytes"
     ));
     // The one-pass row that keeps every unspent output's script: judged with them off.
     assert!(line(
-        "FLAT outputs/scripts/100 MB: the peak grows 95185 bytes from 1 MB (355308) to 100 MB \
-         (450493)"
+        "FLAT outputs/scripts/100 MB: the peak grows 94795 bytes from 1 MB (355308) to 100 MB \
+         (450103)"
     ));
     assert!(line(
-        "FLAT outputs/two_pass/100 MB: the peak grows 190757 bytes"
+        "FLAT outputs/two_pass/100 MB: the peak grows 190367 bytes"
     ));
     assert!(stdout.contains("FLAT PER ENTRY count/structure: "));
     // Every row of the two families at 10 and at 100 MB is judged; none is only measured.
     assert_eq!(
         stdout
             .lines()
-            .filter(|l| l.starts_with("FLAT bytes/")
-                || l.starts_with("FLAT outputs/")
-                || l.starts_with("ALLOWED PAST ITS FACTOR "))
+            .filter(|l| l.starts_with("FLAT bytes/") || l.starts_with("FLAT outputs/"))
             .count(),
         8
     );
     assert!(!stdout.contains("MEASURED outputs/"));
     assert!(!stdout.contains("KNOWN NOT FLAT"));
+    assert!(stdout.contains("PASS (memory line): 0 rows not flat"));
+}
+
+/// The recording of a tree whose reader copied an input's scripts for the run: its one row
+/// past its factor fails the binary's run.
+#[test]
+fn a_run_whose_reader_copies_the_scripts_it_runs_fails_the_comparison_91() {
+    let run = with_rows(fixture("memory_line_e059c7af4.json"));
+    let (code, stdout) = from_run("copied", &run);
+    assert_eq!(code, Some(1), "{stdout}");
     assert!(
-        stdout.contains("PASS (memory line): 0 rows not flat; 1 rows allowed past their factor")
+        stdout.contains("NOT FLAT bytes/scripts/100 MB: the peak grows 490547 bytes"),
+        "{stdout}"
     );
+    assert!(stdout.contains("FAIL (memory line): 1 rows not flat"));
 }
 
 #[test]
@@ -156,7 +159,7 @@ fn a_run_recorded_before_the_families_says_its_memory_line_was_not_measured_91()
 /// The tree's recording with the count of retained outputs taken out of every row: a run
 /// recorded before the bench printed it.
 fn before_the_count() -> Vec<Value> {
-    let mut rows = fixture("memory_line_e059c7af4.json");
+    let mut rows = fixture("memory_line_lent_scripts.json");
     for row in &mut rows {
         row.as_object_mut()
             .unwrap()
@@ -179,8 +182,8 @@ fn a_run_recorded_before_the_count_says_its_factor_rows_were_not_judged_91() {
         "NOT JUDGED BY ITS FACTORS: no memory row of this run carries \
          retained_output_script_bytes"
     ));
-    let verdict = "NOT JUDGED BY ITS FACTORS (memory line): 0 rows not flat; 0 rows allowed \
-                   past their factor; the bytes and outputs rows not judged";
+    let verdict = "NOT JUDGED BY ITS FACTORS (memory line): 0 rows not flat; the \
+                   bytes and outputs rows not judged";
     assert_eq!(
         stdout
             .lines()
@@ -191,7 +194,7 @@ fn a_run_recorded_before_the_count_says_its_factor_rows_were_not_judged_91() {
     );
     assert!(!line("PASS (memory line)") && !line("FAIL (memory line)"));
     assert!(!line("FLAT bytes/") && !line("FLAT outputs/"));
-    assert!(!line("ALLOWED PAST ITS FACTOR ") && !line("NOT FLAT "));
+    assert!(!line("NOT FLAT "));
     assert_eq!(
         stdout
             .lines()
@@ -215,7 +218,7 @@ fn a_run_recorded_before_the_count_still_fails_by_its_count_family_91() {
     assert_eq!(code, Some(1), "{stdout}");
     assert!(
         stdout.lines().any(|l| l
-            == "FAIL (memory line): 1 rows not flat; 0 rows allowed past their factor; the \
+            == "FAIL (memory line): 1 rows not flat; the \
                 bytes and outputs rows not judged"),
         "{stdout}"
     );
@@ -223,7 +226,7 @@ fn a_run_recorded_before_the_count_still_fails_by_its_count_family_91() {
 
 #[test]
 fn an_incomplete_set_of_rows_is_a_setup_error_91() {
-    let mut rows = fixture("memory_line_e059c7af4.json");
+    let mut rows = fixture("memory_line_lent_scripts.json");
     rows.pop();
     let (code, stdout, stderr) = from_run_full("incomplete", &with_rows(rows));
     assert_eq!(code, Some(2), "{stdout}");
@@ -241,7 +244,7 @@ fn the_families_rows_ahead_of_the_sampled_ones_leave_the_slope_and_the_labels_91
     let mut run = recorded();
     let sampled = run["memory"].as_array().unwrap().clone();
     assert_eq!(sampled.len(), 4);
-    let mut memory = fixture("memory_line_e059c7af4.json");
+    let mut memory = fixture("memory_line_lent_scripts.json");
     assert_eq!(memory.len(), 18);
     memory.extend(sampled);
     run["memory"] = Value::Array(memory);
@@ -280,11 +283,9 @@ fn an_a_b_whose_head_is_not_flat_fails_whatever_its_medians_91() {
     assert_eq!(code, Some(1), "{stdout}");
     assert!(stdout.contains("PASS (A/B attempt 1)"));
     assert!(stdout.contains("FAIL (memory line): 10 rows not flat"));
-    let (code, stdout) = ab("memory_line_e059c7af4.json");
+    let (code, stdout) = ab("memory_line_lent_scripts.json");
     assert_eq!(code, Some(0), "{stdout}");
-    assert!(
-        stdout.contains("PASS (memory line): 0 rows not flat; 1 rows allowed past their factor")
-    );
+    assert!(stdout.contains("PASS (memory line): 0 rows not flat"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

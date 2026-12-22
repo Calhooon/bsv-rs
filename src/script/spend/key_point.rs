@@ -18,9 +18,9 @@
 use crate::primitives::ec::PublicKey;
 use crate::script::ScriptEvaluationError;
 
-use super::Spend;
+use super::SpendRun;
 
-impl Spend {
+impl SpendRun<'_> {
     /// The switch: whether the reference's reading of a key's point applies.
     /// `false` is the node's reading in every mode; a fold to the reference's
     /// reading in the default mode alone returns `self.flags.is_none()`.

@@ -9,9 +9,9 @@ use crate::script::{
 };
 
 use super::num::{Num, Number};
-use super::Spend;
+use super::SpendRun;
 
-impl Spend {
+impl SpendRun<'_> {
     pub(super) fn op_toaltstack(&mut self) -> Result<(), ScriptEvaluationError> {
         if self.stack.is_empty() {
             return Err(self.error("OP_TOALTSTACK requires at least one item to be on the stack."));

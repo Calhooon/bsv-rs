@@ -15,7 +15,7 @@
 
 use crate::script::evaluation_error::ScriptResource;
 use crate::script::op::{OP_0, OP_1, OP_CHECKMULTISIG, OP_CHECKSIG, OP_DROP};
-use crate::script::spend::{Spend, SpendParams};
+use crate::script::spend::{owner::OwnedRun as Spend, SpendParams};
 use crate::script::{LockingScript, Script, UnlockingScript};
 
 /// A compressed-form public key push (a valid encoding; the point is never
