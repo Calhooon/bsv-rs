@@ -22,11 +22,11 @@ exclude_re = [
   # with push lengths 0 to 65537 and the i64 edges probed through the writers, from_asm and
   # OP_NUM2BIN, all six diffs empty (EQUIVALENT x6, 0.97), the rule read (EQUIVALENT x6, 0.97).
   '^src/script/script\.rs:297:23: replace < with <= in Script::write_bin$',
-  '^src/script/script\.rs:332:29: replace < with <= in Script::write_number$',
-  '^src/script/script\.rs:334:27: replace < with == in Script::write_number$',
-  '^src/script/script\.rs:334:27: replace < with > in Script::write_number$',
-  '^src/script/script\.rs:334:27: replace < with <= in Script::write_number$',
-  '^src/script/script\.rs:352:28: replace < with <= in Script::encode_script_number$',
+  '^src/script/script\.rs:330:29: replace < with <= in Script::write_number$',
+  '^src/script/script\.rs:332:27: replace < with == in Script::write_number$',
+  '^src/script/script\.rs:332:27: replace < with > in Script::write_number$',
+  '^src/script/script\.rs:332:27: replace < with <= in Script::write_number$',
+  '^src/script/script\.rs:350:28: replace < with <= in Script::encode_script_number$',
   # Killed by an ignored test (#705, the form `.cargo/mutants.toml` states):
   # src/script/script.rs:300:32 (`<` to `<=` in `Script::write_bin`) by
   # `write_bin_of_two_to_the_32_bytes_panics_705` (tests/script_kill_705.rs: a zeroed slice of
@@ -34,5 +34,5 @@ exclude_re = [
   # 3 MB resident without the mutant and 8.6 GB with it. Run on 2026-12-03 on a macOS host of
   # 36 GiB (`cargo test --features full --test script_kill_705 <name> -- --ignored`, debug):
   # green without the mutant, RED with it (`test did not panic as expected`).
-  '^src/script/script\.rs:303:32: replace < with <= in Script::write_bin$',
+  '^src/script/script\.rs:301:32: replace < with <= in Script::write_bin$',
 ]

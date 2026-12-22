@@ -73,7 +73,7 @@ impl Spend {
 
     /// The scriptCode `script_code` builds, without the work charge, for the
     /// differential's byte comparison (`script_code_bytes_for_test`).
-    #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+    #[cfg(feature = "internal-test-doors")]
     pub(super) fn script_code_unbudgeted(&self, sigs: &[&[u8]]) -> Script {
         Script::from_binary(&delete_non_forkid_sig_pushes(self.script_code_base(), sigs))
             .unwrap_or_default()

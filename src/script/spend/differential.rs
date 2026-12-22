@@ -2,16 +2,16 @@
 //! `Bytes` program (the cursor read in place) and the `Chunks` program (the
 //! parsed list), in a fixed set of evaluation modes, their verdicts, errors,
 //! `pc`, resource limits and work compared. The `Chunks` program is the oracle
-//! the flag-off verify path keeps; the `Bytes` program must match it bit for
-//! bit, and a mismatch here is a defect of the new path. Built only beside the
-//! `a8-read-in-place` feature and the `internal-test-doors` feature: no part of
-//! the API.
+//! (the program a script built from chunks runs); the `Bytes` program, which
+//! a script given as bytes runs, must match it bit for bit, and a mismatch
+//! here is a defect of the in-place path. Built only with the
+//! `internal-test-doors` feature: no part of the API.
 //!
 //! The reader is `program::read_in_place_agree_for_test`, called by
 //! `tests/script_read_in_place_differential_601.rs` and the fuzz target
 //! `fuzz_script_read_in_place`.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
-#![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#![cfg(feature = "internal-test-doors")]
 
 use std::sync::Arc;
 
@@ -361,14 +361,17 @@ pub(super) fn agree(
 }
 
 /// What one evaluation is compared by beside its result: the work spent, the
-/// instructions reached and the scriptCode bytes the current context would
-/// sign. A verdict comparison masks a wrong code-separator offset when a
+/// instructions reached, the steps the interpreter's own count took
+/// (`Spend::count_step`: one a step that ran an instruction, after its run,
+/// whichever program ran it) and the scriptCode bytes the current context
+/// would sign. A verdict comparison masks a wrong code-separator offset when a
 /// signature check fails on both paths, so the scriptCode bytes are compared
 /// directly (design row 16/17): `&[]` exercises the base and the unlocking
 /// append; a non-FORKID signature exercises `FindAndDelete`.
 struct Reading {
     work: u64,
     steps: u64,
+    counted: usize,
     script_codes: [Vec<u8>; 2],
 }
 
@@ -379,6 +382,7 @@ impl Reading {
         Self {
             work: spend.work_spent(),
             steps: spend.executed_steps(),
+            counted: spend.steps_counted(),
             script_codes: [
                 spend.script_code_bytes_for_test(empty),
                 spend.script_code_bytes_for_test(non_forkid),
@@ -397,6 +401,12 @@ impl Reading {
             return Err(format!(
                 "instruction count differs at {at}: bytes {} chunks {}",
                 self.steps, chunks.steps
+            ));
+        }
+        if self.counted != chunks.counted {
+            return Err(format!(
+                "steps counted differ at {at}: bytes {} chunks {}",
+                self.counted, chunks.counted
             ));
         }
         for (sigs, (b, c)) in self

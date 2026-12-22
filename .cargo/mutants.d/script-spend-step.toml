@@ -10,6 +10,6 @@ exclude_re = [
   # a macOS host of 36 GiB (`cargo test --lib --features full <name> -- --ignored`, debug):
   # green without the mutant, RED with each of the two (`Data push > 1073741824 bytes (pc=2)`
   # under both forms of the bound).
-  '^src/script/spend/step\.rs:227:28: replace > with == in Spend::run_instruction$',
-  '^src/script/spend/step\.rs:227:28: replace > with >= in Spend::run_instruction$',
+  '^src/script/spend/step\.rs:235:28: replace > with == in Spend::run_instruction$',
+  '^src/script/spend/step\.rs:235:28: replace > with >= in Spend::run_instruction$',
 ]

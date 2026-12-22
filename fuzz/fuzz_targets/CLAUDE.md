@@ -5,7 +5,8 @@
 2. The shipped path is fuzzed as it ships: a target builds `--features shipped`, which turns
    nothing on, save the targets of `a8-read-in-place`, built under the fuzz crate's `a8`
    feature alone, the matrix naming each with its feature
-   (`tests/arch_fuzz_targets_dispatched.rs`).
+   (`tests/arch_fuzz_targets_dispatched.rs`); the interpreter's targets so run a script
+   given as bytes read in place, as every build does.
 3. The checked-in corpus is what `fuzz/corpus-gen/` writes, byte for byte on a rerun: a seed
    the generator writes is committed by rerunning it, and a seed added by hand or merged from a
    night is added to `KEPT` and `COUNTS` in the same commit
