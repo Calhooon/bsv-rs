@@ -33,6 +33,7 @@ keyed on the temporary root's path, on the stub) is visible in its diff and a re
 
 import contextlib
 import io
+import itertools
 import os
 from pathlib import Path
 import re
@@ -189,10 +190,42 @@ class Rows(unittest.TestCase):
 
     def test_a_crate_named_twice_or_out_of_order_is_refused(self):
         _, errors = dv.parse_rows("all | syn | 2, 3 | r\nall | syn | 2, 3 | r\n")
-        self.assertEqual(len(errors), 1)
-        self.assertIn("not after `syn`", errors[0])
+        self.assertEqual(errors, [f"{dv.LIST}:2: syn: `all` is named by two of the crate's rows"])
         _, errors = dv.parse_rows("all | syn | 2, 3 | r\nall | base64 | 0.22, 0.23 | r\n")
         self.assertIn("base64: not after `syn`", errors[0])
+
+    def crate_rows(self, cells):
+        """The refusals of one crate's rows, `cells` their `graphs` cells."""
+        return dv.parse_rows("".join(f"{graphs} | syn | 2, 3 | r\n" for graphs in cells))[1]
+
+    def test_every_set_of_rows_the_arch_test_refuses_or_reads_is_so_here(self):
+        for text in arch_table("REFUSED_ROWS"):
+            cells = text.split(" / ")
+            errors = self.crate_rows(cells)
+            # a row naming no graph of the list is told so twice: no graph, and no order
+            count = 2 if {"", "linux"} & set(cells) else 1
+            self.assertEqual(len(errors), count, (text, errors))
+        for text in arch_table("READ_ROWS"):
+            self.assertEqual(self.crate_rows(text.split(" / ")), [], text)
+
+    def test_a_pair_of_rows_is_read_only_over_other_graphs_and_in_order(self):
+        """Every pair, against the rule in its plainest form: the two cells name no graph
+        twice, and the earliest graph named is in the row that stands before."""
+        sets = [held for size in range(1, 5) for held in itertools.combinations(dv.GRAPHS, size)]
+        read = 0
+        for one, two in itertools.product(sets, sets):
+            fits = not set(one) & set(two) and next(g for g in dv.GRAPHS if g in one + two) in one
+            errors = self.crate_rows([", ".join(one), ", ".join(two)])
+            self.assertEqual(not errors, fits, (one, two, errors))
+            read += fits
+        self.assertEqual((len(sets), read), (15, 25))
+
+    def test_the_rows_of_a_crate_apart_are_refused(self):
+        for between in ["aaa", "zzz"]:
+            _, errors = dv.parse_rows(f"all | syn | 2, 3 | r\nall | {between} | 2, 3 | r\n"
+                                      "default | syn | 2, 3 | r\n")
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn("(by name, the rows of a crate together)", errors[0])
 
 
 class Judge(unittest.TestCase):
@@ -235,6 +268,41 @@ class Judge(unittest.TestCase):
         errors = dv.judge(self.rows, found(all=PAIR, native=SYN, wasm32=SYN, default=SYN))
         self.assertEqual(len(errors), 1, errors)
         self.assertTrue(errors[0].startswith("STALE row in `native`: base64 is held in one version or none"))
+
+
+class TwoRows(unittest.TestCase):
+    """A crate of two rows: each graph is held to the row that names it and to no other."""
+
+    LIST = ("all, native | windows-sys | 0.52, 0.61, 0.101 | rustix\n"
+            "default | windows-sys | 0.52, 0.61 | memory-stats\n")
+    THREE = {"windows-sys": ["0.52.0", "0.61.2", "0.101.0"]}
+    TWO = {"windows-sys": ["0.52.0", "0.61.2"]}
+
+    def judged(self, **graphs):
+        rows, errors = dv.parse_rows(self.LIST)
+        self.assertEqual(errors, [])
+        return dv.judge(rows, found(**graphs))
+
+    def test_each_graph_on_its_own_rows_lines_passes(self):
+        self.assertEqual(self.judged(all=self.THREE, native=self.THREE, default=self.TWO), [])
+
+    def test_a_graph_on_the_lines_of_the_crates_other_row_is_refused(self):
+        self.assertEqual(self.judged(all=self.THREE, native=self.TWO, default=self.TWO),
+                         ["MOVED duplicate in `native`: windows-sys 0.52.0, 0.61.2 is not the "
+                          "row's lines 0.52, 0.61, 0.101"])
+        self.assertEqual(self.judged(all=self.THREE, native=self.THREE, default=self.THREE),
+                         ["MOVED duplicate in `default`: windows-sys 0.52.0, 0.61.2, 0.101.0 is "
+                          "not the row's lines 0.52, 0.61"])
+
+    def test_a_graph_neither_row_names_is_refused(self):
+        errors = self.judged(all=self.THREE, native=self.THREE, wasm32=self.TWO, default=self.TWO)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith("NEW duplicate in `wasm32`: windows-sys 0.52.0, 0.61.2"))
+
+    def test_a_second_row_whose_graph_holds_no_duplicate_is_refused(self):
+        errors = self.judged(all=self.THREE, native=self.THREE)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith("STALE row in `default`: windows-sys is held in one"))
 
 
 class Repository(unittest.TestCase):

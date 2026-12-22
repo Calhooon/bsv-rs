@@ -7,19 +7,22 @@ this crate's manifest, or a release of a crate under it, could add one with
 every gate green. This check reads the resolved graph of each slice the crate
 ships (`GRAPHS`: `cargo tree --locked`, normal, build and development edges,
 nothing built) and compares the crates held in more than one version with
-`docs/duplicate-versions.txt`, one row a crate:
+`docs/duplicate-versions.txt`, one row a crate, or more where its graphs hold other lines:
 
     graphs | crate | lines | reason
 
 `graphs` are the graphs that hold the pair, `lines` the semver-compatible
 lines held (`2, 3`; `0.22, 0.23`), so a patch release under a row moves
-nothing and a third line under it is refused. It refuses, naming the graph and
-the crate: a duplicate with no row, a row's crate held in other lines than the
-row says, a row naming a graph that holds no such pair (the list only records
-what the graphs hold: the row or the graph is deleted when a pair ends), and a
-row that is not the four cells, names a crate or a graph twice, is out of
-order or gives no reason. `tests/arch_duplicate_versions_104.rs` pins the
-list's totals and the lines of `ci.yml` that run this check.
+nothing and a third line under it is refused. A crate may hold a second row
+when no graph is named by two of its rows: each graph is held to the one row
+that names it, and the rows of a crate stand together, in the order of their
+earliest graphs in `GRAPHS`. It refuses, naming the graph and the crate: a
+duplicate with no row, a row's crate held in other lines than the row says, a
+row naming a graph that holds no such pair (the list only records what the
+graphs hold: the row or the graph is deleted when a pair ends), and a row that
+is not the four cells, names a graph twice or one another row of its crate
+names, is out of order or gives no reason. `tests/arch_duplicate_versions_104.rs`
+pins the list's totals and the lines of `ci.yml` that run this check.
 """
 
 import argparse
@@ -95,6 +98,26 @@ def duplicates(versions):
             for name, held in versions.items() if len(held) > 1}
 
 
+def earliest_graph(graphs):
+    """Where a row stands among its crate's: its earliest graph's place in `GRAPHS`, and
+    after every graph for a row that names none (refused for that already)."""
+    return min((at for at, graph in enumerate(GRAPHS) if graph in graphs), default=len(GRAPHS))
+
+
+def place_errors(rows, graphs, name):
+    """What is wrong with a row's place after `rows`: crates by name, the rows of one crate
+    together and by their earliest graph, and no graph named by two of them."""
+    errors = []
+    if rows and name < rows[-1][1]:
+        errors.append(f"not after `{rows[-1][1]}` (by name, the rows of a crate together)")
+    if rows and name == rows[-1][1] and earliest_graph(graphs) < earliest_graph(rows[-1][0]):
+        errors.append(f"the crate's rows are not in the order {', '.join(GRAPHS)} of their earliest graphs")
+    named = {graph for held, other, _, _ in rows if other == name for graph in held}
+    errors += [f"`{graph}` is named by two of the crate's rows" for graph in GRAPHS
+               if graph in named and graph in graphs]
+    return errors
+
+
 def parse_rows(text):
     """The list's rows as (graphs, crate, lines, reason), and what is wrong with the list."""
     rows, errors = [], []
@@ -120,8 +143,7 @@ def parse_rows(text):
             errors.append(f"{LIST}:{number}: {name}: `{cells[2]}` is not two or more distinct lines in order")
         if not cells[3]:
             errors.append(f"{LIST}:{number}: {name}: no reason")
-        if rows and name <= rows[-1][1]:
-            errors.append(f"{LIST}:{number}: {name}: not after `{rows[-1][1]}` (one row a crate, by name)")
+        errors += [f"{LIST}:{number}: {name}: {error}" for error in place_errors(rows, graphs, name)]
         rows.append((graphs, name, lines, cells[3]))
     return rows, errors
 
