@@ -2375,8 +2375,10 @@ jobs:
           cargo test --all-features --test chain_primitives --test chain_difficulty --test chain_encoding --test canonical_varint --test hash_stream --test hkdf_wycheproof --verbose
           # `script_parse_on_cursor_601` here because its arm behind `internal-test-doors` (the
           # cursor's own walk against the chunks) is built under no feature set of the Test Suite's
-          # integration steps (tests/arch_removed_features_601.rs)
-          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --test script_parse_on_cursor_601 --verbose -- --nocapture
+          # integration steps (tests/arch_removed_features_601.rs). The two `*_two_readers_agree`
+          # because they read the corpus only when BSV_CONFORMANCE_DIR is set, which no step of the
+          # Test Suite does: without it they pass on fewer inputs
+          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --test script_parse_on_cursor_601 --test beef_two_readers_agree --test merkle_path_two_readers_agree --verbose -- --nocapture
           # the script census and the node's fixtures once more on the shipped feature set:
           # --all-features carries the test doors (`internal-test-doors`); this line judges
           # them on the crate a consumer builds (#601 step 3)

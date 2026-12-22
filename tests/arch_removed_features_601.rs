@@ -1,5 +1,5 @@
-//! The two unstable feature names 0.10 removes stay removed (#1520, #601), and what the CI
-//! cells of the second one ran alone still runs.
+//! The two unstable feature names 0.10 removes stay removed (#1520, #601), and the test arms
+//! the CI cells of the second one built alone are still built.
 //!
 //! Each name did nothing by its end: no `cfg` read it, so a build with it compiled what the
 //! same build without it compiles. Read at the string level, no network:
@@ -11,6 +11,10 @@
 //!   set carries that feature. The Test Suite's integration steps build without it, and the
 //!   whole-suite job of the second name was once the one run that built the arm of
 //!   `script_parse_on_cursor_601.rs`: with no such step the test passes, its arm compiled out.
+//!
+//! That job also ran, alone, the conformance corpus's inputs of `beef_two_readers_agree.rs` and
+//! `merkle_path_two_readers_agree.rs`: `ci.yml`'s `vectors` step names both, the corpus present.
+//! No test here holds that, since without the corpus the two pass on fewer inputs.
 //!
 //! The names are written in halves here, so this file does not name them either.
 #![allow(clippy::expect_used)] // Source reads are test assertions.
