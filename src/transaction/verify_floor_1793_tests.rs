@@ -262,3 +262,44 @@ fn a_parent_proven_after_chronicle_behind_a_set_aside_transaction_settles_the_er
     let verdict = verdict_behind_a_set_aside_parent(&chain, chain.chronicle_height + 10);
     assert_eq!(verdict, Ok(true), "{verdict:?}");
 }
+
+#[test]
+fn a_proven_copy_of_a_source_wins_over_a_more_linked_unproven_copy_1793() {
+    // P carried twice under one txid: B unproven, linking its source Q (an
+    // unproven transaction naming a coin nobody carries), and A proven with
+    // no link. A proof beats every link count, so the gather keeps A in either
+    // order of meeting, and the verification stops at P's proof without
+    // reading Q. Kept by link count, B would win and Q be judged.
+    let mut q = Transaction::new();
+    let mut input = TransactionInput::new("ee".repeat(32).parse().unwrap(), 0);
+    input.set_unlocking_script(UnlockingScript::new());
+    q.add_input(input).unwrap();
+    q.add_output(TransactionOutput::new(
+        1_000_000,
+        LockingScript::from_hex("51").unwrap(),
+    ))
+    .unwrap();
+    let b = spend(&[(q.clone(), 0)], 2);
+    let mut a = naming(Transaction::new(), &q, 0);
+    for output in b.outputs() {
+        a.add_output(output.clone()).unwrap();
+    }
+    assert_eq!(a.id(), b.id());
+    a.merkle_path = Some(MerklePath::from_coinbase_txid(a.txid(), 800_000));
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let subject = spend(&[(first.clone(), 0), (second.clone(), 1)], 1);
+        let by_txid = subject.reachable_by_txid();
+        assert!(
+            by_txid[&a.id()].merkle_path.is_some(),
+            "the proven copy is kept"
+        );
+    }
+    let subject = spend(&[(a.clone(), 0), (b, 1)], 1);
+    let verdict = futures::executor::block_on(subject.verify_with_chain_params(
+        &AlwaysValidChainTracker::new(1_000_000),
+        None,
+        None,
+        &ChainParams::mainnet(),
+    ));
+    assert_eq!(verdict, Ok(true), "{verdict:?}");
+}

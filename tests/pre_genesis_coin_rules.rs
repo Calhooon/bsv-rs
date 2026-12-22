@@ -1243,3 +1243,86 @@ async fn a_spend_past_the_bounds_of_the_eras_rules_is_refused_at_every_door_705(
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A tracker that counts its `mining_tip` calls and serves every call from
+/// the inner tracker.
+struct TipCalls {
+    inner: MockChainTracker,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl bsv_rs::transaction::ChainTracker for TipCalls {
+    async fn is_valid_root_for_height(
+        &self,
+        root: &str,
+        height: u32,
+    ) -> Result<bool, bsv_rs::transaction::ChainTrackerError> {
+        self.inner.is_valid_root_for_height(root, height).await
+    }
+    async fn current_height(&self) -> Result<u32, bsv_rs::transaction::ChainTrackerError> {
+        self.inner.current_height().await
+    }
+    async fn mining_tip(&self) -> Result<Option<ChainTip>, bsv_rs::transaction::ChainTrackerError> {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.mining_tip().await
+    }
+}
+
+/// The tip's `mining_tip` calls in one `verify` of `tx`, and its answer.
+async fn tip_calls(tx: &Transaction, inner: MockChainTracker) -> (usize, bool) {
+    let tracker = TipCalls {
+        inner,
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let verified = tx.verify(&tracker, None, None).await.unwrap_or(false);
+    (
+        tracker.calls.load(std::sync::atomic::Ordering::SeqCst),
+        verified,
+    )
+}
+
+/// The default mode asks the tracker's tip for its Genesis height only where
+/// a reachable transaction's merkle path gives a coin a height: once for a
+/// coin proven by its parent's path; never for a graph with no path, nor for
+/// one whose only path is a 64-byte transaction's, set aside by the
+/// ambiguous-length rule (CVE-2017-12842), which proves no height.
+#[tokio::test]
+async fn the_tip_is_asked_only_where_a_reachable_path_gives_a_height_1793() {
+    let proven = spend(&accepted_by_the_rules_of_the_era()[0]);
+    assert_eq!(
+        tip_calls(&proven, tracker(&proven, Some(tip()))).await,
+        (1, true)
+    );
+
+    let lock = [0x51u8; 4];
+    let mut unproven_parent = Transaction::new();
+    unproven_parent
+        .add_input(TransactionInput::new("ab".repeat(32).parse().unwrap(), 0))
+        .unwrap();
+    unproven_parent
+        .add_output(TransactionOutput::new(
+            COIN_VALUE,
+            LockingScript::from_binary(&lock).unwrap(),
+        ))
+        .unwrap();
+    let mut set_aside_parent = unproven_parent.clone();
+    assert_eq!(set_aside_parent.to_binary().len(), 64);
+    set_aside_parent.merkle_path = Some(MerklePath::from_coinbase_txid(
+        set_aside_parent.txid(),
+        COIN_HEIGHT,
+    ));
+    for coin in [unproven_parent, set_aside_parent] {
+        let mut tx = Transaction::new();
+        let mut input = TransactionInput::with_source_transaction(coin, 0);
+        input.set_unlocking_script(UnlockingScript::from_binary(&[]).unwrap());
+        tx.add_input(input).unwrap();
+        tx.add_output(TransactionOutput::new(
+            9_000,
+            LockingScript::from_binary(&[0x51]).unwrap(),
+        ))
+        .unwrap();
+        let inner = MockChainTracker::new(NEXT_BLOCK - 1).with_mining_tip(Some(tip()));
+        assert_eq!(tip_calls(&tx, inner).await, (0, false));
+    }
+}
