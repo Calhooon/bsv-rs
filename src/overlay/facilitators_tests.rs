@@ -141,3 +141,99 @@ async fn the_broadcast_secure_default_refuses_a_private_ip_literal_host() {
         .expect_err("a private literal host is refused");
     assert!(err.to_string().contains("non-public address"), "{err}");
 }
+
+// src/overlay/facilitators.rs: with `allow_http` (the local escape) both
+// facilitators ask through the crate's outward client, which follows no
+// redirect: a host's redirect is refused and its target never asked. A
+// party of the test's own on a loopback port: no network, no default port.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_local_escape_follows_no_redirect_on_either_facilitator() {
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    for door in ["/lookup", "/submit"] {
+        Mock::given(path(door))
+            .respond_with(ResponseTemplate::new(307).insert_header("location", "/elsewhere"))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(path("/elsewhere"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_string(r#"{"type":"output-list","outputs":[]}"#),
+        )
+        .mount(&server)
+        .await;
+
+    let question = LookupQuestion::new("ls_test", serde_json::json!({}));
+    let lookup = HttpsOverlayLookupFacilitator::new(true)
+        .lookup(&server.uri(), &question, Some(5000))
+        .await;
+    assert!(
+        lookup.is_err(),
+        "the lookup's redirect is refused: {lookup:?}"
+    );
+    let tagged_beef = TaggedBEEF::new(vec![0x01], vec!["tm_test".to_string()]);
+    let sent = HttpsOverlayBroadcastFacilitator::new(true)
+        .send(&server.uri(), &tagged_beef)
+        .await;
+    assert!(
+        sent.is_err(),
+        "the broadcast's redirect is refused: {sent:?}"
+    );
+
+    let asked: Vec<String> = server
+        .received_requests()
+        .await
+        .expect("recording")
+        .iter()
+        .map(|r| r.url.path().to_owned())
+        .collect();
+    assert_eq!(asked, ["/lookup", "/submit"], "no redirect was followed");
+}
+
+// src/overlay/facilitators.rs: without `allow_http` both facilitators ask
+// through the client that checks every resolved address: a named host that
+// resolves to loopback is refused before any connection is opened.
+// `localhost` is resolved from the host's own table, and its
+// port is a listener of the test's own on each loopback address: no network,
+// no default port.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_secure_default_refuses_a_named_host_that_resolves_to_loopback() {
+    use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
+
+    let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a loopback port");
+    let port = v4.local_addr().expect("its address").port();
+    // The same port on the IPv6 loopback where the host has one, so a
+    // connection to either answer of `localhost` would be seen.
+    let listeners: Vec<TcpListener> = [
+        Some(v4),
+        TcpListener::bind((Ipv6Addr::LOCALHOST, port)).ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    for listener in &listeners {
+        listener.set_nonblocking(true).expect("nonblocking");
+    }
+
+    let url = format!("https://localhost:{port}");
+    let question = LookupQuestion::new("ls_test", serde_json::json!({}));
+    let lookup = HttpsOverlayLookupFacilitator::new(false)
+        .lookup(&url, &question, Some(5000))
+        .await
+        .expect_err("a host that resolves to loopback is refused");
+    let tagged_beef = TaggedBEEF::new(vec![0x01], vec!["tm_test".to_string()]);
+    let sent = HttpsOverlayBroadcastFacilitator::new(false)
+        .send(&url, &tagged_beef)
+        .await
+        .expect_err("a host that resolves to loopback is refused");
+
+    let connected = listeners
+        .iter()
+        .filter(|listener| listener.accept().is_ok())
+        .count();
+    assert_eq!(connected, 0, "no connection was opened: {lookup}; {sent}");
+}

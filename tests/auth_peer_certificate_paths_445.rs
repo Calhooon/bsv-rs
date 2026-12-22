@@ -791,3 +791,81 @@ async fn certificate_decryption_runs_concurrently_before_either_wallet_answer() 
         "both certificates must reach the wallet before either answer"
     );
 }
+
+/// A certificates-received listener that was stopped is not called on the
+/// next certificate response; one still registered is, with the response's
+/// one certificate.
+#[tokio::test]
+async fn a_stopped_certificates_received_listener_is_not_called() {
+    let mut a = end(41, true);
+    let mut b = end(42, false);
+    handshake(&mut a, &mut b, |_| {}).await.1.unwrap();
+    let (kept_calls, mut kept) = mpsc::unbounded_channel();
+    let (stopped_calls, mut stopped) = mpsc::unbounded_channel();
+    a.peer
+        .listen_for_certificates_received(move |_, certificates| {
+            kept_calls.send(certificates.len()).unwrap();
+            Box::pin(async { Ok(()) })
+        })
+        .await;
+    let id = a
+        .peer
+        .listen_for_certificates_received(move |_, certificates| {
+            stopped_calls.send(certificates.len()).unwrap();
+            Box::pin(async { Ok(()) })
+        })
+        .await;
+    a.peer.stop_listening_for_certificates_received(id).await;
+    b.peer
+        .send_certificate_response(
+            &key(41).public_key().to_hex(),
+            vec![requested_certificate().await],
+        )
+        .await
+        .unwrap();
+    let message = bounded(b.sent.recv()).await.unwrap();
+    deliver(&a.callback, message).await.unwrap();
+    assert_eq!(kept.try_recv().ok(), Some(1));
+    assert_eq!(stopped.try_recv().ok(), None);
+}
+
+/// A certificates-requested listener that was stopped is not called on the
+/// next certificate request; one still registered is, with the request's
+/// policy.
+#[tokio::test]
+async fn a_stopped_certificates_requested_listener_is_not_called() {
+    let mut a = end(41, false);
+    let mut b = end(42, false);
+    handshake(&mut a, &mut b, |_| {}).await.1.unwrap();
+    let (kept_calls, mut kept) = mpsc::unbounded_channel();
+    let (stopped_calls, mut stopped) = mpsc::unbounded_channel();
+    b.peer
+        .listen_for_certificates_requested(move |_, requested| {
+            kept_calls.send(requested).unwrap();
+            Box::pin(async { Ok(()) })
+        })
+        .await;
+    let id = b
+        .peer
+        .listen_for_certificates_requested(move |_, requested| {
+            stopped_calls.send(requested).unwrap();
+            Box::pin(async { Ok(()) })
+        })
+        .await;
+    b.peer.stop_listening_for_certificates_requested(id).await;
+    let identity = key(42).public_key().to_hex();
+    bounded(
+        a.peer
+            .request_certificates(policy(), Some(&identity), Some(1500)),
+    )
+    .await
+    .unwrap();
+    let message = bounded(a.sent.recv()).await.unwrap();
+    deliver(&b.callback, message).await.unwrap();
+    let heard = kept
+        .try_recv()
+        .ok()
+        .map(|set| serde_json::to_value(set).unwrap());
+    assert_eq!(heard, Some(serde_json::to_value(policy()).unwrap()));
+    assert!(stopped.try_recv().is_err());
+}

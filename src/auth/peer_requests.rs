@@ -2,8 +2,8 @@
 
 use super::{
     assert_requested_certificate_set, to_base64, AuthMessage, Error, MessageType, Ordering, Peer,
-    PublicKey, RequestedCertificateSet, Result, Transport, VerifiableCertificate, WalletInterface,
-    MAX_CERTIFICATES,
+    PeerSession, PublicKey, RequestedCertificateSet, Result, RwLock, SeededHashMap, Transport,
+    VerifiableCertificate, WalletInterface, MAX_CERTIFICATES,
 };
 
 impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
@@ -32,18 +32,12 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
             .get_authenticated_session(identity_key, max_wait_time)
             .await?;
 
-        let my_identity = self.get_identity_key().await?;
-        let mut msg = AuthMessage::new(MessageType::CertificateRequest, my_identity);
-
-        // Use simple random bytes for message nonce
-        msg.nonce = Some(to_base64(&crate::primitives::random::try_bytes32()?));
-
-        msg.your_nonce = session.peer_nonce.clone();
+        let mut msg = self
+            .session_message(MessageType::CertificateRequest, &session)
+            .await?;
         msg.initial_nonce = session.session_nonce.clone();
         msg.set_requested_certificates(requested);
-
-        self.sign_message(&mut msg, &session).await?;
-        self.transport()?.send(&msg).await
+        self.sign_and_send(msg, &session).await
     }
 
     /// Sends certificates to a peer.
@@ -76,18 +70,12 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
             .clone();
         drop(mgr);
 
-        let my_identity = self.get_identity_key().await?;
-        let mut msg = AuthMessage::new(MessageType::CertificateResponse, my_identity);
-
-        // Use simple random bytes for message nonce
-        msg.nonce = Some(to_base64(&crate::primitives::random::try_bytes32()?));
-
-        msg.your_nonce = session.peer_nonce.clone();
+        let mut msg = self
+            .session_message(MessageType::CertificateResponse, &session)
+            .await?;
         msg.initial_nonce = session.session_nonce.clone();
         msg.set_certificates(certificates);
-
-        self.sign_message(&mut msg, &session).await?;
-        self.transport()?.send(&msg).await
+        self.sign_and_send(msg, &session).await
     }
 
     /// Registers a listener for general messages.
@@ -105,16 +93,16 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
             + Sync
             + 'static,
     {
-        let id = self.next_callback_id.fetch_add(1, Ordering::SeqCst);
-        let mut cbs = self.general_message_callbacks.write().await;
-        cbs.insert(id, Box::new(callback));
-        id
+        self.listen(&self.general_message_callbacks, Box::new(callback))
+            .await
     }
 
     /// Stops listening for general messages.
     pub async fn stop_listening_for_general_messages(&self, callback_id: u32) {
-        let mut cbs = self.general_message_callbacks.write().await;
-        cbs.remove(&callback_id);
+        self.general_message_callbacks
+            .write()
+            .await
+            .remove(&callback_id);
     }
 
     /// Registers a listener for received certificates.
@@ -132,16 +120,16 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
             + Sync
             + 'static,
     {
-        let id = self.next_callback_id.fetch_add(1, Ordering::SeqCst);
-        let mut cbs = self.certificate_callbacks.write().await;
-        cbs.insert(id, Box::new(callback));
-        id
+        self.listen(&self.certificate_callbacks, Box::new(callback))
+            .await
     }
 
     /// Stops listening for received certificates.
     pub async fn stop_listening_for_certificates_received(&self, callback_id: u32) {
-        let mut cbs = self.certificate_callbacks.write().await;
-        cbs.remove(&callback_id);
+        self.certificate_callbacks
+            .write()
+            .await
+            .remove(&callback_id);
     }
 
     /// Registers a listener for certificate requests.
@@ -159,15 +147,52 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
             + Sync
             + 'static,
     {
-        let id = self.next_callback_id.fetch_add(1, Ordering::SeqCst);
-        let mut cbs = self.certificate_request_callbacks.write().await;
-        cbs.insert(id, Box::new(callback));
-        id
+        self.listen(&self.certificate_request_callbacks, Box::new(callback))
+            .await
     }
 
     /// Stops listening for certificate requests.
     pub async fn stop_listening_for_certificates_requested(&self, callback_id: u32) {
-        let mut cbs = self.certificate_request_callbacks.write().await;
-        cbs.remove(&callback_id);
+        self.certificate_request_callbacks
+            .write()
+            .await
+            .remove(&callback_id);
+    }
+
+    /// A message of `kind` from this peer within `session`: this peer's
+    /// identity key, a fresh nonce of 32 random bytes (not HMAC-based, as
+    /// TypeScript's `Utils.toBase64(Random(32))`), and the peer's nonce as
+    /// `your_nonce`; the caller adds what the kind carries.
+    pub(super) async fn session_message(
+        &self,
+        kind: MessageType,
+        session: &PeerSession,
+    ) -> Result<AuthMessage> {
+        let my_identity = self.get_identity_key().await?;
+        let mut msg = AuthMessage::new(kind, my_identity);
+        msg.nonce = Some(to_base64(&crate::primitives::random::try_bytes32()?));
+        msg.your_nonce.clone_from(&session.peer_nonce);
+        Ok(msg)
+    }
+
+    /// `msg` signed within `session` and sent on the transport.
+    pub(super) async fn sign_and_send(
+        &self,
+        mut msg: AuthMessage,
+        session: &PeerSession,
+    ) -> Result<()> {
+        self.sign_message(&mut msg, session).await?;
+        self.transport()?.send(&msg).await
+    }
+
+    /// `callback` held in `listeners` under the next callback ID, returned.
+    async fn listen<C: Send + Sync>(
+        &self,
+        listeners: &RwLock<SeededHashMap<u32, C>>,
+        callback: C,
+    ) -> u32 {
+        let id = self.next_callback_id.fetch_add(1, Ordering::SeqCst);
+        listeners.write().await.insert(id, callback);
+        id
     }
 }
