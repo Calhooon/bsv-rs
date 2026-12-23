@@ -1931,6 +1931,9 @@ jobs:
       # the tool that judges a benchmark run's record, whose tests bench.yml runs only when it compares
       - name: bench-compare's tests
         if: ${{ !cancelled() }}
+        env:
+          # the tool writes its runs here, outside the checkout, as bench.yml's own step has it
+          CARGO_TARGET_DIR: ${{ runner.temp }}/bsv-rs-bench-target
         run: cargo test --locked --manifest-path tools/bench-compare/Cargo.toml
 
       # the node oracle's judge and its harness (#97), on hermetic fixtures
