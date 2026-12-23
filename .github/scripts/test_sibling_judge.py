@@ -536,15 +536,15 @@ class Classes(Base):
                      ".github/workflows/sibling-run.yml", ".github/workflows/sibling-judge.yml",
                      "tests/sibling/other.txt", "tests/arch_ci_sibling_judge_97.rs"):
             self.assertEqual(sj.class_of(path), "J", path)
-        for path in ("CHANGELOG.md", "docs/lanes/x.md", "docs/ratchets.json", "src/script/CLAUDE.md",
+        for path in ("CHANGELOG.md", "docs/lanes/x.md", "docs/ratchets.json", "src/x/CLAUDE.md",
                      "changelog.d/20261205T001500Z-a-change.md", "changelog.d/entry.md",
-                     "tests/rows/arch_ci_sibling_judge_97.md", "tests/rows/a.md", "tests/rows/CLAUDE.md"):
+                     "tests/rows/b.md", "tests/rows/a.md", "tests/rows/CLAUDE.md"):
             self.assertEqual(sj.class_of(path), "N", path)
         for path in (".github/scripts/json.py", "README.md", "src/lib.rs", "build.rs",
                      "changelog.d/build.rs", "changelog.d/sub/entry.md", "src/changelog.d/entry.md",
                      "changelog.d.md", ".github/scripts/changelog_fragments.py",
                      "tests/rows/a.rs", "tests/rows/sub/a.md", "src/tests/rows/a.md", "tests/rows.md",
-                     ".github/scripts/rows_from_sources.py"):
+                     ".github/scripts/changelog_fragments.py"):
             self.assertEqual(sj.class_of(path), "C", path)
 
     def test_the_word_folders_are_read_by_their_whole_prefix_their_depth_and_the_suffix(self):
@@ -643,10 +643,9 @@ class Classes(Base):
                      "the judge and the crate")
 
     def test_a_row_file_of_the_tests_guide_is_words_and_rides_with_the_judge(self):
-        # a row of the tests' guide is a file of its own, tests/rows/<stem>.md, holding the words the
-        # table of tests/CLAUDE.md held (N by that file's name): read as the crate (C), a judge
-        # change that carried the row of its own test file was refused for changing two
-        row = {"tests/rows/arch_ci_sibling_judge_97.md": "| `arch_ci_sibling_judge_97.rs` | 14 | none | none | Words. |\n"}
+        # a page directly under tests/rows/ holds words alone: read as the crate (C), a judge
+        # change that carried one was refused for changing two
+        row = {"tests/rows/b.md": "| `arch_ci_sibling_judge_97.rs` | 14 | none | none | Words. |\n"}
         w = self.world
         head = w.head_on(row)
         check, _, _ = self.judged(head=head, files=w.raw_files(head=head))
@@ -2008,6 +2007,11 @@ class Ground(unittest.TestCase):
                                             "refs/heads/main by its include refs/heads/main, REBASE ALLGREEN, the classic protection's 6 checks, "
                                             "no bypass actor"), lines)
 
+    def test_a_queue_that_squashes_holds_and_is_named(self):
+        code, lines = self.sweep(lambda a: self.rule(a, "merge_queue").__setitem__("merge_method", "SQUASH"))
+        self.assertEqual(code, 0, lines)
+        self.assertIn("by its include refs/heads/main, SQUASH ALLGREEN,", lines[1])
+
     def test_the_flag_off_changes_nothing_but_its_report(self):
         def off(a):
             a[self.PROTECTION]["strict"] = False
@@ -2055,8 +2059,8 @@ class Ground(unittest.TestCase):
              "conditions.ref_name.include ['refs/heads/beta']: the sweep cannot verify the ruleset's reach"),
             ("main excluded", field("conditions", "ref_name", "exclude", value=["refs/heads/m*"]),
              "conditions.ref_name.exclude ['refs/heads/m*']: the sweep cannot verify the ruleset's reach"),
-            ("the merge method", queue("merge_method", "MERGE"), "merge_queue.merge_method 'MERGE' (must be 'REBASE')"),
-            ("squash", queue("merge_method", "SQUASH"), "merge_queue.merge_method 'SQUASH'"),
+            ("the merge method", queue("merge_method", "MERGE"), "merge_queue.merge_method 'MERGE' (must be REBASE or SQUASH)"),
+            ("no merge method", queue("merge_method", None), "merge_queue.merge_method None (must be REBASE or SQUASH)"),
             ("the grouping", queue("grouping_strategy", "HEADGREEN"), "merge_queue.grouping_strategy 'HEADGREEN' (must be 'ALLGREEN')"),
             ("a missing context", checks(lambda c: c.pop(next(i for i, e in enumerate(c) if e["context"] == "semver"))),
              "required_status_checks differ from the classic protection's: missing semver@15368"),
@@ -2743,9 +2747,29 @@ class MergeGroup(Base):
         self.assertIn(f"its base {ahead}", check.text)
         # two commits of the pull request read together: the judge's file and the crate's
         both = w.head_on({"src/lib.rs": "//! crate, beside the judge\n"}, base=head)
-        check, _, _ = self.group_judged(both, answers=self.group(both, commits=2))
+        check, _, _ = self.group_judged(both, answers={**self.group(both, commits=2), RULES_PATH: RULES})
         self.assertCheck(check, "REFUSED", "one pull request changes the judge and the crate")
         self.assertIn(f"its base {ahead}", check.text)
+
+    def test_a_squashed_group_of_several_commits_is_judged_whole_on_its_one_commit(self):
+        w = self.world
+        ahead = w.head_on({"src/lib.rs": "//! crate, the group ahead of a squash\n"}, base=self.main_tip)
+        # three commits of the pull request landed as one: the base is the commit under that one,
+        # never two further down, where the group ahead would be read as this one's change
+        head = w.head_on({"src/other.rs": "//! three commits as one\n"}, base=ahead)
+        squash = {**self.group(head, commits=3), RULES_PATH: rules_with("SQUASH")}
+        check, _, log = self.group_judged(head, answers=squash)
+        self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), log + check.text)
+        self.assertIn(f"its base {ahead}", check.text)
+        # what the one commit holds is what is classed
+        both = w.head_on({".github/scripts/sibling_harness_note.py": "# the judge's file, squashed\n",
+                          "src/lib.rs": "//! crate, beside the judge, squashed\n"}, base=ahead)
+        check, _, _ = self.group_judged(both, answers={**self.group(both, commits=3), RULES_PATH: rules_with("SQUASH")})
+        self.assertCheck(check, "REFUSED", "one pull request changes the judge and the crate")
+        # a queue whose method does not read, or is neither, gives no verdict
+        for rules in (sj.GitHubError(403, "no"), rules_with("MERGE")):
+            check, _, _ = self.group_judged(head, answers={**self.group(head, commits=3), RULES_PATH: rules})
+            self.assertCheck(check, "NOT JUDGED", "the merge queue's method does not read")
 
     def test_a_group_whose_commits_are_not_one_line_of_parents_is_refused(self):
         w = self.world
@@ -2758,7 +2782,7 @@ class MergeGroup(Base):
         self.assertCheck(check, "REFUSED", "the group is not pull request #7's 1 commits on one line of parents")
         # more commits than the group's history holds on one line
         head = w.head_on({"src/lib.rs": "//! crate\n"}, base=self.main_tip)
-        check, _, _ = self.group_judged(head, answers=self.group(head, commits=10000))
+        check, _, _ = self.group_judged(head, answers={**self.group(head, commits=10000), RULES_PATH: RULES})
         self.assertCheck(check, "REFUSED", "on one line of parents")
         for commits in (0, None, "1", 10001):
             with self.subTest(commits=commits):
@@ -2840,6 +2864,12 @@ RULES = json.loads((FIXTURES / "rules_main_2026-12-13.json").read_text(encoding=
 RULES_PATH = f"repos/{R}/rules/branches/main"
 
 
+def rules_with(method):
+    """`RULES` with the merge queue's method set to `method`."""
+    return [{**r, "parameters": {**r["parameters"], "merge_method": method}} if r["type"] == "merge_queue" else r
+            for r in RULES]
+
+
 class BehindTheLine(Base):
     """A pull request's head that does not hold main's tip is judged on its own change over its one
     merge base with the tip, while the judgement's own read finds main's merge queue rule active;
@@ -2891,6 +2921,13 @@ class BehindTheLine(Base):
         self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), log + check.text)
         self.assertNotIn(RULES_PATH, gh.reads)
 
+    def test_a_behind_head_is_judged_when_the_queue_squashes(self):
+        w = self.world
+        self.move_main({"src/lib.rs": "//! main moved, the queue squashes\n"})
+        head = w.head_on({"src/other.rs": "//! the head's change, the queue squashes\n"})
+        check, _, log = self.behind_judged(head, rules=rules_with("SQUASH"))
+        self.assertEqual(check.conclusion, "success", log + check.text)
+
     def test_a_behind_head_is_refused_when_the_queue_does_not_read_active(self):
         w = self.world
         self.move_main({"src/lib.rs": "//! main moved\n"})
@@ -2902,11 +2939,11 @@ class BehindTheLine(Base):
         cases = {
             "did not read (gh api": sj.GitHubError(403, f"gh api {RULES_PATH} exited 1 (HTTP 403)"),
             "hold no active merge queue rule": [r for r in RULES if r["type"] != "merge_queue"],
-            "hold no active merge queue rule (REBASE": [
+            "hold no active merge queue rule (REBASE or SQUASH": [
                 {**r, "parameters": {**r["parameters"], "grouping_strategy": "HEADGREEN"}} if r["type"] == "merge_queue" else r
                 for r in RULES],
-            "hold no active merge queue rule (REBASE, ALLGREEN)": [
-                {**r, "parameters": {**r["parameters"], "merge_method": "SQUASH"}} if r["type"] == "merge_queue" else r
+            "hold no active merge queue rule (REBASE or SQUASH, ALLGREEN)": [
+                {**r, "parameters": {**r["parameters"], "merge_method": "MERGE"}} if r["type"] == "merge_queue" else r
                 for r in RULES],
             "beside a rule of its ruleset requiring sibling-judge": no_check,
             "did not read as a list": {"message": "Not Found"},

@@ -33,7 +33,7 @@ not the line's tip (a `NOT JUDGED` failure, never a success and never silence).
           running, and the act for each gap; then what the judge's soundness rests on, read by GETs:
           main's merge queue ruleset verified field by field (active; on main by an exact form,
           no pattern: an include of `refs/heads/main`, `~ALL`, or `~DEFAULT_BRANCH` with the
-          repository's default branch read as main, and no exclude; the queue's rebase method
+          repository's default branch read as main, and no exclude; the queue's rebase or squash method
           and all-green grouping; the classic protection's checks with their app ids; no bypass
           actor; a difference is a refusal naming the field, and the exit status 1), the classic
           flag `strict` reported and no longer asked; then the key's environment, read back.
@@ -50,7 +50,7 @@ A group of `main`'s merge queue (event `merge_group`) is judged as a pull reques
 run is the run of the group's head, the pull request is the one its branch names (read by its
 number, open, into the line, from this repository), and every rule is the pull request's, each
 comparison made against the group's base for that pull request (the commit under its own commits
-in the group: the line's tip, or the head of the group queued ahead of it), which must hold the
+in the group, or under the one commit a squash makes of them: the line's tip, or the head of the group queued ahead of it), which must hold the
 line's tip; the check is posted on the group's head.
 
 One verdict per head: a judgement of a stage R run judges the newest stage R run of the same
@@ -154,8 +154,8 @@ NAMED_CRATE = (
 )
 # the folders whose Markdown files, directly under them, are words (class N) as the documents they
 # were lines of are: a changelog entry between releases (changelog_fragments.py), a line of
-# CHANGELOG.md until it became a file; a row of the tests' guide (rows_from_sources.py), a line of
-# tests/CLAUDE.md until it became one. So each rides with the pin or the judge. No build reads one:
+# CHANGELOG.md until it became a file; a row of a test, a file each until the rows were deleted (a
+# head that still holds one is read as before). So each rides with the pin or the judge. No build reads one:
 # tests/arch_ci_sibling_judge_97.rs refuses an include of either folder under src/ or in build.rs.
 WORD_FOLDERS = ("changelog.d/", "tests/rows/")
 
@@ -642,17 +642,22 @@ class Judgment:
     def queue_guard(self):
         """Whether the line's merge queue judges again what a head behind it lands: one GET of the
         rules active on the line, with the judge's own token. None when an active merge queue rule
-        with the rebase method and all-green grouping stands with a rule of the same ruleset that
+        with the rebase or squash method and all-green grouping stands with a rule of the same ruleset that
         requires this check; the reason otherwise, a failed read among them. The sweep verifies the
         ruleset field by field (`ground_lines`); this read is the judgement's own."""
+        return self.queue_read()[1]
+
+    def queue_read(self):
+        """The merge method of the line's active merge queue, by the one GET `queue_guard`
+        describes: (method, None), or (None, the reason it does not read)."""
         what = f"the rules active on {self.line}"
         if self.gh is None:
-            return f"{what} were not read (no GitHub read asked)"
+            return None, f"{what} were not read (no GitHub read asked)"
         try:
             rules = self.gh.get(f"repos/{self.repository}/rules/branches/{self.line}")
         except GitHubError as error:
-            return f"{what} did not read ({clean(error, LINE_LIMIT)})"
-        return queue_rules_refusal(rules, what)
+            return None, f"{what} did not read ({clean(error, LINE_LIMIT)})"
+        return queue_rules_method(rules, what)
 
     def check_run_workflow(self):
         """A head behind the line carries stage R's file as the tip holds it. On a pull request
@@ -670,20 +675,30 @@ class Judgment:
 
     def group_base_of(self):
         """The group's base for its pull request: the commit under the pull request's own commits
-        in the group, each of them one commit on one parent (the queue's rebase), their count the
-        pull request's as GitHub answers it."""
+        in the group, each of them one commit on one parent. A queue that rebases lands as many as
+        the pull request holds, as GitHub answers it; a queue that squashes lands one. The method
+        is read from the line's active rules when the pull request holds more than one commit (one
+        commit is one under either), and a method that does not read is no verdict."""
         number = (self.pr or {}).get("number")
         commits = (self.pr or {}).get("commits")
         if type(commits) is not int or not 1 <= commits <= GROUP_COMMITS:  # pylint: disable=unidiomatic-typecheck
             raise Verdict(NOT_JUDGED, f"pull request #{number}'s count of commits does not read",
                           [f"GitHub answered commits {clean(repr(commits), 40)} for pull request #{number}"],
                           act=self.redrive())
-        listed = self.git.run("rev-list", "--first-parent", "--parents", f"--max-count={commits}", self.head)
+        landed, method = commits, "rebase or squash"
+        if commits > 1:
+            read, unread = self.queue_read()
+            if unread is not None:
+                raise Verdict(NOT_JUDGED, "the merge queue's method does not read",
+                              [f"{unread}, so the base of pull request #{number}'s {commits} commits in the group "
+                               "does not read"], act=self.redrive())
+            landed, method = (1 if read == "SQUASH" else commits), read.lower()
+        listed = self.git.run("rev-list", "--first-parent", "--parents", f"--max-count={landed}", self.head)
         rows = [line.split() for line in listed.stdout.decode().splitlines()]
-        if len(rows) != commits or any(len(row) != 2 for row in rows):
-            raise Verdict(REFUSED, f"the group is not pull request #{number}'s {commits} commits on one line of parents",
-                          [f"the group's head {self.head} does not hold the pull request's {commits} commits each on one "
-                           "parent (the queue's method is rebase); its base for the pull request does not read"],
+        if len(rows) != landed or any(len(row) != 2 for row in rows):
+            raise Verdict(REFUSED, f"the group is not pull request #{number}'s {landed} commits on one line of parents",
+                          [f"the group's head {self.head} does not hold the pull request's {landed} commits each on one "
+                           f"parent (the queue's method is {method}); its base for the pull request does not read"],
                           act=self.repush())
         return rows[-1][1]
 
@@ -1451,13 +1466,14 @@ def environment_line(gh, repository):
 # check is on the tree it judged; the queue builds every landing on the tip, the judge judges the
 # group's head (event `merge_group`) and the queue fast-forwards main to that commit, so the tree
 # that lands is the tree judged. That holds while the ruleset is active on main, requires the queue
-# with the rebase method (a group is its pull request's commits each on one parent, as the judge
-# reads it) and all-green grouping (every entry's own group green), requires the classic
+# with the rebase or the squash method (a group is its pull request's commits each on one parent, or
+# one commit of them all, as the judge reads it) and all-green grouping (every entry's own group green), requires the classic
 # protection's contexts with their app ids, and lets no actor bypass it. The classic flag
 # `strict` (a head must hold the tip to merge) is read back and reported, never asked. A green on a
 # pull request's head behind the tip is a verdict on its own change alone and rests on the same
 # queue: each such judgement reads the rules active on the line itself (`queue_guard`).
-QUEUE_METHOD = "REBASE"
+QUEUE_METHODS = ("REBASE", "SQUASH")
+QUEUE_METHOD_WORDS = " or ".join(QUEUE_METHODS)
 QUEUE_GROUPING = "ALLGREEN"
 
 
@@ -1507,13 +1523,13 @@ def reach(ruleset, line, default_branch):
                   f"ruleset's reach of {ref} (it reads {ref}, ~ALL or ~DEFAULT_BRANCH alone, no pattern)")
 
 
-def queue_rules_refusal(rules, what):
-    """None when the rules active on a branch (`GET rules/branches/<branch>`) hold a merge queue
-    rule with the rebase method and all-green grouping and, of the same ruleset, a required
-    status checks rule naming this check; the reason otherwise. Only an active ruleset's rules are
-    answered there."""
+def queue_rules_method(rules, what):
+    """(the merge method, None) when the rules active on a branch (`GET rules/branches/<branch>`)
+    hold a merge queue rule with a method of `QUEUE_METHODS` and all-green grouping and, of the same
+    ruleset, a required status checks rule naming this check; (None, the reason) otherwise. Only an
+    active ruleset's rules are answered there."""
     if not isinstance(rules, list):
-        return f"{what} did not read as a list"
+        return None, f"{what} did not read as a list"
     by_set = {}
     for rule in rules:
         if isinstance(rule, dict) and type(rule.get("ruleset_id")) is int:  # pylint: disable=unidiomatic-typecheck
@@ -1521,14 +1537,15 @@ def queue_rules_refusal(rules, what):
     for found in by_set.values():
         queues = [r.get("parameters") or {} for r in found if r.get("type") == "merge_queue"]
         checks = [r.get("parameters") or {} for r in found if r.get("type") == "required_status_checks"]
-        if any(isinstance(q, dict) and q.get("merge_method") == QUEUE_METHOD and q.get("grouping_strategy") == QUEUE_GROUPING
-               for q in queues) and any(
+        methods = [q.get("merge_method") for q in queues if isinstance(q, dict)
+                   and q.get("merge_method") in QUEUE_METHODS and q.get("grouping_strategy") == QUEUE_GROUPING]
+        if methods and any(
                 isinstance(c, dict) and isinstance(c.get("required_status_checks"), list)
                 and any(isinstance(e, dict) and e.get("context") == CHECK_NAME for e in c["required_status_checks"])
                 for c in checks):
-            return None
-    return (f"{what} hold no active merge queue rule ({QUEUE_METHOD}, {QUEUE_GROUPING}) beside a rule of its "
-            f"ruleset requiring {CHECK_NAME}")
+            return methods[0], None
+    return None, (f"{what} hold no active merge queue rule ({QUEUE_METHOD_WORDS}, {QUEUE_GROUPING}) beside a rule of its "
+                  f"ruleset requiring {CHECK_NAME}")
 
 
 def checks_of(entries, key):
@@ -1536,6 +1553,12 @@ def checks_of(entries, key):
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         return None
     return {(e.get("context"), e.get(key)) for e in entries}
+
+
+def queue_method_of(ruleset):
+    """The merge method a ruleset's merge queue rule names; None when it has none."""
+    return next(((r.get("parameters") or {}).get("merge_method") for r in ruleset.get("rules") or []
+                 if isinstance(r, dict) and r.get("type") == "merge_queue"), None)
 
 
 def queue_refusals(ruleset, classic, app_id, line, default_branch=None):
@@ -1555,8 +1578,8 @@ def queue_refusals(ruleset, classic, app_id, line, default_branch=None):
     if queue is None:
         wrong.append("no merge_queue rule")
     else:
-        if queue.get("merge_method") != QUEUE_METHOD:
-            wrong.append(f"merge_queue.merge_method {clean(repr(queue.get('merge_method')), 40)} (must be {QUEUE_METHOD!r})")
+        if queue.get("merge_method") not in QUEUE_METHODS:
+            wrong.append(f"merge_queue.merge_method {clean(repr(queue.get('merge_method')), 40)} (must be {QUEUE_METHOD_WORDS})")
         if queue.get("grouping_strategy") != QUEUE_GROUPING:
             wrong.append(f"merge_queue.grouping_strategy {clean(repr(queue.get('grouping_strategy')), 40)} "
                          f"(must be {QUEUE_GROUPING!r})")
@@ -1630,7 +1653,7 @@ def ground_lines(gh, repository, app_id, line=MAIN):
     for ruleset, wrong, form in judged:
         if not wrong:
             out.append(f"{head}: holds: ruleset {ruleset.get('id')} {clean(repr(ruleset.get('name')), 100)} active on "
-                       f"refs/heads/{line} by its include {form}, {QUEUE_METHOD} {QUEUE_GROUPING}, the classic protection's {len(classic)} "
+                       f"refs/heads/{line} by its include {form}, {queue_method_of(ruleset)} {QUEUE_GROUPING}, the classic protection's {len(classic)} "
                        "checks, no bypass actor: the judge's soundness rests on it")
             return out, True
     for ruleset, wrong, _ in judged:

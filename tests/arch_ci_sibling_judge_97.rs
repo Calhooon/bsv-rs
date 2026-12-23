@@ -217,8 +217,8 @@ fn judge_script_refusals(source: &str) -> Vec<String> {
 }
 
 /// What an include's argument holds when it names a file of the judge's class N: `CHANGELOG.md`, a
-/// path under `docs/`, a `CLAUDE.md`, a changelog entry (`changelog.d/`) or a row of the tests'
-/// guide (`tests/rows/`).
+/// path under `docs/`, a `CLAUDE.md`, a changelog entry (`changelog.d/`) or a page
+/// under `tests/rows/`.
 const CLASS_N_NEEDLES: [&str; 5] = [
     "CHANGELOG.md",
     "docs/",
@@ -612,10 +612,10 @@ fn no_include_under_src_or_in_build_rs_names_a_file_of_class_n_97() {
     for planted in [
         "const C: &str = include_str!(\"../CHANGELOG.md\");\n",
         "#![doc = include_str!(\n    \"../docs/ARCHITECTURE.md\"\n)]\n",
-        "const B: &[u8] = include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/src/script/CLAUDE.md\"));\n",
+        "const B: &[u8] = include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/src/x/CLAUDE.md\"));\n",
         "include!(\"../docs/x.rs\");\n",
         "const F: &str = include_str!(\"../changelog.d/20261205T001500Z-a-change.md\");\n",
-        "const R: &str = include_str!(\"../tests/rows/arch_ci_sibling_judge_97.md\");\n",
+        "const R: &str = include_str!(\"../tests/rows/b.md\");\n",
         "const S: &[u8] = include_bytes!(concat!(\n    env!(\"CARGO_MANIFEST_DIR\"),\n    \"/tests/rows/a.md\"\n));\n",
     ] {
         let errors = include_refusals("src/x.rs", planted);
