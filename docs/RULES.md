@@ -24,10 +24,10 @@ before you change the crate.
    under `tests/rows/` (`tests/CLAUDE.md`, "Files").
 3. **A name is made of dictionary words.** A slug, a test's name or a file's name is spelled
    right the day it lands: a name is the hardest text to change once it has landed.
-4. **Main's classic protection and its merge queue ruleset each require the same seven
+4. **Main's classic protection and its merge queue ruleset each require the same eight
    checks**: `Test Suite (ubuntu-latest, stable)`, `lint`, `checks`, `dependents`, `semver`,
-   `tests (32-bit, affected)` and `sibling-judge`; `dependents` and
-   `tests (32-bit, affected)` judge the merge queue's group alone. A change of a
+   `tests (32-bit, affected)`, `fuzz corpus replay` and `sibling-judge`; `dependents`,
+   `tests (32-bit, affected)` and `fuzz corpus replay` judge the merge queue's group alone. A change of a
    required check changes both (`RELEASING.md` step 2).
    Every landing goes through main's merge queue, which runs them again on the group's
    head, the very tree that merges (`RELEASING.md` step 25; the judge's sweep verifies the
@@ -38,7 +38,7 @@ before you change the crate.
    of main's rules fails or finds no merge queue rule (rebase, all-green) in a ruleset that
    requires `sibling-judge`; a group of the queue is judged on `main`'s tip, and one whose
    base lacks the tip is refused. It is a required check,
-   never an optional one. What each event runs is rule 18; the three
+   never an optional one. What each event runs is rule 18; the four
    checks a machine cannot run here are named by `tools/gates/run --list`.
 
 ## Tests
@@ -58,8 +58,8 @@ before you change the crate.
    target. Such a test must then run on a 32-bit target before the change lands, and the
    change says so: a table that was only type-checked for a target can still be wrong
    there. `ci.yml`'s `tests (32-bit, affected)` runs it on every group of the merge
-   queue and is a required context of `main` (rule 4), so a red run holds the merge. The
-   nightly's fuzz job replays the checked-in corpus of every fuzz target.
+   queue and is a required context of `main` (rule 4), so a red run holds the merge, and its
+   `fuzz corpus replay` replays the checked-in corpus of every fuzz target there.
 7. **A test's wall-clock deadline is at least 30 seconds.** A test that does not test a
    deadline gives its client, its server and its waits no deadline under 30 seconds,
    whatever a shared harness defaults to; a test that does test a deadline says so in its
@@ -154,7 +154,8 @@ what every task needs (#1330).
       `cargo deny check bans licenses sources`), `checks` (the public surface's text, the form
       of the changelog's fragments, the shared vectors, the fixtures, the secrets scan, the
       wasm32 build and its size, the minimum compiler), `semver` and `sibling-judge`.
-    - **On a group of the merge queue**: the same, and `dependents` and the 32-bit tests.
+    - **On a group of the merge queue**: the same, and `dependents`, the 32-bit tests and
+      `fuzz corpus replay`, which a tag's call runs too.
     - **Each week and on a tag**: every cell of the Test Suite (Linux, macOS and Windows, stable
       and beta), `tests (feature sets)`, and `weekly checks`: the scripts' own tests, the
       judge's, `actionlint` and `zizmor` over the workflows, `cargo doc` with warnings denied
@@ -163,7 +164,7 @@ what every task needs (#1330).
       the separate workflows `bench.yml`, `msrv.yml`, `features.yml`, `machete.yml` and
       `docs.yml`; `weekly.yml` dispatches each and opens one issue when any is red.
     - **On a night's dispatch**: `nightly.yml`'s mutation run, with the check of its config's
-      entries, and the fuzz, which replays the checked-in corpus; a release dispatches the fuzz
+      entries, and the timed fuzz; a release dispatches the fuzz
       alone before its tag (`RELEASING.md` step 4).
 
     A change that touches what only the week runs (a script, a workflow, a public doc comment)

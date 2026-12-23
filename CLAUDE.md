@@ -75,7 +75,7 @@ tools/gates/run --all           # every gate
 tools/gates/run --only clippy   # one gate; --list names them
 ```
 
-Seven checks are required on `main`. `Test Suite (ubuntu-latest, stable)`, `lint`, `checks`, `semver` and `sibling-judge` judge a pull request; `dependents` and `tests (32-bit, affected)` judge the merge queue's group alone. Three are not run by this tool, each a row of its table with its reason that `--list` prints: `dependents`, `tests (32-bit, affected)` and `sibling-judge`. The scripts' own tests, the workflows' lint, the documentation's build, the package's size, the Windows tests, the feature sets and the fuzz run each week or night and before a tag, so a change that touches one of them runs it by hand. `--quiet` prints only what did not pass; the exit status is 1 on a failure, 3 when a gate could not run here, and 2 when the tool itself cannot start.
+Eight checks are required on `main`. `Test Suite (ubuntu-latest, stable)`, `lint`, `checks`, `semver` and `sibling-judge` judge a pull request; `dependents`, `tests (32-bit, affected)` and `fuzz corpus replay` judge the merge queue's group alone. Four are not run by this tool, each a row of its table with its reason that `--list` prints: `dependents`, `tests (32-bit, affected)`, `fuzz corpus replay` and `sibling-judge`. The scripts' own tests, the workflows' lint, the documentation's build, the package's size, the Windows tests, the feature sets and the fuzz run each week or night and before a tag, so a change that touches one of them runs it by hand. `--quiet` prints only what did not pass; the exit status is 1 on a failure, 3 when a gate could not run here, and 2 when the tool itself cannot start.
 
 ## Downstreams to keep in mind
 
