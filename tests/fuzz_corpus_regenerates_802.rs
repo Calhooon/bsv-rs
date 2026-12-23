@@ -105,6 +105,12 @@ const KEPT: &[(&str, Family, usize, &str)] = &[
         "#844's fold, a hand state",
     ),
     (
+        "fuzz_beef_parser",
+        Family::Prefix("issue-1818-"),
+        1,
+        "#1818's BUMP position, read as written",
+    ),
+    (
         "fuzz_transaction_parser",
         Family::Prefix("json_fields_843d7"),
         1,
@@ -160,7 +166,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_auth_messages", 103, 2),
     ("fuzz_base58", 4, 0),
     ("fuzz_beef_async_reader", 70, 0),
-    ("fuzz_beef_parser", 69, 1),
+    ("fuzz_beef_parser", 70, 1),
     ("fuzz_bignumber_readers", 78, 1),
     ("fuzz_bip32", 26, 0),
     ("fuzz_bip39", 276, 0),
