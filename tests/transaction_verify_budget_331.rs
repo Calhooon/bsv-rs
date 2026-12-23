@@ -1,22 +1,19 @@
 //! `Transaction::verify` takes the caller's memory budget as its third
-//! parameter and, without one, runs uncapped, as the reference does
-//! (bsv-rs#331). The reference's `verify(chainTracker, feeModel, memoryLimit?,
-//! verifier?)` hands `memoryLimit` to `Spend`, whose default is
-//! `Number.POSITIVE_INFINITY` (`ts-stack@edf6e03`
-//! `packages/sdk/src/transaction/Transaction.ts:1685-1697`,
-//! `packages/sdk/src/script/Spend.ts:295-296`). Until #331 this crate's
-//! `verify` took no budget and evaluated under the default mode's
-//! 32,000,000 bytes, so it declined a script the network accepts.
+//! parameter and, without one, runs under 32,000,000 bytes (bsv-rs#331,
+//! GHSA-752g-c73c-cpq3).
 //!
 //! The shape is #38's (`tests/transaction_verify_decline_38.rs`): a child of a
 //! proven parent pushes 1,000,000 bytes and the parent's lock `OP_DUP`s it 32
-//! times: 33 copies, a main stack of 33,000,000 bytes, the 33rd copy past
-//! 32,000,000.
+//! times: 33 copies, 33,000,000 bytes, the 32nd copy, with the 32 bytes of each
+//! element and the chunk headers, past 32,000,000.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::script::op::{OP_0, OP_1, OP_DROP, OP_DUP, OP_EQUALVERIFY, OP_NOP7};
-use bsv_rs::script::{LockingScript, Script, ScriptResource, ScriptResourceLimit, UnlockingScript};
+use bsv_rs::script::{
+    flags::STACK_ELEMENT_OVERHEAD, LockingScript, Script, ScriptChunk, ScriptResource,
+    ScriptResourceLimit, UnlockingScript,
+};
 use bsv_rs::transaction::{
     MerklePath, MockChainTracker, Transaction, TransactionInput, TransactionOutput,
 };
@@ -76,24 +73,18 @@ fn verify(tx: &Transaction, memory_limit: Option<usize>) -> Result<bool, Error> 
         .block_on(tx.verify(&MockChainTracker::always_valid(800_100), None, memory_limit))
 }
 
-/// Without a caller's budget nothing caps the stack: the shape #38 declined
-/// verifies, as the reference's default verifies it.
+/// The 32nd copy is the decline with the budget's figures, under the caller's
+/// 32,000,000 bytes and without a caller's budget alike.
 #[test]
-fn a_stack_past_32_000_000_bytes_verifies_without_a_callers_budget() {
-    assert_eq!(verify(&the_38_shape(), None), Ok(true));
-}
-
-/// Under the caller's 32,000,000 bytes the 33rd copy is the decline, with the
-/// budget's figures.
-#[test]
-fn a_callers_32_000_000_byte_budget_declines_the_33rd_copy() {
-    assert_eq!(
-        verify(&the_38_shape(), Some(32_000_000)),
-        Err(Error::ScriptEvaluationDeclined {
-            input_index: 0,
-            limit: ScriptResourceLimit::new(ScriptResource::Stack, 32_000_000, 33_000_000),
-        })
-    );
+fn a_32_000_000_byte_budget_named_or_not_declines_the_32nd_copy() {
+    // the copies and the headers of the push's chunk and the lock's 64
+    let held = 32 * (ELEMENT + STACK_ELEMENT_OVERHEAD) + 65 * size_of::<ScriptChunk>();
+    let declined = Err(Error::ScriptEvaluationDeclined {
+        input_index: 0,
+        limit: ScriptResourceLimit::new(ScriptResource::Stack, 32_000_000, held as u64),
+    });
+    assert_eq!(verify(&the_38_shape(), Some(32_000_000)), declined);
+    assert_eq!(verify(&the_38_shape(), None), declined);
 }
 
 /// The caller's budget is the budget: 40,000,000 bytes hold the 33 copies.
@@ -116,7 +107,7 @@ fn an_invalid_script_is_a_transaction_error_with_or_without_a_budget() {
     assert_eq!(verify(&tx, Some(32_000_000)), verdict);
 }
 
-/// Uncapped, a numeric left shift of 1 by 2^40 bits (a result of 2^37 bytes)
+/// With no budget set, a numeric left shift of 1 by 2^40 bits (a result of 2^37 bytes)
 /// is refused before the allocation, where before #331 it asked the allocator
 /// for 128 GiB. Until bsv-rs#383 the 1 GiB element bound refused it, and a
 /// budget declined it first; since #383 the count above `INT_MAX` is the
@@ -125,7 +116,7 @@ fn an_invalid_script_is_a_transaction_error_with_or_without_a_budget() {
 /// bits read plus `INT_MAX` is 335 MB). A version-2 child: `OP_LSHIFTNUM` is a
 /// post-Chronicle opcode, the default mode's for version > 1.
 #[test]
-fn an_uncapped_numeric_shift_past_the_element_bound_is_refused_before_it_allocates() {
+fn an_unbudgeted_numeric_shift_past_the_element_bound_is_refused_before_it_allocates() {
     let mut lock = Script::new();
     lock.write_bin(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x01]); // 2^40, minimal
     let mut lock = lock.to_binary();

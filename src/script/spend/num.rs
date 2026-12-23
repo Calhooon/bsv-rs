@@ -93,6 +93,11 @@ impl SpendRun<'_> {
                 return Err(self.overflow_error(bytes.len() as u64, max));
             }
         }
+        // a non-minimal operand is refused before any room is asked: the decode
+        // refuses it from its last two bytes
+        if self.require_minimal && !ScriptNum::is_minimally_encoded(bytes) {
+            Num::decode(bytes, true).map_err(|e| self.non_minimal(&e))?;
+        }
         self.check_reference_read(bytes)?;
         // the digits, at most 7 bytes past the operand's, and a non-minimal
         // operand's shrink half again, asked first (bsv-rs#374)
@@ -104,11 +109,11 @@ impl SpendRun<'_> {
     }
 
     /// [`minimally_encode`] with the working memory it needs charged against
-    /// the step memory budget first, as [`read_number_within`](Self::read_number_within)
+    /// the memory budget first, as [`read_number_within`](Self::read_number_within)
     /// charges a number read (bsv-rs#1541): the charge is tested against the
     /// budget and then probed on the allocator before the encode runs, so a
-    /// refusal is a decline, never an abort. The default mode's budget is
-    /// unbounded (`u64::MAX`), so no input is refused by its size there.
+    /// refusal is a decline, never an abort. With no
+    /// budget set by the caller it is the default one.
     pub(super) fn minimally_encode_within(
         &self,
         bytes: &[u8],
@@ -178,10 +183,15 @@ impl SpendRun<'_> {
     /// `OP_CHECKMULTISIG`'s two counts: 4-byte numbers in every era
     /// (`CScriptNum::MAXIMUM_ELEMENT_SIZE`, `interpreter.cpp:1519-1525`,
     /// `1550-1552`) under a word and for a coin from before Genesis; the
-    /// default mode reads them as the TypeScript SDK does.
-    pub(super) fn read_count(&self, bytes: &[u8]) -> Result<Num, ScriptEvaluationError> {
+    /// default mode reads them as the TypeScript SDK does. The step holds
+    /// `others` bytes off the stacks beside `bytes` (the keys, at the second).
+    pub(super) fn read_count(
+        &self,
+        bytes: &[u8],
+        others: u64,
+    ) -> Result<Num, ScriptEvaluationError> {
         let four = self.flags.is_some() || self.pre_genesis();
-        self.read_number_within(bytes, 0, four.then_some(4))
+        self.read_number_within(bytes, others, four.then_some(4))
     }
 
     /// Pushes a computed number, refusing one longer than the limit in force

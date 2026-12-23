@@ -233,9 +233,9 @@ fn the_oracle_gives_each_run_what_the_chunk_path_builds() {
         (vec![0x51u8], vec![0x76u8, 0xab, 0x87], 3, None),
         (vec![0x51], vec![0x61, 0x05, 0x01], 2, Some(1)),
     ] {
-        let oracle = Oracle::of(&u, &l, Some(1)).expect("read");
-        let shared = oracle.spend(&u, &l, 1, Some(1)).expect("built");
-        let built = build(&u, &l, 1, Some(1), false).expect("built");
+        let oracle = Oracle::of(&u, &l, Some(1_000)).expect("read");
+        let shared = oracle.spend(&u, &l, 1, Some(1_000)).expect("built");
+        let built = build(&u, &l, 1, Some(1_000), false).expect("built");
         assert_eq!(
             held(&shared.unlocking_program),
             held(&built.unlocking_program)

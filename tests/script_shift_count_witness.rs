@@ -53,8 +53,7 @@ enum Mode {
     Block,
     Standard,
     Default,
-    /// The default mode under a caller's budget: its `None` is uncapped since
-    /// bsv-rs#331, as the reference's `Spend` is.
+    /// The default mode under a caller's budget.
     DefaultUnder(usize),
 }
 

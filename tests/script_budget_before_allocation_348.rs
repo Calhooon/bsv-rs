@@ -71,8 +71,8 @@
 use bsv_rs::primitives::bsv::sighash::TxOutput;
 use bsv_rs::primitives::from_hex;
 use bsv_rs::script::{
-    LockingScript, ProtocolEra, ScriptEvaluationError, ScriptFlags, Spend, SpendParams,
-    UnlockingScript,
+    LockingScript, ProtocolEra, ScriptChunk, ScriptEvaluationError, ScriptFlags, Spend,
+    SpendParams, UnlockingScript,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -420,6 +420,7 @@ fn measure(
     unlocking: &[u8],
     locking: &[u8],
     reservations: &[Site],
+    memory_limit: usize,
 ) -> Measured {
     let mut spend = Spend::new(SpendParams {
         source_txid: [0x11; 32],
@@ -436,7 +437,7 @@ fn measure(
         unlocking_script: UnlockingScript::from_binary(unlocking).unwrap(),
         input_sequence: 0xffff_ffff,
         lock_time: 0,
-        memory_limit: Some(MEMORY_LIMIT),
+        memory_limit: Some(memory_limit),
         // No work budget here: this file measures the memory reservations a step
         // asks of the allocator before it writes. Since #1807 charges the work
         // budget the bytes of every element written onto either stack, a budget
@@ -676,7 +677,12 @@ fn witness(
 
 /// A fuzz input split as the target splits it: byte 0 the word, the era and
 /// the version, bytes 1 and 2 the unlocking script's length.
-fn measure_fuzz_input(held: Held<'_>, hex: &[&str], reservations: &[Site]) -> (Measured, usize) {
+fn measure_fuzz_input(
+    held: Held<'_>,
+    hex: &[&str],
+    reservations: &[Site],
+    memory_limit: usize,
+) -> (Measured, usize) {
     let data = from_hex(&hex.concat()).unwrap();
     let [mode, low, high, rest @ ..] = &data[..] else {
         panic!("a fuzz input has three header bytes");
@@ -695,7 +701,15 @@ fn measure_fuzz_input(held: Held<'_>, hex: &[&str], reservations: &[Site]) -> (M
     let split = (u16::from_le_bytes([*low, *high]) as usize).min(rest.len());
     let (unlocking, locking) = rest.split_at(split);
     (
-        measure(held, word, version, unlocking, locking, reservations),
+        measure(
+            held,
+            word,
+            version,
+            unlocking,
+            locking,
+            reservations,
+            memory_limit,
+        ),
         unlocking.len() + locking.len(),
     )
 }
@@ -748,12 +762,23 @@ fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize, reservations
 /// Called only for a run whose steps make the engine ask for a buffer (the
 /// two fuzz inputs'), so where the run's build does not name functions
 /// truly ([`assert_the_engine_is_seen`]) a record with no site under the
-/// engine's reserving helpers fails.
+/// engine's reserving helpers fails. A Windows build is the one exception:
+/// its records can name neither, by the link's layout and not by the run, so
+/// there the bound is left to the builds that name functions, and a line to
+/// the error output says so.
 fn assert_engine_within_the_reservation(measured: &Measured, reservations: &[Site]) {
     let reserved = measured.split.as_ref().map_or_else(
         || together(reservations).2 as usize,
         |split| split.largest_reservation,
     );
+    if cfg!(windows) && !measured.names_true && measured.engine_sites.is_empty() {
+        eprintln!(
+            "this Windows build names neither ordinary functions nor the engine's reserving \
+             helpers, so the engine's bytes cannot be told here: the engine's bound is not \
+             judged on this build (a build that names functions judges it)"
+        );
+        return;
+    }
     assert_the_engine_is_seen(measured);
     assert!(
         measured.engine <= reserved,
@@ -912,10 +937,11 @@ fn mul_charge(n: u64) -> u64 {
 #[test]
 fn issue_348_a_multiplication_chain_stays_within_the_budgets_bounds() {
     let serial = serial();
-    let (measured, input) = measure_fuzz_input(&serial, ISSUE_348, ISSUE_348_RESERVATIONS);
+    let (measured, input) =
+        measure_fuzz_input(&serial, ISSUE_348, ISSUE_348_RESERVATIONS, usize::MAX);
     assert_eq!(input, 446);
     let err = measured.verdict.as_ref().unwrap_err();
-    // The node's count is never crossed: the chain runs to the undefined
+    // No budget, and the node's count is never crossed: the chain runs to the undefined
     // opcode 0xeb, a verdict, not a decline.
     assert_eq!(err.message, "Invalid opcode 235 (pc=197).");
     assert_eq!(err.resource_limit, None);
@@ -937,7 +963,8 @@ fn issue_348_a_multiplication_chain_stays_within_the_budgets_bounds() {
 #[test]
 fn issue_349_num2bin_refuses_a_huge_size_without_writing_it_in_decimal() {
     let serial = serial();
-    let (measured, input) = measure_fuzz_input(&serial, ISSUE_349, ISSUE_349_RESERVATIONS);
+    let (measured, input) =
+        measure_fuzz_input(&serial, ISSUE_349, ISSUE_349_RESERVATIONS, usize::MAX);
     assert_eq!(input, 522);
     let err = measured.verdict.as_ref().unwrap_err();
     // SCRIPT_ERR_PUSH_SIZE (`interpreter.cpp:1747-1749`), its size named by
@@ -950,6 +977,45 @@ fn issue_349_num2bin_refuses_a_huge_size_without_writing_it_in_decimal() {
     assert_within_the_fuzz_bounds(&measured, input, ISSUE_349_RESERVATIONS);
     assert_engine_within_the_reservation(&measured, ISSUE_349_RESERVATIONS);
     assert_largest_site_below(&measured, MEMORY_LIMIT, "for a refused size");
+}
+
+/// The two inputs under the fuzz target's own 1 MiB: each is declined at the
+/// step that would pass it, and the heap never holds more than the budget and
+/// [`BESIDE`] (GHSA-752g-c73c-cpq3), where the runs above hold several times it.
+#[test]
+fn the_two_inputs_under_the_budget_are_declined_within_it_752g() {
+    /// What the budget does not count: the transform's tables, a cache of the
+    /// thread, and the 64 KiB floor under which a step asks no reservation.
+    const BESIDE: usize = TABLES as usize + (64 << 10);
+    let _serial = serial();
+    for hex in [ISSUE_348, ISSUE_349] {
+        let data = from_hex(&hex.concat()).unwrap();
+        let split = u16::from_le_bytes([data[1], data[2]]) as usize;
+        let (unlocking, locking) = data[3..].split_at(split.min(data.len() - 3));
+        let mut spend = Spend::new(SpendParams {
+            source_txid: [0x11; 32],
+            source_output_index: 0,
+            source_satoshis: 1_000,
+            locking_script: LockingScript::from_binary(locking).unwrap(),
+            transaction_version: 2,
+            other_inputs: Vec::new(),
+            outputs: Vec::new(),
+            input_index: 0,
+            unlocking_script: UnlockingScript::from_binary(unlocking).unwrap(),
+            input_sequence: 0xffff_ffff,
+            lock_time: 0,
+            memory_limit: Some(MEMORY_LIMIT),
+            work_limit: None,
+        });
+        spend.set_flags(ScriptFlags::block(ProtocolEra::PostChronicle));
+        let profiler = dhat::Profiler::builder().testing().build();
+        let error = spend.validate().unwrap_err();
+        let peak = dhat::HeapStats::get().max_bytes;
+        drop(profiler);
+        println!("{} bytes of heap at most: {}", peak, error.message);
+        assert!(error.is_resource_limit(), "{}", error.message);
+        assert!(peak <= MEMORY_LIMIT + BESIDE, "{peak} bytes");
+    }
 }
 
 /// `<n bytes> OP_DUP OP_MUL OP_DROP OP_1`: a 100,000-byte magnitude whose high
@@ -978,6 +1044,7 @@ fn a_pushed_product_holds_the_bytes_it_is_charged() {
         &unlocking,
         &locking,
         &reservations,
+        usize::MAX,
     );
     assert!(measured.verdict.as_ref().unwrap());
     if let Some(split) = &measured.split {
@@ -997,7 +1064,7 @@ fn a_refusals_number_is_named_by_its_length_above_sixty_four_bytes() {
     let size_text = |size: &[u8]| {
         let mut unlocking = vec![0x51, 0x4c, size.len() as u8];
         unlocking.extend_from_slice(size);
-        let measured = measure(&serial, word, 2, &unlocking, &[0x80], &[]);
+        let measured = measure(&serial, word, 2, &unlocking, &[0x80], &[], MEMORY_LIMIT);
         measured.verdict.unwrap_err().message
     };
     let mut at_64 = vec![0x00; 63];
@@ -1033,13 +1100,14 @@ fn a_num2bin_past_the_budget_under_a_word_is_declined_before_it_is_padded_705() 
         ScriptFlags::standard(ProtocolEra::PostChronicle),
     ] {
         // no step reaches the probe's floor: no reservation
-        let measured = measure(&serial, word, 2, &[], &locking, &[]);
+        let measured = measure(&serial, word, 2, &[], &locking, &[], MEMORY_LIMIT);
         let err = measured.verdict.as_ref().unwrap_err();
         let limit = err.resource_limit.expect("a decline, never a verdict");
-        // the element's 2,000,000 bytes and its 32 of overhead, on a count
-        // that holds nothing else (both operands popped)
+        // the element's 2,000,000 bytes and its 32 of overhead, the byte it
+        // pads and the headers of the three chunks
+        let headers = 3 * size_of::<ScriptChunk>() as u64;
         assert_eq!(limit.limit, MEMORY_LIMIT as u64);
-        assert_eq!(limit.attempted, 2_000_032);
+        assert_eq!(limit.attempted, 2_000_033 + headers);
         assert_largest_site_below(&measured, MEMORY_LIMIT, "for a size the budget refused");
     }
 }

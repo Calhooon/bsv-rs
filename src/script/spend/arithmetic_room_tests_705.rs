@@ -92,8 +92,8 @@ fn an_operand_past_the_number_length_is_refused_before_the_allocator_is_asked_70
     }
 }
 
-/// A `Spend` of two empty scripts at `version` in the default mode, for the
-/// guards called by name below.
+/// A `Spend` of two empty scripts at `version` in the default mode with no
+/// memory budget (`Some(usize::MAX)`), for the guards called by name below.
 fn idle_spend(version: i32) -> Spend {
     Spend::new(SpendParams {
         source_txid: [0u8; 32],
@@ -107,7 +107,7 @@ fn idle_spend(version: i32) -> Spend {
         unlocking_script: UnlockingScript::from_script(Script::new()),
         input_sequence: 0xffff_ffff,
         lock_time: 0,
-        memory_limit: None,
+        memory_limit: Some(usize::MAX),
         work_limit: None,
     })
 }

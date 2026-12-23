@@ -193,6 +193,8 @@ The modules for BRC-103 over HTTP or Socket.IO, the wallet wire, UHRP storage, t
 
 [docs/MIGRATION-0.9.md](docs/MIGRATION-0.9.md) takes a caller from the newest 0.8 release to 0.9.0: every break with the compiler's code and its one-line fix, ordered by how many listed dependents meet it, then the answers that change without a compile error.
 
+[docs/MIGRATION-0.10.md](docs/MIGRATION-0.10.md) does the same from 0.9 to 0.10, and [docs/MIGRATION-0.11.md](docs/MIGRATION-0.11.md) from 0.10 to 0.11.
+
 ## License
 
 Licensed under [MIT](./LICENSE-MIT) or [Apache-2.0](./LICENSE-APACHE).

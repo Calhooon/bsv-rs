@@ -4,35 +4,29 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
-use crate::script::flags::DEFAULT_STACK_MEMORY_USAGE_POLICY;
+use crate::script::flags::STACK_ELEMENT_OVERHEAD;
 
 #[cfg(doc)]
 use super::Spend;
 use super::SpendRun;
-use crate::script::chunk_budget::WalkStop;
+use crate::script::chunk_budget::{bound_at, WalkStop};
 #[cfg(test)]
 use std::cell::Cell;
 use std::collections::TryReserveError;
 
-/// The per-stack memory budget, in bytes, that the 0.8 line applied in the
-/// default evaluation mode when the caller set none: 32,000,000 bytes, each
-/// stack apart (0.8.17's private `DEFAULT_MEMORY_LIMIT`).
+/// The memory budget, in bytes, of a caller who sets none
+/// ([`Spend::memory_limit`](crate::script::Spend::memory_limit)): 32,000,000
+/// bytes over both stacks, the element arriving, the chunk headers and a
+/// step's working memory together, in every mode (GHSA-752g-c73c-cpq3).
 ///
-/// It is NOT a default here: in the default mode `memory_limit: None` is
-/// uncapped, as the reference's `Spend` is (bsv-rs#331, #1244). It is the
-/// figure by number, for a caller that passes it as its budget:
-/// `StreamVerifier::set_memory_limit`, the third parameter of
-/// `Transaction::verify`, the one-input door's `InputRules::with_memory_limit`
-/// or [`SpendParams::memory_limit`](crate::script::SpendParams::memory_limit).
-///
-/// Passed here it does not give the 0.8 line's answer on every script. It
-/// bounds what the stacks hold, so a script whose stack passes it is declined
-/// here as 0.8.17 declined it by default. It also bounds a single arithmetic
-/// step's or number read's working memory (#1244), which 0.8.17 asked of the
-/// allocator alone, never of this figure: an `OP_ADD` of two 9,000,000-byte
-/// operands, judged by 0.8.17 under its default, is declined here under this
-/// figure. A script that passes it is declined as a resource, never judged
-/// invalid.
+/// The name is from the 0.8 line, whose default was the same figure for each
+/// stack apart; here it is one budget over them together, so a script the 0.8
+/// line judged by default can be declined here. It is a figure by number for a
+/// caller that passes a budget: `StreamVerifier::set_memory_limit`, the third
+/// parameter of `Transaction::verify`, the one-input door's
+/// `InputRules::with_memory_limit` or
+/// [`SpendParams::memory_limit`](crate::script::SpendParams::memory_limit). A
+/// script that passes it is declined as a resource, never judged invalid.
 ///
 /// ```
 /// # #[cfg(feature = "transaction")]
@@ -52,15 +46,29 @@ pub const LEGACY_DEFAULT_MEMORY_LIMIT: usize = 32_000_000;
 /// Maximum size of a single script element (1GB for BSV unlimited)
 pub(super) const MAX_SCRIPT_ELEMENT_SIZE: usize = 1024 * 1024 * 1024;
 
-/// The local memory budget under a word when `memory_limit` is `None`: the
-/// node's policy default ([`DEFAULT_STACK_MEMORY_USAGE_POLICY`],
-/// `src/policy/policy.h:153`) on the block path as on the mempool path. The
-/// block path has no protocol figure to take instead: a node's is its
-/// operator's mandatory `-maxstackmemoryusageconsensus`
-/// (`src/bitcoind.cpp:140-157`; 0 = `INT64_MAX`,
-/// `src/configscriptpolicy.cpp:280-283`), and a library embedded in a wallet
-/// cannot honor an unbounded budget by default.
-const WORD_MEMORY_LIMIT: usize = DEFAULT_STACK_MEMORY_USAGE_POLICY;
+/// What an element of `len` bytes counts, on either stack and in every mode:
+/// its bytes and [`STACK_ELEMENT_OVERHEAD`] for holding it, the node's figure
+/// (`limitedstack.h:43`).
+pub(super) const fn element_bytes(len: usize) -> u64 {
+    (len as u64).saturating_add(STACK_ELEMENT_OVERHEAD as u64)
+}
+
+/// Whether `attempted` bytes pass `budget`, both counted in `u64`, at a width
+/// whose `usize::MAX` is `none`: that budget is no budget ([`bound_at`]), so no
+/// count passes it, on a 32-bit target as on a 64-bit one.
+const fn passes(attempted: u64, budget: u64, none: u64) -> bool {
+    attempted > bound_at(budget, none)
+}
+
+/// What `charged` bytes leave of `budget`, at a width whose `usize::MAX` is
+/// `none`: no budget leaves no budget, whatever was charged.
+const fn left_of(budget: u64, charged: u64, none: u64) -> u64 {
+    if budget == none {
+        none
+    } else {
+        budget.saturating_sub(charged)
+    }
+}
 
 /// Maximum number of keys in a multisig (`i32::MAX` for BSV)
 pub(super) const MAX_MULTISIG_KEY_COUNT: i64 = i32::MAX as i64;
@@ -68,46 +76,86 @@ pub(super) const MAX_MULTISIG_KEY_COUNT: i64 = i32::MAX as i64;
 impl SpendRun<'_> {
     /// [`Spend::memory_limit`].
     pub(crate) fn memory_limit(&self) -> usize {
-        self.memory_limit.unwrap_or_else(|| {
-            if self.flags.is_some() {
-                WORD_MEMORY_LIMIT
-            } else {
-                usize::MAX
-            }
-        })
+        self.memory_limit.unwrap_or(LEGACY_DEFAULT_MEMORY_LIMIT)
     }
 
-    /// The budget a single STEP's working memory (the transient it holds past
-    /// its operands, `step_peak` in `arithmetic_room.rs`) is charged against
-    /// before the step runs (bsv-rs#1244) — the ONE place every step guard
-    /// ([`arithmetic_room`](Self::arithmetic_room),
-    /// [`number_room`](Self::number_room)) takes it from, so a new door, which
-    /// builds a [`Spend`] and runs a step through those guards, cannot forget
-    /// it. It is the caller's
-    /// [`SpendParams::memory_limit`](crate::script::SpendParams::memory_limit)
-    /// when set (so a caller's budget caps its steps too, in the default mode)
-    /// and [`u64::MAX`], unbounded, when `None`: a do-nothing caller's step
-    /// follows the reference's `Spend`, uncapped (`ts-stack@edf6e03`
-    /// `Spend.ts:295-296`; bsv-rs#331), as element STORAGE does, so no outside
-    /// input is refused by default for its size. UNDER A WORD it is
-    /// [`u64::MAX`] too: the word path models the node, which bounds the stack
-    /// memory COUNT (the consensus or policy VERDICT,
-    /// [`stack_memory_consensus`](Self::stack_memory_consensus),
-    /// [`stack_memory_policy`](Self::stack_memory_policy), charged where the
-    /// node charges it, at [`check_node_budget`](Self::check_node_budget)), not
-    /// a single step's transient, which the node does not count; a consensus
-    /// oracle selecting the word is bounded by those verdicts alone, its
-    /// operands held to the node's count so a step's transient cannot outrun
-    /// it. A step whose projected peak passes the budget is declined
-    /// ([`ScriptResource::Stack`]) before any allocation, never read as a
-    /// verdict ([`Error::ScriptEvaluationDeclined`](crate::Error)); a caller on
-    /// a memory-tight host that takes input from outside passes its own
-    /// `Some(n)`, which bounds its steps and its element storage alike.
-    pub(super) fn step_memory_budget(&self) -> u64 {
-        if self.flags.is_some() {
-            return u64::MAX;
+    /// The bytes this run holds against the memory budget: every element of
+    /// both stacks ([`element_bytes`]), or the stacks' slots where they are more
+    /// than their elements' overhead ([`slots`](Self::slots)), and the chunk
+    /// headers charged at construction ([`materialise`](Self::materialise)).
+    pub(super) fn held(&self) -> u64 {
+        self.held_with(0, self.slots())
+    }
+
+    /// [`held`](Self::held) with `more` elements of no bytes on the stacks and
+    /// `slots` bytes of slots.
+    pub(super) fn held_with(&self, more: u64, slots: u64) -> u64 {
+        let elements = (self.stack.len() as u64)
+            .saturating_add(self.alt_stack.len() as u64)
+            .saturating_add(more);
+        let overhead = elements.saturating_mul(STACK_ELEMENT_OVERHEAD as u64);
+        (self.stack_mem as u64)
+            .saturating_add(self.alt_stack_mem as u64)
+            .saturating_add(overhead.max(slots))
+            .saturating_add(self.program_mem)
+    }
+
+    /// The memory budget's one judgement (GHSA-752g-c73c-cpq3): what the run
+    /// holds and the `working` bytes a step holds or is about to allocate off
+    /// the stacks, together, against [`memory_limit`](Self::memory_limit).
+    /// `Some` is the decline, and every allocation of a stack element or of a
+    /// number asks here first.
+    pub(super) fn over_budget(
+        &self,
+        resource: ScriptResource,
+        working: u64,
+    ) -> Option<ScriptResourceLimit> {
+        let attempted = self.held().saturating_add(working);
+        let limit = self.memory_limit() as u64;
+        passes(attempted, limit, usize::MAX as u64)
+            .then(|| ScriptResourceLimit::new(resource, limit, attempted))
+    }
+
+    /// Room in the memory budget for `working` bytes off the stacks, or its
+    /// decline ([`over_budget`](Self::over_budget)): the reference's
+    /// `ScriptResourceLimitError`, its message shape (`<label> has exceeded
+    /// <limit> bytes`) and the `resource_limit` a caller branches on.
+    pub(super) fn memory_room(
+        &self,
+        resource: ScriptResource,
+        working: u64,
+    ) -> Result<(), ScriptEvaluationError> {
+        match self.over_budget(resource, working) {
+            Some(limit) => Err(self.error(&limit.to_string()).with_resource_limit(limit)),
+            None => Ok(()),
         }
-        self.memory_limit.map_or(u64::MAX, |bytes| bytes as u64)
+    }
+
+    /// Room for an element of `len` bytes that arrives while the step holds
+    /// `in_hand` bytes off the stacks: under a word the node's verdict on its
+    /// count first, then the memory budget.
+    pub(super) fn element_room(
+        &self,
+        in_hand: u64,
+        len: usize,
+    ) -> Result<(), ScriptEvaluationError> {
+        let element = element_bytes(len);
+        self.check_node_budget(element)?;
+        self.memory_room(ScriptResource::Stack, in_hand.saturating_add(element))
+    }
+
+    /// What the memory budget leaves a step that holds `in_hand` bytes off the
+    /// stacks: the figure that chooses the step's rungs (`step_charge`).
+    pub(super) fn memory_left(&self, in_hand: u64) -> u64 {
+        bound_at(self.memory_limit() as u64, usize::MAX as u64)
+            .saturating_sub(self.held().saturating_add(in_hand))
+    }
+
+    /// Whether the memory budget holds a copy of both stacks beside them, for
+    /// an error's state ([`with_the_stacks`](Self::with_the_stacks)).
+    pub(super) fn holds_a_copy_of_the_stacks(&self) -> bool {
+        let copy = self.held().saturating_sub(self.program_mem);
+        self.over_budget(ScriptResource::Stack, copy).is_none()
     }
 
     /// [`Spend::stack_memory_policy`].
@@ -136,16 +184,20 @@ impl SpendRun<'_> {
         self.stack_memory_consensus = bytes;
     }
 
-    /// Whether the node's count may reach `attempted` bytes. Above the stack
-    /// memory policy or consensus figure in force
+    /// Under a word, whether the node's count may grow by `arriving` bytes.
+    /// Above the stack memory policy or consensus figure in force
     /// ([`stack_memory_policy`](Self::stack_memory_policy),
     /// [`stack_memory_consensus`](Self::stack_memory_consensus)) it is the
     /// reference's verdict: `LimitedStack::increaseCombinedStackSize`
     /// throws before the growth (`limitedstack.cpp:202-205`), caught as
-    /// `SCRIPT_ERR_STACK_SIZE` (`interpreter.cpp:1815-1817`). Above the local
-    /// budget ([`memory_limit`](Self::memory_limit)) it is a resource limit.
-    /// The verdicts are tested first: they need nothing allocated.
-    pub(super) fn check_node_budget(&self, attempted: u64) -> Result<(), ScriptEvaluationError> {
+    /// `SCRIPT_ERR_STACK_SIZE` (`interpreter.cpp:1815-1817`). Without a word
+    /// neither figure is in force. The memory budget is asked beside it and
+    /// after it ([`element_room`](Self::element_room)).
+    pub(super) fn check_node_budget(&self, arriving: u64) -> Result<(), ScriptEvaluationError> {
+        if self.flags.is_none() {
+            return Ok(());
+        }
+        let attempted = self.node_mem.saturating_add(arriving);
         if let Some(policy) = self.stack_memory_policy() {
             if attempted > policy as u64 {
                 return Err(self.error(&format!(
@@ -160,36 +212,12 @@ impl SpendRun<'_> {
                 )));
             }
         }
-        if attempted > self.memory_limit() as u64 {
-            return Err(self.resource_error(
-                ScriptResource::Stack,
-                crate::primitives::saturating_usize(attempted),
-            ));
-        }
         Ok(())
-    }
-
-    /// A LOCAL resource-limit error (the reference's `ScriptResourceLimitError`):
-    /// the same message shape (`<label> has exceeded <limit> bytes`, the
-    /// limit's `Display`) plus the structured `resource_limit` a caller can
-    /// branch on.
-    pub(super) fn resource_error(
-        &self,
-        resource: ScriptResource,
-        attempted: usize,
-    ) -> ScriptEvaluationError {
-        let limit = ScriptResourceLimit {
-            resource,
-            limit: self.memory_limit() as u64,
-            attempted: attempted as u64,
-            work_spent: None,
-        };
-        self.error(&limit.to_string()).with_resource_limit(limit)
     }
 
     /// The decline carried from construction when a script's chunk-header
     /// memory exceeded the budget: the stored [`ScriptResourceLimit`] (whose
-    /// `limit` is the chunk budget, not `memory_limit()`), as a
+    /// `attempted` counts the headers alone), as a
     /// [`ScriptEvaluationError`] a caller branches on and never reads as
     /// invalid. Its message names the chunk headers charged when the budget
     /// was crossed and the budget.
@@ -210,29 +238,25 @@ impl SpendRun<'_> {
         self.error(&message).with_resource_limit(limit)
     }
 
-    /// Charge both programs' chunk-HEADER memory under the budget in force and,
-    /// for a `Chunks` program, materialise its chunks and truncated-push index
-    /// (`program::charge_program`). The budget is the caller's `memory_limit`
-    /// where set (floored at the default ceiling, so a tight stack budget never
-    /// lowers it below the default and a moderate script is not refused at
-    /// construction), and UNCAPPED when `memory_limit` is `None`: a caller that
-    /// sets nothing materialises every script the default mode's `Spend`
-    /// materialises (as `memory_limit: None` is uncapped for the stack budget
-    /// too). A script whose headers would exceed a set budget is refused BEFORE
+    /// Charge both programs' chunk-HEADER memory against the memory budget
+    /// ([`memory_limit`](Self::memory_limit), the default where the caller sets
+    /// none) and, for a `Chunks` program, materialise its chunks and
+    /// truncated-push index (`program::charge_program`). What is charged stays
+    /// charged for the run ([`held`](Self::held)), beside the stacks and the
+    /// steps. A script whose headers would pass the budget is refused BEFORE
     /// the allocation and `construction_stop` carries the limit, so
     /// `validate`/`step` decline without judging it. The `Bytes` program
     /// charges the same `unit` per instruction by a cursor walk with no
-    /// allocation, so the decline is byte-identical to the chunk path's
+    /// allocation, so one script has one answer whichever program runs it
     /// (design row 23, #1151 kept on the Bytes path).
-    pub(super) fn materialise(&mut self, memory_limit: Option<usize>) {
+    pub(super) fn materialise(&mut self) {
         use super::program::{charge_program, store_parsed};
-        let default = crate::script::script::DEFAULT_CHUNK_HEADER_LIMIT;
-        let budget = memory_limit.map_or(usize::MAX, |limit| limit.max(default));
+        let budget = self.memory_limit();
         // ONE shared budget across BOTH scripts, not `budget` per script: the
         // headers both scripts materialise are charged once against `budget`
         // together, the second charged against what the first left, so a script
-        // that fills a set budget declines its partner before it allocates;
-        // with no budget (`usize::MAX`) both are uncapped. Neither program is
+        // that fills the budget declines its partner before it allocates;
+        // under `usize::MAX` both are uncapped. Neither program is
         // written until both are charged: a decline of the locking script holds
         // no chunk list of the unlocking script (the allocation path before
         // #601, pinned by `tests/script_chunk_materialisation_budget.rs`).
@@ -245,15 +269,19 @@ impl SpendRun<'_> {
                     return;
                 }
             };
-        let remaining = budget.saturating_sub(unlocking_mem);
+        let remaining = left_of(budget as u64, unlocking_mem, usize::MAX as u64);
+        let remaining = crate::primitives::saturating_usize(remaining);
         let locking_parsed = match charge_program(&self.locking_program, remaining, unit) {
-            Ok((_, parsed)) => parsed,
+            Ok((locking_mem, parsed)) => {
+                self.program_mem = unlocking_mem.saturating_add(locking_mem);
+                parsed
+            }
             Err(WalkStop::Limit(mut limit)) => {
                 // Reported against the one budget both scripts share: the
                 // budget itself and the headers both had charged at the
                 // crossing chunk.
                 limit.limit = budget as u64;
-                limit.attempted = limit.attempted.saturating_add(unlocking_mem as u64);
+                limit.attempted = limit.attempted.saturating_add(unlocking_mem);
                 self.construction_stop = Some(WalkStop::Limit(limit));
                 return;
             }
@@ -267,9 +295,9 @@ impl SpendRun<'_> {
     }
 
     /// The decline of an allocation the allocator refused (bsv-rs#331): with
-    /// no local budget (the default mode's `memory_limit: None`, or
-    /// `Some(usize::MAX)`) the allocator's ceiling is the budget, and reaching it stops the
-    /// evaluation as a budget does, never as an abort (on `wasm32` an abort
+    /// no local budget (`memory_limit: Some(usize::MAX)`), or on a host that
+    /// holds less than the budget, the allocator's ceiling is the budget, and
+    /// reaching it stops the evaluation as a budget does, never as an abort (on `wasm32` an abort
     /// is uncatchable). `limit` is the bytes both stacks held when it refused,
     /// `attempted` those and the `len` asked for. The reference's allocation
     /// failure (a `RangeError` from the JavaScript engine) propagates out of
@@ -300,13 +328,16 @@ impl SpendRun<'_> {
         self.error(&limit.to_string()).with_resource_limit(limit)
     }
 
-    /// Room for an element of `len` bytes, empty, or the allocator's decline
+    /// Room for an element of `len` bytes, empty, allocated once the node's
+    /// count and the memory budget hold it ([`element_room`](Self::element_room)),
+    /// or the decline: the budget's, or the allocator's
     /// ([`allocation_declined`](Self::allocation_declined)).
     pub(super) fn element_with_capacity(
         &self,
         in_hand: u64,
         len: usize,
     ) -> Result<Vec<u8>, ScriptEvaluationError> {
+        self.element_room(in_hand, len)?;
         let mut element = Vec::new();
         reserve_element(&mut element, len)
             .map_err(|_| self.allocation_declined_holding(in_hand, len))?;
@@ -314,13 +345,18 @@ impl SpendRun<'_> {
     }
 
     /// A copy of `bytes` for the stack, or the allocator's decline; `bytes`
-    /// still on a stack.
+    /// still on a stack or in a script, the caller having asked the memory
+    /// budget for the copy (`copy_room`).
     pub(super) fn copy_element(&self, bytes: &[u8]) -> Result<Vec<u8>, ScriptEvaluationError> {
-        self.copy_element_holding(0, bytes)
+        let mut element = Vec::new();
+        reserve_element(&mut element, bytes.len())
+            .map_err(|_| self.allocation_declined(bytes.len()))?;
+        element.extend_from_slice(bytes);
+        Ok(element)
     }
 
-    /// [`copy_element`](Self::copy_element) while the step holds `in_hand`
-    /// bytes off the stacks (`bytes` among them when popped).
+    /// A copy of `bytes`, popped and among the `in_hand` bytes the step holds
+    /// off the stacks, its room asked first.
     pub(super) fn copy_element_holding(
         &self,
         in_hand: u64,
@@ -383,6 +419,29 @@ thread_local! {
     /// The unit tests' model of an allocator that refuses an element of more
     /// than this.
     static ELEMENT_CEILING: Cell<usize> = const { Cell::new(usize::MAX) };
+    /// The unit tests' model of an allocator that refuses a stack its slots.
+    static SLOTS_REFUSED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Room for `more` slots of `stack`, `exact` or grown by the vector's own rule,
+/// asked of the allocator: its refusal is the caller's decline. Outside the unit
+/// tests its body is the reservation alone.
+pub(super) fn reserve_slots(
+    stack: &mut Vec<Vec<u8>>,
+    more: usize,
+    exact: bool,
+) -> Result<(), TryReserveError> {
+    #[cfg(test)]
+    let more = if SLOTS_REFUSED.with(Cell::get) {
+        usize::MAX
+    } else {
+        more
+    };
+    if exact {
+        stack.try_reserve_exact(more)
+    } else {
+        stack.try_reserve(more)
+    }
 }
 
 /// Room for `len` more bytes of `element`, asked of the allocator: its

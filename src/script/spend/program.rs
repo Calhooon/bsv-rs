@@ -33,7 +33,7 @@ pub(super) enum Program<'a> {
     /// chunks, or one whose chunks were parsed before the `Spend`, runs it.
     Chunks {
         script: Script,
-        chunks: Arc<[ScriptChunk]>,
+        chunks: Arc<Vec<ScriptChunk>>,
         truncated: Option<usize>,
     },
     /// The script's own bytes, read in place by the cursor (step 3 of #601).
@@ -84,7 +84,7 @@ impl Program<'_> {
     fn chunks(script: Script) -> Self {
         Self::Chunks {
             script,
-            chunks: Arc::from([]),
+            chunks: Arc::default(),
             truncated: None,
         }
     }
@@ -129,8 +129,7 @@ pub(super) fn charge_bytes_headers(
     bytes: &[u8],
     unit: usize,
     budget: usize,
-) -> Result<usize, WalkStop> {
-    use crate::primitives::saturating_usize;
+) -> Result<u64, WalkStop> {
     use crate::script::chunk_budget::{walk_ceiling, walk_stop};
     use crate::script::cursor::next_op;
     use crate::script::evaluation_error::{ScriptResource, ScriptResourceLimit};
@@ -153,7 +152,7 @@ pub(super) fn charge_bytes_headers(
         }
         pos = op.next;
     }
-    Ok(saturating_usize(header_mem))
+    Ok(header_mem)
 }
 
 /// What one program's chunk-header charge produced: the parsed chunks and the
@@ -174,11 +173,11 @@ pub(super) fn charge_program(
     program: &Program<'_>,
     budget: usize,
     unit: usize,
-) -> Result<(usize, Parsed), WalkStop> {
+) -> Result<(u64, Parsed), WalkStop> {
     match program {
         Program::Chunks { script, .. } => {
             let parsed = script.chunks_within(budget)?;
-            let mem = parsed.len().saturating_mul(unit);
+            let mem = (parsed.len() as u64).saturating_mul(unit as u64);
             let truncated = script.truncated_push();
             Ok((mem, Some((parsed, truncated))))
         }
@@ -198,7 +197,8 @@ pub(super) fn store_parsed(program: &mut Program<'_>, parsed: Parsed) {
         Some((list, index)),
     ) = (program, parsed)
     {
-        *chunks = Arc::from(list);
+        // the list itself, moved: an `Arc<[_]>` would be a second one beside it
+        *chunks = Arc::new(list);
         *truncated = index;
     }
 }
@@ -208,7 +208,7 @@ pub(super) fn store_parsed(program: &mut Program<'_>, parsed: Parsed) {
 /// chunk path has cloned its `Arc` per step since #331; the `Bytes` clone is a
 /// refcount bump of the owned bytes, or the lent slice itself).
 pub(super) enum ActiveHandle<'a> {
-    Chunks(Arc<[ScriptChunk]>, Option<usize>),
+    Chunks(Arc<Vec<ScriptChunk>>, Option<usize>),
     Bytes(ScriptBytes<'a>),
 }
 
@@ -326,6 +326,54 @@ impl<'a> SpendRun<'a> {
         }
     }
 
+    /// The length of the scriptCode tail
+    /// [`active_script_code_base`](Self::active_script_code_base) slices (from
+    /// the byte after the last executed `OP_CODESEPARATOR`, or 0), computed from
+    /// the chunk lengths without serialising them, so the memory budget is asked
+    /// before that slice is made (`script_code`). The whole active script it is
+    /// sliced from is charged by
+    /// [`active_script_code_prefix_len`](Self::active_script_code_prefix_len)
+    /// beside it.
+    pub(super) fn active_script_code_base_len(&self) -> usize {
+        match self.active_program() {
+            Program::Chunks { chunks, .. } => {
+                let start = self.last_code_separator.map_or(0, |i| i + 1);
+                let consumed =
+                    Script::compute_serialized_length(chunks.get(..start).unwrap_or(chunks));
+                Script::compute_serialized_length(chunks).saturating_sub(consumed)
+            }
+            Program::Bytes { bytes } => bytes.as_slice().len().saturating_sub(self.codesep_byte),
+        }
+    }
+
+    /// The length of the active script before the scriptCode tail: the bytes
+    /// [`active_script_code_base`](Self::active_script_code_base) copies the
+    /// whole active script into before slicing the tail from them (the chunk
+    /// path's `script.to_binary()`, the Bytes path's `to_vec()`). Zero without an
+    /// executed `OP_CODESEPARATOR`, where the tail is the whole script; past
+    /// zero after one, where the copy still holds the whole script while the tail
+    /// alone is sliced. Charged by `script_code` beside the tail so the whole
+    /// copy is asked of the budget before it is made, computed without
+    /// serialising.
+    pub(super) fn active_script_code_prefix_len(&self) -> usize {
+        match self.active_program() {
+            Program::Chunks { chunks, .. } => {
+                let start = self.last_code_separator.map_or(0, |i| i + 1);
+                Script::compute_serialized_length(chunks.get(..start).unwrap_or(chunks))
+            }
+            Program::Bytes { .. } => self.codesep_byte,
+        }
+    }
+
+    /// The length of [`locking_code_bytes`](Self::locking_code_bytes)'s bytes,
+    /// without serialising them.
+    pub(super) fn locking_code_bytes_len(&self) -> usize {
+        match &self.locking_program {
+            Program::Chunks { chunks, .. } => Script::compute_serialized_length(chunks),
+            Program::Bytes { bytes } => bytes.as_slice().len(),
+        }
+    }
+
     /// The unlocking script's bytes (the two test helpers `params_of` and
     /// `chronicle_tests.rs:354`, which read the script a `Spend` holds).
     #[cfg(test)]
@@ -390,8 +438,8 @@ impl<'a> SpendRun<'a> {
 /// repository's fuzz crate alone (`fuzz_script_read_in_place`), through the
 /// `internal-test-doors` feature: NO part of the API, it may change or vanish
 /// in any release. Each mode runs under the node's stack memory policy figure
-/// and a one-byte budget, and with `uncapped` under no budget too (the default
-/// verify path's `None`; for bounded inputs alone, as one fuzz input can take an
+/// and a budget of 1,000 bytes, and with `uncapped` under no budget too
+/// (`Some(usize::MAX)`; for bounded inputs alone, as one fuzz input can take an
 /// uncapped run past 2 GB). `Ok(n)` with `n` the number of runs the `Bytes`
 /// program ran (the marker proving the new path ran, design item 2's "flag
 /// silently off" answer); `Err(detail)` at the first run whose two programs

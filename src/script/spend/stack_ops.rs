@@ -45,34 +45,31 @@ impl SpendRun<'_> {
         if self.stack.len() < 2 {
             return Err(self.error("OP_2DUP requires at least two items to be on the stack."));
         }
-        let buf1 = self.copy_element(self.stack_top_n(2)?)?;
-        let buf2 = self.copy_element(self.stack_top()?)?;
-        self.push_stack(buf1)?;
-        self.push_stack(buf2)?;
-        Ok(())
+        self.push_copies_of(2, 2)
     }
 
     pub(super) fn op_3dup(&mut self) -> Result<(), ScriptEvaluationError> {
         if self.stack.len() < 3 {
             return Err(self.error("OP_3DUP requires at least three items to be on the stack."));
         }
-        let buf1 = self.copy_element(self.stack_top_n(3)?)?;
-        let buf2 = self.copy_element(self.stack_top_n(2)?)?;
-        let buf3 = self.copy_element(self.stack_top()?)?;
-        self.push_stack(buf1)?;
-        self.push_stack(buf2)?;
-        self.push_stack(buf3)?;
-        Ok(())
+        self.push_copies_of(3, 3)
     }
 
     pub(super) fn op_2over(&mut self) -> Result<(), ScriptEvaluationError> {
         if self.stack.len() < 4 {
             return Err(self.error("OP_2OVER requires at least four items to be on the stack."));
         }
-        let buf1 = self.copy_element(self.stack_top_n(4)?)?;
-        let buf2 = self.copy_element(self.stack_top_n(3)?)?;
-        self.push_stack(buf1)?;
-        self.push_stack(buf2)?;
+        self.push_copies_of(4, 2)
+    }
+
+    /// Copies `count` items to the top in their order, the first the `n`th
+    /// from the top: each copy pushed before the next is made, which leaves
+    /// the next item `n`th from the top in its turn, so the memory budget is
+    /// asked for one copy at a time and counts those before it.
+    fn push_copies_of(&mut self, n: usize, count: usize) -> Result<(), ScriptEvaluationError> {
+        for _ in 0..count {
+            self.push_copy_of_item(n)?;
+        }
         Ok(())
     }
 
@@ -117,9 +114,8 @@ impl SpendRun<'_> {
         if self.stack.is_empty() {
             return Err(self.error("OP_IFDUP requires at least one item to be on the stack."));
         }
-        let top = self.copy_element(self.stack_top()?)?;
-        if ScriptNum::cast_to_bool(&top) {
-            self.push_stack(top)?;
+        if ScriptNum::cast_to_bool(self.stack_top()?) {
+            self.push_copy_of_item(1)?;
         }
         Ok(())
     }
@@ -142,9 +138,7 @@ impl SpendRun<'_> {
         if self.stack.is_empty() {
             return Err(self.error("OP_DUP requires at least one item to be on the stack."));
         }
-        let top = self.copy_element(self.stack_top()?)?;
-        self.push_stack(top)?;
-        Ok(())
+        self.push_copy_of_item(1)
     }
 
     pub(super) fn op_nip(&mut self) -> Result<(), ScriptEvaluationError> {
@@ -161,15 +155,14 @@ impl SpendRun<'_> {
         if self.stack.len() < 2 {
             return Err(self.error("OP_OVER requires at least two items to be on the stack."));
         }
-        let second = self.copy_element(self.stack_top_n(2)?)?;
-        self.push_stack(second)?;
-        Ok(())
+        self.push_copy_of_item(2)
     }
 
     pub(super) fn op_pick_roll(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
         self.require_two_items(opcode, "OP_PICK/ROLL")?;
         let n_bytes = self.pop_stack()?;
         let bn = self.read_number(&n_bytes)?;
+        drop(n_bytes);
 
         let n = bn.to_i64().unwrap_or(i64::MAX);
         let depth = i64::try_from(self.stack.len()).unwrap_or(i64::MAX);
@@ -187,20 +180,19 @@ impl SpendRun<'_> {
         // The item's index from the bottom: below the depth by the range test,
         // so the read is there; a miss is the same refusal.
         let at = self.stack.len().saturating_sub(n_idx + 1);
-        let Some(source) = self.stack.get(at) else {
+        if self.stack.get(at).is_none() {
             return Err(refusal());
-        };
+        }
 
-        let item = self.copy_element(source)?;
-
+        // OP_PICK copies the item to the top, OP_ROLL moves it there
         if opcode == OP_ROLL {
             let removed = self.stack.remove(at);
             self.stack_mem -= removed.len();
             self.release(removed.len());
+            self.push_stack(removed)
+        } else {
+            self.push_copy_of_item(n_idx + 1)
         }
-        // OP_PICK copies the item to the top, OP_ROLL moves it there
-        self.push_stack(item)?;
-        Ok(())
     }
 
     pub(super) fn op_rot(&mut self) -> Result<(), ScriptEvaluationError> {
@@ -231,15 +223,12 @@ impl SpendRun<'_> {
         if self.stack.len() < 2 {
             return Err(self.error("OP_TUCK requires at least two items to be on the stack."));
         }
-        let top = self.copy_element(self.stack_top()?)?;
+        let top = self.copy_of_item(1)?;
         let len = top.len();
         // OP_TUCK inserts rather than pushes, so it charges its copied bytes
         // here (as `push_stack` does for every other element written).
         self.charge_stack_bytes(len)?;
-        self.stack
-            .try_reserve(1)
-            .map_err(|_| self.allocation_declined(len))?;
-        self.reserve_stack(len)?;
+        self.reserve_stack(len, false)?;
         let insert_idx = self.stack.len() - 2;
         self.stack.insert(insert_idx, top);
         self.stack_mem += len;

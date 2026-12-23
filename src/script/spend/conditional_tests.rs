@@ -6,7 +6,7 @@
 //! The scan is the oracle the count this type keeps must equal at every
 //! conditional opcode (bsv-rs#1244).
 
-use super::ConditionalStack;
+use super::{ConditionalStack, CONDITIONS_REFUSED};
 
 /// The conditional opcodes that move the stack, as a sequence the interpreter
 /// would feed in after its own guards (no second `OP_ELSE`, no unbalanced
@@ -25,7 +25,9 @@ fn drive_and_check(ops: &[Op]) {
     check_invariant(&stack);
     for op in ops {
         match *op {
-            Op::If(condition) => stack.op_if(condition),
+            Op::If(condition) => stack
+                .op_if(condition)
+                .expect("the allocator grants the flags"),
             Op::Else => stack.op_else(),
             Op::Endif => stack.op_endif(),
         }
@@ -198,5 +200,36 @@ fn op_else_and_op_endif_on_a_fresh_stack_are_no_ops_1244() {
     );
     assert!(stack.is_empty());
     assert!(stack.is_active());
+    check_invariant(&stack);
+}
+
+/// When the allocator refuses the branch flags, `op_if` declines and leaves the
+/// stack untouched, where a plain push would abort an out-of-memory host (a
+/// panic on `wasm32` is an abort nobody can catch). Both reservations precede
+/// either push, so neither vector nor the count moves on the refusal.
+#[test]
+fn op_if_declines_when_the_allocator_refuses_the_branch_flags() {
+    let mut stack = ConditionalStack::new();
+    // Grant, as every honest run does.
+    assert!(stack.op_if(false).is_ok());
+    assert_eq!(stack.false_count, 1);
+    let before = stack.conditions.clone();
+
+    // Refuse: the allocator cannot grow the flags.
+    CONDITIONS_REFUSED.with(|c| c.set(true));
+    let refused = stack.op_if(true);
+    CONDITIONS_REFUSED.with(|c| c.set(false));
+
+    assert!(
+        refused.is_err(),
+        "a refused reservation is a decline, not a push"
+    );
+    assert_eq!(stack.conditions, before, "the refusal opens no conditional");
+    assert_eq!(stack.false_count, 1, "the refusal leaves the count");
+    check_invariant(&stack);
+
+    // The refusal is not sticky: the next grant opens its conditional.
+    assert!(stack.op_if(true).is_ok());
+    assert_eq!(stack.conditions.len(), 2);
     check_invariant(&stack);
 }

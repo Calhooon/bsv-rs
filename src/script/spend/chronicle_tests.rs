@@ -4,6 +4,7 @@ use super::crypto::has_forkid_bit;
 use super::owner::OwnedRun as Spend;
 use super::*;
 use crate::script::flags::ProtocolEra;
+use crate::script::ScriptResource;
 
 fn spend(lock_asm: &str, unlock_asm: &str, version: i32) -> Spend {
     Spend::new(SpendParams {

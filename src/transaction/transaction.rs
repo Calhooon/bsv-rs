@@ -275,13 +275,12 @@ impl Transaction {
     /// order (`ts-stack@edf6e03` `Transaction.ts:1336-1342`); this walk asks
     /// it of a proven one too, as the streaming reader does.
     ///
-    /// Scripts run in the default mode under `memory_limit`, the reference's third parameter
-    /// (`ts-stack@edf6e03` `Transaction.ts:1685-1697`): `None` leaves per-stack element
-    /// STORAGE and a single step's WORKING memory uncapped, its default (`Spend.ts:295-296`;
-    /// bsv-rs#331), so a do-nothing caller's answer is the reference's; `Some(n)` caps both
-    /// per stack — a single step's transient is charged against the same budget before it
-    /// allocates (bsv-rs#1244), so a caller on a memory-tight host that verifies an untrusted
-    /// peer's transaction sets one.
+    /// Scripts run in the default mode under `memory_limit`, one budget in bytes for what an
+    /// input's run holds, its stacks and a step's working memory together
+    /// ([`crate::script::Spend::memory_limit`]), judged before each is allocated
+    /// (bsv-rs#1244): `None` is 32,000,000 bytes (GHSA-752g-c73c-cpq3),
+    /// `Some(usize::MAX)` no budget, and `Some(n)` the figure a caller on a memory-tight host
+    /// that verifies an untrusted peer's transaction sets.
     /// `fee_model`, when given, is checked. An invalid script is `Err(TransactionError("Script
     /// validation failed for input N: …"))`; one stopped at the budget or by the allocator is
     /// `Err(ScriptEvaluationDeclined)`, a decline, never to be read as invalid (bsv-rs#38).

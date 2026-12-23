@@ -1,13 +1,11 @@
 //! A caller's memory budget bounds a step's working memory at the
 //! `Transaction::verify` door (bsv-rs#1244). A single arithmetic step's WORKING
-//! memory is charged against `Spend::step_memory_budget` before it allocates:
-//! with a caller budget (`Some(n)`) a step whose transient passes it is
-//! declined as its own resource class, so a service on a memory-tight host that
-//! verifies an untrusted peer's transaction is bounded. With no budget
-//! (`memory_limit: None`) the step is uncapped, as the reference's `Spend` is
-//! (reference parity for element STORAGE and the step alike, bsv-rs#331): a
-//! do-nothing caller's answer is the reference's, so nothing valid is refused
-//! by default for its size.
+//! memory is charged against the run's one memory budget, beside its operands,
+//! the stacks and the chunk headers, before it allocates: a step whose transient
+//! passes it is declined as its own resource class, so a service on a
+//! memory-tight host that verifies an untrusted peer's transaction is bounded.
+//! With no budget set (`memory_limit: None`) the budget is 32,000,000 bytes
+//! (GHSA-752g-c73c-cpq3; `tests/script_default_memory_budget_752g.rs`).
 //!
 //! Hermetic: a one-leaf-BUMP proven parent whose output `OP_DUP OP_DIV` halves,
 //! spent by a version-2 subject pushing one operand. The operand is chosen
@@ -16,14 +14,14 @@
 //! the rule holds in every build: a step whose charge passes the bound of
 //! 32,000,000 bytes by 160,000 is declined under `Some(32_000_000)` before
 //! the division allocates (no abort, no 32 MB held), a step charged just under
-//! it is taken, and a do-nothing `verify` does not decline it. On 32-bit
+//! it is taken, and a do-nothing `verify` answers as that caller's does. On 32-bit
 //! pointers the multiple is 12 and the operand 1,340,000 bytes,
 //! 12 * 2,680,000 = 32,160,000; on 64-bit pointers the multiple is 6 and the
 //! operand twice that, its charge the same.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript};
+use bsv_rs::script::{LockingScript, Script, ScriptChunk, Spend, SpendParams, UnlockingScript};
 use bsv_rs::transaction::{
     MerklePath, MockChainTracker, Transaction, TransactionInput, TransactionOutput, Txid,
 };
@@ -37,6 +35,8 @@ const PAST: u64 = 160_000;
 /// The operand the build's multiple is read on: its step's charge is past
 /// the interpreter's reservation floor in every build, so a decline names it.
 const PROBE: usize = 10_000;
+/// The headers of the run's five chunks.
+const HEADERS: usize = 5 * size_of::<ScriptChunk>();
 const OP_DUP: u8 = 0x76;
 const OP_DIV: u8 = 0x96;
 const OP_DROP: u8 = 0x75;
@@ -69,8 +69,8 @@ fn widest_push(len: usize) -> UnlockingScript {
 
 /// What the interpreter charges the `OP_DUP OP_DIV` step on an operand of
 /// `len` bytes, read from the decline it names under a budget of four times
-/// the operand: room for the two copies on the stack, under any divide's
-/// charge (declined before the division allocates).
+/// the operand and the chunk headers: room for the two copies on the stack,
+/// under any divide's charge (declined before the division allocates).
 fn div_charge(len: usize) -> u64 {
     let mut lock = Script::new();
     lock.write_bin(&widest(len));
@@ -88,7 +88,7 @@ fn div_charge(len: usize) -> u64 {
         unlocking_script: UnlockingScript::new(),
         input_sequence: u32::MAX,
         lock_time: 0,
-        memory_limit: Some(4 * len),
+        memory_limit: Some(4 * len + HEADERS),
         work_limit: None,
     });
     let declined = spend.validate().unwrap_err();
@@ -130,11 +130,14 @@ fn operand_over() -> usize {
     operand
 }
 
-/// The longest operand whose step is charged no more than `BOUND`.
+/// The longest operand whose step's charge, its two copies and the headers are
+/// no more than `BOUND`.
 fn operand_under() -> usize {
-    let operand = usize::try_from(BOUND / (2 * div_multiple())).unwrap();
-    assert!(div_charge(operand) <= BOUND);
-    assert!(div_charge(operand + 1) > BOUND);
+    let room = BOUND - HEADERS as u64;
+    let operand = usize::try_from(room / (2 * div_multiple() + 2)).unwrap();
+    let whole = |len: usize| div_charge(len) + 2 * len as u64;
+    assert!(whole(operand) <= room);
+    assert!(whole(operand + 1) > room);
     operand
 }
 
@@ -197,7 +200,7 @@ async fn a_callers_budget_declines_a_step_over_it_as_its_own_class() {
 }
 
 /// The same caller's budget takes a step charged just under it: the longest
-/// operand whose step the build charges no more than 32,000,000 bytes reaches
+/// operand whose step the build holds within 32,000,000 bytes reaches
 /// the division rather than a step-budget decline.
 #[tokio::test]
 async fn a_callers_budget_takes_a_step_just_under_it() {
@@ -212,28 +215,23 @@ async fn a_callers_budget_takes_a_step_just_under_it() {
     }
 }
 
-/// A do-nothing caller (`memory_limit: None`) does NOT decline the step for its
-/// memory: with no budget the step is uncapped, as the reference's `Spend` is,
-/// so the same spend reaches the division rather than a step-budget decline:
-/// the default answer is restored, nothing valid refused for its size. (Its own
-/// validity and the coinbase source checks are the interpreter and verify
-/// suites'; here we assert only that no step-budget decline fired.)
+/// A do-nothing caller (`memory_limit: None`) is bounded alike: the default
+/// budget is the same figure, and declines the step.
 #[tokio::test]
-async fn a_do_nothing_caller_does_not_decline_the_step_for_memory() {
+async fn a_do_nothing_caller_is_bounded_alike_752g() {
     let parent = proven_parent();
     let root = parent.hash();
     let subject = subject(parent, operand_over());
     let t = tracker(root);
-    if let Err(Error::ScriptEvaluationDeclined { .. }) = subject.verify(&t, None, None).await {
-        panic!("a do-nothing caller must not decline the step for memory");
-    }
+    let named = subject.verify(&t, None, Some(BOUND as usize)).await;
+    assert!(named.as_ref().is_err_and(Error::is_decline), "{named:?}");
+    assert_eq!(subject.verify(&t, None, None).await, named);
 }
 
 /// A caller whose budget admits the step is NOT declined for memory: the same
 /// spend under `Some(usize::MAX)` (a consensus oracle's node run) reaches the
-/// division rather than a step-budget decline. (The transient the step holds is
-/// bounded only in the default; the oracle keeps the reference's unbounded step.
-/// The division's own validity and the coinbase source checks are exercised by
+/// division rather than a step-budget decline. (`Some(usize::MAX)`
+/// is the opt-out of the default budget. The division's own validity and the coinbase source checks are exercised by
 /// the interpreter and verify suites; here we assert only that the step budget
 /// did NOT fire.)
 #[tokio::test]

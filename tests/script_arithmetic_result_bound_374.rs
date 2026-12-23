@@ -1,6 +1,6 @@
 //! An arithmetic product past the default mode's 1 GiB element bound
 //! (bsv-rs#374, by hand: it holds 1 GiB of operands). Uncapped
-//! (`memory_limit: None`, the reference's `Spend`, bsv-rs#331) `OP_MUL` of two
+//! (`memory_limit: Some(usize::MAX)`) `OP_MUL` of two
 //! operands of 2^29 + 1 bytes needs at least 2^30 + 2 bytes; until the
 //! default mode read an operand as the reference does it was declined from
 //! the operands' bytes before either was decoded, where `BigNumber`'s
@@ -62,7 +62,7 @@ fn an_uncapped_product_of_operands_past_the_references_read_is_invalid_before_it
         unlocking_script: UnlockingScript::new(),
         input_sequence: 0xffff_ffff,
         lock_time: 0,
-        memory_limit: None,
+        memory_limit: Some(usize::MAX),
         work_limit: None,
     });
     #[cfg(feature = "dhat-profiling")]

@@ -34,12 +34,17 @@
 //! `SpendParams::memory_limit` is a LOCAL budget: exhausting it stops the
 //! evaluation with a resource limit
 //! ([`ScriptEvaluationError::resource_limit`]), never a verdict, and `Some(n)`
-//! wins in every mode. With `None` the default mode's per-stack element
-//! STORAGE is uncapped, as the reference's `Spend` is (bsv-rs#331; the bounds
-//! that stay and the time an uncapped run costs are [`Spend::memory_limit`]'s).
+//! is the figure in every mode. `None` is 32,000,000 bytes in every mode
+//! (GHSA-752g-c73c-cpq3) and `Some(usize::MAX)` opts out
+//! ([`Spend::memory_limit`]). It is ONE budget: what both stacks hold, 32 bytes
+//! of overhead for each element, the chunk headers of both scripts, the element
+//! arriving and a step's operands and working memory, together, judged in one
+//! place (`SpendRun::over_budget`) before each is allocated. What a step pops
+//! counts until it is released, and a stack's reserved slots count in place of
+//! its elements' overhead where they are more (`SpendRun::slots`).
 //! A single STEP's working memory (the transient an arithmetic step or a
-//! number read holds past its operands) is charged against
-//! `Spend::step_memory_budget` before it allocates (bsv-rs#1244). An
+//! number read holds past its operands) is charged beside those operands
+//! before it allocates (bsv-rs#1244). An
 //! arithmetic step is charged a multiple of its operands' bytes: twice them,
 //! but 5 times for `OP_MUL` and, for `OP_DIV` and `OP_MOD`, 6 times on 64-bit
 //! pointers and 12 on 32-bit ones. A product whose shorter operand can hold
@@ -51,20 +56,14 @@
 //! bytes on 64-bit pointers and 786,432 on 32-bit ones; otherwise it runs on
 //! the rungs below the transform at the charge above, building no table, and
 //! so it does where the allocator refuses the whole charge's room and grants
-//! the rungs' smaller one. So
-//! no step a budget admitted under the first engine (6 times a product's
-//! operands, 12 a divide's, no tables) is declined (#1520). The budget is
-//! the same one: the caller's `memory_limit` where set, and
-//! uncapped by default, so a do-nothing caller's step follows the reference's
-//! unbounded `Spend` and no outside input is refused by default for its size.
+//! the rungs' smaller one (#1520).
 //! A caller on a memory-tight host that takes input from outside passes its
-//! own `Some(n)`, which caps its steps and its element storage alike.
-//! Under a word the count is the node's (one budget over the main and the alt
-//! stack, 32 bytes of overhead per element, every growth charged before it
-//! happens, `src/script/limitedstack.cpp`) and `None` selects 100,000,000
-//! bytes, the node's policy default (`src/policy/policy.h:153`), on both
-//! paths. On the mempool path the node's stack memory policy is a verdict
-//! besides: a growth above it is `SCRIPT_ERR_STACK_SIZE` on the reference
+//! own smaller `Some(n)`.
+//! Under a word the node's own count stands beside the budget (the main and
+//! the alt stack, 32 bytes of overhead per element, every growth charged before
+//! it happens, `src/script/limitedstack.cpp`) and gives the node's verdicts; the
+//! budget only declines. On the mempool path the node's stack memory policy is
+//! a verdict: a growth above it is `SCRIPT_ERR_STACK_SIZE` on the reference
 //! ([`Spend::stack_memory_policy`], [`Spend::set_stack_memory_policy`]).
 //!
 //! On the block path a node's budget is its operator's mandatory
@@ -129,7 +128,7 @@
 //! let valid = spend.validate()?;
 //! ```
 
-use super::evaluation_error::{ExecutionContext, ScriptEvaluationError, ScriptResource};
+use super::evaluation_error::{ExecutionContext, ScriptEvaluationError};
 use super::flags::{
     ScriptFlags, DEFAULT_SCRIPT_NUM_LENGTH_POLICY, DEFAULT_STACK_MEMORY_USAGE_POLICY,
 };
@@ -261,17 +260,15 @@ pub struct SpendParams {
     pub lock_time: u32,
     /// The LOCAL memory budget in bytes: exhausting it is a resource limit
     /// ([`ScriptEvaluationError::resource_limit`]), never a verdict, and
-    /// `Some(n)` wins in every mode. `None` selects the mode's figure: none in
-    /// the default mode (#331), 100,000,000 on the node's count under a word
-    /// ([`Spend::memory_limit`]). Under the block word `Some(X)` models a node's
+    /// `Some(n)` is the figure in every mode. `None` is 32,000,000 bytes in
+    /// every mode; `Some(usize::MAX)` is no budget. One budget holds both
+    /// stacks, the chunk headers both scripts materialise (one `ScriptChunk`
+    /// per opcode), the element arriving and a step's working memory together
+    /// ([`Spend::memory_limit`]). A caller that models a node names a budget
+    /// past the node's own figure, so that the node's count decides. Under the block word `Some(X)` models a node's
     /// `-maxstackmemoryusageconsensus=X` as a decline, not its verdict
     /// ([`Spend::set_stack_memory_consensus`] is the verdict); `Some(usize::MAX)`
     /// models a node run with 0.
-    ///
-    /// It also bounds the chunk headers both scripts materialise (one
-    /// `ScriptChunk` per opcode): `Some(n)` charges them together against the
-    /// larger of `n` and 32,000,000 bytes, declined before the allocation and
-    /// reported by `validate` and `step` as a resource limit; `None` is uncapped.
     pub memory_limit: Option<usize>,
     /// LOCAL work budget: one unit per opcode, the bytes hashed (both rounds
     /// of double hashes and uncached sighash midstates), and the bytes a
@@ -431,7 +428,7 @@ pub(crate) struct SpendRun<'a> {
     /// (see the `conditional` module), the "am I executing" answer read from
     /// its false-branch count.
     conditionals: ConditionalStack,
-    /// `SpendParams::memory_limit`; `None` the mode's ([`Spend::memory_limit`]).
+    /// `SpendParams::memory_limit`; `None` the default ([`Spend::memory_limit`]).
     memory_limit: Option<usize>,
     work_limit: Option<u64>,
     work_spent: u64,
@@ -439,6 +436,9 @@ pub(crate) struct SpendRun<'a> {
     pre_genesis: Option<u64>,
     stack_mem: usize,
     alt_stack_mem: usize,
+    /// The chunk headers charged at construction (`materialise`), held for the
+    /// run beside the stacks.
+    program_mem: u64,
     /// Under a word, the node's stack memory count: ONE budget over the main
     /// and the alt stack (the alt stack is a child of the main stack,
     /// `interpreter.cpp:1993`, whose growth the parent counts,
@@ -590,6 +590,7 @@ impl<'a> SpendRun<'a> {
             pre_genesis: None,
             stack_mem: 0,
             alt_stack_mem: 0,
+            program_mem: 0,
             node_mem: 0,
             require_push_only: REQUIRE_PUSH_ONLY_UNLOCKING
                 && !relaxed_by_default(transaction_version),
@@ -617,7 +618,7 @@ impl<'a> SpendRun<'a> {
             construction_stop: None,
             steps_left: 0,
         };
-        spend.materialise(memory_limit);
+        spend.materialise();
         spend.reset();
         spend
     }
@@ -633,8 +634,9 @@ impl<'a> SpendRun<'a> {
             self.codesep_byte = 0;
             self.bytes_jumped = false;
         }
-        self.stack.clear();
-        self.alt_stack.clear();
+        // Not `clear`, which keeps the slots, and the slots count (`SpendRun::slots`).
+        self.stack = Vec::new();
+        self.alt_stack = Vec::new();
         self.conditionals.clear();
         self.returning = false;
         self.stack_mem = 0;
@@ -647,6 +649,11 @@ impl<'a> SpendRun<'a> {
 
     /// [`Spend::validate`].
     pub(crate) fn validate(&mut self) -> Result<bool, ScriptEvaluationError> {
+        self.judge().map_err(|error| self.with_the_stacks(error))
+    }
+
+    /// [`validate`](Self::validate), a refusal's stacks not yet copied.
+    fn judge(&mut self) -> Result<bool, ScriptEvaluationError> {
         // A chunk decline at construction: a resource limit, never a verdict.
         if let Some(stop) = self.construction_stop {
             return Err(self.construction_error(stop));

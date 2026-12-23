@@ -45,9 +45,8 @@ use super::{
 ///    scripts handed to a check are parsed and written by the interpreter
 ///    and the sighash writer, bounded by the interpreter's own budgets
 ///    ([`StreamVerifier::set_memory_limit`](super::StreamVerifier::set_memory_limit);
-///    chunk headers at most the larger of that limit and 32 MB; with no
-///    limit set, unbounded, as the reference's default is), and gone when
-///    the step returns. With them stand the two lists of the walk over an
+///    with no limit set, 32,000,000 bytes, the chunk headers among them), and
+///    gone when the step returns. With them stand the two lists of the walk over an
 ///    unproven coin's ancestors, made under chain parameters where the index
 ///    keeps no floor (a cursor no straight reading writes): each at most one
 ///    place for each parent the index's entries name, and one more. The lists

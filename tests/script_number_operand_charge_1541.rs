@@ -3,9 +3,8 @@
 //! is, so a caller's `memory_limit` bounds these two doors too. Under a set
 //! budget, a value operand whose decode would pass the budget is a resource
 //! decline ([`ScriptResource::Stack`]), not a verdict, and a value operand that
-//! fits the budget is read, declined by its size at neither door. The default
-//! mode's budget is unbounded, so no input is refused by its size there, as at
-//! the number read, the numeric shifts and the splice operands.
+//! fits the budget is read, declined by its size at neither door. With none
+//! set the default budget (32,000,000 bytes) holds both operands here.
 //!
 //! Every fixture is this file's own small script; no network, no services.
 #![cfg(feature = "script")]
@@ -91,8 +90,8 @@ fn the_value_operand_decode_of_both_doors_is_charged_against_the_budget_1541() {
 }
 
 #[test]
-fn an_unbounded_budget_does_not_refuse_the_same_operand_by_its_size_1541() {
-    // The default mode's budget is unbounded, so the same operand is read, not
+fn the_default_budget_does_not_refuse_the_same_operand_by_its_size_1541() {
+    // The default budget holds the same operand's decode, so it is read, not
     // refused for its size: no resource decline (it is a plain verdict either
     // way, never a ScriptResource decline).
     let mut bin_unlock = Script::new();
@@ -103,7 +102,7 @@ fn an_unbounded_budget_does_not_refuse_the_same_operand_by_its_size_1541() {
         Ok(_) => {}
         Err(err) => assert!(
             !err.is_resource_limit(),
-            "an unbounded budget must not refuse the operand by its size, got {err:?}"
+            "the default budget must not refuse the operand by its size, got {err:?}"
         ),
     }
 }

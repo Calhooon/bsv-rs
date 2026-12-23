@@ -21,14 +21,15 @@
 //!
 //! 0.3.29 applied a local 32,000,000-byte budget in every mode, each stack
 //! apart, counting the bytes alone, and stopped every witness below with a
-//! resource limit (no verdict) where the reference decides. Under a word
-//! 0.3.30 counts as the node counts, with a local budget of 100,000,000 bytes
-//! on both paths (on the block path a resource limit, the node's own figure
-//! being its operator's setting, which this crate cannot know until a caller
-//! gives it, `set_stack_memory_consensus`, #38) and the
-//! policy's verdict on the mempool path; the default mode kept 0.3.29's
-//! budget and count until bsv-rs#331, and since runs uncapped without a
-//! caller's budget, as the reference's `Spend` does. The two `OP_LSHIFTNUM` witnesses of
+//! resource limit (no verdict) where the reference decides. Since 0.3.30 the
+//! node's count is kept under a word, and its verdicts are the policy's on the
+//! mempool path and the operator's figure on the block path where a caller
+//! gives it (`set_stack_memory_consensus`, #38). Beside it, in every mode, the
+//! caller's memory budget only declines: one budget over both stacks, the
+//! element arriving, a step's working memory and the chunk headers, each
+//! element at the same size plus 32 bytes, 32,000,000 bytes where the caller
+//! sets none (GHSA-752g-c73c-cpq3). The rows that model the node name a budget
+//! of 200,000,000 bytes (`NODE`), past every element here. The two `OP_LSHIFTNUM` witnesses of
 //! the same family, by `INT_MAX` and `INT_MAX + 1`, are pinned since 0.3.29 in
 //! `tests/script_shift_count_witness.rs`.
 //!
@@ -40,7 +41,8 @@ use bsv_rs::primitives::bsv::sighash::{parse_transaction, TxOutput};
 use bsv_rs::primitives::from_hex;
 use bsv_rs::script::flags::{DEFAULT_STACK_MEMORY_USAGE_POLICY, STACK_ELEMENT_OVERHEAD};
 use bsv_rs::script::{
-    LockingScript, ProtocolEra, ScriptFlags, ScriptResource, Spend, SpendParams, UnlockingScript,
+    LockingScript, ProtocolEra, ScriptChunk, ScriptFlags, ScriptResource, Spend, SpendParams,
+    UnlockingScript,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -133,9 +135,21 @@ fn heavy() -> MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The budget a row that models the node names: more than the policy's figure,
+/// so the node's own count decides.
+const NODE: usize = 200_000_000;
+
+/// The chunk headers of the two scripts, which the budget counts beside the
+/// stacks.
+fn headers(unlocking: &UnlockingScript, locking: &LockingScript) -> usize {
+    let chunks = unlocking.as_script().chunks().len() + locking.as_script().chunks().len();
+    chunks * size_of::<ScriptChunk>()
+}
+
 /// Runs `lock` against the input of `tx_hex` (its own unlocking script, or
 /// `unlock_hex`) under `mode` on a coin created after Chronicle, `tune`
-/// applied after the word.
+/// applied after the word. A caller's budget is given, and its decline
+/// reported, beside the chunk headers of the two scripts.
 fn outcome(
     tx_hex: &str,
     unlock_hex: Option<&str>,
@@ -158,11 +172,13 @@ fn outcome(
         Some(hex) => UnlockingScript::from_hex(hex).unwrap(),
         None => UnlockingScript::from_binary(&input.script).unwrap(),
     };
+    let locking_script = LockingScript::from_hex(lock_hex).unwrap();
+    let held = memory_limit.map_or(0, |_| headers(&unlocking_script, &locking_script));
     let mut s = Spend::new(SpendParams {
         source_txid: input.txid,
         source_output_index: input.output_index,
         source_satoshis: 1000,
-        locking_script: LockingScript::from_hex(lock_hex).unwrap(),
+        locking_script,
         transaction_version: tx.version,
         other_inputs: vec![],
         outputs,
@@ -170,7 +186,7 @@ fn outcome(
         unlocking_script,
         input_sequence: input.sequence,
         lock_time: tx.locktime,
-        memory_limit,
+        memory_limit: memory_limit.map(|bytes| bytes.saturating_add(held)),
         work_limit: None,
     });
     match mode {
@@ -188,22 +204,21 @@ fn outcome(
         Err(e) => match e.resource_limit {
             Some(limit) => Resource {
                 resource: limit.resource,
-                limit: limit.limit as usize,
-                attempted: limit.attempted as usize,
+                limit: limit.limit as usize - held,
+                attempted: limit.attempted as usize - held,
             },
             None => Verdict(e.message),
         },
     }
 }
 
-/// The witness transaction's own unlocking script, the mode's `None` (the word's 100,000,000 bytes; the default mode uncapped since bsv-rs#331).
+/// The witness transaction's own unlocking script under the node's budget
+/// (`NODE`), whichever the mode.
 fn run(tx_hex: &str, lock_hex: &str, mode: Mode) -> Outcome {
-    outcome(tx_hex, None, lock_hex, mode, None, |_| {})
+    outcome(tx_hex, None, lock_hex, mode, Some(NODE), |_| {})
 }
 
-/// The default mode under a caller's 32,000,000 bytes, each stack apart: the
-/// figure the default mode's `None` read until bsv-rs#331, which since runs
-/// uncapped as the reference's `Spend` does; a budget is the caller's.
+/// The default mode under a caller's 32,000,000 bytes.
 fn run_default_under_32_000_000(tx_hex: &str, lock_hex: &str) -> Outcome {
     outcome(
         tx_hex,
@@ -219,11 +234,11 @@ fn verdict(message: &str) -> Outcome {
     Verdict(message.to_string())
 }
 
-/// The word's local budget on the node's count.
-fn over_word_budget(attempted: usize) -> Outcome {
+/// The memory budget's decline at a push or a step.
+fn over_budget(limit: usize, attempted: usize) -> Outcome {
     Resource {
         resource: ScriptResource::Stack,
-        limit: 100_000_000,
+        limit,
         attempted,
     }
 }
@@ -277,9 +292,9 @@ fn the_32000001_byte_read_overflows_under_the_standard_word() {
     );
 }
 
-/// gen-00009 in the default mode under a caller's 32,000,000 bytes (0.3.29's
-/// local budget, the default mode's `None` until bsv-rs#331), refused before
-/// the allocation, as before. Allocates nothing.
+/// gen-00009 in the default mode under a caller's 32,000,000 bytes, refused
+/// before the allocation: the element beside the 33 bytes of `OP_1`. Allocates
+/// nothing.
 #[test]
 fn the_32000001_byte_read_is_the_default_modes_resource_limit() {
     assert_eq!(
@@ -287,7 +302,7 @@ fn the_32000001_byte_read_is_the_default_modes_resource_limit() {
         Resource {
             resource: ScriptResource::ElementSize,
             limit: 32_000_000,
-            attempted: 32_000_001,
+            attempted: 32_000_034,
         }
     );
 }
@@ -305,7 +320,8 @@ fn a_left_shift_to_exactly_32000000_bytes_is_valid_under_the_block_word() {
 }
 
 /// gen-00837 on the mempool path: the size test before the shift, against the
-/// policy's number length. Allocates nothing.
+/// policy's number length; in the default mode the budget's decline, the result
+/// beside the shift's two operands (5 bytes). Allocates nothing.
 #[test]
 fn a_left_shift_to_exactly_32000000_bytes_overflows_the_policy() {
     assert_eq!(
@@ -317,7 +333,7 @@ fn a_left_shift_to_exactly_32000000_bytes_overflows_the_policy() {
         Resource {
             resource: ScriptResource::ElementSize,
             limit: 32_000_000,
-            attempted: 32_000_001,
+            attempted: 32_000_006,
         }
     );
 }
@@ -353,7 +369,7 @@ fn a_left_shift_whose_result_takes_a_sign_byte_overflows_after_the_shift() {
         Resource {
             resource: ScriptResource::ElementSize,
             limit: 32_000_000,
-            attempted: 32_000_002,
+            attempted: 32_000_007,
         }
     );
 }
@@ -370,7 +386,7 @@ fn a_40000000_byte_element_is_valid_under_both_words() {
         Resource {
             resource: ScriptResource::ElementSize,
             limit: 32_000_000,
-            attempted: 40_000_000,
+            attempted: 40_000_033,
         }
     );
 }
@@ -415,9 +431,9 @@ fn a_negative_num2bin_size_is_a_push_size_refusal() {
 
 /// A size of `INT32_MAX` passes the size bound; its growth is charged before
 /// the resize, so it is refused with nothing allocated: the policy's verdict
-/// on the mempool path, the local budget on the block path (a node run with
-/// `-maxstackmemoryusageconsensus=0` allocates 2 GiB and goes on; this crate
-/// declines).
+/// on the mempool path, the caller's budget on the block path and in the default
+/// mode (the size, 32 bytes for its element and the one byte padded), and the
+/// element bound's verdict where a default-mode caller opts out of a budget.
 #[test]
 fn a_num2bin_to_int32_max_is_refused_before_it_is_allocated() {
     assert_eq!(
@@ -426,10 +442,25 @@ fn a_num2bin_to_int32_max_is_refused_before_it_is_allocated() {
     );
     assert_eq!(
         run(TX_READ_32000001, LOCK_PAD_INT32_MAX, Mode::Block),
-        over_word_budget(2_147_483_679)
+        over_budget(NODE, 2_147_483_680)
     );
     assert_eq!(
         run(TX_READ_32000001, LOCK_PAD_INT32_MAX, Mode::Default),
+        Resource {
+            resource: ScriptResource::ElementSize,
+            limit: NODE,
+            attempted: 2_147_483_680
+        }
+    );
+    assert_eq!(
+        outcome(
+            TX_READ_32000001,
+            None,
+            LOCK_PAD_INT32_MAX,
+            Mode::Default,
+            Some(usize::MAX),
+            |_| {}
+        ),
         verdict(DEFAULT_PUSH_SIZE)
     );
 }
@@ -456,19 +487,21 @@ fn one_byte_over_the_stack_memory_policy_is_a_verdict() {
     );
 }
 
-/// The block path at the same figures: exactly 100,000,000 is within the local
-/// budget (allocates 100 MB); one byte more is a resource limit, never a
-/// verdict (allocates nothing).
+/// The block path under a caller's budget of the same element, 100,000,000
+/// bytes and the one byte the pad copies: it is within the budget (allocates
+/// 100 MB); one byte more is a resource limit, never a verdict (allocates
+/// nothing).
 #[test]
 fn the_block_path_declines_above_its_local_budget() {
     let _heavy = heavy();
+    let under = |lock| {
+        let budget = Some(100_000_001);
+        outcome(TX_READ_32000001, None, lock, Mode::Block, budget, |_| {})
+    };
+    assert_eq!(under(LOCK_PAD_AT_POLICY), Valid);
     assert_eq!(
-        run(TX_READ_32000001, LOCK_PAD_AT_POLICY, Mode::Block),
-        Valid
-    );
-    assert_eq!(
-        run(TX_READ_32000001, LOCK_PAD_OVER_POLICY, Mode::Block),
-        over_word_budget(100_000_001)
+        under(LOCK_PAD_OVER_POLICY),
+        over_budget(100_000_001, 100_000_002)
     );
 }
 
@@ -498,9 +531,10 @@ fn one_byte_over_the_shared_budget_on_either_stack() {
             run(TX_READ_32000001, lock, Mode::Standard),
             over_policy(100_000_001)
         );
+        let budget = Some(100_000_001);
         assert_eq!(
-            run(TX_READ_32000001, lock, Mode::Block),
-            over_word_budget(100_000_001)
+            outcome(TX_READ_32000001, None, lock, Mode::Block, budget, |_| {}),
+            over_budget(100_000_001, 100_000_002)
         );
     }
 }
@@ -508,7 +542,9 @@ fn one_byte_over_the_shared_budget_on_either_stack() {
 /// An alt stack the unlocking script leaves non-empty stays charged while the
 /// locking script runs, as on the node, whose alt stack is created per script
 /// and dropped without releasing its elements' charge (`LimitedStack`
-/// declares no destructor, `limitedstack.h:78-151`). Allocates 100 MB.
+/// declares no destructor, `limitedstack.h:78-151`): the policy's verdict and
+/// the operator's figure count it. This crate's budget counts what is held, and
+/// the alt stack dropped is not. Allocates 50 MB at a time.
 #[test]
 fn the_unlocking_scripts_alt_stack_stays_charged() {
     let _heavy = heavy();
@@ -518,7 +554,7 @@ fn the_unlocking_scripts_alt_stack_stays_charged() {
             Some(UNLOCK_ALT_RESIDUE),
             LOCK_PAD_HALF,
             Mode::Standard,
-            None,
+            Some(NODE),
             |_| {}
         ),
         Valid
@@ -529,7 +565,7 @@ fn the_unlocking_scripts_alt_stack_stays_charged() {
             Some(UNLOCK_ALT_RESIDUE),
             LOCK_PAD_HALF_PLUS_1,
             Mode::Standard,
-            None,
+            Some(NODE),
             |_| {}
         ),
         over_policy(100_000_001)
@@ -540,10 +576,21 @@ fn the_unlocking_scripts_alt_stack_stays_charged() {
             Some(UNLOCK_ALT_RESIDUE),
             LOCK_PAD_HALF_PLUS_1,
             Mode::Block,
-            None,
+            Some(NODE),
+            |s| s.set_stack_memory_consensus(100_000_000)
+        ),
+        verdict("Stack size limit exceeded: 100000001 bytes, the stack memory consensus limit is 100000000 bytes.")
+    );
+    assert_eq!(
+        outcome(
+            TX_READ_32000001,
+            Some(UNLOCK_ALT_RESIDUE),
+            LOCK_PAD_HALF_PLUS_1,
+            Mode::Block,
+            Some(50_000_002),
             |_| {}
         ),
-        over_word_budget(100_000_001)
+        Valid
     );
 }
 
@@ -557,33 +604,36 @@ fn a_policy_of_zero_leaves_the_local_budget() {
             None,
             LOCK_PAD_OVER_POLICY,
             Mode::Standard,
-            None,
+            Some(100_000_001),
             |s| s.set_stack_memory_policy(0)
         ),
-        over_word_budget(100_000_001)
+        over_budget(100_000_001, 100_000_002)
     );
 }
 
-/// An explicit budget wins in every mode: `Some(1000)` under a word stops at
-/// 1,000 bytes on the node's count, a resource limit, not the policy's
-/// verdict. Allocates nothing to speak of.
+/// A caller's figure is the budget as it is, in every mode: `Some(1001)` holds
+/// a pad to 968 bytes, 32 for its element and the byte padded, and a pad one
+/// byte longer is a resource limit, not the policy's verdict. Allocates nothing
+/// to speak of.
 #[test]
-fn an_explicit_budget_wins_under_a_word() {
-    // `OP_1 <968> OP_NUM2BIN OP_DROP OP_1`: 968 + 32 = 1,000
+fn an_explicit_budget_wins_in_every_mode() {
+    // `OP_1 <968> OP_NUM2BIN OP_DROP OP_1`
     let at = "5102c803807551";
-    // `OP_1 <969> OP_NUM2BIN OP_DROP OP_1`: 1,001
+    // `OP_1 <969> OP_NUM2BIN OP_DROP OP_1`
     let over = "5102c903807551";
-    for mode in [Mode::Block, Mode::Standard] {
+    for (mode, resource) in [
+        (Mode::Block, ScriptResource::Stack),
+        (Mode::Standard, ScriptResource::Stack),
+        (Mode::Default, ScriptResource::ElementSize),
+    ] {
+        let under = |lock| outcome(TX_READ_32000001, None, lock, mode, Some(1001), |_| {});
+        assert_eq!(under(at), Valid);
         assert_eq!(
-            outcome(TX_READ_32000001, None, at, mode, Some(1000), |_| {}),
-            Valid
-        );
-        assert_eq!(
-            outcome(TX_READ_32000001, None, over, mode, Some(1000), |_| {}),
+            under(over),
             Resource {
-                resource: ScriptResource::Stack,
-                limit: 1000,
-                attempted: 1001,
+                resource,
+                limit: 1001,
+                attempted: 1002,
             }
         );
     }
@@ -624,77 +674,31 @@ fn a_local_budget_above_the_policy_leaves_the_verdict() {
 // nothing to speak of)
 // ============================================================================
 
-/// Each element costs its size plus 32 bytes under a word: three `OP_1` are
-/// 99 bytes, four 132, over a budget of 100; the default mode counts the
-/// bytes alone.
+/// Each element costs its size plus 32 bytes in every mode: three `OP_1` are
+/// 99 bytes, four 132, over a budget of 100.
 #[test]
 fn each_element_costs_32_bytes_beyond_its_own() {
     assert_eq!(STACK_ELEMENT_OVERHEAD, 32);
     assert_eq!(DEFAULT_STACK_MEMORY_USAGE_POLICY, 100_000_000);
-    assert_eq!(
-        outcome(
-            TX_READ_32000001,
-            None,
-            "515151",
-            Mode::Block,
-            Some(100),
-            |_| {}
-        ),
-        Valid
-    );
-    assert_eq!(
-        outcome(
-            TX_READ_32000001,
-            None,
-            "51515151",
-            Mode::Block,
-            Some(100),
-            |_| {}
-        ),
-        Resource {
-            resource: ScriptResource::Stack,
-            limit: 100,
-            attempted: 132,
-        }
-    );
-    assert_eq!(
-        outcome(
-            TX_READ_32000001,
-            None,
-            "51515151",
-            Mode::Default,
-            Some(100),
-            |_| {}
-        ),
-        Valid
-    );
+    for mode in [Mode::Block, Mode::Standard, Mode::Default] {
+        let under = |lock| outcome(TX_READ_32000001, None, lock, mode, Some(100), |_| {});
+        assert_eq!(under("515151"), Valid, "{mode:?}");
+        assert_eq!(under("51515151"), over_budget(100, 132), "{mode:?}");
+    }
 }
 
-/// The alt stack draws on the same budget under a word; the default mode
-/// counts each stack apart.
+/// The alt stack draws on the same budget in every mode.
 #[test]
 fn the_alt_stack_draws_on_the_same_budget() {
-    // `OP_1 OP_TOALTSTACK` three times, then `OP_1`: 4 × 33 = 132
+    // `OP_1 OP_TOALTSTACK` three times, then `OP_1`: 4 x 33 = 132
     let lock = "516b516b516b51";
-    assert_eq!(
-        outcome(TX_READ_32000001, None, lock, Mode::Block, Some(100), |_| {}),
-        Resource {
-            resource: ScriptResource::Stack,
-            limit: 100,
-            attempted: 132,
-        }
-    );
-    assert_eq!(
-        outcome(
-            TX_READ_32000001,
-            None,
-            lock,
-            Mode::Default,
-            Some(100),
-            |_| {}
-        ),
-        Valid
-    );
+    for mode in [Mode::Block, Mode::Standard, Mode::Default] {
+        assert_eq!(
+            outcome(TX_READ_32000001, None, lock, mode, Some(100), |_| {}),
+            over_budget(100, 132),
+            "{mode:?}"
+        );
+    }
 }
 
 /// The policy's verdict, at a policy of 100 bytes: the mempool path refuses
@@ -876,9 +880,13 @@ fn the_budgets_in_force() {
         }
         s
     };
-    assert_eq!(spend(Mode::Default, None).memory_limit(), usize::MAX);
-    assert_eq!(spend(Mode::Block, None).memory_limit(), 100_000_000);
-    assert_eq!(spend(Mode::Standard, None).memory_limit(), 100_000_000);
+    assert_eq!(spend(Mode::Default, None).memory_limit(), 32_000_000);
+    assert_eq!(
+        spend(Mode::Default, Some(usize::MAX)).memory_limit(),
+        usize::MAX
+    );
+    assert_eq!(spend(Mode::Block, None).memory_limit(), 32_000_000);
+    assert_eq!(spend(Mode::Standard, None).memory_limit(), 32_000_000);
     assert_eq!(spend(Mode::Block, Some(7)).memory_limit(), 7);
     assert_eq!(spend(Mode::Default, Some(7)).memory_limit(), 7);
     assert_eq!(spend(Mode::Default, None).stack_memory_policy(), None);
@@ -911,62 +919,48 @@ fn a_num2bin_to_size_zero_is_valid_under_both_words_705() {
     }
 }
 
-/// The default mode's local budget admits an `OP_NUM2BIN` element of exactly
-/// its figure (the test is `>`; one byte more is the element-size decline
-/// before anything is allocated), and charges the element its bytes alone: no
-/// 32 bytes of the node's count, which is a word's (#705: `splice.rs:158:21`,
-/// `99:33`). `OP_1 <size> OP_NUM2BIN OP_DROP OP_1`.
+/// The default mode's budget admits an `OP_NUM2BIN` element that fills it
+/// exactly beside the 33 bytes of the element padded (the test is `>`); one
+/// byte more is the element-size decline before anything is allocated (#705).
+/// `OP_1 <size> OP_NUM2BIN OP_DROP OP_1`.
 #[test]
 fn the_default_modes_budget_admits_a_padded_element_of_exactly_its_figure_705() {
-    let default_under = |limit: usize, lock: &str| {
-        outcome(
-            TX_READ_32000001,
-            None,
-            lock,
-            Mode::Default,
-            Some(limit),
-            |_| {},
-        )
+    let under_97 = |lock: &str| {
+        let budget = Some(97);
+        outcome(TX_READ_32000001, None, lock, Mode::Default, budget, |_| {})
     };
-    // a size of 64 under a budget of 64
-    assert_eq!(default_under(64, "510140807551"), Valid);
-    // a size of 65 under it
+    // a size of 64, then of 65
+    assert_eq!(under_97("510140807551"), Valid);
     assert_eq!(
-        default_under(64, "510141807551"),
+        under_97("510141807551"),
         Resource {
             resource: ScriptResource::ElementSize,
-            limit: 64,
-            attempted: 65,
+            limit: 97,
+            attempted: 98,
         }
     );
-    // a size of 90 under a budget of 100: 90 bytes on the stack, where the
-    // node's count of the same element (122) would pass the figure
-    assert_eq!(default_under(100, "51015a807551"), Valid);
 }
 
-/// `OP_LSHIFTNUM` in the default mode judges its result's room (the bits over
-/// 8, plus 2) against the local budget with `>`: 1 shifted by 64 bits asks 10
-/// bytes and pushes 9, valid under a budget of 10 and the element-size decline
-/// under 9 (#705: `splice.rs:352:34`). `OP_1 <64> OP_LSHIFTNUM OP_DROP OP_1`.
+/// `OP_LSHIFTNUM` in the default mode judges its result (the bits over 8, plus
+/// 2) beside its operands against the budget, then the step's room, twice the
+/// result and 16 bytes, both with `>`: 1 shifted by 640 bits asks 82 bytes
+/// beside 3, then 180 beside 3 (#705). `OP_1 <640> OP_LSHIFTNUM OP_DROP OP_1`.
 #[test]
 fn a_left_shift_whose_room_is_exactly_the_default_modes_budget_is_valid_705() {
-    let default_under = |limit: usize| {
-        outcome(
-            TX_READ_32000001,
-            None,
-            "510140b67551",
-            Mode::Default,
-            Some(limit),
-            |_| {},
-        )
+    let under = |limit: usize| {
+        let lock = "51028002b67551";
+        let budget = Some(limit);
+        outcome(TX_READ_32000001, None, lock, Mode::Default, budget, |_| {})
     };
-    assert_eq!(default_under(10), Valid);
+    assert_eq!(under(183), Valid);
+    assert_eq!(under(182), over_budget(182, 183));
+    assert_eq!(under(85), over_budget(85, 183));
     assert_eq!(
-        default_under(9),
+        under(84),
         Resource {
             resource: ScriptResource::ElementSize,
-            limit: 9,
-            attempted: 10,
+            limit: 84,
+            attempted: 85,
         }
     );
 }

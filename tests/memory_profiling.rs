@@ -1160,7 +1160,8 @@ fn step_operand(len: usize) -> Vec<u8> {
     bytes
 }
 
-/// The heap's peak past the operands while `opcode` runs on them.
+/// The heap's peak past the operands while `opcode` runs on them, under no
+/// memory budget.
 fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
     use bsv_rs::script::op::{OP_1, OP_DROP};
     use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript};
@@ -1185,7 +1186,7 @@ fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
         unlocking_script: UnlockingScript::from_script(unlock),
         input_sequence: 0xffff_ffff,
         lock_time: 0,
-        memory_limit: None,
+        memory_limit: Some(usize::MAX),
         work_limit: None,
     });
     let profiler = dhat::Profiler::builder().testing().build();
@@ -1375,7 +1376,7 @@ fn test_issue_382_a_minimal_splice_operand_is_not_decoded_1079() {
         unlocking_script,
         input_sequence: 0xffff_ffff,
         lock_time: 0,
-        memory_limit: None,
+        memory_limit: Some(usize::MAX),
         work_limit: None,
     });
     // version 1 holds MINIMALDATA; the coin post-Chronicle runs 0xb4 as OP_LEFT

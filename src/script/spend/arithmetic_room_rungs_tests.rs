@@ -9,7 +9,7 @@
 //! budget holds that whole charge, and otherwise the rungs below it, charged
 //! their own multiple (`step_charge`).
 
-use super::{declined, run_mem, then_true, widest};
+use super::{budget_at, declined, run_mem, then_true, widest};
 use crate::primitives::number::{
     Int, Rungs, DIV_NEWTON_THRESHOLD_BYTES, MUL_NTT_THRESHOLD_BYTES, NTT_TABLE_BYTES, TRANSFORMS,
 };
@@ -26,18 +26,15 @@ use super::super::{
 /// at its whole charge (the transform's, where it can reach it) it runs;
 /// where that charge is the transform's, one byte under it the step runs on
 /// the rungs below the transform; at their charge it runs, and one byte
-/// under it it is declined, the decline naming that budget and that charge
-/// beside the operands in hand; where that charge is under the reservation
-/// floor the step is not charged and runs one byte under it as well (a
-/// product at the 32-bit threshold, which the first engine did not charge
-/// either). Answers the two charges, whole and the rungs'.
+/// under it it is declined, the decline naming that budget and a byte more
+/// (each budget the charge beside the operands in hand and the run's chunk
+/// headers, `budget_at`). Answers the two charges, whole and the rungs'.
 pub(super) fn at_every_edge(opcode: u8, operands: &[Vec<u8>; 2]) -> (u64, u64) {
     let views = [operands[0].as_slice(), operands[1].as_slice()];
     let (whole, _) = step_charge(opcode, &views, u64::MAX);
     let (table_free, _) = step_charge(opcode, &views, 0);
-    let in_hand = (operands[0].len() + operands[1].len()) as u64;
     let lock = then_true(opcode);
-    let budget = |bytes: u64| Some(usize::try_from(bytes).unwrap());
+    let budget = |charge: u64| Some(budget_at(operands, &lock, charge));
     if whole > table_free {
         // the transform exactly where the budget holds its whole charge
         assert_eq!(step_charge(opcode, &views, whole).1, Rungs::Every);
@@ -60,15 +57,15 @@ pub(super) fn at_every_edge(opcode: u8, operands: &[Vec<u8>; 2]) -> (u64, u64) {
         );
     }
     let under = run_mem(operands, &lock, budget(table_free - 1));
-    if table_free < RESERVATION_FLOOR {
-        assert_eq!(under.map_err(|e| e.message), Ok(true), "{opcode:#x}");
-        return (whole, table_free);
-    }
     let (_, over) = declined(under);
     assert_eq!(
         (over.resource, over.limit, over.attempted),
-        (ScriptResource::Stack, table_free - 1, table_free + in_hand),
-        "{opcode:#x} on {in_hand} bytes"
+        (
+            ScriptResource::Stack,
+            budget_at(operands, &lock, table_free - 1) as u64,
+            budget_at(operands, &lock, table_free) as u64
+        ),
+        "{opcode:#x}"
     );
     (whole, table_free)
 }
@@ -362,8 +359,8 @@ fn asked_under_ceiling(
 /// on either width, the rungs' 786,432 on 64-bit pointers and 1,572,864 on
 /// 32-bit ones (a divide's multiple 12 there, the first engine's), so the
 /// ceiling is 2,000,000, under which the first engine's 1,572,864 ran. Each
-/// under no `memory_limit`, under 3,000,000, and under the whole charge
-/// itself (the whole charge and the rungs' room together would pass it).
+/// under no `memory_limit`, under 3,000,000, and under the least budget that
+/// holds the whole charge (the whole charge and the rungs' room together would pass it).
 #[test]
 fn a_step_whose_transform_room_the_allocator_refuses_runs_on_the_rungs_below_it_1520() {
     let d = DIV_NEWTON_THRESHOLD_BYTES;
@@ -413,7 +410,11 @@ fn a_step_whose_transform_room_the_allocator_refuses_runs_on_the_rungs_below_it_
                 .chain(reads.iter().copied())
                 .collect()
         };
-        for limit in [None, Some(3_000_000), Some(room(whole))] {
+        for limit in [
+            None,
+            Some(3_000_000),
+            Some(budget_at(&operands, &lock, whole)),
+        ] {
             // the whole room refused, the rungs' granted: runs, no table
             let before = transforms();
             let ceiling = fallback_ceiling(opcode);
