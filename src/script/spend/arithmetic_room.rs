@@ -1,7 +1,7 @@
 //! The room an arithmetic result needs, judged before it is allocated
 //! (bsv-rs#374). The engine asks for every buffer fallibly and its refusal is
 //! a decline (#514), but `OP_MUL`'s result is as long as its two operands
-//! together: uncapped (the default mode's `memory_limit: None`, bsv-rs#331)
+//! together: with no budget (`memory_limit: Some(usize::MAX)`)
 //! two operands near the 1 GiB element bound ask about 2 GiB, which a host
 //! may grant and then be killed for when the pages are touched. Every other arithmetic result is at most one byte longer than
 //! its longest operand (`OP_ADD`, `OP_SUB`, `OP_1ADD`, `OP_1SUB`, `OP_2MUL`)
@@ -15,15 +15,12 @@
 //! operands (`step_charge`, a multiple of their bytes, `STEP_PEAK_*`: the
 //! decode, the arithmetic's scratch, the result and its encoding, not the
 //! result alone; and, for a step that takes the transform, its tables) is
-//! charged against the step memory budget
-//! ([`SpendRun::step_memory_budget`], bsv-rs#1244): a plain comparison, before
-//! any allocation, so where the budget is finite (a caller's `memory_limit`,
-//! or the node's count under a word) a host that would grant the memory then
-//! be killed when the pages are touched is bounded all the same. With no
-//! caller budget the default-mode budget is `u64::MAX`, uncapped as the
-//! reference's `Spend` is (bsv-rs#331), so a do-nothing caller's step is
-//! never declined for its size. Under the budget the allocator is still asked
-//! with `try_reserve_exact`, then released, for the same room; where the room
+//! charged, beside what the run already holds and the operands themselves,
+//! against the one memory budget ([`SpendRun::over_budget`], bsv-rs#1244,
+//! GHSA-752g-c73c-cpq3): a plain comparison, before any allocation, so a host
+//! that would grant the memory then be killed when the pages are touched is
+//! bounded all the same. Under the budget the allocator is still asked with
+//! `try_reserve_exact`, then released, for the same room; where the room
 //! refused is the transform's whole charge, the rungs below the transform's
 //! smaller room is asked in its place (`reserve_step`), and only that room's
 //! refusal is a decline. After the arithmetic the default mode declines a result
@@ -51,7 +48,7 @@ use std::collections::TryReserveError;
 
 /// A step of fewer bytes than this is not asked of the allocator ahead of
 /// the arithmetic: the interpreter's other allocations are of its order.
-const RESERVATION_FLOOR: u64 = 1 << 16;
+pub(super) const RESERVATION_FLOOR: u64 = 1 << 16;
 
 /// Every arithmetic opcode but the three below: an operand's digits read
 /// while its bytes are held (`BigUint::from_bytes_le`, at most 7 bytes past
@@ -128,20 +125,16 @@ impl SpendRun<'_> {
                 return Err(self.result_declined(opcode, &lens, least, "at least "));
             }
         }
-        let (peak, rungs) = step_charge(opcode, operands, self.step_memory_budget());
+        let total: u64 = lens.iter().map(|&l| l as u64).sum();
+        let (peak, rungs) = step_charge(opcode, operands, self.memory_left(total));
+        // The operands and the step's working memory are charged against the
+        // memory budget before the allocator is asked (bsv-rs#1244): a plain
+        // comparison, so a host that would grant the reservation and then be
+        // killed when the pages are touched is bounded all the same.
+        if let Some(limit) = self.over_budget(ScriptResource::Stack, total.saturating_add(peak)) {
+            return Err(self.step_over_budget(opcode, &lens, limit, peak));
+        }
         if peak >= RESERVATION_FLOOR {
-            // The step's working memory is charged against the step memory
-            // budget before the allocator is asked (bsv-rs#1244). The budget
-            // is the caller's `memory_limit` where set (uncapped by default,
-            // as the reference's `Spend` is); the charge is a plain
-            // comparison, so where a caller set one a host that would grant
-            // the reservation and then be killed when the pages are touched is
-            // bounded all the same.
-            if peak > self.step_memory_budget() {
-                let in_hand: u64 = lens.iter().map(|&l| l as u64).sum();
-                return Err(self.step_over_budget(opcode, &lens, in_hand, peak));
-            }
-            let total: u64 = lens.iter().map(|&l| l as u64).sum();
             let below = rungs_charge(opcode, total, STEP_PEAK_DIV);
             return reserve_step(peak, rungs, below, |room| {
                 reserve(usize::try_from(room).unwrap_or(usize::MAX)).is_ok()
@@ -153,71 +146,47 @@ impl SpendRun<'_> {
 
     /// Room for a step outside the arithmetic opcodes that allocates at most
     /// `len` bytes past its operands (a number's read, a numeric shift's
-    /// result and its encoding): its working memory charged against the step
+    /// result and its encoding): its working memory charged against the
     /// memory budget first (bsv-rs#1244), then asked of the allocator, the
     /// step holding `in_hand` bytes off the stacks. Its refusal is a decline
-    /// ([`step_over_budget`](Self::step_over_budget) over the budget,
+    /// (the budget's, or
     /// [`allocation_declined_holding`](Self::allocation_declined_holding) when
     /// the allocator refuses), never an abort.
     pub(super) fn number_room(&self, in_hand: u64, len: u64) -> Result<(), ScriptEvaluationError> {
+        if let Some(limit) = self.over_budget(ScriptResource::Stack, in_hand.saturating_add(len)) {
+            return Err(self
+                .error(&format!(
+                    "{limit}: the step would hold {len} bytes past its operands, over the memory budget."
+                ))
+                .with_resource_limit(limit));
+        }
         if len >= RESERVATION_FLOOR {
-            if len > self.step_memory_budget() {
-                return Err(self.step_over_budget_holding(in_hand, len));
-            }
             let room = usize::try_from(len).unwrap_or(usize::MAX);
             reserve(room).map_err(|_| self.allocation_declined_holding(in_hand, room))?;
         }
         Ok(())
     }
 
-    /// The step memory budget's refusal of `opcode`'s step, which would hold
-    /// `peak` bytes past its operands (`in_hand` of them off the stacks),
-    /// checked before the allocator is asked (bsv-rs#1244): a resource decline
-    /// ([`ScriptResource::Stack`]) carrying the budget in force
-    /// ([`SpendRun::step_memory_budget`]), so a caller tells it from a verdict and
-    /// knows a larger [`SpendParams::memory_limit`](crate::script::SpendParams::memory_limit)
+    /// The memory budget's refusal of `opcode`'s step, which would hold `peak`
+    /// bytes past its operands: the resource decline `limit`
+    /// ([`over_budget`](Self::over_budget)) with the opcode and the sizes, so a
+    /// caller tells it from a verdict and knows a larger
+    /// [`SpendParams::memory_limit`](crate::script::SpendParams::memory_limit)
     /// admits the step.
     fn step_over_budget(
         &self,
         opcode: u8,
         operands: &[usize],
-        in_hand: u64,
+        limit: ScriptResourceLimit,
         peak: u64,
     ) -> ScriptEvaluationError {
         let name = opcode_to_name(opcode).unwrap_or("OP");
-        let limit = self.step_budget_limit(in_hand, peak);
         self.error(&format!(
             "{limit}: {name}'s step would hold {peak} bytes past its operands, over the \
              memory budget, from {}.",
             describe(operands)
         ))
         .with_resource_limit(limit)
-    }
-
-    /// [`step_over_budget`](Self::step_over_budget) for a number read or a
-    /// numeric shift (no opcode metadata), the step holding `in_hand` bytes
-    /// off the stacks and `peak` past them.
-    fn step_over_budget_holding(&self, in_hand: u64, peak: u64) -> ScriptEvaluationError {
-        let limit = self.step_budget_limit(in_hand, peak);
-        self.error(&format!(
-            "{limit}: the step would hold {peak} bytes past its operands, over the memory budget."
-        ))
-        .with_resource_limit(limit)
-    }
-
-    /// The [`ScriptResourceLimit`] a step-budget decline carries: the step
-    /// memory budget as the limit, the stacks' bytes plus `in_hand` plus
-    /// `peak` as the attempt.
-    fn step_budget_limit(&self, in_hand: u64, peak: u64) -> ScriptResourceLimit {
-        let held = (self.stack_mem as u64)
-            .saturating_add(self.alt_stack_mem as u64)
-            .saturating_add(in_hand);
-        ScriptResourceLimit {
-            resource: ScriptResource::Stack,
-            limit: self.step_memory_budget(),
-            attempted: held.saturating_add(peak),
-            work_spent: None,
-        }
     }
 
     /// Pushes `opcode`'s result: in the default mode a result longer than the
@@ -250,7 +219,7 @@ impl SpendRun<'_> {
             if let Some(words) = reference_read::result_refusal(bits) {
                 // A caller's budget that refuses the push declines first, as
                 // a budget's refusal is never read as a verdict (#38).
-                self.ensure_stack_mem(bytes.len())?;
+                self.element_room(0, bytes.len())?;
                 return Err(self.error(words));
             }
         }
@@ -370,8 +339,7 @@ fn rungs_charge(opcode: u8, total: u64, div: u64) -> u64 {
 /// step, the multiple of the rungs below the transform (`rungs_multiple`), no
 /// table built. That multiple is at or under the one the first engine was
 /// charged (6 for a product, 12 for a divide), so a step a budget admitted
-/// before the switch is admitted after it. With no caller budget (the
-/// default, and under a word) a step that can reach the transform takes it,
+/// before the switch is admitted after it. With no budget (`Some(usize::MAX)`) a step that can reach the transform takes it,
 /// unless the allocator refuses its whole room (`reserve_step`).
 pub(super) fn step_charge(opcode: u8, operands: &[&[u8]], budget: u64) -> (u64, Rungs) {
     let total: u64 = operands.iter().map(|o| o.len() as u64).sum();

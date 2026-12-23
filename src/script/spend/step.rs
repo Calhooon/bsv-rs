@@ -11,14 +11,19 @@
 use super::Spend;
 use super::{
     is_minimal_push, is_opcode_disabled, opcode_to_name, ActiveHandle, ExecutionContext,
-    ScriptEvaluationError, ScriptResource, SpendRun, MAX_SCRIPT_ELEMENT_SIZE, OP_ENDIF, OP_IF,
-    OP_PUSHDATA4,
+    ScriptEvaluationError, SpendRun, MAX_SCRIPT_ELEMENT_SIZE, OP_ENDIF, OP_IF, OP_PUSHDATA4,
 };
 use crate::script::ScriptChunk;
 
 impl SpendRun<'_> {
     /// [`Spend::step`].
     pub(crate) fn step(&mut self) -> Result<bool, ScriptEvaluationError> {
+        self.take_step()
+            .map_err(|error| self.with_the_stacks(error))
+    }
+
+    /// [`step`](Self::step), a refusal's stacks not yet copied.
+    fn take_step(&mut self) -> Result<bool, ScriptEvaluationError> {
         self.refuse_a_stopped_run()?;
         self.switch_to_the_locking_script()?;
 
@@ -166,13 +171,9 @@ impl SpendRun<'_> {
         Ok(true)
     }
 
-    /// The stops before any instruction: a walk stalled at construction, the
-    /// work already declined, then the memory limits.
-    ///
-    /// The memory check is a LOCAL budget, reported as a resource limit (the
-    /// reference's `ScriptResourceLimitError`), never as a verdict on the
-    /// script. The default mode's, each stack apart; under a word every growth
-    /// is charged to the node's count before it happens instead (`charge`).
+    /// The stops before any instruction: a walk stopped at construction, then
+    /// the work already declined. The memory budget needs none: every growth is
+    /// judged before it happens (`memory_room`).
     #[inline]
     fn refuse_a_stopped_run(&self) -> Result<(), ScriptEvaluationError> {
         if let Some(stop) = self.construction_stop {
@@ -180,15 +181,6 @@ impl SpendRun<'_> {
         }
         if let Some(attempted) = self.work_declined {
             return Err(self.work_error(attempted));
-        }
-        if self.flags.is_none() {
-            let limit = self.memory_limit();
-            if self.stack_mem > limit {
-                return Err(self.resource_error(ScriptResource::Stack, self.stack_mem));
-            }
-            if self.alt_stack_mem > limit {
-                return Err(self.resource_error(ScriptResource::AltStack, self.alt_stack_mem));
-            }
         }
         Ok(())
     }
@@ -344,8 +336,7 @@ impl SpendRun<'_> {
                     self.program_counter
                 )));
             }
-            let element = self.copy_element(data.unwrap_or_default())?;
-            self.push_stack(element)?;
+            self.push_stack_copy(data.unwrap_or_default())?;
         } else if is_executing || (OP_IF..=OP_ENDIF).contains(&current_opcode) {
             // Execute the opcode
             self.execute_opcode(current_opcode, data)?;

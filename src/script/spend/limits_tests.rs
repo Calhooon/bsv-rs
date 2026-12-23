@@ -9,13 +9,16 @@
 //! of 2026-12-02, #705). The default mode's 1 GiB element bound itself is
 //! held by the three tests at the end, by hand.
 
-use super::{reserve_element, ELEMENT_CEILING};
+use super::{left_of, passes, reserve_element, ELEMENT_CEILING, SLOTS_REFUSED};
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
+use crate::script::flags::{ProtocolEra, ScriptFlags};
 use crate::script::op::{
-    OP_0, OP_1, OP_CAT, OP_DROP, OP_DUP, OP_ENDIF, OP_IF, OP_LSHIFT, OP_NOP4, OP_NOP5, OP_NOP6,
-    OP_NUM2BIN, OP_RSHIFT, OP_SPLIT,
+    OP_0, OP_1, OP_1ADD, OP_ADD, OP_CAT, OP_DROP, OP_DUP, OP_ENDIF, OP_IF, OP_LSHIFT, OP_NOP4,
+    OP_NOP5, OP_NOP6, OP_NUM2BIN, OP_RSHIFT, OP_SPLIT, OP_TOALTSTACK, OP_VERIFY,
 };
-use crate::script::spend::{owner::OwnedRun as Spend, SpendParams};
+use crate::script::spend::{
+    arithmetic_room::RESERVATION_FLOOR, owner::OwnedRun as Spend, SpendParams,
+};
 use crate::script::{LockingScript, Script, UnlockingScript};
 
 /// A spend whose locking script is `opcode` alone, its stack `stack` (the
@@ -32,7 +35,7 @@ fn at(opcode: u8, stack: &[Vec<u8>]) -> Spend {
 }
 
 /// A default-mode spend of `lock` with an empty unlocking script and no
-/// memory budget, as the reference's `Spend` is without one.
+/// memory budget (`Some(usize::MAX)`).
 fn uncapped(lock: Script) -> Spend {
     Spend::new(SpendParams {
         source_txid: [0u8; 32],
@@ -46,7 +49,7 @@ fn uncapped(lock: Script) -> Spend {
         unlocking_script: UnlockingScript::from_script(Script::new()),
         input_sequence: 0xffff_ffff,
         lock_time: 0,
-        memory_limit: None,
+        memory_limit: Some(usize::MAX),
         work_limit: None,
     })
 }
@@ -219,6 +222,271 @@ fn a_shift_the_allocator_refuses_holds_the_value_and_the_count_705() {
         );
         assert_eq!(message, "Stack memory usage has exceeded 13 bytes");
     }
+}
+
+/// The budget's one judgement at both widths of a pointer: `usize::MAX` is no
+/// budget at its own width, whatever the count, and every other figure is one, a
+/// 32-bit target's `usize::MAX` among them on a 64-bit target.
+#[test]
+fn the_largest_budget_is_no_budget_at_either_width_752g() {
+    let (narrow, wide) = (u64::from(u32::MAX), u64::MAX);
+    for none in [narrow, wide] {
+        for attempted in [0, narrow, narrow + 1, 1 << 40, wide] {
+            assert!(!passes(attempted, none, none), "{attempted} of {none}");
+        }
+        for budget in [0, 1, 32_000_000, narrow - 1] {
+            assert!(!passes(budget, budget, none));
+            assert!(passes(budget + 1, budget, none));
+        }
+        // what one script's headers leave the other's
+        assert_eq!(left_of(none, 16, none), none);
+        assert_eq!(left_of(1_000, 16, none), 984);
+        assert_eq!(left_of(1_000, 1_001, none), 0);
+    }
+    assert!(passes(narrow + 1, narrow, wide));
+}
+
+/// A run that opted out counts past what a 32-bit `usize` holds and is not
+/// declined: its headers counted at `u32::MAX` and past it, a step that pushes,
+/// one that copies, one that adds and one that refuses answer as they do beside
+/// none.
+#[test]
+fn a_run_that_opted_out_is_judged_past_a_32_bit_count_752g() {
+    for headers in [0, u64::from(u32::MAX), 1 << 33] {
+        let mut lock = Script::new();
+        lock.write_opcode(OP_1)
+            .write_opcode(OP_DUP)
+            .write_opcode(OP_ADD);
+        let mut spend = uncapped(lock);
+        spend.program_mem = headers;
+        assert_eq!(spend.validate().map_err(|e| e.message), Ok(true));
+        assert_eq!(spend.stack, [vec![2u8]]);
+        let mut short = at(OP_ADD, &[vec![7]]);
+        short.program_mem = headers;
+        let refusal = short.step().unwrap_err();
+        assert_eq!(refusal.resource_limit, None, "{}", refusal.message);
+        assert_eq!(refusal.stack, [vec![7u8]]);
+    }
+}
+
+/// An element counts only once its slot is there: under a word a step whose slot
+/// the allocator refuses leaves the node's count as it was, on either stack, so
+/// the step taken again is judged as the one before it.
+#[test]
+fn an_element_refused_its_slot_is_not_counted_752g() {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SLOTS_REFUSED.with(|refused| refused.set(false));
+        }
+    }
+    let mut spend = at(OP_1, &[]);
+    spend.set_flags(ScriptFlags::block(ProtocolEra::PostChronicle));
+    let restore = Restore;
+    SLOTS_REFUSED.with(|refused| refused.set(true));
+    for _ in 0..3 {
+        assert!(spend
+            .push_stack(vec![7; 100])
+            .unwrap_err()
+            .is_resource_limit());
+        assert!(spend
+            .push_alt_stack(vec![7; 100])
+            .unwrap_err()
+            .is_resource_limit());
+        assert_eq!(
+            (spend.node_mem, spend.stack_mem, spend.alt_stack_mem),
+            (0, 0, 0)
+        );
+    }
+    drop(restore);
+    spend.push_stack(vec![7; 100]).unwrap();
+    assert_eq!((spend.node_mem, spend.stack_mem), (132, 100));
+}
+
+/// A full stack of many elements asks the budget for its new slots beside the
+/// ones it leaves, to the byte, on either stack, and grows by a third.
+#[test]
+fn a_stack_asks_for_its_new_slots_beside_the_old_752g() {
+    const COUNT: usize = 9_000;
+    let slot = size_of::<Vec<u8>>();
+    let grown = COUNT + COUNT / 3 + 1;
+    let asked = ((COUNT + 1) * 32).max((COUNT + grown) * slot);
+    for alt in [false, true] {
+        for (limit, answer) in [(asked, None), (asked - 1, Some(asked as u64))] {
+            let mut spend = at(OP_1, &[]);
+            spend.program_mem = 0;
+            spend.memory_limit = Some(limit);
+            let full = vec![Vec::new(); COUNT];
+            assert_eq!(full.capacity(), COUNT);
+            let pushed = if alt {
+                spend.alt_stack = full;
+                spend.push_alt_stack(Vec::new())
+            } else {
+                spend.stack = full;
+                spend.push_stack(Vec::new())
+            };
+            let declined = pushed.map_err(|e| e.resource_limit.unwrap().attempted);
+            assert_eq!(declined.err(), answer, "under {limit}, alt {alt}");
+            let stack = if alt { &spend.alt_stack } else { &spend.stack };
+            let capacity = if answer.is_none() { grown } else { COUNT };
+            assert_eq!(stack.capacity(), capacity);
+        }
+    }
+}
+
+/// Every count a run keeps, in one reading: what is held, the slots and both
+/// stacks' bytes in it, the headers, the node's count, the work, spent and
+/// declined, and the steps left.
+fn counts(spend: &Spend) -> impl PartialEq + std::fmt::Debug {
+    (
+        (spend.held(), spend.slots(), spend.program_mem),
+        (spend.stack_mem, spend.alt_stack_mem, spend.node_mem),
+        (spend.work_spent, spend.work_declined, spend.steps_left),
+    )
+}
+
+/// The counts are what the stacks hold, whatever the last step answered: each
+/// stack's bytes, and under a word the node's count of both, no alt stack
+/// having been left by an unlocking script.
+fn assert_counts_what_is_held(spend: &Spend) {
+    let bytes = |stack: &[Vec<u8>]| stack.iter().map(Vec::len).sum::<usize>();
+    let (main, alt) = (bytes(&spend.stack), bytes(&spend.alt_stack));
+    assert_eq!((spend.stack_mem, spend.alt_stack_mem), (main, alt));
+    let elements = spend.stack.len() + spend.alt_stack.len();
+    let node = if spend.flags.is_some() {
+        main + alt + 32 * elements
+    } else {
+        0
+    };
+    assert_eq!(spend.node_mem, node as u64);
+}
+
+/// `reset` puts every count of a run back to what it was before the first step,
+/// after a run that ends valid, one the memory budget declines, one the work
+/// budget declines and one a step refuses, with both stacks grown past the
+/// slots that count as none, in the default mode and under a word: the second
+/// run answers as the first. A second `validate` with no `reset` after a valid
+/// run counts nothing more, and a step taken after an error leaves the counts
+/// what the stacks hold.
+#[test]
+fn reset_puts_every_count_of_a_run_back_752g() {
+    // 6,000 elements on each stack: past the floor (65,536 bytes) on each alone
+    // at either width of a slot, 72,000 bytes of 12 and 144,000 of 24
+    let many = || {
+        let mut lock = Script::new();
+        for _ in 0..6_000 {
+            lock.write_opcode(OP_1);
+        }
+        for _ in 0..6_000 {
+            lock.write_opcode(OP_1).write_opcode(OP_TOALTSTACK);
+        }
+        lock
+    };
+    let valid = many();
+    let mut refused = many();
+    refused.write_opcode(OP_0).write_opcode(OP_VERIFY);
+    let mut declined = many();
+    declined
+        .write_opcode(OP_1)
+        .write_bin(&3_000_000u32.to_le_bytes())
+        .write_opcode(OP_NUM2BIN);
+    // 18,000 steps and 18,000 bytes written spend 36,000 units
+    let runs = [
+        ("valid", valid.clone(), 36_000, Ok(true)),
+        ("refused", refused, u64::MAX, Err(None)),
+        (
+            "memory",
+            declined,
+            u64::MAX,
+            Err(Some(ScriptResource::ElementSize)),
+        ),
+        ("work", valid, 35_999, Err(Some(ScriptResource::Work))),
+    ];
+    for (name, lock, work_limit, answer) in runs {
+        for word in [false, true] {
+            let mut spend = uncapped(lock.clone());
+            spend.memory_limit = Some(2_000_000);
+            spend.work_limit = Some(work_limit);
+            if word {
+                spend.set_flags(ScriptFlags::block(ProtocolEra::PostChronicle));
+            }
+            let before = counts(&spend);
+            let run = |spend: &mut Spend| {
+                spend.validate().map_err(|error| {
+                    let resource = error.resource_limit.as_ref().map(|limit| limit.resource);
+                    (resource, error.message)
+                })
+            };
+            let first = run(&mut spend);
+            // under a word the element is judged as one joining the stack
+            let answer = match answer {
+                Err(Some(ScriptResource::ElementSize)) if word => Err(Some(ScriptResource::Stack)),
+                other => other,
+            };
+            assert_eq!(
+                first.clone().map_err(|e| e.0),
+                answer,
+                "{name}, word {word}"
+            );
+            for stack in [&spend.stack, &spend.alt_stack] {
+                assert!(stack.len() as u64 * 12 >= RESERVATION_FLOOR, "{name}");
+            }
+            assert_counts_what_is_held(&spend);
+            let after = counts(&spend);
+            if first.is_ok() {
+                assert_eq!(run(&mut spend), first);
+                assert!(counts(&spend) == after, "{name}, word {word}");
+            } else {
+                // whatever it answers
+                drop(spend.step());
+                assert_counts_what_is_held(&spend);
+            }
+            spend.reset();
+            assert_eq!(counts(&spend), before, "{name}, word {word}");
+            assert_eq!(run(&mut spend), first, "{name}, word {word}");
+        }
+    }
+}
+
+/// A copy the node's policy refuses has spent its work, as a push it refuses
+/// has: under a policy of 100 bytes, 60 pushed (one unit and 60) then
+/// `OP_DUP` (one and 60 more), refused as the node refuses it.
+#[test]
+fn a_copy_the_policy_refuses_has_spent_its_work_752g() {
+    let mut lock = Script::new();
+    lock.write_bin(&[7; 60]).write_opcode(OP_DUP);
+    let mut spend = uncapped(lock);
+    spend.work_limit = Some(10_000);
+    spend.set_flags(ScriptFlags::standard(ProtocolEra::PostChronicle));
+    spend.set_stack_memory_policy(100);
+    let error = spend.validate().unwrap_err();
+    assert_eq!(error.resource_limit, None);
+    assert_eq!(
+        error.message,
+        "Stack size limit exceeded: 184 bytes, the stack memory policy is 100 bytes."
+    );
+    assert_eq!(spend.work_spent(), 122);
+}
+
+/// A non-minimal operand is invalid before the memory budget is asked for its
+/// read: 50 zero bytes read by `OP_1ADD` beside 300 bytes under a budget that
+/// holds them and not the read, at version 1.
+#[test]
+fn a_non_minimal_operand_is_invalid_before_the_budget_is_asked_752g() {
+    let mut lock = Script::new();
+    lock.write_opcode(OP_1)
+        .write_bin(&300u16.to_le_bytes())
+        .write_opcode(OP_NUM2BIN)
+        .write_bin(&[0; 50])
+        .write_opcode(OP_1ADD);
+    let headers = 5 * size_of::<crate::script::ScriptChunk>();
+    let mut spend = uncapped(lock);
+    spend.set_require_minimal(true);
+    // both elements with their overhead, and 26 bytes
+    spend.memory_limit = Some(headers + 440);
+    let error = spend.validate().unwrap_err();
+    assert_eq!(error.message, "non-minimally encoded script number");
+    assert_eq!(error.resource_limit, None);
 }
 
 /// `OP_1 <size> OP_NUM2BIN` then `tail`, `OP_DROP OP_1`, run whole.

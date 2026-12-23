@@ -112,15 +112,20 @@ fn a_left_shift_by_a_count_above_int_max_is_invalid() {
 /// and a count above `INT_MAX`: the count's refusal comes first, in its
 /// words, as the reference checks the count before it pops the value
 /// (`Spend.ts:1058-1061`, `1084-1087`). With the check after the read the
-/// value's words would win.
+/// value's words would win. Under no memory budget: the value is past the
+/// default one.
 #[test]
 fn a_count_above_int_max_is_refused_before_an_unreadable_value_is_read() {
     let mut value = vec![0u8; 67_108_862];
     value.push(1);
     for (opcode, name) in [(OP_NOP7, "OP_LSHIFTNUM"), (OP_NOP8, "OP_RSHIFTNUM")] {
-        let error = run(&[&value, &[1]], opcode, None, None).expect_err("the value unreadable");
+        let error =
+            run(&[&value, &[1]], opcode, None, Some(usize::MAX)).expect_err("the value unreadable");
         assert_eq!(error.message, "Invalid string length", "{name}");
-        exceeds_int_max(run(&[&value, INT_MAX_PLUS_ONE], opcode, None, None), name);
+        exceeds_int_max(
+            run(&[&value, INT_MAX_PLUS_ONE], opcode, None, Some(usize::MAX)),
+            name,
+        );
     }
 }
 

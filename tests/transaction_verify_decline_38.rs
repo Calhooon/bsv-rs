@@ -9,15 +9,17 @@
 //!
 //! The child spends a proven parent; its one input pushes 1,000,000 bytes and
 //! the parent's lock `OP_DUP`s it. `verify` runs the default mode under the
-//! caller's budget, 32,000,000 bytes on the main stack here (the budget that was
-//! `verify`'s own until bsv-rs#331, whose default is now uncapped:
-//! `tests/transaction_verify_budget_331.rs`): 32 copies reach it exactly, a 33rd
-//! is the decline.
+//! caller's budget, 32,000,000 bytes here, its default too: 31 copies are held,
+//! a 32nd, with the 32 bytes of each element and the chunk headers, is the
+//! decline.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::script::op::{OP_0, OP_DROP, OP_DUP, OP_EQUALVERIFY};
-use bsv_rs::script::{LockingScript, Script, ScriptResource, ScriptResourceLimit, UnlockingScript};
+use bsv_rs::script::{
+    flags::STACK_ELEMENT_OVERHEAD, LockingScript, Script, ScriptChunk, ScriptResource,
+    ScriptResourceLimit, UnlockingScript,
+};
 use bsv_rs::transaction::{
     MerklePath, MockChainTracker, Transaction, TransactionInput, TransactionOutput,
 };
@@ -69,23 +71,25 @@ fn verify(tx: &Transaction) -> Result<bool, Error> {
         .block_on(tx.verify(&MockChainTracker::always_valid(800_100), None, BUDGET))
 }
 
-/// 32 copies on the stack are 32,000,000 bytes, the caller's budget exactly: valid.
+/// 31 copies on the stack are 31,000,992 bytes, within the caller's budget: valid.
 #[test]
 fn a_stack_at_the_callers_budget_verifies() {
-    assert_eq!(verify(&child_of(&dup_lock(31, 31))), Ok(true));
+    assert_eq!(verify(&child_of(&dup_lock(30, 30))), Ok(true));
 }
 
-/// The 33rd copy would take the main stack to 33,000,000 bytes: the evaluator
+/// The 32nd copy would take what the run holds past the budget: the evaluator
 /// declines, and `verify` says so in its own class, the input and the figures
 /// kept, never as `TransactionError`.
 #[test]
 fn a_decline_leaves_verify_as_its_own_class() {
     let err = verify(&child_of(&dup_lock(32, 32))).unwrap_err();
+    // the copies and the headers of the push's chunk and the lock's 64
+    let held = 32 * (ELEMENT + STACK_ELEMENT_OVERHEAD) + 65 * size_of::<ScriptChunk>();
     assert_eq!(
         err,
         Error::ScriptEvaluationDeclined {
             input_index: 0,
-            limit: ScriptResourceLimit::new(ScriptResource::Stack, 32_000_000, 33_000_000),
+            limit: ScriptResourceLimit::new(ScriptResource::Stack, 32_000_000, held as u64),
         }
     );
     assert!(!matches!(err, Error::TransactionError(_)));

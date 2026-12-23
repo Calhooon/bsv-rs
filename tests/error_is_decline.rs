@@ -2,15 +2,15 @@
 //! no word of an error's text read: [`Error::is_decline`] answers `true` for
 //! every resource or scope decline, and the 0.8 line's default script memory
 //! budget has a name, [`LEGACY_DEFAULT_MEMORY_LIMIT`], so a caller passes that
-//! figure with no number written by hand. Passed here it bounds what the
-//! stacks hold, as 0.8.17's default did, and also a single step's working
-//! memory, which 0.8.17 asked of the allocator alone: the two directions each
-//! have a test below.
+//! figure with no number written by hand. It is also the budget of a caller
+//! who names none (GHSA-752g-c73c-cpq3), and bounds what the stacks hold and a
+//! single step's working memory together: each has a test below.
 //!
 //! Every fixture is built by this crate's own writers. The shape of the
 //! memory decline is #38's (`tests/transaction_verify_budget_331.rs`): a child
 //! of a proven parent pushes 1,000,000 bytes and the parent's lock `OP_DUP`s
-//! it 32 times, so the 33rd copy passes 32,000,000 bytes.
+//! it 32 times, so the 32nd copy, with the 32 bytes of
+//! each element, passes 32,000,000 bytes.
 #![cfg(feature = "overlay")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
@@ -67,15 +67,16 @@ fn verify(tx: &Transaction, memory_limit: Option<usize>) -> Result<bool, Error> 
         ))
 }
 
-/// The named figure is the 0.8 line's: passed to `Transaction::verify`, the
-/// script that line declined by default is declined again, as a decline by
-/// type; with no budget it verifies, as in the reference's default.
+/// The named figure is the 0.8 line's and the default: the script that line
+/// declined is declined with the figure named and with none, as a decline by
+/// type; with a budget that holds it, it verifies.
 #[test]
 fn the_legacy_default_memory_limit_declines_what_the_0_8_line_declined() {
     assert_eq!(LEGACY_DEFAULT_MEMORY_LIMIT, 32_000_000);
     let tx = the_38_shape();
-    assert_eq!(verify(&tx, None), Ok(true));
+    assert_eq!(verify(&tx, Some(40_000_000)), Ok(true));
     let err = verify(&tx, Some(LEGACY_DEFAULT_MEMORY_LIMIT)).unwrap_err();
+    assert_eq!(verify(&tx, None), Err(err.clone()));
     assert!(
         matches!(err, Error::ScriptEvaluationDeclined { input_index: 0, .. }),
         "{err:?}"
@@ -136,17 +137,14 @@ fn an_add_of_two_9_mb_operands() -> Transaction {
     child
 }
 
-/// The named figure does not give the 0.8 line's answer on every script: it
-/// also bounds a step's working memory, which 0.8.17 asked of the allocator
-/// alone (`src/script/spend/arithmetic_room.rs:78-91` at `v0.8.17`), so an
-/// `OP_ADD` of two 9,000,000-byte operands, judged by 0.8.17 under its
-/// default, is declined here under the figure, by type, and verifies with no
-/// budget.
+/// The named figure also bounds a step's working memory beside what the stacks
+/// hold: an `OP_ADD` of two 9,000,000-byte operands is declined under it, by
+/// type, and verifies where the caller opts out of a budget.
 #[test]
-fn the_legacy_figure_also_bounds_a_step_the_0_8_line_left_to_the_allocator() {
+fn the_legacy_figure_also_bounds_a_step() {
     use bsv_rs::script::ScriptResource;
     let tx = an_add_of_two_9_mb_operands();
-    assert_eq!(verify(&tx, None), Ok(true));
+    assert_eq!(verify(&tx, Some(usize::MAX)), Ok(true));
     let err = verify(&tx, Some(LEGACY_DEFAULT_MEMORY_LIMIT)).unwrap_err();
     match &err {
         Error::ScriptEvaluationDeclined {

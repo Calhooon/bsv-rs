@@ -29,9 +29,13 @@ use bsv_rs::script::op::{
     OP_1, OP_1ADD, OP_1SUB, OP_2MUL, OP_ADD, OP_DROP, OP_DUP, OP_NOP7, OP_SUB,
 };
 use bsv_rs::script::{
-    LockingScript, ProtocolEra, Script, ScriptEvaluationError, ScriptFlags, ScriptResource, Spend,
-    SpendParams, UnlockingScript,
+    flags::STACK_ELEMENT_OVERHEAD, LockingScript, ProtocolEra, Script, ScriptChunk,
+    ScriptEvaluationError, ScriptFlags, ScriptResource, Spend, SpendParams, UnlockingScript,
 };
+
+/// No memory budget: the operands and the results here pass the default one
+/// (GHSA-752g-c73c-cpq3).
+const UNCAPPED: Option<usize> = Some(usize::MAX);
 
 /// `operands` pushed, then `opcodes OP_DROP OP_1`, at version 2, under
 /// `word` if given and the caller's `budget` (the error boxed: it carries
@@ -77,7 +81,7 @@ fn increment(
     operand: &[u8],
     word: Option<ScriptFlags>,
 ) -> Result<bool, Box<ScriptEvaluationError>> {
-    run(&[operand], &[OP_1ADD], word, None)
+    run(&[operand], &[OP_1ADD], word, UNCAPPED)
 }
 
 /// 67,108,861 bytes of `ff` and a sign byte: 536,870,888 bits, read.
@@ -147,9 +151,9 @@ fn an_increment_past_536_870_888_bits_is_invalid_at_its_push() {
 #[ignore = "by hand: two 64 MiB operands"]
 fn a_sum_or_difference_past_536_870_888_bits_is_invalid_at_its_push() {
     let (positive, negative) = (at_the_limit(), at_the_negative_limit());
-    invalid(run(&[&positive], &[OP_DUP, OP_ADD], None, None));
-    invalid(run(&[&negative, &positive], &[OP_SUB], None, None));
-    invalid(run(&[&negative], &[OP_1SUB], None, None));
+    invalid(run(&[&positive], &[OP_DUP, OP_ADD], None, UNCAPPED));
+    invalid(run(&[&negative, &positive], &[OP_SUB], None, UNCAPPED));
+    invalid(run(&[&negative], &[OP_1SUB], None, UNCAPPED));
 }
 
 /// `OP_2MUL` of the operand at the figure: the reference's `mul` builds the
@@ -159,7 +163,7 @@ fn a_sum_or_difference_past_536_870_888_bits_is_invalid_at_its_push() {
 #[ignore = "by hand: a 64 MiB operand"]
 fn a_doubling_past_536_870_888_bits_is_pushed_as_the_references_mul_pushes_it() {
     assert_eq!(
-        run(&[&at_the_limit()], &[OP_2MUL], None, None).map_err(|e| e.message),
+        run(&[&at_the_limit()], &[OP_2MUL], None, UNCAPPED).map_err(|e| e.message),
         Ok(true)
     );
 }
@@ -189,7 +193,12 @@ fn under_a_word_the_nodes_number_length_decides() {
 /// allocates.
 #[test]
 fn a_left_shift_past_536_870_888_bits_is_invalid_before_it_allocates() {
-    invalid(run(&[&[1], &encode(536_870_888)], &[OP_NOP7], None, None));
+    invalid(run(
+        &[&[1], &encode(536_870_888)],
+        &[OP_NOP7],
+        None,
+        UNCAPPED,
+    ));
 }
 
 /// `1 <536,870,887> OP_LSHIFTNUM`, at the figure: pushed.
@@ -197,28 +206,35 @@ fn a_left_shift_past_536_870_888_bits_is_invalid_before_it_allocates() {
 #[ignore = "by hand: a 64 MiB result"]
 fn a_left_shift_to_536_870_888_bits_is_pushed() {
     assert_eq!(
-        run(&[&[1], &encode(536_870_887)], &[OP_NOP7], None, None).map_err(|e| e.message),
+        run(&[&[1], &encode(536_870_887)], &[OP_NOP7], None, UNCAPPED).map_err(|e| e.message),
         Ok(true)
     );
 }
 
 /// Under a caller's budget the budget's decline comes before the verdict: a
-/// 100-byte element beside the 67,108,862-byte result passes a budget of
-/// 67,108,870 bytes per stack, declined, never read as invalid (#38); the
-/// same budget with nothing beside it admits the push, and the verdict is
-/// the reference's.
+/// budget that holds the shift alone to the byte, the 67,108,863 bytes it asks
+/// for its result, its two operands (1 and 4 bytes) and the headers of its five
+/// chunks, admits it, and the verdict is the reference's; a 100-byte element
+/// beside it, with its 32 bytes and its push's header, passes that budget,
+/// declined, never read as invalid (#38).
 #[test]
 fn under_a_budget_the_budgets_decline_precedes_the_shifts_verdict() {
     let count = encode(536_870_888);
-    let budget = Some(67_108_870);
-    let error = run(&[&[7; 100], &[1], &count], &[OP_NOP7], None, budget)
+    let header = size_of::<ScriptChunk>();
+    let alone = 67_108_863 + 5 + 5 * header;
+    let beside = 100 + STACK_ELEMENT_OVERHEAD + header;
+    let error = run(&[&[7; 100], &[1], &count], &[OP_NOP7], None, Some(alone))
         .expect_err("the budget's decline");
     let limit = error.resource_limit.expect("a decline");
     assert_eq!(
         (limit.resource, limit.limit, limit.attempted),
-        (ScriptResource::Stack, 67_108_870, 67_108_962)
+        (
+            ScriptResource::ElementSize,
+            alone as u64,
+            (alone + beside) as u64
+        )
     );
-    invalid(run(&[&[1], &count], &[OP_NOP7], None, budget));
+    invalid(run(&[&[1], &count], &[OP_NOP7], None, Some(alone)));
 }
 
 /// The reference's other words for a shift: `value << bits` is a `BigInt`
@@ -239,8 +255,8 @@ fn invalid_bigint(result: Result<bool, Box<ScriptEvaluationError>>) {
 #[test]
 fn a_left_shift_to_2_pow_30_bits_is_invalid_at_the_string() {
     let count = encode((1 << 30) - 1);
-    invalid(run(&[&[1], &count], &[OP_NOP7], None, None));
-    invalid(run(&[&[0x81], &count], &[OP_NOP7], None, None));
+    invalid(run(&[&[1], &count], &[OP_NOP7], None, UNCAPPED));
+    invalid(run(&[&[0x81], &count], &[OP_NOP7], None, UNCAPPED));
 }
 
 /// `1 <2^30> OP_LSHIFTNUM`, `-1 <2^30>`, `3 <2^30 - 1>` and `1 <INT_MAX>` pass
@@ -249,19 +265,29 @@ fn a_left_shift_to_2_pow_30_bits_is_invalid_at_the_string() {
 /// it allocates.
 #[test]
 fn a_left_shift_past_2_pow_30_bits_is_invalid_with_the_bigint_words() {
-    invalid_bigint(run(&[&[1], &encode(1 << 30)], &[OP_NOP7], None, None));
-    invalid_bigint(run(&[&[0x81], &encode(1 << 30)], &[OP_NOP7], None, None));
-    invalid_bigint(run(&[&[3], &encode((1 << 30) - 1)], &[OP_NOP7], None, None));
+    invalid_bigint(run(&[&[1], &encode(1 << 30)], &[OP_NOP7], None, UNCAPPED));
+    invalid_bigint(run(
+        &[&[0x81], &encode(1 << 30)],
+        &[OP_NOP7],
+        None,
+        UNCAPPED,
+    ));
+    invalid_bigint(run(
+        &[&[3], &encode((1 << 30) - 1)],
+        &[OP_NOP7],
+        None,
+        UNCAPPED,
+    ));
     invalid_bigint(run(
         &[&[1], &encode(i32::MAX as u32)],
         &[OP_NOP7],
         None,
-        None,
+        UNCAPPED,
     ));
 }
 
 /// Past 2^30 bits too a caller's budget declines first: a 134,217,729-byte
-/// result passes a budget of 100,000,000 bytes per stack, declined; under
+/// result passes a budget of 100,000,000 bytes, declined; under
 /// 200,000,000 the verdict is the reference's.
 #[test]
 fn under_a_budget_the_budgets_decline_precedes_the_bigint_verdict() {

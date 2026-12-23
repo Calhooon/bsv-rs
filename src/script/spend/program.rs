@@ -33,7 +33,7 @@ pub(super) enum Program<'a> {
     /// chunks, or one whose chunks were parsed before the `Spend`, runs it.
     Chunks {
         script: Script,
-        chunks: Arc<[ScriptChunk]>,
+        chunks: Arc<Vec<ScriptChunk>>,
         truncated: Option<usize>,
     },
     /// The script's own bytes, read in place by the cursor (step 3 of #601).
@@ -84,7 +84,7 @@ impl Program<'_> {
     fn chunks(script: Script) -> Self {
         Self::Chunks {
             script,
-            chunks: Arc::from([]),
+            chunks: Arc::default(),
             truncated: None,
         }
     }
@@ -129,8 +129,7 @@ pub(super) fn charge_bytes_headers(
     bytes: &[u8],
     unit: usize,
     budget: usize,
-) -> Result<usize, WalkStop> {
-    use crate::primitives::saturating_usize;
+) -> Result<u64, WalkStop> {
     use crate::script::chunk_budget::{walk_ceiling, walk_stop};
     use crate::script::cursor::next_op;
     use crate::script::evaluation_error::{ScriptResource, ScriptResourceLimit};
@@ -153,7 +152,7 @@ pub(super) fn charge_bytes_headers(
         }
         pos = op.next;
     }
-    Ok(saturating_usize(header_mem))
+    Ok(header_mem)
 }
 
 /// What one program's chunk-header charge produced: the parsed chunks and the
@@ -174,11 +173,11 @@ pub(super) fn charge_program(
     program: &Program<'_>,
     budget: usize,
     unit: usize,
-) -> Result<(usize, Parsed), WalkStop> {
+) -> Result<(u64, Parsed), WalkStop> {
     match program {
         Program::Chunks { script, .. } => {
             let parsed = script.chunks_within(budget)?;
-            let mem = parsed.len().saturating_mul(unit);
+            let mem = (parsed.len() as u64).saturating_mul(unit as u64);
             let truncated = script.truncated_push();
             Ok((mem, Some((parsed, truncated))))
         }
@@ -198,7 +197,8 @@ pub(super) fn store_parsed(program: &mut Program<'_>, parsed: Parsed) {
         Some((list, index)),
     ) = (program, parsed)
     {
-        *chunks = Arc::from(list);
+        // the list itself, moved: an `Arc<[_]>` would be a second one beside it
+        *chunks = Arc::new(list);
         *truncated = index;
     }
 }
@@ -208,7 +208,7 @@ pub(super) fn store_parsed(program: &mut Program<'_>, parsed: Parsed) {
 /// chunk path has cloned its `Arc` per step since #331; the `Bytes` clone is a
 /// refcount bump of the owned bytes, or the lent slice itself).
 pub(super) enum ActiveHandle<'a> {
-    Chunks(Arc<[ScriptChunk]>, Option<usize>),
+    Chunks(Arc<Vec<ScriptChunk>>, Option<usize>),
     Bytes(ScriptBytes<'a>),
 }
 
@@ -390,8 +390,8 @@ impl<'a> SpendRun<'a> {
 /// repository's fuzz crate alone (`fuzz_script_read_in_place`), through the
 /// `internal-test-doors` feature: NO part of the API, it may change or vanish
 /// in any release. Each mode runs under the node's stack memory policy figure
-/// and a one-byte budget, and with `uncapped` under no budget too (the default
-/// verify path's `None`; for bounded inputs alone, as one fuzz input can take an
+/// and a budget of 1,000 bytes, and with `uncapped` under no budget too
+/// (`Some(usize::MAX)`; for bounded inputs alone, as one fuzz input can take an
 /// uncapped run past 2 GB). `Ok(n)` with `n` the number of runs the `Bytes`
 /// program ran (the marker proving the new path ran, design item 2's "flag
 /// silently off" answer); `Err(detail)` at the first run whose two programs

@@ -20,13 +20,10 @@ use super::evaluation_error::{ScriptResource, ScriptResourceLimit};
 /// may hold: `size_of::<ScriptChunk>()` per chunk (a 32-byte header native per
 /// one-byte opcode), the larger part of the parse. Applied at the template
 /// and token decoders, which DECLINE past it (a resource class never read as
-/// invalid), and as the floor of a `Spend`'s chunk budget when the caller sets
-/// a `memory_limit`. The infallible accessors apply no ceiling. `Spend`
-/// construction with no `memory_limit` is uncapped (as the default mode's
-/// stack budget is uncapped). The charge counts chunks; the vector's capacity
-/// grows by doubling, so the memory held may reach twice the charged figure.
-/// 32 MB of headers
-/// is ~1,000,000 chunks native / ~2,000,000 wasm, far above the largest canonical
+/// invalid). The infallible accessors apply no ceiling, and a `Spend` charges
+/// the headers to its own memory budget. The charge counts chunks; the vector's
+/// capacity grows by doubling, so the memory held may reach twice the charged
+/// figure. 32 MB of headers is ~1,000,000 chunks native / ~2,000,000 wasm, far above the largest canonical
 /// policy script (500 KB, so ≤500,000 chunks) or token (≤6 fields).
 pub(crate) const DEFAULT_CHUNK_HEADER_LIMIT: usize = 32_000_000;
 

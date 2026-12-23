@@ -1,11 +1,7 @@
-//! The default mode runs uncapped without a caller's budget, as the
-//! reference's `Spend` does (bsv-rs#331, the keeper's ruling of 2026-10-27):
-//! `SpendParams::memory_limit: None` is `Number.POSITIVE_INFINITY` there
-//! (`ts-stack@edf6e03` `packages/sdk/src/script/Spend.ts:295-296`,
-//! `hasExplicitMemoryLimit`). Until #331 this crate's `None` read 32,000,000
-//! bytes per stack in the default mode (the reference's `Spend` default until
-//! `ts-stack@30210fe`), so a stack past it was a decline; a caller that wants
-//! that figure passes `Some(32_000_000)`.
+//! The default mode judges a stack past 32,000,000 bytes where the caller's
+//! budget holds it (bsv-rs#331) and declines it under that figure, whether the
+//! caller names it or names none (GHSA-752g-c73c-cpq3; the default's own tests
+//! are `tests/script_default_memory_budget_752g.rs`).
 //!
 //! Every row names what it allocates; the largest is 40 MB plus the script.
 #![cfg(feature = "script")]
@@ -14,14 +10,16 @@
 use bsv_rs::script::evaluation_error::ScriptEvaluationError;
 use bsv_rs::script::op::{OP_0, OP_1, OP_DROP, OP_DUP, OP_EQUALVERIFY, OP_NOP7, OP_NUM2BIN};
 use bsv_rs::script::{
-    LockingScript, Script, ScriptResource, ScriptResourceLimit, Spend, SpendParams, UnlockingScript,
+    flags::STACK_ELEMENT_OVERHEAD, LockingScript, Script, ScriptChunk, ScriptResource,
+    ScriptResourceLimit, Spend, SpendParams, UnlockingScript,
 };
 
 const ELEMENT: usize = 1_000_000;
 
-/// The figure the default mode's `None` read until bsv-rs#331, here a
-/// caller's budget.
-const BUDGET_32_000_000: Option<usize> = Some(32_000_000);
+/// The default figure, named by the caller and not.
+const BUDGET_32_000_000: [Option<usize>; 2] = [Some(32_000_000), None];
+/// A caller's opt-out of a budget.
+const UNCAPPED: Option<usize> = Some(usize::MAX);
 
 /// `unlock` then `lock` in the default mode (no flag word) at `version`,
 /// under `memory_limit`.
@@ -83,22 +81,22 @@ fn num2bin_40m_lock() -> Vec<u8> {
     lock.to_binary()
 }
 
-/// A stack grown past 32,000,000 bytes evaluates under `None`: the script
-/// decides, valid here. Allocates 33 MB.
+/// A stack grown past 32,000,000 bytes evaluates where the caller opts out:
+/// the script decides, valid here. Allocates 33 MB.
 #[test]
-fn a_default_mode_stack_past_32_000_000_bytes_is_valid_without_a_budget() {
+fn a_default_mode_stack_past_32_000_000_bytes_is_valid_uncapped() {
     assert_eq!(
-        spend(&dup_lock(&[]), element_push(), 1, None).map_err(|e| e.message),
+        spend(&dup_lock(&[]), element_push(), 1, UNCAPPED).map_err(|e| e.message),
         Ok(true)
     );
 }
 
-/// The same growth before an invalid tail is the script's verdict under
-/// `None`, never a decline. Allocates 33 MB.
+/// The same growth before an invalid tail is the script's verdict there,
+/// never a decline. Allocates 33 MB.
 #[test]
-fn a_default_mode_stack_past_32_000_000_bytes_is_judged_invalid_without_a_budget() {
-    let error = spend(&dup_lock(&[OP_0, OP_EQUALVERIFY]), element_push(), 1, None)
-        .expect_err("the script's verdict");
+fn a_default_mode_stack_past_32_000_000_bytes_is_judged_invalid_uncapped() {
+    let lock = dup_lock(&[OP_0, OP_EQUALVERIFY]);
+    let error = spend(&lock, element_push(), 1, UNCAPPED).expect_err("the script's verdict");
     assert!(!error.is_resource_limit(), "{}", error.message);
     assert_eq!(
         error.message,
@@ -106,33 +104,35 @@ fn a_default_mode_stack_past_32_000_000_bytes_is_judged_invalid_without_a_budget
     );
 }
 
-/// Under a caller's 32,000,000 bytes the 33rd copy declines, as `None` did
-/// before bsv-rs#331. Allocates 32 MB.
+/// Under 32,000,000 bytes the 32nd copy declines: each element's 32 bytes and
+/// the headers of the 65 chunks count beside them. Allocates 31 MB.
 #[test]
-fn a_callers_32_000_000_bytes_decline_the_33rd_copy() {
-    assert_eq!(
-        declined(spend(&dup_lock(&[]), element_push(), 1, BUDGET_32_000_000)),
-        ScriptResourceLimit::new(ScriptResource::Stack, 32_000_000, 33_000_000)
-    );
+fn a_budget_of_32_000_000_bytes_declines_the_32nd_copy() {
+    let held = 32 * (ELEMENT + STACK_ELEMENT_OVERHEAD) + 65 * size_of::<ScriptChunk>();
+    for budget in BUDGET_32_000_000 {
+        assert_eq!(
+            declined(spend(&dup_lock(&[]), element_push(), 1, budget)),
+            ScriptResourceLimit::new(ScriptResource::Stack, 32_000_000, held as u64)
+        );
+    }
 }
 
-/// One 40,000,000-byte element (stack-00227's): valid under `None`, refused
-/// before its allocation under a caller's 32,000,000 bytes. Allocates 40 MB.
+/// One 40,000,000-byte element (stack-00227's): valid where the caller opts
+/// out, refused before its allocation under 32,000,000 bytes. Allocates 40 MB.
 #[test]
-fn a_40_000_000_byte_element_is_valid_without_a_budget_and_declined_under_one() {
+fn a_40_000_000_byte_element_is_valid_uncapped_and_declined_under_a_budget() {
     assert_eq!(
-        spend(&num2bin_40m_lock(), Script::new(), 2, None).map_err(|e| e.message),
+        spend(&num2bin_40m_lock(), Script::new(), 2, UNCAPPED).map_err(|e| e.message),
         Ok(true)
     );
-    assert_eq!(
-        declined(spend(
-            &num2bin_40m_lock(),
-            Script::new(),
-            2,
-            BUDGET_32_000_000
-        )),
-        ScriptResourceLimit::new(ScriptResource::ElementSize, 32_000_000, 40_000_000)
-    );
+    // the element, the byte padded and the headers of the 5 chunks
+    let held = 40_000_000 + STACK_ELEMENT_OVERHEAD + 1 + 5 * size_of::<ScriptChunk>();
+    for budget in BUDGET_32_000_000 {
+        assert_eq!(
+            declined(spend(&num2bin_40m_lock(), Script::new(), 2, budget)),
+            ScriptResourceLimit::new(ScriptResource::ElementSize, 32_000_000, held as u64)
+        );
+    }
 }
 
 /// The review of PR #370 (review-331, its fourth note): uncapped, the numeric

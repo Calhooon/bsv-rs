@@ -1,8 +1,9 @@
 //! `Transaction::verify` answers a chunk-materialisation decline in its
 //! decline class, never as an invalid script: a caller's `memory_limit`
-//! bounds the chunk headers of the scripts a verify materialises (floored at
-//! 32,000,000 bytes), and a locking script of more chunks than that is
-//! declined before it is judged.
+//! bounds the chunk headers of the scripts a verify materialises, beside
+//! everything else the run holds, and a locking script of more chunks than
+//! that is declined before it is judged; with none set the budget is
+//! 32,000,000 bytes (GHSA-752g-c73c-cpq3).
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
@@ -46,18 +47,20 @@ fn verify(tx: &Transaction, memory_limit: Option<usize>) -> Result<bool, Error> 
 
 #[test]
 fn transaction_verify_answers_a_chunk_decline_as_declined() {
-    // OP_NOP x 2.1M: past the 32,000,000-byte floor native and on wasm32.
+    // OP_NOP x 2.1M: past 32,000,000 bytes native and on wasm32.
     let lock = vec![0x61u8; 2_100_000];
-    match verify(&child_of(&lock), Some(1)) {
-        Err(Error::ScriptEvaluationDeclined {
-            input_index, limit, ..
-        }) => {
-            assert_eq!(input_index, 0);
-            assert_eq!(limit.resource, ScriptResource::ElementSize);
-            assert_eq!(limit.limit, 32_000_000, "the floor of the chunk budget");
+    for (named, budget) in [(Some(1_000), 1_000), (None, 32_000_000)] {
+        match verify(&child_of(&lock), named) {
+            Err(Error::ScriptEvaluationDeclined {
+                input_index, limit, ..
+            }) => {
+                assert_eq!(input_index, 0);
+                assert_eq!(limit.resource, ScriptResource::ElementSize);
+                assert_eq!(limit.limit, budget, "the budget is the caller's figure");
+            }
+            other => panic!("expected a decline, got {other:?}"),
         }
-        other => panic!("expected a decline, got {other:?}"),
     }
-    // With no budget the same transaction is judged: valid.
-    assert_eq!(verify(&child_of(&lock), None), Ok(true));
+    // Under a budget that holds it the same transaction is judged: valid.
+    assert_eq!(verify(&child_of(&lock), Some(usize::MAX)), Ok(true));
 }

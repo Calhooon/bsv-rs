@@ -72,7 +72,7 @@ impl SpendRun<'_> {
         let n_bytes = self.pop_stack()?;
         let buf = self.pop_stack()?;
 
-        let n_bn = self.read_number(&n_bytes)?;
+        let n_bn = self.read_number_holding(&n_bytes, buf.len() as u64)?;
 
         if n_bn.is_negative() {
             return Err(self.error(&format!(
@@ -92,6 +92,7 @@ impl SpendRun<'_> {
         // width, so `shift_into` writes nothing below and the zeroed element
         // stands, as the node fills it.
         let n = n_bn.to_u64().unwrap_or(u64::MAX);
+        drop(n_bn);
 
         if buf.is_empty() {
             self.push_stack(vec![])?;

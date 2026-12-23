@@ -47,7 +47,7 @@ fn run(
         unlocking_script: UnlockingScript::from_script(unlock),
         input_sequence: 0xffff_ffff,
         lock_time: 0,
-        memory_limit: None,
+        memory_limit: Some(usize::MAX),
         work_limit: None,
     });
     if let Some(word) = word {
@@ -63,6 +63,15 @@ fn then_true(opcode: u8) -> Script {
         .write_opcode(OP_DROP)
         .write_opcode(OP_1);
     lock
+}
+
+/// The least memory budget that holds a step of `charge` bytes on `operands`
+/// under `lock` (`run_mem`): the chunk header of each push and of each of
+/// `lock`'s instructions, the operands in hand, and the charge.
+fn budget_at(operands: &[Vec<u8>], lock: &Script, charge: u64) -> usize {
+    let headers = (operands.len() + lock.chunks().len()) * size_of::<crate::script::ScriptChunk>();
+    let in_hand: usize = operands.iter().map(Vec::len).sum();
+    headers + in_hand + usize::try_from(charge).unwrap()
 }
 
 fn with_bound<T>(bound: usize, f: impl FnOnce() -> T) -> T {
@@ -445,17 +454,15 @@ fn encode(n: i64) -> Vec<u8> {
 
 // --- The step memory budget (bsv-rs#1244) ---
 //
-// The guards COUNT a step's working memory (`step_peak`) and charge it against
-// `Spend::step_memory_budget` BEFORE the allocator is asked, so a caller's
-// `memory_limit` bounds a step's transient too and declines over it even when
-// the allocator would grant it (the host that grants then is killed). With NO
-// caller budget the default-mode step budget is `u64::MAX`, uncapped as the
-// reference's `Spend` is (bsv-rs#331), so a do-nothing caller's step is never
-// declined for its size; under a word it is `u64::MAX` too (the node has no
-// per-step transient bound — it bounds the stack-memory COUNT, `check_node_budget`).
+// The guards COUNT a step's working memory (`step_peak`) and charge it, with
+// its operands and what the run holds, against the one memory budget
+// (`SpendRun::over_budget`) BEFORE the allocator is asked, so a decline comes
+// even when the allocator would grant it (the host that grants then is
+// killed). With NO caller budget it is 32,000,000 bytes (GHSA-752g-c73c-cpq3),
+// and a caller's figure is the budget as it is, in every mode.
 // These tests set the allocator's ceiling to `usize::MAX` (it never refuses),
 // so a decline here is the budget's, not the allocator's; each caller-budget
-// case is RED on a scratch copy with the `peak > step_memory_budget()` charge
+// case is RED on a scratch copy with the step's charge
 // removed (the step runs, no budget decline). The three guard-call sites each
 // take a caller's budget: the arithmetic result (`arithmetic_room`), the
 // numeric shift (`number_room` from `splice.rs`) and the number read
@@ -496,18 +503,17 @@ fn run_mem(
 /// bytes on 64-bit pointers, 123,600, or twelve on 32-bit ones, 247,200),
 /// over a caller budget of 100,000, declined though the
 /// allocator grants it. RED on a scratch copy with the
-/// `peak > step_memory_budget()` charge removed (the step computes, no budget
+/// step's charge removed (the step computes, no budget
 /// decline).
 #[test]
 fn a_callers_budget_caps_a_division_step_1244() {
     let charge = divide_514::div_charge(&widest(20_000), &widest(600));
-    let (message, limit) = declined(run_mem(
-        &[widest(20_000), widest(600)],
-        &then_true(OP_DIV),
-        Some(100_000),
-    ));
+    let operands = [widest(20_000), widest(600)];
+    let lock = then_true(OP_DIV);
+    let (message, limit) = declined(run_mem(&operands, &lock, Some(100_000)));
     assert_eq!(limit.resource, ScriptResource::Stack);
-    assert_eq!((limit.limit, limit.attempted), (100_000, 20_600 + charge));
+    let attempted = budget_at(&operands, &lock, charge) as u64;
+    assert_eq!((limit.limit, limit.attempted), (100_000, attempted));
     assert_eq!(
         message,
         format!("Stack memory usage has exceeded 100000 bytes: OP_DIV's step would hold {charge} bytes past its operands, over the memory budget, from operands of 20000 and 600 bytes.")
@@ -535,12 +541,10 @@ fn a_shift_step_over_the_budget_declines_before_allocating_1244() {
 }
 
 /// Site 3 (the number read, `number_room` from `num.rs`): reading a 60,000-byte
-/// non-minimal operand as a number holds 90,008 bytes (its digits, plus the
-/// non-minimal shrink and the trailer), over a caller budget of 80,000,
+/// operand as a number is charged 90,008 bytes (its digits, a shrink's half
+/// again and the trailer), over a caller budget of 80,000,
 /// declined at the read before the allocation. The number read is the guard
 /// every operand-reading opcode shares, so a caller's budget reaches it too.
-/// RED on a scratch copy with the charge removed (the read reaches its
-/// non-minimal verdict, no budget decline).
 #[test]
 fn a_callers_budget_caps_a_number_read_1244() {
     let spend = Spend::new(SpendParams {
@@ -558,13 +562,10 @@ fn a_callers_budget_caps_a_number_read_1244() {
         memory_limit: Some(80_000),
         work_limit: None,
     });
-    // a 60,000-byte non-minimal operand (a 59,999-byte minimal number, then a
-    // zero byte): the read's peak is 60,000 + 60,000 / 2 + 8 = 90,008 bytes,
-    // charged against the budget before the allocator is asked.
-    let mut operand = widest(59_999);
-    operand.push(0x00);
+    // the read's peak is 60,000 + 60,000 / 2 + 8 = 90,008 bytes, charged
+    // against the budget before the allocator is asked
     let error = spend
-        .check_number(&operand)
+        .read_number(&widest(60_000))
         .expect_err("the read's budget decline");
     let limit = error.resource_limit.expect("a resource limit");
     assert_eq!(limit.resource, ScriptResource::Stack);
@@ -575,8 +576,8 @@ fn a_callers_budget_caps_a_number_read_1244() {
     );
 }
 
-/// The budget charge is a strict `>`: a step whose peak is exactly a caller's
-/// budget is computed, one byte of budget below it declines. Pins the
+/// The budget charge is a strict `>`: a step whose operands and peak fill a
+/// caller's budget exactly are computed, one byte of budget below them declines. Pins the
 /// comparison so a loosening (`>=`, or a wider multiple) turns one case RED.
 /// `OP_MUL` of 20,000 + 20,000 holds the transform's multiple of 40,000 past
 /// its operands and its tables (`mul_charge`), or, under a budget that does
@@ -587,20 +588,18 @@ fn a_step_at_the_budget_passes_and_one_byte_over_declines_1244() {
     assert_eq!(charges, (mul_charge(20_000, 20_000), 200_000));
 }
 
-/// A do-nothing caller is never moved: `OP_MUL` of two 20,000-byte operands
-/// (its step 240,000 bytes) under `memory_limit: None` is computed, not
-/// declined — the default-mode step budget is uncapped, as the reference's
-/// `Spend` is, so no outside input is refused by default for its size.
+/// A step under the default budget is computed with none set: `OP_MUL` of two
+/// 20,000-byte operands (charged 200,000 bytes) under `memory_limit: None`.
 #[test]
-fn a_do_nothing_callers_step_is_uncapped_by_default_1244() {
+fn a_do_nothing_callers_step_under_the_default_budget_is_computed_1244() {
     let verdict = run_mem(&[widest(20_000), widest(20_000)], &then_true(OP_MUL), None);
     assert_eq!(verdict.map_err(|e| e.message), Ok(true));
 }
 
 /// A consensus oracle models a node run with `-maxstackmemoryusageconsensus 0`
-/// by `memory_limit: Some(usize::MAX)`: the step budget is then `u64::MAX`, so
-/// the step is computed. Nothing a node accepts becomes a budget decline. (A
-/// do-nothing `None` caller is uncapped the same way — the row above.)
+/// by `memory_limit: Some(usize::MAX)`: the step budget is then the
+/// largest there is, so the step is computed. This is the opt-out of the
+/// default budget too.
 #[test]
 fn a_consensus_oracle_with_an_unbounded_budget_is_not_declined_1244() {
     let verdict = run_mem(
@@ -611,17 +610,13 @@ fn a_consensus_oracle_with_an_unbounded_budget_is_not_declined_1244() {
     assert_eq!(verdict.map_err(|e| e.message), Ok(true));
 }
 
-/// The ONE shared place the step budget is read from (so a new door, which only
-/// sets `memory_limit`, cannot get a different figure): a do-nothing caller
-/// (`memory_limit: None`) is UNCAPPED in the default mode (`u64::MAX`, the
-/// reference's `Spend`), a caller's `Some(n)` caps the step in the default mode,
-/// and `Some(usize::MAX)` (a consensus oracle) is unbounded. UNDER A WORD it is
-/// `u64::MAX` whatever the caller sets: the node has no per-step transient
-/// bound (it bounds the stack-memory COUNT at `check_node_budget`), so a
-/// consensus oracle's steps are bounded by that count alone, never declined for
-/// a step's transient — the node's-word half of bsv-rs#1244.
+/// What the ONE budget leaves a step of a run that holds one chunk header: a
+/// do-nothing caller (`memory_limit: None`) has the default in every mode, a
+/// caller's `Some(n)` is the step's budget in every mode, a word's included,
+/// and `Some(usize::MAX)` opts out: no budget, which a step reads as `u64::MAX`
+/// whatever the width of a pointer.
 #[test]
-fn step_memory_budget_reads_one_shared_budget_1244() {
+fn a_step_is_left_what_the_one_budget_holds_past_the_run_1244() {
     let budget = |memory_limit, word: Option<ScriptFlags>| {
         let mut lock = Script::new();
         lock.write_opcode(OP_1);
@@ -643,17 +638,15 @@ fn step_memory_budget_reads_one_shared_budget_1244() {
         if let Some(word) = word {
             spend.set_flags(word);
         }
-        spend.step_memory_budget()
+        spend.memory_left(0) + size_of::<crate::script::ScriptChunk>() as u64
     };
     let word = ScriptFlags::block(ProtocolEra::PostChronicle);
-    assert_eq!(budget(None, None), u64::MAX); // default mode: uncapped, the reference's step
-    assert_eq!(budget(Some(5_000), None), 5_000); // a caller's budget caps the step
-    assert_eq!(budget(Some(usize::MAX), None), usize::MAX as u64); // the consensus oracle: the platform's max budget (u64::MAX on 64-bit, u32::MAX on 32-bit)
-                                                                   // Under a word there is no step transient bound (the node has none):
-                                                                   // unbounded whatever the caller sets, so a consensus oracle's steps are
-                                                                   // bounded by the node's stack-memory count alone (check_node_budget).
-    assert_eq!(budget(None, Some(word)), u64::MAX);
-    assert_eq!(budget(Some(5_000), Some(word)), u64::MAX);
+    for mode in [None, Some(word)] {
+        assert_eq!(budget(None, mode), 32_000_000);
+        assert_eq!(budget(Some(5_000), mode), 5_000);
+        assert_eq!(budget(Some(200_000_000), mode), 200_000_000);
+        assert_eq!(budget(Some(usize::MAX), mode), u64::MAX);
+    }
 }
 
 /// The review's three scripts (PR #370, fold 2), by hand: an operand of `len`

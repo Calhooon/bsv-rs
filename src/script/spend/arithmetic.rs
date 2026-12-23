@@ -76,9 +76,9 @@ impl SpendRun<'_> {
         // Each operand read as it is popped, as the reference reads them
         // (`Spend.ts:1628-1630`): the verdicts in the same order, the others
         // still on the stack while one is read.
-        let max_bn = self.pop_number()?;
-        let min_bn = self.pop_number()?;
-        let x_bn = self.pop_number()?;
+        let (max_bn, held) = self.pop_number(0)?;
+        let (min_bn, held) = self.pop_number(held)?;
+        let (x_bn, _) = self.pop_number(held)?;
 
         let in_range = x_bn >= min_bn && x_bn < max_bn;
         self.push_stack(if in_range { vec![1] } else { vec![] })?;
@@ -87,9 +87,11 @@ impl SpendRun<'_> {
 }
 
 impl SpendRun<'_> {
-    /// The top element popped and read as a script number.
-    fn pop_number(&mut self) -> Result<Num, ScriptEvaluationError> {
+    /// The top element popped and read as a script number while the step holds
+    /// `held` bytes of numbers read before it, and the bytes held with it.
+    fn pop_number(&mut self, held: u64) -> Result<(Num, u64), ScriptEvaluationError> {
         let bytes = self.pop_stack()?;
-        self.read_number(&bytes)
+        let number = self.read_number_holding(&bytes, held)?;
+        Ok((number, held + bytes.len() as u64))
     }
 }

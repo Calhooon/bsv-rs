@@ -692,7 +692,7 @@ fn a_memory_and_a_work_decline_are_declined_and_a_larger_budget_judges_855() {
     for word in modes() {
         let base = rules(word, UNBOUNDED);
         let memory = prepared
-            .verify_input(0, &lock, 1, &base.with_memory_limit(100))
+            .verify_input(0, &lock, 1, &base.with_memory_limit(300))
             .unwrap_err();
         assert!(matches!(memory, InputRefusal::Declined(_)), "{memory:?}");
         assert!(matches!(

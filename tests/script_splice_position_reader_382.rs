@@ -25,7 +25,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 use bsv_rs::primitives::from_hex;
 use bsv_rs::script::{
-    LockingScript, ProtocolEra, ScriptFlags, Spend, SpendParams, UnlockingScript,
+    flags::STACK_ELEMENT_OVERHEAD, LockingScript, ProtocolEra, ScriptChunk, ScriptFlags, Spend,
+    SpendParams, UnlockingScript,
 };
 
 /// A push of `hex` (at most 75 bytes; the empty push is `OP_0`).
@@ -301,7 +302,12 @@ fn issue_382_a_num2bin_size_past_1_gib_under_a_budget_is_a_decline() {
         .validate()
         .expect_err("a decline");
     assert!(err.is_resource_limit(), "{}", err.message);
-    assert_eq!(err.resource_limit.unwrap().attempted, 0x7fff_ffff);
+    // beside the element: its 32 bytes, the byte padded, the three chunks' headers
+    let beside = STACK_ELEMENT_OVERHEAD + 1 + 3 * size_of::<ScriptChunk>();
+    assert_eq!(
+        err.resource_limit.unwrap().attempted,
+        0x7fff_ffff + beside as u64
+    );
 }
 
 // ============================================================================

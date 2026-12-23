@@ -64,8 +64,6 @@ impl SpendRun<'_> {
         data: Option<&[u8]>,
     ) -> Result<(), ScriptEvaluationError> {
         // Direct push opcodes - should have data
-        let element = self.copy_element(data.unwrap_or_default())?;
-        self.push_stack(element)?;
-        Ok(())
+        self.push_stack_copy(data.unwrap_or_default())
     }
 }

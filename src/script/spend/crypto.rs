@@ -5,11 +5,12 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{bsv::sighash::SIGHASH_FORKID, hash160, ripemd160, sha1, sha256, sha256d};
-use crate::script::evaluation_error::ScriptEvaluationError;
+use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource};
 use crate::script::op::{opcode_to_name, OP_CHECKMULTISIGVERIFY, OP_CHECKSIGVERIFY};
 use crate::script::Script;
 
 use super::limits::MAX_MULTISIG_KEY_COUNT;
+use super::stack::slot_bytes;
 use super::SpendRun;
 
 /// A count `OP_CHECKMULTISIG` reads from the stack and the elements it
@@ -223,7 +224,7 @@ impl SpendRun<'_> {
     pub(super) fn op_checkmultisig(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
         let (n_keys, pubkeys) = self.multisig_keys(opcode)?;
 
-        let (n_sigs, sigs) = self.multisig_signatures(opcode, n_keys)?;
+        let (n_sigs, sigs) = self.multisig_signatures(opcode, &pubkeys)?;
 
         let success = self.multisig_verify(n_keys, n_sigs, &sigs, &pubkeys)?;
 
@@ -279,7 +280,8 @@ impl SpendRun<'_> {
         }
 
         let n_keys_bytes = self.pop_stack()?;
-        let n_keys_bn = self.read_count(&n_keys_bytes)?;
+        let n_keys_bn = self.read_count(&n_keys_bytes, 0)?;
+        drop(n_keys_bytes);
         let n_keys = n_keys_bn.to_i64().unwrap_or(-1);
 
         // The range test, then the conversion it makes exact on every target:
@@ -307,18 +309,36 @@ impl SpendRun<'_> {
             )));
         }
 
-        let mut pubkeys = Vec::with_capacity(n_keys);
-        for _ in 0..n_keys {
-            pubkeys.push(self.pop_stack()?);
-        }
+        Ok((n_keys, self.pop_list(0, n_keys)?))
+    }
 
-        Ok((n_keys, pubkeys))
+    /// The top `count` elements, popped from the last pushed into a list, while
+    /// the step holds `in_hand` bytes off the stacks: the list's own bytes asked
+    /// of the memory budget, then of the allocator, before it is made.
+    fn pop_list(
+        &mut self,
+        in_hand: u64,
+        count: usize,
+    ) -> Result<Vec<Vec<u8>>, ScriptEvaluationError> {
+        let bytes = slot_bytes(count);
+        self.memory_room(ScriptResource::Stack, in_hand.saturating_add(bytes))?;
+        let mut list = Vec::new();
+        list.try_reserve_exact(count).map_err(|_| {
+            self.allocation_declined_holding(in_hand, crate::primitives::saturating_usize(bytes))
+        })?;
+        for _ in 0..count {
+            list.push(self.pop_stack()?);
+        }
+        Ok(list)
     }
 
     /// The signature count, judged against the key count, then the
     /// signatures: the third and fourth stretches of `OP_CHECKMULTISIG`.
     #[inline]
-    fn multisig_signatures(&mut self, opcode: u8, n_keys: usize) -> Counted {
+    fn multisig_signatures(&mut self, opcode: u8, pubkeys: &[Vec<u8>]) -> Counted {
+        let n_keys = pubkeys.len();
+        // the keys and their list, held by the step
+        let keys = pubkeys.iter().map(|key| key.len() as u64).sum::<u64>() + slot_bytes(n_keys);
         // Get number of signatures
         if self.stack.is_empty() {
             return Err(self.error(&format!(
@@ -328,7 +348,8 @@ impl SpendRun<'_> {
         }
 
         let n_sigs_bytes = self.pop_stack()?;
-        let n_sigs_bn = self.read_count(&n_sigs_bytes)?;
+        let n_sigs_bn = self.read_count(&n_sigs_bytes, keys)?;
+        drop(n_sigs_bytes);
         let n_sigs = n_sigs_bn.to_i64().unwrap_or(-1);
 
         // The signature count is judged against the key count at full width
@@ -354,12 +375,7 @@ impl SpendRun<'_> {
             )));
         }
 
-        let mut sigs = Vec::with_capacity(n_sigs);
-        for _ in 0..n_sigs {
-            sigs.push(self.pop_stack()?);
-        }
-
-        Ok((n_sigs, sigs))
+        Ok((n_sigs, self.pop_list(keys, n_sigs)?))
     }
 
     /// The scriptCode, then each signature checked against the keys in

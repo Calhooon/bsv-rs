@@ -126,9 +126,11 @@ fn spend_of<'a>(
 /// shares the lists, so an input's chunks are parsed once a budget and never
 /// once a run (a script of a million opcodes is a list of 32 MB).
 struct Oracle {
-    unlocking: (Arc<[ScriptChunk]>, Option<usize>),
-    locking: (Arc<[ScriptChunk]>, Option<usize>),
+    unlocking: (Arc<Vec<ScriptChunk>>, Option<usize>),
+    locking: (Arc<Vec<ScriptChunk>>, Option<usize>),
     stop: Option<WalkStop>,
+    /// The headers the construction charged for the run.
+    program_mem: u64,
 }
 
 impl Oracle {
@@ -138,11 +140,12 @@ impl Oracle {
             unlocking: held(&built.unlocking_program),
             locking: held(&built.locking_program),
             stop: built.construction_stop,
+            program_mem: built.program_mem,
         })
     }
 
     /// A `Spend` of the oracle's two `Chunks` programs at `version`: built
-    /// over two empty scripts, then given the lists and the decline that
+    /// over two empty scripts, then given the lists, their headers' charge and the decline that
     /// [`Oracle::of`] read from the chunk path's construction under the same
     /// budget, and the bound of its steps those lists give. Each program's script is the bytes as given, never parsed, as
     /// the scriptCode reads it.
@@ -172,6 +175,7 @@ impl Oracle {
             truncated: self.locking.1,
         };
         spend.construction_stop = self.stop;
+        spend.program_mem = self.program_mem;
         // The count of steps is the lists' own, as a construction over them
         // sets it (`SpendRun::count_step`).
         spend.steps_left = spend.step_bound();
@@ -181,12 +185,12 @@ impl Oracle {
 
 /// The chunk list and the truncated-push index a `Chunks` program holds (a
 /// `Bytes` program holds neither).
-fn held(program: &Program<'_>) -> (Arc<[ScriptChunk]>, Option<usize>) {
+fn held(program: &Program<'_>) -> (Arc<Vec<ScriptChunk>>, Option<usize>) {
     match program {
         Program::Chunks {
             chunks, truncated, ..
         } => (Arc::clone(chunks), *truncated),
-        Program::Bytes { .. } => (Arc::from([]), None),
+        Program::Bytes { .. } => (Arc::default(), None),
     }
 }
 
@@ -318,15 +322,23 @@ impl Block {
 /// The two memory budgets each mode runs under on any input: the node's stack
 /// memory policy figure (`DEFAULT_STACK_MEMORY_USAGE_POLICY`, the interpreter's
 /// own figure, so one fuzz input cannot grow an element past what a node's
-/// policy holds) and a budget of one byte (every push declines, the
-/// chunk-header budget at its floor).
-pub(super) const BUDGETS: [Option<usize>; 2] = [Some(DEFAULT_STACK_MEMORY_USAGE_POLICY), Some(1)];
+/// policy holds) and [`TIGHT`], which a script's chunk headers or its stacks
+/// soon pass.
+pub(super) const BUDGETS: [Option<usize>; 2] =
+    [Some(DEFAULT_STACK_MEMORY_USAGE_POLICY), Some(TIGHT)];
 
-/// The two budgets and none (the default mode's `memory_limit: None`, the
-/// budget `Transaction::verify` takes by default), for bounded inputs alone:
+/// A budget of a few chunk headers and a few elements, so that a run declines
+/// at construction, at a push or at a step by what the script is.
+const TIGHT: usize = 1_000;
+
+/// The two budgets and none (`memory_limit: Some(usize::MAX)`), for bounded
+/// inputs alone:
 /// one fuzz input can take an uncapped run past 2 GB.
-pub(super) const BUDGETS_AND_UNCAPPED: [Option<usize>; 3] =
-    [None, Some(DEFAULT_STACK_MEMORY_USAGE_POLICY), Some(1)];
+pub(super) const BUDGETS_AND_UNCAPPED: [Option<usize>; 3] = [
+    Some(usize::MAX),
+    Some(DEFAULT_STACK_MEMORY_USAGE_POLICY),
+    Some(TIGHT),
+];
 
 /// The spend of the two scripts lent out of their longer blocks (#91).
 fn lent_spend(blocks: &(Block, Block), version: i32, memory_limit: Option<usize>) -> SpendRun<'_> {

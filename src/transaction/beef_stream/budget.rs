@@ -152,10 +152,12 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         self.judge.index.script_work.stream
     }
 
-    /// Sets the LOCAL memory budget per input, in bytes per stack, as
+    /// Sets the LOCAL memory budget per input, in bytes, as
     /// `Transaction::verify`'s `memory_limit` (bsv-rs#331, #373): `None`, the
-    /// default, uncapped; `Some(n)` stops an input whose stacks would pass
-    /// `n` bytes before the allocation, a decline,
+    /// default, is 32,000,000 bytes and `Some(usize::MAX)` no budget;
+    /// `Some(n)` stops an input whose run would hold more than `n` bytes
+    /// ([`Spend::memory_limit`](crate::script::Spend::memory_limit)) before the
+    /// allocation, a decline,
     /// `Verdict::SpendRefused { txid, input, why: SpendRefusal::Resource(limit) }`
     /// naming the transaction, the input and the figures, never a verdict on
     /// the script. Not cursor state: reapply it after `resume`.

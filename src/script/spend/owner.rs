@@ -86,20 +86,21 @@ impl Spend {
     }
 
     /// The LOCAL memory budget in force: `SpendParams::memory_limit` when it
-    /// is `Some`, in every mode (in the TypeScript default mode each stack
-    /// apart, counting the bytes alone, as that SDK counts). Otherwise, in
-    /// the default mode, none: `usize::MAX`, uncapped, as the reference's
-    /// `Spend` is without a `memoryLimit` (`Number.POSITIVE_INFINITY`,
-    /// `ts-stack@edf6e03` `Spend.ts:295-296`; bsv-rs#331), an allocation the
-    /// allocator refuses a decline, the 1 GiB element bound held at a push,
-    /// `OP_CAT`, `OP_NUM2BIN` and `OP_LSHIFTNUM`, and at an arithmetic result
-    /// a decline judged before `BigNumber` allocates it (bsv-rs#374,
-    /// `arithmetic_room.rs`), and a memory budget bounds memory, never time
-    /// (`work_limit` does); a caller that wants a figure passes it
-    /// (`Some(32_000_000)` was `None`'s); under a word, 100,000,000 bytes on the node's count,
-    /// one budget over both stacks with [`STACK_ELEMENT_OVERHEAD`](crate::script::flags::STACK_ELEMENT_OVERHEAD) bytes per
-    /// element (the node's policy default, `src/policy/policy.h:153`, on the
-    /// block path as on the mempool path: a node's block-path budget is its
+    /// is `Some`, in every mode; otherwise 32,000,000 bytes, in every mode
+    /// (GHSA-752g-c73c-cpq3), and `Some(usize::MAX)` opts out of it. It is one
+    /// budget over what the run holds: the elements of both stacks, each at its
+    /// size and [`STACK_ELEMENT_OVERHEAD`](crate::script::flags::STACK_ELEMENT_OVERHEAD)
+    /// bytes, the chunk headers of both scripts, the element arriving, and a
+    /// step's operands and working memory, together and judged before each is
+    /// allocated; a stack's reserved slots count in place of its elements'
+    /// overhead where they are more. Beside the budget: an allocation the
+    /// allocator refuses is a decline, the 1 GiB element bound is held at a
+    /// push, `OP_CAT`, `OP_NUM2BIN` and `OP_LSHIFTNUM`, and at an arithmetic
+    /// result a decline judged before the number is allocated (bsv-rs#374,
+    /// `arithmetic_room.rs`). A memory budget bounds memory, never time
+    /// (`work_limit` does); on a host with less memory than the default allows
+    /// a caller passes its own smaller figure. Under a word the node's count and
+    /// its verdicts stand beside it, unchanged. A node's block-path budget is its
     /// operator's mandatory `-maxstackmemoryusageconsensus`,
     /// `src/bitcoind.cpp:140-157`, 0 meaning `INT64_MAX`,
     /// `src/configscriptpolicy.cpp:280-283`, so there is no protocol figure to
@@ -292,7 +293,7 @@ impl Spend {
         self.run.step()
     }
 
-    /// Resets the interpreter state for re-execution.
+    /// Resets the interpreter state for re-execution, with the whole of both budgets.
     pub fn reset(&mut self) {
         self.run.reset();
     }
