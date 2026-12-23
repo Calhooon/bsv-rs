@@ -1,1 +1,0 @@
-| `auth_integration_tests.rs` | 71 | `auth` | `auth`, `primitives`, `transaction`, `wallet` | Session manager, AuthMessage, certificates (an unsigned or non-DER certificate `Ok(false)` at `verify` since #299), HTTP payloads, nonce handling |

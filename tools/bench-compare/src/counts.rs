@@ -25,8 +25,7 @@ use crate::{of_bench, Change, FLOOR_NS, HOSTED_SKIP, MARGIN};
 pub(crate) const TIME_FLOOR_NS: f64 = FLOOR_NS / MARGIN;
 
 /// The benches of this tool's inventory that the counts read no row of: `speed_stage1.py`'s
-/// `EXCLUDED` among `BENCHES` (`tests/arch_bench_ab_1107.rs` holds the two lists together on
-/// their text, `test_speed_stage1.py`'s `TimingToolNotCounted` on the mapping's value).
+/// `EXCLUDED` among `BENCHES` (`test_speed_stage1.py`'s `TimingToolNotCounted` holds the two together).
 /// Each one's ids carry its name as their prefix.
 pub(crate) const NOT_COUNTED: [&str; 1] = [HOSTED_SKIP];
 

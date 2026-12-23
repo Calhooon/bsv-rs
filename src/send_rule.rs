@@ -13,11 +13,11 @@
 //! `CLAUDE.md`'s rule 6 holds the same claims (a `tests/` file is never built
 //! for wasm32: its dev-dependencies do not build there).
 //!
-//! `tests/arch_send_rule_843.rs` holds the census: every `pub async fn` under
-//! `src/`, and every `async fn` of a public `#[async_trait]` trait, is named
-//! by a `send(..)` line under the `// src/<file>` heading of its file here,
-//! and nothing else is. A door added without its witness fails that test by
-//! name.
+//! Every `pub async fn` under `src/`, and every `async fn` of a public
+//! `#[async_trait]` trait, is named by a `send(..)` line under the
+//! `// src/<file>` heading of its file here, and nothing else is. The unit
+//! test below fails on a public async trait no witness names; a `pub async fn`
+//! added without its witness is caught by no test, so write it with the door.
 //!
 //! Three doors are generic over a future the caller supplies, and their
 //! witnesses say what the signatures say: the door's future is `Send` when
@@ -307,8 +307,7 @@ mod tests {
         missing
     }
 
-    /// Catches an unwitnessed `#[async_trait] pub trait` during `cargo test --lib` itself,
-    /// not only when running `tests/arch_send_rule_843.rs`.
+    /// Catches an unwitnessed `#[async_trait] pub trait` during `cargo test --lib`.
     #[test]
     fn every_pub_async_trait_has_a_send_rule_witness() {
         let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

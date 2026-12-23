@@ -880,11 +880,10 @@ fn a_cursor_inside_a_transaction_names_the_input_reached_and_resumes() {
 
 /// A pause names its transaction where the stream read it: at the frame's
 /// offset, or before it only for a held transaction a step released
-/// (bsv-rs#240). The documenting lines are `Cursor::input_reached`'s rustdoc
+/// (bsv-rs#240). The documenting line is `Cursor::input_reached`'s rustdoc
 /// ("The input a reading paused inside a transaction reached: the
-/// transaction starts at [`offset`](Self::offset)") and
-/// `src/transaction/CLAUDE.md`'s rule for a released held transaction
-/// ("a pause names its transaction at the frame's offset, or before it only
+/// transaction starts at [`offset`](Self::offset)") and the rule for a released
+/// held transaction ("a pause names its transaction at the frame's offset, or before it only
 /// for a held transaction a step released"). The paused
 /// cursor of the three-input witness with its pause moved before the frame,
 /// to 0, names a transaction neither line allows and is refused.

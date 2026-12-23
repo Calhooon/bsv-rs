@@ -157,8 +157,7 @@ pub(crate) const ANSWER_SECRET_MIN_BYTES: usize = 8;
 /// searched: an answer can hold a secret in an encoding its sender chooses,
 /// so no search for it can be complete. The one limit of the rule: a chain
 /// of requests that ends again at the very URL given cannot be told from
-/// none; this crate's own clients follow no redirect (`src/CLAUDE.md`,
-/// "Outward requests"). The one way to the decision is
+/// none; this crate's own clients follow no redirect. The one way to the decision is
 /// [`AnswerText::for_answer`] (or [`AnswerText::for_answer_with_public_query`]),
 /// called where the answer is in hand; every site that writes an answer's
 /// text into an error holds it (`ANSWER_TEXT_SITES` of

@@ -14,8 +14,7 @@
 //! the text readers (`number/large/text.rs`,
 //! `num-bigint`'s leniency and its refusals' words kept) and `pow`, `modpow`
 //! and `gcd` (`number/powers.rs`, over the engine's multiply and divide): no
-//! operation carries a value to `num-bigint`
-//! (`tests/arch_number_engine_no_bridge_514.rs`). The differential
+//! operation carries a value to `num-bigint`. The differential
 //! tests (`bignum_differential_tests.rs`) hold every public `BigNumber`
 //! operation to the first engine's answer.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]

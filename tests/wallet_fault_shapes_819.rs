@@ -5,7 +5,7 @@
 //! the doc tests `non_exhaustive_enum!` writes from each definition, the two
 //! structs' by a functional-update `compile_fail` doc test beside each
 //! (`src/error/wallet_fault.rs`, `src/error/wallet_refusal.rs`,
-//! `src/util/non_exhaustive.rs`; `tests/arch_non_exhaustive_pins_819.rs`).
+//! `src/util/non_exhaustive.rs`).
 #![cfg(feature = "wallet")]
 
 use bsv_rs::{AbortAcceptance, AbortKind, WalletFault, WalletFaultFamily, WalletRefusalClass};

@@ -1277,28 +1277,15 @@ class ReachRuleFixture(unittest.TestCase):
         "src/wallet/wire/mod.rs": "fn wire() {}\n",
         "src/wallet/substrates/mod.rs": "fn substrates() {}\n",
         "src/primitives/hash.rs": "fn sha256() {}\n",
-        # the rows, one a file (`tests/rows/<stem>.md`); the guide keeps none
-        "tests/CLAUDE.md": "\n".join([
-            "# Tests", "", "## Files", "", "Each binary's row is `tests/rows/<stem>.md`.",
-            "", "## Test Vectors", "", "| File | Contents |", "|---|---|",
-            "| `script_parse_603.rs` | a vectors table never read as a test row: `src/wallet/wire/mod.rs` |",
-            ""]),
-        "tests/rows/script_parse_603.md":
-            "| `script_parse_603.rs` | 2 | default | #603: `src/script/script.rs`'s survivors |\n",
-        "tests/rows/script_flow_603.md":
-            "| `script_flow_603.rs` | 1 | default | the interpreter's `script::spend` flow |\n",
-        "tests/rows/script_row_less.md":
-            "| `script_row_less.rs` | 1 | default | a witness that names no file |\n",
-        "tests/rows/unrelated_tests.md":
-            "| `unrelated_tests.rs` | 1 | default | `src/transaction/broadcaster.rs` |\n",
-        "tests/script_parse_603.rs": "// reads vectors/script_parse_603.json, recorded by support/script_parse_603.mjs\n",
-        "tests/script_flow_603.rs": "#[test] fn flow() {}\n",
-        "tests/script_row_less.rs": "use bsv_rs::script::Script;\n#[test] fn row_less() {}\n",
+        "tests/script_parse_603.rs": "use bsv_rs::script::script::Script;\n"
+                                     "// reads vectors/script_parse_603.json, recorded by support/script_parse_603.mjs\n",
+        "tests/script_flow_603.rs": "use bsv_rs::script::spend::flow;\n#[test] fn t() {}\n",
+        "tests/script_plain.rs": "use bsv_rs::script::Script;\n#[test] fn plain() {}\n",
         "tests/transaction_tests.rs": "use bsv_rs::transaction::Beef;\n// vectors/beef_shared.json\n",
         "tests/wallet_tests.rs": "use bsv_rs::wallet::Wallet;\n"
                                  "#[path = \"support/wallet_helper.rs\"]\nmod wallet_helper;\n",
-        "tests/unrelated_tests.rs": "// vectors/beef_shared.json\n",
-        "tests/doc_lint.rs": "// vectors/beef_shared.json, no crate path, no row\n",
+        "tests/unrelated_tests.rs": "use bsv_rs::transaction::broadcaster;\n// vectors/beef_shared.json\n",
+        "tests/doc_lint.rs": "// vectors/beef_shared.json, no crate path\n",
         "tests/support/script_parse_603.mjs": "// the recorder\n",
         "tests/support/recorder_only.mjs": "// a recorder no test names\n",
         "tests/support/wallet_helper.rs": "pub fn helper() {}\n",
@@ -1355,30 +1342,23 @@ class ReachRuleFixture(unittest.TestCase):
     def test_a_changed_source_of_a_module_re_measures_the_modules_measured_files(self):
         self.assertEqual(self.files("src/transaction/broadcaster.rs"), self.TRANSACTION)
 
-    def test_a_changed_test_re_measures_the_files_its_row_names(self):
-        self.assertEqual(self.files("tests/script_parse_603.rs"), {"src/script/script.rs"})
+    def test_a_changed_test_re_measures_the_files_of_the_modules_it_names(self):
+        for stem in ("script_parse_603", "script_flow_603", "script_plain"):
+            self.assertEqual(self.files(f"tests/{stem}.rs"), self.SCRIPT)
         _, reasons, _ = self.reach("tests/script_parse_603.rs")
-        self.assertEqual(reasons["tests/script_parse_603.rs"]["why"],
-                         "its row (tests/rows/), within the script selection")
-
-    def test_a_row_naming_a_module_re_measures_the_modules_files(self):
-        self.assertEqual(self.files("tests/script_flow_603.rs"), self.SCRIPT)
-
-    def test_a_selection_test_whose_row_names_nothing_re_measures_its_surfaces(self):
-        self.assertEqual(self.files("tests/script_row_less.rs"), self.SCRIPT)
-        # transaction_tests is in the BEEF and the Merkle selections and has no row.
+        self.assertEqual(reasons["tests/script_parse_603.rs"]["why"], "in the script selection")
+        # transaction_tests is in the BEEF and the Merkle selections.
         self.assertEqual(self.files("tests/transaction_tests.rs"), self.TRANSACTION)
 
     def test_a_test_no_selection_runs_re_measures_nothing(self):
-        # No crate path and no row: no file's selection runs it, so it never meets a mutant.
+        # No crate path: no file's selection runs it, so it never meets a mutant.
         self.assertEqual(self.files("tests/doc_lint.rs"), set())
-        # #685: a row naming a module's source puts the binary in that module's files'
-        # selection (until #685 no fixed list held it, and it reached nothing).
+        # #685: naming a module of the crate puts the binary in that module's files' selection.
         self.assertEqual(self.files("tests/unrelated_tests.rs"), self.TRANSACTION)
 
     def test_a_vector_or_support_file_reaches_through_what_names_it(self):
-        self.assertEqual(self.files("tests/vectors/script_parse_603.json"), {"src/script/script.rs"})
-        self.assertEqual(self.files("tests/support/script_parse_603.mjs"), {"src/script/script.rs"})
+        self.assertEqual(self.files("tests/vectors/script_parse_603.json"), self.SCRIPT)
+        self.assertEqual(self.files("tests/support/script_parse_603.mjs"), self.SCRIPT)
         # Named by a selection test and by one no selection runs.
         self.assertEqual(self.files("tests/vectors/beef_shared.json"), self.TRANSACTION)
         # Named by a test-only source beside the BEEF reader: the file it tests.
@@ -1413,8 +1393,8 @@ class ReachRuleFixture(unittest.TestCase):
         self.assertEqual(planned["carried"], [])
 
     def test_documentation_re_measures_nothing(self):
-        self.assertEqual(self.files("docs/NIGHTLY.md", "CHANGELOG.md", "src/script/CLAUDE.md",
-                                    "tests/CLAUDE.md", "fuzz/fuzz_targets/x.rs",
+        self.assertEqual(self.files("docs/NIGHTLY.md", "CHANGELOG.md", "src/script/GUIDE.md",
+                                    "tests/GUIDE.md", "fuzz/fuzz_targets/x.rs",
                                     ".github/scripts/test_nightly_mutants.py"), set())
 
     def test_an_exclusion_re_measures_the_file_it_names_and_another_setting_everything(self):
@@ -1562,23 +1542,24 @@ class ReachRuleFixture(unittest.TestCase):
         self.git("commit", "-q", "-m", f"change {path}")
 
     def test_the_plan_diffs_from_the_complete_run_and_sizes_the_night(self):
-        self.land("tests/script_parse_603.rs")
+        self.land("tests/script_parse_603.rs", "use bsv_rs::script::Script;\n// changed\n")
         self.land("src/transaction/beef.rs")
         planned = self.plan()
         self.assertEqual(planned["mode"], "incremental")
         self.assertEqual(planned["base"]["commit"], self.base)
-        self.assertEqual(planned["files"], {"script": ["src/script/script.rs"],
+        self.assertEqual(planned["files"], {"script": sorted(self.SCRIPT),
                                             "beef": ["src/transaction/beef.rs"]})
         # #685: the night's script shard runs its file's three targets, the BEEF one its two.
         self.assertEqual(planned["surface_tests"], {
-            "script": ["script_flow_603", "script_parse_603", "script_row_less"],
+            "script": ["script_flow_603", "script_parse_603", "script_plain"],
             "beef": ["transaction_tests", "unrelated_tests"]})
-        # 400 script mutants at the minutes of three targets each: two shards of 45 minutes.
+        # The surface's three files of 400 mutants, at the minutes of three targets each:
+        # 150 minutes, four shards of 45.
         self.assertEqual(nightly.minutes_per_mutant("script", 3), 0.125)
         self.assertEqual([(m["surface"], m["shard"]) for m in planned["matrix"]], [
-            ("script", "0/2"), ("script", "1/2"), ("beef", "0/1")])
+            *(("script", f"{i}/4") for i in range(4)), ("beef", "0/1")])
         self.assertEqual(planned["max_parallel"], nightly.SHARED_PARALLEL)
-        self.assertEqual(len(planned["carried"]), 6)
+        self.assertEqual(len(planned["carried"]), 4)
         self.assertEqual(planned["lockfile"], "carry")
 
     def test_a_documentation_night_plans_no_shard(self):
@@ -1869,19 +1850,18 @@ class ReachRuleFixture(unittest.TestCase):
         (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
         (self.repo / path).write_text(body)
 
-    def test_fold_1_a_deleted_selection_test_re_measures_what_its_base_row_named(self):
-        self.git("rm", "-q", "tests/script_parse_603.rs", "tests/script_row_less.rs",
+    def test_fold_1_a_deleted_selection_test_re_measures_what_its_base_text_named(self):
+        self.git("rm", "-q", "tests/script_parse_603.rs", "tests/script_plain.rs",
                  "tests/doc_lint.rs")
         self.git("commit", "-q", "-m", "three tests deleted")
         planned = self.plan()
-        # script_parse_603's base row names script.rs; script_row_less's names
-        # nothing (its base text's `bsv_rs::script`: the module's files); doc_lint
+        # Two tests' base texts name `bsv_rs::script`: the module's files; doc_lint
         # was in no selection (nothing).
         self.assertEqual(planned["files"], {"script": sorted(self.SCRIPT)})
         self.assertIn("removed", planned["reach"]["tests/script_parse_603.rs"]["why"])
         self.assertEqual(planned["reach"]["tests/script_parse_603.rs"]["files"],
-                         ["src/script/script.rs"])
-        self.assertEqual(planned["reach"]["tests/script_row_less.rs"]["files"],
+                         sorted(self.SCRIPT))
+        self.assertEqual(planned["reach"]["tests/script_plain.rs"]["files"],
                          sorted(self.SCRIPT))
         self.assertEqual(planned["reach"]["tests/doc_lint.rs"]["files"], [])
 
@@ -1915,16 +1895,6 @@ class ReachRuleFixture(unittest.TestCase):
                       reasons["src/primitives/hash.rs"]["why"])
         with patch.object(nightly, "CALLEE_RULE", False):
             self.assertEqual(self.files("src/primitives/hash.rs"), set())
-
-    def test_fold_4_a_row_naming_a_test_only_file_reaches_the_file_it_tests(self):
-        self.put("src/script/spend/flow.rs",
-                 'fn flow() {}\n#[cfg(test)]\n#[path = "flow_room_tests.rs"]\nmod tests;\n')
-        self.put("src/script/spend/flow_room_tests.rs", "#![cfg(test)]\nuse super::*;\n")
-        self.put("tests/script_room_374.rs", "#[test] fn room() {}\n")
-        self.put("tests/rows/script_room_374.md",
-                 "| `script_room_374.rs` | 1 | default | its vectors in "
-                 "`src/script/spend/flow_room_tests.rs` |\n")
-        self.assertEqual(self.files("tests/script_room_374.rs"), {"src/script/spend/flow.rs"})
 
     def test_fold_5_a_test_only_module_is_a_test_of_its_surface_never_measured(self):
         self.land("src/script/mod.rs", "mod script;\nmod spend;\n#[cfg(test)]\nmod length_tests;\n")
@@ -1996,8 +1966,7 @@ class ReachRuleFixture(unittest.TestCase):
     def test_685_a_file_s_targets_are_the_binaries_naming_its_module(self):
         chosen = nightly.selection(nightly.measured_files(self.repo), self.repo)
         self.assertEqual(chosen["src/script/script.rs"],
-                         ["script_flow_603", "script_parse_603", "script_row_less"])
-        # A row naming a module's source (`src/transaction/broadcaster.rs`) selects it.
+                         ["script_flow_603", "script_parse_603", "script_plain"])
         self.assertEqual(chosen["src/transaction/merkle_path.rs"],
                          ["transaction_tests", "unrelated_tests"])
 
@@ -2052,102 +2021,6 @@ class ReachRuleFixture(unittest.TestCase):
         chosen = nightly.selection(nightly.measured_files(self.repo), self.repo)
         self.assertFalse([f for f, t in chosen.items() if "wire_tracing_sink" in t])
         self.assertEqual(self.files("tests/wire_tracing_sink.rs"), {"src/wallet/wire/mod.rs"})
-
-    def test_685_a_row_whose_modules_change_re_measures_the_files_they_select(self):
-        self.land("tests/rows/doc_lint.md", "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n")
-        planned = self.plan()
-        self.assertEqual(planned["files"], {"wire": ["src/wallet/wire/mod.rs"],
-                                            "substrates": ["src/wallet/substrates/mod.rs"]})
-        # A row whose words change and whose modules do not moves no selection.
-        self.base = self.git("rev-parse", "HEAD")
-        self.land("tests/rows/doc_lint.md",
-                  "| `doc_lint.rs` | 1 | default | lints the `src/wallet/` docs |\n")
-        self.assertEqual(self.plan()["files"], {})
-
-    def test_rows_a_row_is_read_from_its_file_and_the_guide_holds_none(self):
-        """One row a file: the readers read `tests/rows/`, one row a file, and a row line
-        written into the guide's `## Files` section is no row of theirs."""
-        self.assertEqual(sorted(nightly.test_rows(self.repo)),
-                         ["script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests"])
-        self.assertEqual([where for where, _, _ in nightly.folder_rows(self.repo)],
-                         [f"tests/rows/{stem}.md" for stem in (
-                             "script_flow_603", "script_parse_603", "script_row_less",
-                             "unrelated_tests")])
-        self.put("tests/CLAUDE.md", "# Tests\n\n## Files\n\n"
-                                    "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n")
-        self.assertNotIn("doc_lint", nightly.test_rows(self.repo))
-        self.assertTrue(nightly.is_rows_path("tests/rows/doc_lint.md"))
-        self.assertTrue(nightly.is_rows_path("tests/CLAUDE.md"))
-        self.assertFalse(nightly.is_rows_path("tests/rows.md"))
-
-    def test_rows_a_base_older_than_the_move_is_read_from_the_table_it_held(self):
-        """Across the rows' move: the complete run's commit holds the rows as a table in the guide
-        and the head holds them one a file. The move itself re-measures nothing (each row is
-        compared with itself), and a row whose modules then change re-measures as before."""
-        rows = [(self.repo / f"tests/rows/{stem}.md").read_text() for stem in (
-            "script_parse_603", "script_flow_603", "script_row_less", "unrelated_tests")]
-        self.git("rm", "-q", "-r", "tests/rows")
-        self.land("tests/CLAUDE.md", "# Tests\n\n## Files\n\n"
-                                     "| File | Tests | Feature Gate | Description |\n"
-                                     "|------|------:|-------------|-------------|\n" + "".join(rows))
-        self.base = self.git("rev-parse", "HEAD")
-        self.assertEqual(sorted(nightly.test_rows(text=nightly.base_rows_text(self.repo, self.base))),
-                         ["script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests"])
-        for stem, row in zip(("script_parse_603", "script_flow_603", "script_row_less",
-                              "unrelated_tests"), rows):
-            self.put(f"tests/rows/{stem}.md", row)
-        self.land("tests/CLAUDE.md", "# Tests\n\n## Files\n\nEach binary's row is a file.\n")
-        self.assertEqual(self.plan()["files"], {})
-        self.land("tests/rows/doc_lint.md", "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n")
-        self.assertEqual(self.plan()["files"], {"wire": ["src/wallet/wire/mod.rs"],
-                                                "substrates": ["src/wallet/substrates/mod.rs"]})
-        # a base that holds the folder is read from it: the next night compares file with file
-        self.base = self.git("rev-parse", "HEAD")
-        self.assertIn("doc_lint", nightly.test_rows(text=nightly.base_rows_text(self.repo, self.base)))
-        self.assertEqual(self.plan()["files"], {})
-
-    def test_rows_a_base_s_folder_is_read_the_same_under_any_git_configuration(self):
-        """The base's rows are read by git's plumbing: a host whose configuration numbers or
-        colours the lines `git grep` prints, or reads its pattern as a fixed string, reads
-        the same rows (each line of such a `git grep` is no row, and every row would read as
-        new)."""
-        plain = nightly.base_rows_text(self.repo, self.base)
-        self.assertEqual(sorted(nightly.test_rows(text=plain)),
-                         ["script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests"])
-        for key, value in (("grep.lineNumber", "true"), ("grep.column", "true"),
-                           ("color.grep", "always"), ("grep.patternType", "fixed"),
-                           ("grep.fullName", "true")):
-            self.git("config", key, value)
-            self.assertEqual(nightly.base_rows_text(self.repo, self.base), plain, key)
-            self.git("config", "--unset", key)
-        # the rows in file-name order, each a line, under a heading of their own
-        self.assertEqual(plain.split("\n## Files\n\n")[-1], "".join(
-            (self.repo / f"tests/rows/{stem}.md").read_text() for stem in (
-                "script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests")))
-        # a row file a base holds without its closing newline is still a row of its own
-        self.land("tests/rows/script_flow_603.md",
-                  (self.repo / "tests/rows/script_flow_603.md").read_text().rstrip("\n"))
-        self.assertEqual(sorted(nightly.test_rows(text=nightly.base_rows_text(
-            self.repo, self.git("rev-parse", "HEAD")))),
-            ["script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests"])
-        # a commit that holds neither the guide nor the folder has no row
-        self.git("rm", "-q", "-r", "tests/rows", "tests/CLAUDE.md")
-        self.git("commit", "-q", "-m", "no rows")
-        self.assertEqual(nightly.base_rows_text(self.repo, self.git("rev-parse", "HEAD")), "")
-
-    def test_rows_the_changed_rows_are_read_once_a_reach(self):
-        """Every changed row file asks `reach` for the rows that moved; the answer is read
-        once a call, whatever the count of row files the change holds."""
-        self.land("tests/rows/doc_lint.md", "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n")
-        self.land("tests/rows/script_flow_603.md",
-                  "| `script_flow_603.rs` | 1 | default | the interpreter's `script::spend` flow, again |\n")
-        import affected_tests
-        with patch.object(affected_tests, "changed_rows", wraps=affected_tests.changed_rows) as read:
-            _, _, files = nightly.reach(["tests/rows/doc_lint.md", "tests/rows/script_flow_603.md"],
-                                        self.repo, self.FILES[".cargo/mutants.toml"], None,
-                                        nightly.base_rows_text(self.repo, self.base))
-        self.assertEqual(read.call_count, 1)
-        self.assertEqual(files, {"src/wallet/wire/mod.rs", "src/wallet/substrates/mod.rs"})
 
     def test_685_the_timeout_scales_with_the_shard_s_baseline_over_the_old_floor(self):
         self.assertEqual(nightly.MINIMUM_TEST_TIMEOUT,
@@ -3472,9 +3345,6 @@ class StageOneOnTheTree705(unittest.TestCase):
         self.assertIn("p2pk_hybrid_625", stage)
         self.assertLess(len(stage), len(self.chosen["src/script/templates/multisig.rs"]) // 4)
 
-    def test_705_a_row_naming_the_file_puts_its_binary_in_stage_one(self):
-        self.assertIn("wire_tracing_sink", self.stage["src/wallet/wire/diagnostics.rs"])
-
     def test_705_a_nested_group_names_its_items(self):
         self.assertTrue({"Multisig", "P2PK", "templates"} <= nightly.crate_names(
             "use bsv_rs::script::templates::{Multisig, P2PK};"))
@@ -4066,11 +3936,9 @@ class ProbeReachesEveryFile1187(unittest.TestCase):
 
     def test_a_crate_root_file_is_read_by_the_tests_naming_it_1187(self):
         # `src/error/` is no directory of the fixture: its set is the binaries naming it.
-        (self.repo / "tests/rows/error_words.md").write_text(
-            "| `error_words.rs` | 1 | default | `src/error.rs`'s words |\n")
         (self.repo / "tests/error_words.rs").write_text("use bsv_rs::error::Error;\n")
         self.fixture.git("add", "-A")
-        self.fixture.git("commit", "-q", "-m", "a row for the error module")
+        self.fixture.git("commit", "-q", "-m", "a test of the error module")
         self.commit(("src/error.rs", "pub fn words() {}\n"))
         planned = self.diff.plan("beta")
         self.assertEqual(planned["files"], {"rest": ["src/error.rs"]})
@@ -4079,7 +3947,7 @@ class ProbeReachesEveryFile1187(unittest.TestCase):
 
     def test_a_crate_root_file_with_a_module_directory_takes_its_module_s_set_1187(self):
         # `src/error/` exists: `src/error.rs` is the module `error`, its set that module's
-        # direct set (no row names the file).
+        # direct set.
         (self.repo / "src/error").mkdir()
         (self.repo / "src/error/decline.rs").write_text("fn decline() {}\n")
         (self.repo / "tests/error_kinds.rs").write_text("use bsv_rs::error::Kind;\n")
@@ -4098,15 +3966,12 @@ class ProbeReachesEveryFile1187(unittest.TestCase):
         (self.repo / "src/outward.rs").write_text("pub(crate) fn client() {}\n")
         (self.repo / "src/transaction/broadcaster.rs").write_text(
             "fn broadcast() { crate::outward::client() }\n")
-        (self.repo / "tests/rows/unrelated_tests.md").write_text(
-            "| `unrelated_tests.rs` | 1 | default | `src/transaction/broadcaster.rs`, "
-            "through `src/outward.rs` |\n")
         self.fixture.git("add", "-A")
         self.fixture.git("commit", "-q", "-m", "an outward module")
 
     def test_a_crate_private_root_source_takes_its_callers_binaries_1752(self):
         # No test can name `outward` (`mod outward;`): its set is the binaries of the module
-        # calling it, `transaction`, and its stage one the row naming the file.
+        # calling it, `transaction`, and its stage one empty, since no test names the file.
         self.outward_module("mod")
         self.commit(("src/outward.rs", "pub(crate) fn builder() {}\n"))
         skip, _ = self.pin_step()
@@ -4115,7 +3980,7 @@ class ProbeReachesEveryFile1187(unittest.TestCase):
         self.assertEqual(planned["files"], {"rest": ["src/outward.rs"]})
         self.assertEqual(planned["selection"]["src/outward.rs"],
                          ["transaction_tests", "unrelated_tests"])
-        self.assertEqual(planned["stage_one"]["src/outward.rs"], ["unrelated_tests"])
+        self.assertEqual(planned["stage_one"]["src/outward.rs"], [])
         # `pub(crate)` is the same reading as no `pub`.
         self.fixture.git("checkout", "-q", "beta")
         self.fixture.git("branch", "-q", "-D", "change")
@@ -4138,7 +4003,7 @@ class ProbeReachesEveryFile1187(unittest.TestCase):
 
     def test_a_crate_private_directory_takes_its_callers_binaries_1752(self):
         # `pub(crate) mod outward;` over `src/outward/`: a directory of `src/`, so a module the
-        # tests' graph keys by, but no test can name it and no row names it: its set is the
+        # tests' graph keys by, but no test can name it: its set is the
         # binaries of the module calling it, `transaction` (the fixture's two binaries using
         # it), never its empty direct set.
         (self.repo / "src/lib.rs").write_text(
@@ -4163,9 +4028,8 @@ class ProbeReachesEveryFile1187(unittest.TestCase):
         self.commit(("src/outward.rs", "pub fn builder() {}\n"))
         planned = self.diff.plan("beta")
         self.assertEqual(planned["files"], {"rest": ["src/outward.rs"]})
-        self.assertEqual(planned["stage_one"]["src/outward.rs"],
-                         ["outward_words", "unrelated_tests"])
-        self.assertEqual(planned["surface_tests"]["rest"], ["outward_words", "unrelated_tests"])
+        self.assertEqual(planned["stage_one"]["src/outward.rs"], ["outward_words"])
+        self.assertEqual(planned["surface_tests"]["rest"], ["outward_words"])
 
     def test_the_rest_shard_refuses_to_run_without_a_probe_s_plan_1187(self):
         out = self.repo / "rest-out"
@@ -4303,11 +4167,6 @@ class EveryCrateRootSourceOnTheTree1752(unittest.TestCase):
         self.assertEqual(sets["src/util/time.rs"],
                          sorted(self.tree.users("util")[1] - self.apart))
         self.assertNotEqual(sets["src/util/time.rs"], [])
-
-    def test_1752_the_outward_client_s_stage_one_is_the_row_naming_it(self):
-        chosen = nightly.selection(["src/outward_client.rs"], tree=self.tree)
-        self.assertEqual(nightly.stage_one(chosen, tree=self.tree)["src/outward_client.rs"],
-                         ["outward_request_timeout_1162"])
 
 
 class ProbeOfADiffShard705(unittest.TestCase):
@@ -6214,7 +6073,7 @@ class AProbeOfAFileEveryTestReachesEndsJudged1639(unittest.TestCase):
     """#1639: run 49318443917 judged none of the 16 mutants of `src/primitives/encoding.rs`.
     Its stage one ran `--lib` and the 303 rows that reach the file a mutant, and the stop
     dropped the verdicts its passes had written. A probe's stage one of a file past
-    PROBE_STAGE_ONE_ROWS_MOST rows is `--lib` and the rows that name the file; stage two is the
+    PROBE_STAGE_ONE_ROWS_MOST rows is `--lib` and the rows writing its names most; stage two is the
     shard's whole set, unchanged; and a pass the stop reaches keeps what the tool wrote."""
 
     FILE = "src/transaction/broadcaster.rs"
@@ -6226,34 +6085,32 @@ class AProbeOfAFileEveryTestReachesEndsJudged1639(unittest.TestCase):
         self.fixture, self.repo = self.diff.fixture, self.diff.repo
 
     def reached_by(self, count):
-        """`count` binaries that reach the file by naming its item, none by its path; the
-        fixture's `unrelated_tests` names its path. A diff of the file on a branch."""
+        """`count` binaries that reach the file by naming its item twice; the fixture's
+        `unrelated_tests` names its module once. A diff of the file on a branch."""
         for i in range(count):
             (self.repo / f"tests/reach_{i}.rs").write_text(
                 "use bsv_rs::transaction::broadcaster::sent;\n#[test] fn t() { sent(); }\n")
-            (self.repo / f"tests/rows/reach_{i}.md").write_text(
-                f"| `reach_{i}.rs` | 1 | default | the broadcaster's answer |\n")
         self.fixture.git("add", "-A")
-        self.fixture.git("commit", "-q", "-m", "the rows")
+        self.fixture.git("commit", "-q", "--allow-empty", "-m", "the tests")
         self.fixture.git("checkout", "-q", "-b", "change")
         self.diff.edit(self.FILE, "pub fn sent() -> bool { true }\n")
         self.fixture.git("commit", "-q", "-am", "the pull request")
         return self.diff.plan("beta")
 
-    def test_a_file_past_the_bound_runs_lib_and_its_own_rows_and_stage_two_the_whole_set_1639(self):
+    def test_a_file_past_the_bound_runs_lib_and_21_rows_and_stage_two_the_whole_set_1639(self):
         planned = self.reached_by(302)
         whole = sorted(["transaction_tests", "unrelated_tests", *(f"reach_{i}" for i in range(302))])
-        # Stage one: `--lib` and the one row naming the file; 303 rows reach it.
-        self.assertEqual(planned["stage_one"][self.FILE], ["unrelated_tests"])
+        # Stage one: `--lib` and the 21 writing its names most often; 303 rows reach it.
+        self.assertEqual(planned["stage_one"][self.FILE],
+                         sorted(f"reach_{i}" for i in range(302))[:21])
         self.assertEqual(planned["stage_one_capped"],
-                         {self.FILE: {"reaching": 303, "stage_one": 1}})
+                         {self.FILE: {"reaching": 303, "stage_one": 21}})
         # Stage two: the shard's whole set, every row that reaches the file.
         self.assertEqual(planned["surface_tests"]["rest"], whole)
         self.assertEqual(planned["selection"][self.FILE], whole)
-        self.assertIn("A probed file past 21 reaching rows runs --lib and the rows that name it "
-                      "in stage one (where none does, those writing its names most often, "
-                      "#1780), 21 of them at most, every survivor on the whole set "
-                      f"(#1639): `{self.FILE}` 303 to 1.", self.diff.printed.getvalue())
+        self.assertIn("A probed file past 21 reaching rows runs --lib and the 21 writing its names "
+                      "most often in stage one (#1780), every survivor on the whole set "
+                      f"(#1639): `{self.FILE}` 303 to 21.", self.diff.printed.getvalue())
 
     def test_a_file_under_the_bound_is_planned_as_before_1639(self):
         planned = self.reached_by(4)
@@ -6266,51 +6123,16 @@ class AProbeOfAFileEveryTestReachesEndsJudged1639(unittest.TestCase):
 
     def test_the_bound_is_the_largest_stage_one_the_recorded_costs_measured_1639(self):
         self.assertEqual(nightly.PROBE_STAGE_ONE_ROWS_MOST, 21)
-        tree = SimpleNamespace(rows={"own": "| `own.rs` | 1 | default | `src/x/y.rs` |"})
-        at_most = {"src/x/y.rs": [f"r{i}" for i in range(21)]}
-        self.assertEqual(nightly.capped_stage_one(at_most, tree, {"src/x/y.rs"}), (at_most, {}))
-        past = {"src/x/y.rs": ["own", *(f"r{i}" for i in range(21))]}
-        self.assertEqual(nightly.capped_stage_one(past, tree, {"src/x/y.rs"}),
-                         ({"src/x/y.rs": ["own"]},
-                          {"src/x/y.rs": {"reaching": 22, "stage_one": 1}}))
+        tree = SimpleNamespace(texts={"own": "broadcaster " * 3})
+        file = "src/transaction/broadcaster.rs"
+        rows = [f"r{i:02}" for i in range(21)]
+        at_most, past = {file: rows}, {file: ["own", *rows]}
+        self.assertEqual(nightly.capped_stage_one(at_most, tree, {file}, self.repo), (at_most, {}))
+        # One more is past it: the row writing the file's name is in, the last by name is out.
+        self.assertEqual(nightly.capped_stage_one(past, tree, {file}, self.repo),
+                         ({file: ["own", *rows[:20]]}, {file: {"reaching": 22, "stage_one": 21}}))
         # A file the probe does not measure keeps its set: only a probed file's is capped.
-        self.assertEqual(nightly.capped_stage_one(past, tree, set()), (past, {}))
-
-    def test_a_capped_stage_one_holds_the_bound_s_count_of_its_own_rows_at_most_1639(self):
-        # 26 rows that all name the file: the capped stage one keeps 21, the first by name,
-        # whatever order the set comes in, so the charge's regime holds for every file.
-        names = [f"n{i:02}" for i in range(26)]
-        tree = SimpleNamespace(rows={n: "| `x.rs` | 1 | default | `src/x/y.rs` |" for n in names})
-        want = ({"src/x/y.rs": names[:21]}, {"src/x/y.rs": {"reaching": 26, "stage_one": 21}})
-        for given in (names, names[::-1], names[13:] + names[:13]):
-            self.assertEqual(nightly.capped_stage_one({"src/x/y.rs": given}, tree,
-                                                      {"src/x/y.rs"}), want)
-        # 21 own rows among 22 reaching: every own row kept, in the set's order.
-        tree.rows["other"] = "| `other.rs` | 1 | default | another file |"
-        self.assertEqual(nightly.capped_stage_one({"src/x/y.rs": [*names[:21], "other"]}, tree,
-                                                  {"src/x/y.rs"}),
-                         ({"src/x/y.rs": names[:21]},
-                          {"src/x/y.rs": {"reaching": 22, "stage_one": 21}}))
-
-    def test_a_planned_file_whose_rows_all_name_it_keeps_21_of_them_1639(self):
-        # The plan itself: 25 binaries whose rows name the file by its path, and the
-        # fixture's own. Stage one keeps the first 21 by name; stage two is every one.
-        for i in range(25):
-            (self.repo / f"tests/named_{i:02}.rs").write_text(
-                "use bsv_rs::transaction::broadcaster::sent;\n#[test] fn t() { sent(); }\n")
-            (self.repo / f"tests/rows/named_{i:02}.md").write_text(
-                f"| `named_{i:02}.rs` | 1 | default | `{self.FILE}` |\n")
-        planned = self.reached_by(0)
-        own = sorted([*(f"named_{i:02}" for i in range(25)), "unrelated_tests"])
-        self.assertEqual(planned["stage_one"][self.FILE], own[:21])
-        self.assertEqual(planned["stage_one_capped"],
-                         {self.FILE: {"reaching": 26, "stage_one": 21}})
-        self.assertEqual(planned["selection"][self.FILE], sorted([*own, "transaction_tests"]))
-        self.assertTrue(all(len(rows) <= nightly.PROBE_STAGE_ONE_ROWS_MOST
-                            for file, rows in planned["stage_one"].items()
-                            if file in planned["stage_one_capped"]))
-        self.assertIn(f"21 of them at most, every survivor on the whole set (#1639): "
-                      f"`{self.FILE}` 26 to 21.", self.diff.printed.getvalue())
+        self.assertEqual(nightly.capped_stage_one(past, tree, set(), self.repo), (past, {}))
 
     def test_a_surface_holding_a_capped_file_is_charged_as_a_capped_stage_one_1639(self):
         rest = nightly.PROBE_UNRECORDED_SECONDS
@@ -6341,12 +6163,11 @@ class AProbeOfAFileEveryTestReachesEndsJudged1639(unittest.TestCase):
         self.assertLessEqual(23 * 60, nightly.probe_stage_one_bound())
 
 
-class AStageOneNoRowNamesKeepsTheRowsWritingItsNames1780(unittest.TestCase):
+class ACappedStageOneKeepsTheRowsWritingItsNames1780(unittest.TestCase):
     """#1780: run 50593690890 left two mutants not confirmed that `beef_stream_memory_bound_91`
     kills. The cap cut the 49 rows reaching `src/transaction/beef_stream/verdict.rs` to none,
-    as no row names it, and `src/transaction/beef_stream/stream_error.rs`, `impl` blocks for a
-    type declared elsewhere, reached no row at all. A probe's capped file that no row names
-    keeps the PROBE_STAGE_ONE_ROWS_MOST rows writing its names most often, the same on every
+    and `src/transaction/beef_stream/stream_error.rs`, `impl` blocks for a type declared
+    elsewhere, reached no row at all. A probe's capped file keeps the PROBE_STAGE_ONE_ROWS_MOST rows writing its names most often, the same on every
     run of one tree; a probed file no row reaches by its own items keeps the rows naming a type
     it implements; the nightly's sets are unchanged."""
 
@@ -6360,28 +6181,25 @@ class AStageOneNoRowNamesKeepsTheRowsWritingItsNames1780(unittest.TestCase):
         (self.root / self.FILE).write_text(
             "pub fn sent() {}\nimpl fmt::Display for super::Thing {}\n")
 
-    def tree(self, counts, named=()):
-        """Rows `r00`... whose sources write the file's names as often as `counts` says, none
-        naming the file by its path but those of `named`."""
-        rows = {f"r{i:02}": "| `r.rs` | 1 | default | another file |" for i in range(len(counts))}
-        rows.update({b: f"| `{b}.rs` | 1 | default | `{self.FILE}` |" for b in named})
+    def tree(self, counts):
+        """Rows `r00`... whose sources write the file's names as often as `counts` says."""
         # Each row writes `sent` once and `Thing` (an `impl` type) n more times, so every row
         # ties without the `impl` names; the rows of `i % 8 == 0` write `sentinel` and
         # `Things` too, which a count of substrings would lift into the 21.
         texts = {f"r{i:02}": "use bsv_rs::x::{sent, Thing};\n" + "Thing;\n" * n
                  + ("sentinel(); Things;\n" * 9 if i % 8 == 0 else "")
                  for i, n in enumerate(counts)}
-        return SimpleNamespace(rows=rows, texts=texts)
+        return SimpleNamespace(texts=texts)
 
     def cap(self, rows, tree):
         return nightly.capped_stage_one({self.FILE: rows}, tree, {self.FILE}, self.root)
 
-    def test_a_capped_file_no_row_names_keeps_the_bound_s_count_writing_its_names_most_1780(self):
-        # 30 rows reach the file, none names it: the 21 writing `sent` and `Thing` most often,
+    def test_a_capped_file_keeps_the_bound_s_count_writing_its_names_most_1780(self):
+        # 30 rows reach the file: the 21 writing `sent` and `Thing` most often,
         # the ties at the cut by name, listed by name.
         counts = [i % 8 for i in range(30)]
         tree = self.tree(counts)
-        rows = sorted(tree.rows)
+        rows = sorted(tree.texts)
         ranked = sorted(rows, key=lambda b: (-counts[int(b[1:])], b))
         want = ({self.FILE: sorted(ranked[:21])},
                 {self.FILE: {"reaching": 30, "stage_one": 21}})
@@ -6397,24 +6215,20 @@ class AStageOneNoRowNamesKeepsTheRowsWritingItsNames1780(unittest.TestCase):
 
     def test_the_set_is_the_same_on_every_run_of_one_tree_1780(self):
         tree = self.tree([i % 8 for i in range(30)])
-        rows = sorted(tree.rows)
+        rows = sorted(tree.texts)
         once = self.cap(rows, tree)
         for given in (rows, rows[::-1], rows[17:] + rows[:17], rows[1::2] + rows[::2]):
             self.assertEqual(self.cap(given, tree), once)
 
-    def test_a_capped_file_a_row_names_and_an_uncapped_file_are_unchanged_1780(self):
-        # A row naming the file: stage one is it alone, however often the others write its names.
-        tree = self.tree([9] * 30, named=["own"])
-        self.assertEqual(self.cap(["own", *(f"r{i:02}" for i in range(29))], tree),
-                         ({self.FILE: ["own"]}, {self.FILE: {"reaching": 30, "stage_one": 1}}))
-        # 21 rows, none naming it: under the bound, kept whole.
+    def test_a_file_under_the_bound_is_unchanged_1780(self):
+        # 21 rows: at the bound, kept whole.
         tree = self.tree([0] * 21)
-        self.assertEqual(self.cap(sorted(tree.rows), tree),
-                         ({self.FILE: sorted(tree.rows)}, {}))
+        self.assertEqual(self.cap(sorted(tree.texts), tree),
+                         ({self.FILE: sorted(tree.texts)}, {}))
 
     def test_a_probed_file_of_impl_blocks_keeps_the_rows_naming_its_type_the_nightly_not_1780(self):
         # A measured file of `impl` blocks alone, for a type `src/transaction/beef.rs` holds:
-        # no row names it and no test names an item of its own, but `transaction_tests` names
+        # no test names an item of its own, but `transaction_tests` names
         # `Beef`. A probe's stage one keeps it; the nightly's complete and incremental runs
         # keep their sets, `--lib` alone for this file.
         fixture = ReachRuleFixture("test_the_plan_diffs_from_the_complete_run_and_sizes_the_night")
@@ -7411,12 +7225,12 @@ STAGE_ONE_MARGIN = 15 * 60
 
 class NightAndCompletePlansUnchanged1183(unittest.TestCase):
     """#1183 moves a probe's plan alone: a night's and a complete run's plans of the fixture
-    tree are byte for byte what they were before it (their normalized text's digest, the two
+    tree are pinned byte for byte (their normalized text's digest, the two
     fixture commits written as placeholders)."""
 
     DIGESTS = {
-        "incremental": "8634bfcc6ed71bf47c5d11afc02f28b0ca90fcabc3280d478ad087e1de150fdd",
-        "complete": "41acaf68adb79b27bc9988ac6d77b0f81a4515cebc5dfbd0c2c6d311411a8e31",
+        "incremental": "90fde22f3cdb7e43378678ad07f4e59ec95ef1e1a672b9103c0bce9f7a61cf5b",
+        "complete": "6d8e75ffa12dc5974f83c39175e0a91ec3d16402a89d3e3d6549cc4e4adc24f0",
     }
 
     def test_the_night_s_and_the_complete_run_s_plans_are_as_they_were_1183(self):
@@ -9061,7 +8875,6 @@ class OneReaderOfAPassSRecord1639(unittest.TestCase):
         "recorded_shard_minutes": (2, "a measurement of shards in the tree"),
         "is_test_only": (1, "a source file"),
         "tested_by": (1, "a source file"),
-        "folder_rows": (1, "a rows file's first line"),
         "mutants_exclusions": (1, "the assembled exclusions"),
         "reach": (1, "the test sources"),
         "measured_sources": (4, "the measurements of shards in the tree"),
@@ -9098,7 +8911,7 @@ class OneReaderOfAPassSRecord1639(unittest.TestCase):
         found = self.readers(self.SOURCE.read_text())
         self.assertEqual(found.pop("pass_record"), 2)  # the file's text, and its JSON
         self.assertEqual(found, {name: count for name, (count, _) in self.READERS.items()})
-        self.assertEqual(len(self.READERS), 35)
+        self.assertEqual(len(self.READERS), 34)
         self.assertTrue(all(why for _, why in self.READERS.values()))
 
     def test_a_reader_that_passes_by_the_one_function_is_found_1639(self):

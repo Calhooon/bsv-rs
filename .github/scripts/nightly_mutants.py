@@ -113,7 +113,7 @@ OUTSIDE_SETS = {
 # own shard, `rest`, which no complete run, night or record holds: SURFACES and their
 # figures (COMPLETE_SHARDS, the rates, the floors) are the six surfaces' alone, so the
 # complete run's matrix and cost are what they were. A `rest` file whose whole set holds no
-# binary (no test names its module, its row or one of its items, and for a module the crate
+# binary (no test names its module or one of its items, and for a module the crate
 # does not make public no test uses a module calling it) is refused by name, never
 # measured against `--lib` alone; one whose stage one alone is empty runs `--lib` and then
 # its set in stage two, as a surface's file does.
@@ -283,8 +283,7 @@ def write_json(path, value):
 # integration target that names its module, the direct reading `affected_tests.py`
 # makes for a pull request that changes the file (#680) before its callers' step:
 # the binaries whose sources name the module (a `bsv_rs::<m>` path, a crate-root
-# re-export) or whose row (`tests/rows/<stem>.md`) names it or a file of it
-# (`Tree.direct`), with `--lib`. The callers' level (one level of the modules
+# re-export; `Tree.direct`), with `--lib`. The callers' level (one level of the modules
 # naming `crate::<module>`, `Tree.users`) is the plan's and a pull request's, where
 # a build and not a run per mutant is the cost; in the run it put 216 of the 283
 # binaries in a script file's set, 5,237 to 8,090 estimated shard-minutes against
@@ -359,7 +358,7 @@ def selection(files, root=Path("."), tree=None):
         module = module_of(file)
         if module not in by_module:
             # A top module the crate does not make public no test can name, so its direct
-            # set is its row's alone: its set is the binaries of the modules calling it,
+            # set is empty: its set is the binaries of the modules calling it,
             # the callers' level (`Tree.users`), whose doors are the only way a test reaches it.
             reached = (tree.users(module)[1] if module in crate_private(tree)
                        else tree.direct(module))
@@ -391,10 +390,9 @@ def shard_tests(chosen, files):
 
 # #705: a survivor is confirmed in two stages. Stage one runs `--lib` and a measured
 # file's reaching rows, the binaries of its direct set (`selection`, with the surface's
-# own `SURFACE_TESTS`) that name the FILE rather than its module: a row (`tests/rows/<stem>.md`)
-# naming its path or its file name, or a source naming one of the file's own items (a
-# top-level `pub` item, or the file's module name) inside a `bsv_rs::` path or a
-# `bsv_rs::{...}` group. Stage two runs only on the mutants stage one did not catch, with
+# own `SURFACE_TESTS`) that name the FILE rather than its module: a source naming one of the
+# file's own items (a top-level `pub` item, or the file's module name) inside a `bsv_rs::`
+# path or a `bsv_rs::{...}` group. Stage two runs only on the mutants stage one did not catch, with
 # the shard's whole set, the one-pass command's: so a survivor is a survivor of the whole
 # direct set, as before, and a kill in stage one is a kill by a binary of that set. The
 # saving is on the kills: a mutant whose own file's tests fail no longer waits behind
@@ -412,8 +410,8 @@ PROBE_MODE = "probe"
 # and the probe is red on it (`report`).
 PROBE_DIFF = "probe.diff"
 STAGE_METHOD = ("stage one: --lib and the file's reaching rows (a probed file past 21 of "
-                "them: the 21 at most that name it, or where none does those writing its "
-                "names most often, #1639, #1780), in place, one pass per set of files "
+                "them: the 21 writing its names most often, #1639, #1780), in place, one "
+                "pass per set of files "
                 "sharing them; stage two: the shard's whole set on stage one's survivors; a "
                 "timeout of either is re-run once alone (#705, #781)")
 OWN_ITEM = re.compile(r"^pub(?:\([^)]*\))?\s+(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?"
@@ -461,17 +459,6 @@ def crate_names(text):
     return found
 
 
-def row_names_file(row, path):
-    """True when a binary's row (`tests/rows/<stem>.md`) names `path`: the whole path, or its file name
-    (`mod.rs` and the other generic names never by the name alone)."""
-    import affected_tests
-    name = Path(path).name
-    if path in row:
-        return True
-    return name not in affected_tests.GENERIC_NAMES and re.search(
-        rf"(?<![\w.-]){re.escape(name)}(?![\w-])", row) is not None
-
-
 def stage_one(chosen, root=Path("."), tree=None, surfaces=None, impls=False):
     """Each measured file of `chosen` (`selection`'s map) to its stage-one binaries: the
     members of its direct set and of its surface's `SURFACE_TESTS` that name the file. With
@@ -492,7 +479,7 @@ def stage_one(chosen, root=Path("."), tree=None, surfaces=None, impls=False):
             present.append(binary)
             if binary not in names:
                 names[binary] = crate_names(tree.texts[binary])
-            if row_names_file(tree.rows.get(binary, ""), file) or items & names[binary]:
+            if items & names[binary]:
                 kept.append(binary)
         if impls and not kept:
             types = own_items(file, root, impls=True)
@@ -502,24 +489,16 @@ def stage_one(chosen, root=Path("."), tree=None, surfaces=None, impls=False):
 
 
 # A probe's stage one of a file that nearly every test reaches is capped: past
-# PROBE_STAGE_ONE_ROWS_MOST reaching rows, stage one runs `--lib` and the rows that name the
-# file (`row_names_file`, its path or its file name), and of those at most
-# PROBE_STAGE_ONE_ROWS_MOST: the earliest by their binaries' names in byte order. Where no
-# row names the file (#1780), it runs `--lib` and the PROBE_STAGE_ONE_ROWS_MOST reaching rows
-# whose sources write the file's names (`own_items`, its `impl` types among them) most
-# often, a tie broken by the binary's name in byte order (`most_naming`). Either way the set
-# is a function of the tree alone, the same on every run of one tree, and never more than
-# PROBE_STAGE_ONE_ROWS_MOST rows. Stage two is unchanged, the shard's whole set on every
-# survivor of stage one, so a mutant is MISSED only when it survives every row that reaches
-# its file, and a row left out of stage one can only move a catch from stage one to stage
-# two. Why the cap: run 49318443917 (#1639, the diff of `src/primitives/encoding.rs`, 16
-# mutants) ran `--lib` and 303 rows a mutant in stage one; the baseline alone took 9 to 12
-# minutes of the 50-minute stop, every mutant rebuilt the 303, and the stop judged none of
-# the 16, while `--lib` alone catches each of three of them in about 22 seconds. Why the
-# rows writing the file's names most often: run 50593690890 (#1780) cut the 49 rows reaching
-# `src/transaction/beef_stream/verdict.rs` to none, as no row names it, and left the mutant
-# of `Verdict::is_decline` that `beef_stream_memory_bound_91` kills (the second of the 49
-# by this count) not confirmed when the shard's stop reached its stage two. The bound is the
+# PROBE_STAGE_ONE_ROWS_MOST reaching rows (a row is one test binary), stage one runs `--lib` and
+# the PROBE_STAGE_ONE_ROWS_MOST of them whose sources write the file's names (`own_items`, its
+# `impl` types among them) most often, a tie broken by the binary's name in byte order
+# (`most_naming`). The set is a function of the tree alone, the same on every run of one tree.
+# Stage two is unchanged, the shard's whole set on every survivor of stage one, so a mutant is
+# MISSED only when it survives every row that reaches its file, and a row left out of stage one
+# can only move a catch from stage one to stage two. Why the cap: run 49318443917 (#1639, the
+# diff of `src/primitives/encoding.rs`, 16 mutants) ran `--lib` and 303 rows a mutant in stage
+# one; the baseline alone took 9 to 12 minutes of the 50-minute stop, and the stop judged none of
+# the 16, while `--lib` alone catches each of three of them in about 22 seconds. The bound is the
 # regime of the recorded stage-one costs (PROBE_RECORDED_SECONDS): every `rest` mutant the
 # three probes of 2026-12-09 timed sits in a file whose stage one holds at most 21 rows
 # (`src/primitives/bignum.rs`, by the tree of bd3a3d4a), and no capped stage one holds more,
@@ -542,22 +521,15 @@ def most_naming(file, rows, tree, root=Path(".")):
 def capped_stage_one(stage_sets, tree, probed, root=Path(".")):
     """A probe's stage one (#1639): each file's set as `stage_one` gives it, except a file of
     `probed` (the files the probe measures) whose set holds more than PROBE_STAGE_ONE_ROWS_MOST
-    rows, which keeps the rows that name the file, the first PROBE_STAGE_ONE_ROWS_MOST of
-    them by name where they number more, or, where none names it, the rows writing its names
-    most often (`most_naming`, #1780); and each such file to the rows it reached before and
-    keeps."""
+    rows, which keeps the rows writing its names most often (`most_naming`, #1780); and each
+    such file to the rows it reached before and keeps."""
     kept, capped = {}, {}
     for file, rows in stage_sets.items():
         if file not in probed or len(rows) <= PROBE_STAGE_ONE_ROWS_MOST:
             kept[file] = rows
             continue
-        own = [b for b in rows if row_names_file(tree.rows.get(b, ""), file)]
-        if len(own) > PROBE_STAGE_ONE_ROWS_MOST:
-            own = sorted(own)[:PROBE_STAGE_ONE_ROWS_MOST]
-        elif not own:
-            own = most_naming(file, rows, tree, root)
-        kept[file] = own
-        capped[file] = {"reaching": len(rows), "stage_one": len(own)}
+        kept[file] = most_naming(file, rows, tree, root)
+        capped[file] = {"reaching": len(rows), "stage_one": len(kept[file])}
     return kept, capped
 
 
@@ -2914,8 +2886,8 @@ def no_test_set(files, sets):
     unreached = [f for f in sorted(files) if not sets.get(f)]
     if unreached:
         raise SystemExit("a probe measures no file against --lib alone (#1187): "
-                         + "; ".join(f"{f}: no test in its set (no binary names its module, "
-                                     f"its row or one of its items, nor, for a crate-private "
+                         + "; ".join(f"{f}: no test in its set (no binary names its module "
+                                     f"or one of its items, nor, for a crate-private "
                                      f"module, one calling it)" for f in unreached))
 
 
@@ -2930,139 +2902,6 @@ def tested_by(path, measured, root=Path(".")):
         if declared.search(sibling.read_text(errors="replace")):
             parents.add(sibling.relative_to(root))
     return {f for f in measured if Path(f).parent == source.parent or Path(f) in parents}
-
-
-def cell_spans(row):
-    """The `(start, end)` of each cell of a Markdown table row, the outer pipes dropped: a
-    cell boundary is a `|` outside a code span and not escaped. A code span opens at a run of
-    n backticks and closes at the next run of exactly n (CommonMark 6.1); a run with no closer
-    is text. A backslash escapes the next character outside a code span (`\\|` text, `\\\\|`
-    a backslash and a boundary) and is text inside one. Until the rows lane every unescaped
-    `|` was a boundary, so a `||` inside backticks was read as two more cells and written
-    back as `` ` |  | ` `` (the fix-817 lane's finding, 2026-11-12)."""
-    bars, i, n = [], 0, len(row)
-    while i < n:
-        c = row[i]
-        if c == "\\":
-            i += 2
-            continue
-        if c == "`":
-            j = i
-            while j < n and row[j] == "`":
-                j += 1
-            k = j
-            while k < n:
-                if row[k] != "`":
-                    k += 1
-                    continue
-                m = k
-                while m < n and row[m] == "`":
-                    m += 1
-                if m - k == j - i:
-                    break
-                k = m
-            i = m if k < n else j
-            continue
-        if c == "|":
-            bars.append(i)
-        i += 1
-    return [(a + 1, b) for a, b in zip(bars, bars[1:])]
-
-
-def row_cells(row):
-    """A table row's cells, stripped, the outer pipes dropped (`cell_spans`)."""
-    return [row[a:b].strip() for a, b in cell_spans(row)]
-
-
-def row_names(line):
-    """A row's File cell's files as `(name, stem)`, the stem the key every reader of the rows
-    uses (#712)."""
-    names = re.findall(r"`([^`]+)\.rs`", (row_cells(line) or [""])[0])
-    return [(f"{name}.rs", Path(name).stem) for name in names]
-
-
-def table_rows(text):
-    """The `## Files` rows of a text holding them as a table (`tests/CLAUDE.md` until the rows
-    moved to `tests/rows/`, and `base_rows_text` of any commit): each row's line number, its
-    text and its File cell's files (`row_names`)."""
-    inside = False
-    for number, line in enumerate(text.splitlines(), 1):
-        if line.startswith("## "):
-            inside = line.strip() == "## Files"
-        elif inside and line.startswith("| `"):
-            yield number, line, row_names(line)
-
-
-# The tests' guide, one row a file: `tests/rows/<stem>.md` holds one line, the row.
-ROWS_DIR = "tests/rows"
-
-
-def is_rows_path(path):
-    """A changed path that can move a row: a row file, or `tests/CLAUDE.md`, which held the
-    rows until they moved (a base older than the move still holds them there)."""
-    return path == "tests/CLAUDE.md" or path.startswith(f"{ROWS_DIR}/")
-
-
-def folder_rows(root=Path(".")):
-    """`tests/rows/`'s rows in file-name order: each row file's path, its row (the file's
-    opening line) and the row's files (`row_names`). The folder's form (one line a file, the
-    file named by the row's stem) is `rows_from_sources.check`'s to refuse."""
-    folder = root / ROWS_DIR
-    for path in sorted(p for p in folder.glob("*.md") if p.is_file()):
-        line = (path.read_bytes().decode("utf-8").splitlines() or [""])[0]
-        yield f"{ROWS_DIR}/{path.name}", line, row_names(line)
-
-
-def test_rows(root=Path("."), text=None):
-    """Each test file's stem to the text of its row: the rows of `tests/rows/`, or of `text`
-    (a table, `table_rows`) when one is given."""
-    if text is None:
-        return {stem: line for _, line, files in folder_rows(root) for _, stem in files}
-    return {stem: line for _, line, files in table_rows(text) for _, stem in files}
-
-
-def base_rows_text(repo, commit):
-    """The rows of `commit` as one text `table_rows` reads: `tests/CLAUDE.md` as it stood (a
-    commit older than the move holds the table there) and after it every line of
-    `tests/rows/` under a `## Files` heading of its own. Empty when the commit has neither.
-    The folder is read by git's plumbing (`ls-tree -z`, then `cat-file --batch`), whose
-    output no configuration of a host changes (a `grep.lineNumber`, a `grep.patternType`
-    or a colour setting would rewrite or drop the lines a `git grep` prints)."""
-    old = subprocess.run(["git", "show", f"{commit}:tests/CLAUDE.md"], cwd=repo, text=True,
-                         capture_output=True, check=False)
-    text = old.stdout if old.returncode == 0 else ""
-    listed = subprocess.run(["git", "ls-tree", "-r", "-z", "--name-only", commit, "--",
-                             f"{ROWS_DIR}/"], cwd=repo, capture_output=True, check=False)
-    paths = sorted(p for p in listed.stdout.split(b"\0") if p) if listed.returncode == 0 else []
-    if not paths:
-        return text
-    asked = b"".join(commit.encode() + b":" + path + b"\n" for path in paths)
-    blobs = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, input=asked,
-                           capture_output=True, check=True).stdout
-    lines, at = [], 0
-    for _ in paths:
-        end = blobs.index(b"\n", at)
-        size = int(blobs[at:end].split()[2])
-        lines.append(blobs[end + 1:end + 1 + size].decode("utf-8"))
-        at = end + 1 + size + 1
-    return text + "\n## Files\n\n" + "".join(
-        line if line.endswith("\n") else line + "\n" for line in lines)
-
-
-def row_reach(row, measured, root=Path(".")):
-    """The measured files a row names (a test-only file by the files it tests),
-    else every measured file of a module it names."""
-    paths = {f"src/{path}" for path in re.findall(
-        r"(?<![\w.-])(?:src/)?((?:[a-z0-9_]+/)+[a-z0-9_]+\.rs)", row)}
-    named = paths & set(measured)
-    for path in paths - set(measured):
-        if is_test_only(path, root):
-            named |= tested_by(path, measured, root)
-    if named:
-        return named
-    modules = set(re.findall(r"src/([a-z_]+)/", row)) | set(
-        re.findall(r"`(?:crate::|bsv_rs::|bsv::)?([a-z_]+)::", row))
-    return {file for file in measured if file.split("/")[1] in modules}
 
 
 MUTANTS_SETTINGS = ".cargo/mutants.toml"
@@ -3101,8 +2940,8 @@ def callers(module, measured, text):
     return {f for f in measured if direct.search(text(f)) or group.search(text(f))}
 
 
-def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows=None,
-          callee=None, base_text=None):
+def reach(changed, root=Path("."), base_mutants="", head_mutants=None, callee=None,
+          base_text=None):
     """The reach rule: each changed path to the measured files it re-measures.
 
     Returns (everything, reasons, files): `everything` names the path that reaches
@@ -3115,8 +2954,6 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
     if callee is None:
         callee = CALLEE_RULE
     measured = measured_files(root)
-    rows = test_rows(root)
-    asked = {}
     tree = affected_tests.Tree(root)
     texts = {}
 
@@ -3125,11 +2962,10 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
         file's selection is the binaries naming its own module, the direct reading)."""
         return {f for f in measured if f.split("/")[1] in uses}
 
-    def base_uses(stem, row_table):
-        """A binary's modules as the base read them: its text's paths and its base row's."""
+    def base_uses(stem):
+        """A binary's modules as the base read them, by its text's paths."""
         body = base_text(f"tests/{stem}.rs") if base_text else None
-        return (affected_tests.used_modules(body or "", tree.modules, tree.exported)
-                | affected_tests.row_modules(row_table.get(stem, ""), tree.modules, stem))
+        return affected_tests.used_modules(body or "", tree.modules, tree.exported)
 
     def text(path):
         path = root / path
@@ -3172,7 +3008,6 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
 
     def reach_test(path):
         stem = Path(path).stem
-        base_table = test_rows(root, base_rows) if base_rows is not None else {}
         riding = {f for f, s in measured.items() if stem in SURFACE_TESTS.get(s, ())}
         if riding:
             # #603: a binary a surface runs beside its selection meets every mutant of it.
@@ -3181,41 +3016,17 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
             return set(), "a binary run apart or a cost check: no selection runs it"
         if (root / path).exists():
             # #685: the files whose selection runs it now, or ran it at the base.
-            scope, row_table, removed = selecting(tree.uses.get(stem, set())), rows, ""
+            scope, removed = selecting(tree.uses.get(stem, set())), ""
             if base_text:
-                scope |= selecting(base_uses(stem, base_table))
+                scope |= selecting(base_uses(stem))
         else:
-            # #666 fold, hole 1: a deleted test is judged by the base's selection
-            # and its base row: the mutants it killed are measured again.
-            scope, row_table = selecting(base_uses(stem, base_table)), base_table
-            removed = "removed; by the base's selection and row: "
+            # #666 fold, hole 1: a deleted test is judged by the base's selection:
+            # the mutants it killed are measured again.
+            scope, removed = selecting(base_uses(stem)), "removed; by the base's selection: "
         if not scope:
             return set(), "a test no file's selection runs: it never meets a mutant"
         surfaces = "/".join(s for s in SURFACES if any(measured[f] == s for f in scope))
-        named = (row_reach(row_table[stem], measured, root) & scope
-                 if stem in row_table else set())
-        if named:
-            return named, f"{removed}its row ({ROWS_DIR}/), within the {surfaces} selection"
-        return scope, (f"{removed}in the {surfaces} selection; its row names "
-                       f"no measured file or module")
-
-    def reach_rows():
-        """#685: a changed row moves the files whose selection its modules decide. Read once
-        a call of `reach`: every changed row file asks it, and the answer is the rows'."""
-        if "rows" in asked:
-            return asked["rows"]
-        base_table = test_rows(root, base_rows) if base_rows is not None else rows
-        found = set()
-        for stem in affected_tests.changed_rows(base_table, rows):
-            if stem in affected_tests.APART or stem in COST_CHECKS:
-                continue
-            own = affected_tests.used_modules(tree.texts.get(stem, ""), tree.modules, tree.exported)
-            found |= (selecting(own | affected_tests.row_modules(rows.get(stem, ""), tree.modules, stem))
-                      ^ selecting(own | affected_tests.row_modules(base_table.get(stem, ""),
-                                                                   tree.modules, stem)))
-        asked["rows"] = (found, "the rows whose modules changed: the files whose selection "
-                                "they decide")
-        return asked["rows"]
+        return scope, f"{removed}in the {surfaces} selection"
 
     def reach_one(path, seen):
         if path in seen:
@@ -3223,8 +3034,6 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
         seen.add(path)
         if path in EVERYTHING:
             return None, EVERYTHING[path]
-        if is_rows_path(path):
-            return reach_rows()
         if is_doc(path):
             return set(), "documentation: never compiled"
         if path == MUTANTS_SETTINGS or path.startswith(MUTANTS_ENTRIES):
@@ -4592,8 +4401,8 @@ def rest_refusal(repo, files, tree=None):
     # A file of a module directory, or a crate-root file a directory of `src/` shares its
     # name with: its module's direct set (#685). A crate-private top module's file: the
     # binaries of the modules calling it (`selection`). Any other crate-root file is no
-    # module the tests' graph keys by: its set is the binaries naming it, its row or one of
-    # its items, read by stage one over every binary.
+    # module the tests' graph keys by: its set is the binaries naming it or one of its
+    # items, read by stage one over every binary.
     private = crate_private(tree)
     nested = [f for f in rest if module_of(f) in tree.modules or module_of(f) in private]
     every = sorted(set(tree.texts) - affected_tests.APART - COST_CHECKS)
@@ -4970,21 +4779,19 @@ def plan(args):
                           f"{base['commit']}..{commit}").split()
             result["changed"] = changed
             base_mutants = assembled_at(repo, base["commit"])
-            base_rows = base_rows_text(repo, base["commit"])
             def base_text(path, at=base["commit"]):
                 shown = subprocess.run(["git", "show", f"{at}:{path}"], cwd=repo, text=True,
                                        capture_output=True, check=False)
                 return shown.stdout if shown.returncode == 0 else None
 
-            everything, reasons, files = reach(changed, repo, base_mutants, base_rows=base_rows,
-                                               base_text=base_text)
+            everything, reasons, files = reach(changed, repo, base_mutants, base_text=base_text)
             result["reach"] = reasons
             if everything:
                 why = f"{everything} changed: {reasons[everything]['why']}"
             elif CALLEE_RULE:
                 # The keeper's count (#666 second fold): the files the callee rule
                 # reached that no other rule did.
-                without = reach(changed, repo, base_mutants, base_rows=base_rows, callee=False,
+                without = reach(changed, repo, base_mutants, callee=False,
                                 base_text=base_text)[2]
                 result["callee_added"] = sorted(files - without)
     if probe is not None or probe_base is not None:
@@ -5015,9 +4822,8 @@ def plan(args):
                                        repo, tree, measured, impls=probing), **rest_stages}
     capped_surfaces = set()
     if probing:
-        # #1639: a probe's stage one of a file past the bound is `--lib` and its own rows,
-        # or the rows writing its names most often where none names it (#1780), the
-        # bound's count of them at most.
+        # #1639: a probe's stage one of a file past the bound is `--lib` and
+        # the bound's count of the rows writing its names most often (#1780).
         result["stage_one"], capped = capped_stage_one(result["stage_one"], tree, files, repo)
         if capped:
             result["stage_one_capped"] = capped
@@ -5188,9 +4994,8 @@ def stage_line(the_plan):
             f"{sizes[-1] if sizes else 0} reaching rows beside --lib, median {median}; "
             f"stage-one passes a shard tonight: {passes or 'none'}; stage two the shard's set."
             + (f" A probed file past {PROBE_STAGE_ONE_ROWS_MOST} reaching rows runs --lib and "
-               f"the rows that name it in stage one (where none does, those writing its names "
-               f"most often, #1780), {PROBE_STAGE_ONE_ROWS_MOST} of them at most, every "
-               f"survivor on the whole set (#1639): "
+               f"the {PROBE_STAGE_ONE_ROWS_MOST} writing its names most often in stage one "
+               f"(#1780), every survivor on the whole set (#1639): "
                + ", ".join(f"`{f}` {c['reaching']} to {c['stage_one']}"
                            for f, c in sorted(capped.items())) + "." if capped else ""))
 

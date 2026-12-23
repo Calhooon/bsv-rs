@@ -17,19 +17,6 @@ from unittest import mock
 
 import affected_tests as affected
 import nightly_mutants as nightly
-import rows_from_sources as rows
-
-ROWS = """# tests
-
-## Files
-
-| File | Tests | Feature Gate | Modules | Description |
-|------|------:|-------------|---------|-------------|
-| `script_a.rs` | 1 | none | `script` | the interpreter, `src/script/spend.rs` |
-| `wallet_c.rs` | 1 | `wallet` | `wallet` | `wallet::` calls |
-| `rowonly_g.rs` | 1 | none | `wallet` | pins `src/wallet/` through a fixture only |
-| `vec_e.rs` | 1 | none | none | the vectors; its unit witnesses are `src/script/spend_tests.rs` |
-"""
 
 FILES = {
     "Cargo.toml": "[package]\nname = \"bsv-rs\"\n",
@@ -37,11 +24,10 @@ FILES = {
     "src/script/mod.rs": "pub mod spend;\npub struct Script;\npub struct ScriptChunk;\n#[cfg(test)]\nmod spend_tests;\n",
     "src/script/spend.rs": "pub fn run() {}\n",
     "src/script/spend_tests.rs": "#![cfg(test)]\nfn t() {}\n",
-    "src/script/CLAUDE.md": "notes\n",
+    "src/script/GUIDE.md": "notes\n",
     "src/transaction/mod.rs": "use crate::script::Script;\npub fn tx(_: Script) {}\n",
     "src/wallet/mod.rs": "pub fn w() {}\n",
     "src/wallet/vectors.rs": "const V: &str = include_str!(\"../../tests/vectors/unit.json\");\n",
-    "tests/CLAUDE.md": "# tests\n\n## Files\n\nEach binary's row is `tests/rows/<stem>.md`.\n",
     "tests/script_a.rs": "use bsv_rs::script::spend::run;\n#[test]\nfn a() { run() }\n",
     "tests/tx_b.rs": "use bsv_rs::transaction::tx;\n#[test]\nfn b() {}\n",
     "tests/wallet_c.rs": "use bsv_rs::wallet::w;\n#[test]\nfn c() { w() }\n",
@@ -51,7 +37,7 @@ FILES = {
                        "fn path(n: &str) -> String { format!(\"/tests/data/{n}.bin\") }\n"),
     "tests/arch_f.rs": ("use std::fs;\nfn walk() { let c = '\"'; fs::read_dir(\"src\").unwrap(); "
                         "let _ = fs::read_to_string(\"CHANGELOG.md\"); }\n"),
-    "tests/rowonly_g.rs": "#[test]\nfn g() {}\n",
+    "tests/nameless_g.rs": "#[test]\nfn g() {}\n",
     "tests/memory_profiling.rs": "use bsv_rs::script::Script;\n",
     "tests/wire_error_frames.rs": "use bsv_rs::wallet::w;\n",
     "tests/support/mod.rs": "pub mod helper;\n",
@@ -64,23 +50,6 @@ FILES = {
 }
 
 
-def put_rows(root, table):
-    """A fixture's rows, given as the table they were, written one a file (`tests/rows/`)."""
-    folder = root / "tests" / "rows"
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(parents=True)
-    for _, line, _ in nightly.table_rows(table):
-        (folder / f"{rows.row_name(line)}.md").write_text(line + "\n")
-
-
-def wrote(root):
-    """What the writer would leave, as one table's text, and its counts; nothing written."""
-    moved, counts = rows.write(root)
-    lines = [moved.get(root / where) or (root / where).read_text()
-             for where, _, _ in nightly.folder_rows(root)]
-    return "## Files\n\n" + rows.HEADER + "".join(lines), counts
-
-
 class ReachTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -89,23 +58,22 @@ class ReachTests(unittest.TestCase):
         for path, text in FILES.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text)
-        put_rows(self.root, ROWS)
 
-    def plan(self, changed, base_rows=ROWS):
-        return affected.finish(affected.reach(changed, self.root, base_rows), changed)
+    def plan(self, changed):
+        return affected.finish(affected.reach(changed, self.root), changed)
 
     def test_a_docs_only_change_reaches_nothing(self):
-        plan = self.plan(["docs/notes.md", "src/script/CLAUDE.md"])
+        plan = self.plan(["docs/notes.md", "src/script/GUIDE.md"])
         self.assertFalse(plan["everything"])
         self.assertFalse(plan["lib"] or plan["doc"] or plan["memory"] or plan["tracing"])
-        # src/script/CLAUDE.md lies under `src`, which arch_f walks for Rust sources (#689)
+        # src/script/GUIDE.md lies under `src`, which arch_f walks for Rust sources (#689)
         self.assertEqual(plan["integration"], [])
         self.assertFalse(plan["build"])
 
     def test_a_module_claude_md_reaches_no_walker_of_src_689(self):
         # #689: the walkers of src/ read its `.rs` files; a module's Markdown is documentation
         # there, while a Rust source beside it, or Markdown under a walked tests/ tree, is reached
-        for path in ("src/script/CLAUDE.md", "src/wallet/notes.md"):
+        for path in ("src/script/GUIDE.md", "src/wallet/notes.md"):
             with self.subTest(path=path):
                 plan = self.plan([path])
                 self.assertEqual(plan["integration"], [])
@@ -118,7 +86,7 @@ class ReachTests(unittest.TestCase):
         self.assertEqual(self.plan(["tests/data/notes.md"])["integration"], ["vec_e", "walk_i"])
 
     def test_a_path_only_in_an_assertions_literal_is_not_read_689(self):
-        # #689: arch_ci_lines holds `Cargo.toml | CHANGELOG.md)` as a needle of ci.yml's text;
+        # #689: a test holds `Cargo.toml | CHANGELOG.md)` as a needle of ci.yml's text;
         # a literal holding whitespace is a sentence, a message or a command, never a path read
         (self.root / "tests/needle_h.rs").write_text(
             'fn n(ci: &str) {\n    assert!(ci.contains("case \\"$file\\" in Cargo.toml | CHANGELOG.md) ;;"),\n'
@@ -194,9 +162,10 @@ class ReachTests(unittest.TestCase):
         plan = self.plan(["src/transaction/mod.rs"])
         self.assertEqual(plan["integration"], ["arch_f", "tx_b"])
 
-    def test_a_row_naming_a_module_reaches_its_binary(self):
+    def test_a_source_naming_a_module_reaches_its_binary_and_no_other(self):
+        # `nameless_g` names no module of the crate: no source change reaches it
         plan = self.plan(["src/wallet/mod.rs"])
-        self.assertEqual(plan["integration"], ["arch_f", "rowonly_g", "wallet_c", "wire_error_frames"])
+        self.assertEqual(plan["integration"], ["arch_f", "wallet_c", "wire_error_frames"])
         self.assertTrue(plan["tracing"])
 
     def test_a_test_only_module_runs_the_unit_tests_alone(self):
@@ -220,67 +189,6 @@ class ReachTests(unittest.TestCase):
         self.assertEqual(plan["integration"], ["tx_b"])
         self.assertFalse(plan["lib"])
         self.assertEqual(self.plan(["tests/gone.rs"])["integration"], [])
-
-    def test_a_changed_row_reaches_its_binary_alone(self):
-        base = ROWS.replace("pins `src/wallet/` through a fixture only", "older words")
-        plan = self.plan(["tests/rows/rowonly_g.md"], base_rows=base)
-        self.assertFalse(plan["everything"])
-        self.assertEqual(plan["integration"], ["rowonly_g"])
-        # another binary's row file, unchanged, reaches nothing; the guide, which held the
-        # rows until they moved to the folder, reaches every binary whose row changed
-        self.assertEqual(self.plan(["tests/rows/script_a.md"], base_rows=base)["integration"], [])
-        self.assertEqual(self.plan(["tests/CLAUDE.md"], base_rows=base)["integration"], ["rowonly_g"])
-
-    def test_a_row_is_read_from_its_file_and_a_row_file_is_documentation(self):
-        """One row a file: the head's rows are the folder's (a row line in the guide is none),
-        a rows-only change is docs-only unless a job runs a binary it reaches by name."""
-        (self.root / "tests" / "CLAUDE.md").write_text(
-            "## Files\n\n| `tx_b.rs` | 1 | none | `wallet` | a row written into the guide |\n")
-        self.assertNotIn("tx_b", affected.Tree(self.root).rows)
-        self.assertEqual(sorted(affected.Tree(self.root).rows),
-                         ["rowonly_g", "script_a", "vec_e", "wallet_c"])
-        base = ROWS.replace("pins `src/wallet/` through a fixture only", "older words")
-        plan = self.plan(["tests/rows/rowonly_g.md"], base_rows=base)
-        self.assertTrue(affected.docs_only(plan))
-        self.assertFalse(affected.docs_only(plan, runs=["rowonly_g"]))
-        # a shared row's file reaches each file the row names, at the base or at the head
-        shared = "| `script_a.rs`, `wallet_c.rs` | 1 each | none | none | the two |\n"
-        (self.root / "tests" / "rows" / "wallet_c.md").unlink()
-        (self.root / "tests" / "rows" / "script_a.md").write_text(shared)
-        self.assertEqual(self.plan(["tests/rows/script_a.md", "tests/rows/wallet_c.md"])["integration"],
-                         ["script_a", "wallet_c"])
-        # the shared row's own file alone reaches every file it names (`row_stems`)
-        self.assertEqual(self.plan(["tests/rows/script_a.md"])["integration"],
-                         ["script_a", "wallet_c"])
-
-    def test_the_plan_reads_a_base_s_rows_from_the_folder_it_held(self):
-        """The plan's command over a range whose base holds the rows one a file: the base's
-        rows are the folder's (`nightly.base_rows_text`), so a change of the guide's prose
-        beside one rewritten row reaches that row's binary alone. Read from the guide alone,
-        the base would hold no row and every row would read as new."""
-        def git(*args):
-            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                            "-c", "commit.gpgsign=false", *args], cwd=self.root, check=True,
-                           capture_output=True)
-        (self.root / affected.RECORD).write_text(affected.RECORD_HEADER)
-        git("init", "-q")
-        git("add", "-A")
-        git("commit", "-q", "-m", "the rows, one a file")
-        guide = self.root / "tests" / "CLAUDE.md"
-        guide.write_text(guide.read_text() + "\nMore prose.\n")
-        row = self.root / "tests" / "rows" / "rowonly_g.md"
-        row.write_text(row.read_text().replace("through a fixture only", "in other words"))
-        git("add", "-A")
-        git("commit", "-q", "-m", "prose and one row")
-        output = self.root / "plan.json"
-        args = argparse.Namespace(repo=self.root, git=None, whole=None, range="HEAD^..HEAD",
-                                  output=output, runs=None)
-        with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(affected.plan_command(args), 0)
-        plan = json.loads(output.read_text())
-        self.assertEqual(sorted(plan["changed"]), ["tests/CLAUDE.md", "tests/rows/rowonly_g.md"])
-        self.assertEqual(plan["integration"], ["rowonly_g"])
 
     def test_the_crate_root_and_the_manifest_reach_everything(self):
         for path in ("src/lib.rs", "Cargo.toml", "src/error.rs", ".github/workflows/ci.yml",
@@ -385,153 +293,6 @@ class ModuleReadingTests(unittest.TestCase):
         self.assertEqual(used("use bsv_rs::*;\n// sign here\nx.sign();\nfn sign() {}"), set())
         self.assertEqual(used("use bsv_rs::*;\nlet s = sign(&k);"), {"wallet"})
 
-    def test_a_shared_row_names_each_file_apart_708(self):
-        # the #537 and #544 rows' union put all twelve binaries in modules their sources
-        # never name: a shared row's part is its file's, the union no file's
-        row = ("| `a_537.rs`, `b_537.rs` | 2 each | `auth` | `a_537.rs`: `auth`, `script`; "
-               "`b_537.rs`: `wallet` | d |")
-        self.assertEqual(affected.row_modules(row, self.MODULES, "a_537"), {"auth", "script"})
-        self.assertEqual(affected.row_modules(row, self.MODULES, "b_537"), {"wallet"})
-        self.assertEqual(affected.row_modules(row, self.MODULES, "c_537"), set())
-
-    def test_a_description_path_names_no_module_706(self):
-        # auth_certificate_field_value_261's row points at the identity unit tests; the
-        # description reading put the auth binary in identity's set
-        row = "| `a.rs` | 8 | `auth` | `auth`, `wallet` | witnesses in `src/script/x_tests.rs`, `transaction::Beef` |"
-        self.assertEqual(affected.row_modules(row, self.MODULES), {"auth", "wallet"})
-        # a row of the table before #706 (four cells, an older commit's) keeps its old reading
-        self.assertEqual(affected.row_modules("| `a.rs` | 8 | `auth` | `src/script/x.rs` |",
-                                              self.MODULES), {"script"})
-
-    def test_a_row_pointing_at_another_file_does_not_pull_its_binary_in(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for path, text in FILES.items():
-                (root / path).parent.mkdir(parents=True, exist_ok=True)
-                (root / path).write_text(text)
-            put_rows(root, ROWS)
-            tree = affected.Tree(root)
-            self.assertEqual(tree.uses["vec_e"], set())
-            self.assertEqual(tree.uses["rowonly_g"], {"wallet"})
-
-
-class RowsFromSourcesTests(unittest.TestCase):
-    """#706: `rows_from_sources.py` writes each row's Modules cell and `--check` refuses fewer."""
-
-    OLD_ROWS = """# tests
-
-## Files
-
-| File | Tests | Feature Gate | Description |
-|------|------:|-------------|-------------|
-| `script_a.rs` | 1 | none | the interpreter |
-| `tx_b.rs` | 1 | none | a transaction's scripts executed through `Transaction::verify` |
-| `wallet_c.rs` | 1 | `wallet` | `wallet::` calls |
-| `root_d.rs` | 1 | none | the root re-export |
-| `rowonly_g.rs` | 1 | none | pins `src/wallet/` through a fixture only |
-"""
-
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        for path, text in FILES.items():
-            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / path).write_text(text)
-        put_rows(self.root, self.OLD_ROWS)
-
-    def test_check_refuses_a_missing_row_and_a_row_naming_fewer(self):
-        refusals = rows.check(self.root)
-        self.assertIn(f"tests/script_a.rs: its row does not name script; {rows.SENTENCE}", refusals)
-        self.assertIn(f"tests/vec_e.rs: no row in tests/rows/ (its row is the one line of "
-                      f"tests/rows/vec_e.md); {rows.SENTENCE}",
-                      refusals)
-        self.assertNotIn("rowonly_g", "\n".join(refusals))
-
-    def test_a_file_named_in_two_rows_is_refused_with_both_files_712(self):
-        (self.root / "tests" / "rows" / "again.md").write_text(
-            "| `script_a.rs` | 1 | none | the interpreter again |\n")
-        refusals = rows.check(self.root)
-        self.assertIn("tests/script_a.rs: 2 rows of the stem `script_a` in tests/rows/, in "
-                      "again.md and script_a.md; one row per stem (the readers key "
-                      "the rows by the stem and keep the last)", refusals)
-        self.assertIn("tests/rows/again.md: its row's File cell opens with `script_a`; a row "
-                      "file is named by its row's stem (tests/rows/script_a.md)", refusals)
-        # a description naming the file, a shared row's own repeat and another section are no row
-        self.assertEqual(rows.doubled_rows(nightly.table_rows(
-            "| `a.rs` | 1 |\n## Files\n| `a.rs`, `a.rs` | 1 | names `b.rs` |\n| `b.rs` | 1 |\n"
-            "## Next\n| `b.rs` | 1 |\n")), [])
-
-    def test_a_support_file_beside_a_top_level_file_of_its_stem_is_two_rows_712(self):
-        text = ("## Files\n| `a.rs` | 1 | none | d |\n| `b.rs` | 1 | none | d |\n"
-                "| `support/a.rs` | 1 | none | d |\n")
-        # the readers hold one row for the stem, the later one
-        self.assertEqual(sorted(nightly.test_rows(text=text)), ["a", "b"])
-        self.assertEqual(rows.doubled_rows(nightly.table_rows(text)), [
-            "tests/a.rs and tests/support/a.rs: 2 rows of the stem `a` in tests/rows/, in 2 and 4; "
-            "one row per stem (the readers key the rows by the stem and keep the last)"])
-
-    def test_the_writer_adds_the_column_from_the_sources_and_keeps_the_descriptions(self):
-        text, counts = wrote(self.root)
-        table = [line for line in text.splitlines() if line.startswith("|")]
-        self.assertEqual(table[0], "| File | Tests | Feature Gate | Modules | Description |")
-        self.assertIn("| `script_a.rs` | 1 | none | `script` | the interpreter |", table)
-        self.assertIn("| `root_d.rs` | 1 | none | `script` | the root re-export |", table)
-        # tx_b names transaction, which calls crate::script, and its row says scripts executed
-        self.assertIn("| `tx_b.rs` | 1 | none | `script`, `transaction` | a transaction's scripts "
-                      "executed through `Transaction::verify` |", table)
-        # a row's description path names nothing: the writer leaves it to its source
-        self.assertIn("| `rowonly_g.rs` | 1 | none | none | pins `src/wallet/` through a fixture only |",
-                      table)
-        self.assertEqual(counts["through callers"]["script"], 1)
-
-    def test_a_shared_row_is_written_file_by_file_and_its_union_not_kept_708(self):
-        put_rows(self.root, self.OLD_ROWS.replace(
-            "| `script_a.rs` | 1 | none | the interpreter |\n",
-            "").replace("| `wallet_c.rs` | 1 | `wallet` | `wallet::` calls |",
-                        "| `script_a.rs`, `wallet_c.rs` | 1 each | none | the wallet's scripts |"))
-        text = wrote(self.root)[0]
-        self.assertIn("| `script_a.rs`, `wallet_c.rs` | 1 each | none | `script_a.rs`: `script`; "
-                      "`wallet_c.rs`: `wallet` | the wallet's scripts |", text)
-        put_rows(self.root, text)
-        self.assertNotIn("script_a", "\n".join(rows.check(self.root)))
-        # a union cell over the shared row (the table before the fold) is refused, and the
-        # writer does not keep it
-        union = text.replace("`script_a.rs`: `script`; `wallet_c.rs`: `wallet`", "`script`, `wallet`")
-        put_rows(self.root, union)
-        self.assertIn("tests/wallet_c.rs: its row is shared and its Modules cell has no part for it",
-                      "\n".join(rows.check(self.root)))
-        self.assertEqual(wrote(self.root)[0], text)
-
-    def test_a_row_dropping_a_frozen_caller_module_is_refused_and_rewritten_708(self):
-        text = wrote(self.root)[0]
-        put_rows(self.root, text)
-        (self.root / rows.FROZEN).write_text("# judged\ntx_b script  # scripts executed\n")
-        self.assertNotIn("tx_b", "\n".join(rows.check(self.root)))
-        dropped = text.replace("| `script`, `transaction` | a transaction's", "| `transaction` | "
-                               "a transaction's").replace("scripts executed", "verified")
-        put_rows(self.root, dropped)
-        self.assertIn("tests/tx_b.rs: its row drops script, frozen in tests/caller_modules_706.txt "
-                      "(the caller clause's judgment)", rows.check(self.root))
-        # the writer re-adds the frozen module though the description no longer says so
-        self.assertIn("| `tx_b.rs` | 1 | none | `script`, `transaction` | a transaction's",
-                      wrote(self.root)[0])
-        (self.root / rows.FROZEN).write_text("gone_z script\n")
-        self.assertIn("tests/caller_modules_706.txt: gone_z names no integration binary",
-                      rows.check(self.root))
-
-    def test_a_written_cell_is_kept_and_the_writer_is_idempotent(self):
-        put_rows(self.root, wrote(self.root)[0].replace(
-            "| none | pins", "| `wallet` | pins"))
-        once = wrote(self.root)[0]
-        self.assertIn("| `rowonly_g.rs` | 1 | none | `wallet` | pins", once)
-        put_rows(self.root, once)
-        self.assertEqual(wrote(self.root)[0], once)
-        # the binaries the fixture's table has no row for, and no other
-        self.assertEqual({r.split(":")[0] for r in rows.check(self.root)},
-                         {f"tests/{b}.rs" for b in ("arch_f", "memory_profiling", "vec_e",
-                                                    "wire_error_frames")})
-
 
 class LexerTests(unittest.TestCase):
     def test_strings_skip_comments_and_char_literals_and_read_raw_strings(self):
@@ -566,7 +327,6 @@ class PlanRepository(unittest.TestCase):
         for path, text in FILES.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text)
-        put_rows(self.root, ROWS)
         (self.root / affected.RECORD).write_text(affected.RECORD_HEADER)
         self.git("init", "-q")
         self.base = self.commit("the line's tip")
@@ -797,9 +557,9 @@ class NarrowedReadCases:
                          ["docs/notes.md"])
         base = self.commit("the record holds one of them")
         head = self.commit("the other", ("docs/other.md", "other words, again\n"),
-                           ("src/script/CLAUDE.md", "more notes\n"))
+                           ("src/script/GUIDE.md", "more notes\n"))
         plan, keys = self.read(base, head)
-        self.assertEqual(plan["changed"], ["docs/other.md", "src/script/CLAUDE.md"])
+        self.assertEqual(plan["changed"], ["docs/other.md", "src/script/GUIDE.md"])
         self.assertEqual((keys["docs_only"], keys["build"]), ("true", "false"))
 
     def test_a_record_that_cannot_be_read_runs_the_whole_suite(self):
@@ -927,9 +687,9 @@ class GroupPlanTests(NarrowedReadCases, PlanRepository):
     def test_a_group_of_documents_alone_takes_the_docs_only_path(self):
         self.commit("one pull request", ("docs/notes.md", "other words\n"))
         head = self.commit("a second pull request queued behind it",
-                           ("src/script/CLAUDE.md", "more notes\n"))
+                           ("src/script/GUIDE.md", "more notes\n"))
         plan, keys = self.plan(self.base, head)
-        self.assertEqual(plan["changed"], ["docs/notes.md", "src/script/CLAUDE.md"])
+        self.assertEqual(plan["changed"], ["docs/notes.md", "src/script/GUIDE.md"])
         self.assertEqual(keys["docs_only"], "true")
         self.assertEqual(keys["whole"], "false")
         self.assertEqual(keys["build"], "false")
@@ -1016,7 +776,6 @@ class GroupPlanTests(NarrowedReadCases, PlanRepository):
         # the rule's last clause, as on a pull request: a document a binary of `runs` reads
         (self.root / "README.md").write_text("# readme\n")
         (self.root / "tests/readme_h.rs").write_text("fn r() { let _ = \"README.md\"; }\n")
-        put_rows(self.root, ROWS)
         base = self.commit("a binary that reads a document")
         head = self.commit("the document", ("README.md", "# readme, again\n"))
         plan, keys = self.plan(base, head, runs="readme_h")
@@ -1033,9 +792,9 @@ class DocumentsTests(PlanRepository):
         self.commit(f"{path} as the case has it")
 
     def test_the_record_equals_what_the_build_names(self):
-        target = self.build("src/../docs/notes.md", "src/script/CLAUDE.md.txt", "/dev/null",
+        target = self.build("src/../docs/notes.md", "src/script/GUIDE.md.txt", "/dev/null",
                             "src/../CHANGELOG.md")
-        (self.root / "src/script/CLAUDE.md.txt").write_text("no document\n")
+        (self.root / "src/script/GUIDE.md.txt").write_text("no document\n")
         self.commit("the files the build names")
         status, printed, lines = self.documents(target)
         self.assertEqual((status, lines), (1, []))

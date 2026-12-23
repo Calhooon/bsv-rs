@@ -243,7 +243,7 @@ fn a_negative_hex_text_allocates_what_its_magnitudes_text_allocates() {
 }
 
 /// One test, so no neighbour allocates while it counts (the profiler counts
-/// the whole process; `tests/arch_heap_measuring_tests_take_the_guard.rs`);
+/// the whole process);
 /// the harness's own thread still can, so each count is the least of several.
 #[test]
 fn bignumber_owned_arithmetic_allocates_less_than_its_borrowed_steps_1520() {

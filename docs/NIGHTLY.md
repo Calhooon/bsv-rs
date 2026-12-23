@@ -41,26 +41,8 @@ needs it, so the order is the shards, the fuzz targets, the bench's run,
 main's; on another night the bench is skipped and `ci-full-main` follows the
 shards and the fuzz targets; until #683 the bench dispatched beside the
 opening wave of shards, with no
-`needs`. `tests/arch_nightly_cap.rs` reads a job that dispatches any
-workflow as heavy, so a new one without its edge is refused by name.
-`tests/arch_nightly_cap_rules_709.rs` (#709) reads four rules more from the
-YAML: every workflow is read for a dispatch (`gh workflow run`, a
-`gh api .../dispatches`) or a reusable call (`uses: ./.github/workflows/...`),
-a call in the nightly a heavy job as a dispatch is, one outside it refused
-unless its workflow starts by a hand act alone (`workflow_dispatch`, a push
-of tags: `release.yml`'s calls on a version tag) or the record names it
-(today the weekly run's dispatches of what a tag's run calls, not sequenced
-with the nightly, a stated residual); every heavy job after the shards keeps
-`!cancelled()` in its `if:`; every wait gives up at or under its job's
-`timeout-minutes` minus five (the 115-minute budget and the 30 × 10 s poll
-under 120); and every wait's `--workflow` names the file its job dispatched,
-both directions since #713's fold (two dispatches with one listed refused,
-`-w` read, a `WF=bench.yml` variable read through its one assignment).
-`tests/arch_nightly_cap_watch_713.rs` adds the watch rule: every dispatch job
-of the nightly with a job after it carries a `gh run watch` per dispatch
-(today `bench`), each under `timeout "$budget"`, the
-`budget` the one `$((N * 60 - SECONDS))` the give-up rule reads, so a watch
-dropped, unbounded or bounded by a doubled budget is refused.
+`needs`. A new job that dispatches a workflow is heavy and takes its edge in the same
+order; no test refuses one without it.
 `ci.yml`'s two
 matrices carry `max-parallel: 6` (decided at 10:0xZ 2026-11-03;
 14 before it), so the seven dependents run six, then one, wherever they run; main's run, on main's file, still holds
@@ -71,13 +53,13 @@ before every tag: `bench.yml` (build and scoreboard; comparisons only on branch
 dispatches), `msrv.yml`, `features.yml`, `machete.yml`, `docs.yml` (actionlint;
 on a dispatch alone, never in a tag's call, also the doc suite on the fuzz job's
 dated nightly, where rustdoc reads the error number of each `compile_fail`
-block, #908, `tests/arch_ci_doc_error_numbers_908.rs`).
+block, #908).
 Documentation is a step of `ci.yml`'s required `checks` job on both lines
 since the small gates were bundled (`docs/lanes/ci-speed-2.md`): it runs on
 pull requests and pushes, with `cargo doc --no-deps --all-features` under
 `RUSTDOCFLAGS: -Dwarnings`, then `cargo doc --no-deps --all-features
 --document-private-items` under `-D warnings -D rustdoc::all -A
-rustdoc::private_doc_tests` (#1337, pinned by `tests/arch_ci_lines.rs`). The constants
+rustdoc::private_doc_tests` (#1337). The constants
 in `tests/arch_ci_pr_runs_the_required_set.rs` name that intended set.
 **The pin (#629).** A run measures the commit it was dispatched on, never
 the line's tip when its pin job dequeues. The `source` job pins
@@ -242,8 +224,7 @@ figures are, as decided that day: a heavy run takes at most forty and always
 leaves twenty for the pull requests of every repository of the account: forty
 inside this crate's window, twenty inside another repository's window and by
 day, the dispatch input's bound 1 to 40 (`ACCOUNT_SLOTS`, `RESERVED_SLOTS`,
-`WINDOW_PARALLEL`, `SHARED_PARALLEL` and `PARALLEL_BOUNDS` in the script;
-`tests/arch_nightly_cap.rs` refuses a figure above them). Where the text below
+`WINDOW_PARALLEL`, `SHARED_PARALLEL` and `PARALLEL_BOUNDS` in the script). Where the text below
 quotes fourteen, six and twenty, it quotes the rule as it was worded for twenty
 slots; the table's figures are today's. The plan (`nightly_mutants.py plan`, `heavy_max_parallel`) reads
 the plan step's UTC clock (minutes after the dispatch) against the
@@ -309,10 +290,6 @@ window's figure, the tail's after a tail, which ends past the window; a literal 
 night's record names both in its run entry and a complete run's record in its
 producing-run section ("23 shards at 14 at a time, at 07:00Z, inside this
 crate's window"). The figure is set by loop four's #675.
-`tests/arch_nightly_cap.rs` refuses a literal or another matrix's reading on
-any of the three matrices, the line removed, the window's figure above 14, the
-shared one above 6, the input's bound above 20, the tail's figure other than the
-shared six, the split gone, and the tail's steps other than the window's job's.
 GitHub's own waits are named as GitHub's in the record, never
 absorbed as this crate's (`mutants_record.py write --github-wait <text>`, a
 line each): an image change, an incident, a hosted-runner queue; on
@@ -347,9 +324,8 @@ mutant of a file whose own tests sit late in that order waited behind every
 other binary of its module that cargo runs ahead of them: the kills carried 80
 percent of the complete run's mutant minutes (3,496 of 4,369, run 41753882105).
 Since #705 a shard runs in two stages. Stage one is `--lib` and each file's
-reaching rows: the binaries of the file's direct set (and its surface's
-`SURFACE_TESTS`) whose row (`tests/rows/<stem>.md`) names the file's path or file name,
-or whose source names one of the file's own items (a top-level `pub` item, or
+reaching binaries: those of the file's direct set (and its surface's
+`SURFACE_TESTS`) whose source names one of the file's own items (a top-level `pub` item, or
 the file's module name) in a `bsv_rs::` path or a `bsv_rs::...::{...}` group
 (`stage_one`, the plan's `stage_one` member; 0 to 227 binaries a file at
 `5d26f6c6`, median 0, so most files' stage one is `--lib` alone). In a probe
@@ -372,7 +348,7 @@ binary of the shard's set, a survivor is a survivor of the whole set as before,
 and the oracle's reach is whole; a mutant either stage times out goes to #781's
 lone re-run on the shard's whole command, as before. A stage-one kill can be a
 mutant the one pass read as unviable (a binary outside stage one that the
-mutant does not let build) or as a timeout (a binary outside its reaching rows
+mutant does not let build) or as a timeout (a binary outside its reaching set
 that it hangs), so a file's score can rise above its one-pass score; its
 survivors cannot change. A mutant stage one reads as unviable is final: stage
 one builds a subset of the whole set's targets. Each pass names its
@@ -399,7 +375,7 @@ candidate there, below). The cost of the stages is a baseline a
 pass (`--lib` and its rows) where the one pass had one baseline, and a mutant
 stage one does not catch is built and runs `--lib` twice; the saving, every
 kill stage one makes, is mostly the test targets a kill no longer builds
-(stage one builds `--lib` and its rows alone). Both are measured by the next
+(stage one builds `--lib` and those binaries alone). Both are measured by the next
 complete run, whose record
 reads the stages: `mutants_record.py` reads each staged shard through the
 judge's own reader, so a survivor is one of the whole set as in one pass; a
@@ -457,8 +433,7 @@ names red every shard of the plan that did not run to its end, as a probe of a
 diff's (below), reads the floors where the measured commit holds them (below,
 "The floors at an older commit"), and writes no `mutation-record`, so no night carries from a
 probe; the fuzz
-stage and the full-set dispatch on `main` skip (`tests/arch_nightly_cap.rs`
-pins the input and the two conditions). A probe is the smallest run that
+stage and the full-set dispatch on `main` skip. A probe is the smallest run that
 shows a staged shard on a hosted runner: its shard's log names each stage's
 pass, its artifact holds `stage/1/<n>/` and `stage/2/0/`, the summary's line
 counts the kills by stage, and `mutants_record.py fetch` and `write --previous`
@@ -623,7 +598,7 @@ stop reaches is stopped; neither takes back a stage-one verdict. The score
 names three fates apart: `MISSED`, a survivor stage two also left alive (or a
 timeout its lone re-run left alive), the only one counted under missed;
 `SURVIVED STAGE ONE, NOT CONFIRMED`, a survivor stage two did not run on (a
-candidate: its reaching rows did not catch it); and `TIMEOUT, NOT RE-RUN`. The
+candidate: its reaching binaries did not catch it); and `TIMEOUT, NOT RE-RUN`. The
 probe is red while a survivor is not confirmed or a timeout not re-run, each
 named, and a probe of a diff is red on a `MISSED` mutant too
 (`<n> mutants MISSED (confirmed)`): a test that catches it, or an entry of
@@ -641,15 +616,13 @@ says the mutants judged at stage one, missed (confirmed), not confirmed,
 timeouts not re-run and not judged.
 
 **A file nearly every test reaches (#1639).** When a probed file's reaching
-rows number more than 21 (`PROBE_STAGE_ONE_ROWS_MOST`), stage one runs the
-library's unit tests (`--lib`) and the rows that name the file, and of those
-at most 21: where more name it, the first 21 by their binaries' names in byte
-order. Where no row names it (#1780), stage one runs `--lib` and the 21
-reaching rows whose sources write the file's names (its own items, the types
+binaries number more than 21 (`PROBE_STAGE_ONE_ROWS_MOST`), stage one runs the
+library's unit tests (`--lib`) and the 21
+reaching binaries whose sources write the file's names (its own items, the types
 of its `impl` blocks among them) most often, each counted as a whole word, a
-tie broken by the binary's name in byte order (`most_naming`). Either way the
+tie broken by the binary's name in byte order (`most_naming`). The
 set is the same on every run of one tree, and no capped stage one holds more
-than `--lib` and 21 rows, for any file. Run 50593690890 (#1780) cut the 49
+than `--lib` and 21 binaries, for any file. Run 50593690890 (#1780) cut the 49
 rows reaching `src/transaction/beef_stream/verdict.rs` to none and left the
 mutant of `Verdict::is_decline` that `beef_stream_memory_bound_91` kills not
 confirmed when the shard's stop reached its stage two; by this count that
@@ -885,14 +858,14 @@ of a top module `src/lib.rs` declares without `pub` (`src/outward_client.rs`,
 `src/public_address.rs`, `src/util/`), which no test can name, takes the
 binaries of the modules calling it (`Tree.users`, the callers' level, #1752);
 any other crate-root file (`src/lib.rs`) is no module the tests' graph keys
-by, so its set is the binaries naming it, by its row or one of its items (or,
-where none does, by a type its `impl` blocks are for, #1780). A
-`rest` file whose set holds no binary (no test names its module, its row or
+by, so its set is the binaries naming one of its items (or,
+where none does, a type its `impl` blocks are for, #1780). A
+`rest` file whose set holds no binary (no test names its module or
 one of its items, nor, for a module the crate does not make public, uses a
 module calling it: `src/send_rule.rs`) is refused by name, in the pin job and
 again in the plan, so the run is red and the file is never measured against
-`--lib` alone; a file whose stage one alone is empty (stage one, below: no row
-under `tests/rows/` names it and no test names one of its items) runs stage one
+`--lib` alone; a file whose stage one alone is empty (stage one, below: no
+test names one of its items) runs stage one
 on `--lib` and sends its survivors to stage two with the shard's whole set, as
 a surface's file does. `rest` is the probe's alone: it is no surface of
 `SURFACES`, so no complete run, night, record, floor or `surface` dispatch
@@ -1241,9 +1214,9 @@ also stays in that gate on every surface, so its wall-clock bound cannot count a
 HTTP tests use `wiremock`; the job has no wallet
 credentials and makes no live wallet call.
 
-| Surface | Files mutated | Integration test targets since #706's rows (#685, the direct reading) |
+| Surface | Files mutated | Integration test targets, as counted at #706 (#685, the direct reading) |
 | --- | --- | --- |
-| script | `src/script/**/*.rs` | 138: the binaries naming `script` (a `bsv_rs::script` path, a crate-root re-export of it, or a row's Modules cell naming it) |
+| script | `src/script/**/*.rs` | 138: the binaries naming `script` (a `bsv_rs::script` path, or a crate-root re-export of it) |
 | BEEF | `src/transaction/beef*.rs`, `src/transaction/beef/*.rs`, `src/transaction/beef_stream/*.rs` (the last two since #705) | 107: those naming `transaction` |
 | merkle path | `src/transaction/merkle_*.rs` (since #705; `merkle_path.rs` and `merkle_path_walk.rs` until then) | the BEEF surface's 107 (one module) |
 | wallet wire | `src/wallet/wire/**/*.rs` | 131: those naming `wallet` |
@@ -1287,10 +1260,7 @@ identity 995.
 every integration binary that names its module, with `--lib`: the direct
 reading (`Tree.direct` in `affected_tests.py`, the run's alone), the binaries
 whose sources name the module by a `bsv_rs::<m>` path or a crate-root
-re-export, or whose row names it in its Modules cell (since
-#706; a row named it or a file of it anywhere in its text before; a binary's
-row is the one line of `tests/rows/<stem>.md` since the rows moved one a file,
-and `tests/CLAUDE.md`, "Files", holds its rules). A pull
+re-export. A pull
 request's plan (`reach`, #680) reads `Tree.users` instead: those binaries and,
 one level, the binaries of the modules whose library code names `crate::<m>`;
 the run does not take the callers' level, where a build and not a run per
@@ -1313,9 +1283,7 @@ rule names no binary for runs `--lib` alone and the plan names it (`lib_only`;
 none at `2d3f5fd1`). Both findings' tests are in the direct sets by their
 `bsv_rs::script` paths: `tests/pubkey_encoding_660.rs`,
 `tests/pubkey_point_shapes_660_adv.rs` and `tests/p2pk_hybrid_625.rs` name
-`bsv_rs::script` items, and their `tests/CLAUDE.md` rows named no module then
-(the rule read of `59eeedcc`; the fold's text had said the rows name `script` and
-the templates); since #706 the three rows name `primitives` and `script`. cargo-mutants runs one test command per shard, so a shard
+`bsv_rs::script` items. cargo-mutants runs one test command per shard, so a shard
 runs the union of its files' sets (`surface_tests` in the plan, the night's
 files' union; a complete run's is the surface's). Until #685 each surface ran
 the fixed list its row named (the script surface `tests/script_*.rs` and five
@@ -1342,54 +1310,10 @@ score is the measured file's under the targets that name its module, not the
 whole crate's; no reader takes it for the whole. A binary that reaches a module
 only through a caller (it names `bsv_rs::transaction` and the transaction code
 calls `crate::script`) is not in that module's set, by construction: its kills
-of the module's mutants are not counted. Since #706 a row names modules by a
-convention a guard pins (`tests/CLAUDE.md`, "Files"). Its Modules cell
-names at least the modules its binary's source names by a `bsv_rs::<m>` path or a
-crate-root re-export (a type or, since the #708 fold, one of the fourteen
-functions such as `bsv_rs::sha256`), over the binary and the module files it
-declares; a row shared by several files names each file's apart (`` `a.rs`:
-`m`; `b.rs`: none ``), its union no file's, so the #537 and #544 rows no longer put
-their twelve binaries in the `identity`, `kvstore`, `registry` and `storage` sets
-(five #544 files in `primitives`) their sources never name.
-`tests/arch_tests_claude_rows_name_modules_706.rs` refuses a binary without a row,
-a row naming fewer, a shared row without a part per file and a stem named in
-two rows (#712: every reader keys by the stem and keeps the last copy);
-`.github/scripts/rows_from_sources.py` writes the cells, and its `--check`, the
-guard's refusals in Python, runs in `checks`' plan step. That clause moves no selection: `Tree.uses` reads the source already.
-What moves one is the caller clause, a module the binary reaches only through a
-caller named where the row's description says the binary exercises it. It is a
-judgment, applied once by the writer's word list (`CALLER_WORDS`; a shared row
-takes none, its description being every file's), and its six pairs are frozen in
-`tests/caller_modules_706.txt`, which the guard and `--check` both read:
-`beef_order_held`, `beef_stream_603_s4` and `registry_integration_tests` in
-`script`, `auth_fetch_423_payment`, `wallet_http_json_pending_432` and
-`wallet_http_json_success_bytes_365` in `transaction`. `affected_tests.py` reads
-the cell alone (`row_modules`; a row of four cells, the table before #706, by the
-old patterns), so a description pointing at another file's witnesses
-(`src/identity/...` in an auth binary's row) puts no binary in that module, and
-reads a re-exported name only through the crate's path (`used_modules`; the word
-reading took `WalletFaultFamily::Transport` for `auth` and a comment's "Address"
-for `script`). The class (`Tree.users(m)` less `Tree.direct(m)`, less the
-`arch_*` walkers, the two apart and `COST_CHECKS`) is 76 script, 97 transaction
-and 33 wallet binaries since #706. Before #706 it was 80, 102 and 32: the rule
-read of `59eeedcc` (2026-11-03), which the docs fold recomputed from
-`affected_tests.py`'s `Tree` on `59eeedcc` (a read-only script; 81, 103 and 33
-before the exclusions, one cost check each); #706's change before its fold gave 76,
-97 and 27, the six binaries the shared rows' union put in `wallet` since back in
-the class. Every one of the 287 integration binaries has a row, and 19 rows name
-no module (the 17 `arch_*` files, `readme_examples`, `wallet_fault_439`, whose
-names are `error`'s); before #706, 233 of the 256 rows of a binary named none by
-`row_modules` (a `src/<m>/` path or a `` `<m>::`` path in the row; the rule read
-gave 223 of 256, which the docs fold did not reproduce by that reading or a looser
-one). The rows decide little: three script and three transaction binaries are in
-a set by their row alone, the six frozen pairs, and no wallet binary (before #706
-none, none and one, `primitives_public_key_forms_498` by its description's
-pointer). On #703's night a changed row re-measures the files of the modules its
-reading gains or loses: the night after #706 lands re-measures the script, BEEF,
-Merkle, wire and substrates files once (the record: `docs/lanes/fix-706.md`).
+of the module's mutants are not counted.
 
 The globs include files directly in each directory and its descendants.
-The rows under `tests/rows/` document these suites, one row a file. The conformance targets read the
+The conformance targets read the
 ts-stack corpus and skip, passing vacuously, when `BSV_CONFORMANCE_DIR` names
 no `META.json`. Since #602 each mutation job checks the corpus out as `ci.yml`'s
 `checks` job does for its vectors step (`bsv-blockchain/ts-stack` at
@@ -1561,9 +1485,8 @@ raised by a landing that raises the score. The floors live in the ratchet's
 one record, `docs/ratchets/tree.json`'s `mutation_floors` member (`{"percent": N,
 "issue": URL}` per file), which the score job reads from the measured commit
 (`nightly_mutants.py report --floors docs/ratchets/tree.json`, the default; the
-workflow's former `MUTATION_FLOORS` string is gone) and which
-`tools/ratchet/run --check --base <base>` refuses to lower or remove
-([RATCHETS.md](RATCHETS.md)). A gate-path file carries no entry (the report
+workflow's former `MUTATION_FLOORS` string is gone); a floor is
+not lowered or removed. A gate-path file carries no entry (the report
 refuses one); a file elsewhere at or above 80 carries none until a raise needs
 one. A floor under 80 names its improvement issue. Partial samples cannot
 establish or lower a floor; an unexpected failure is investigated, never
@@ -1631,10 +1554,9 @@ sibling, the directory's `mod.rs` or the parent's `<dir>.rs`).
 | Changed path | Re-measures | Why |
 | --- | --- | --- |
 | a measured file under `src/<m>/` | itself, and (the callee rule) every measured file whose text names `<m>` by a `crate::<m>` path or inside a `use crate::{...}` group, one level, its own module's included | its own mutants, and the code that calls its module |
-| `tests/<name>.rs` in a file's selection, at the head or at the complete run's sha | the measured files its row names (`tests/rows/<name>.md`; the `## Files` table of `tests/CLAUDE.md` at a commit older than the rows' move), within the files whose selection runs it, a test-only file it names counting as the files that file tests; a row naming a module (`src/<m>/`, `` `<m>::` ``), every measured file of the module; no row, or a row naming neither, every file whose selection runs it (#685: the selection read with the binary's text and row at both commits) | a test reaches the files it tests |
-| `tests/<name>.rs` deleted | the same, judged by the base: the files whose selection held it at the complete run's sha (its text's `bsv_rs::` paths and its row at that sha: `tests/rows/`, or the table `tests/CLAUDE.md` held, `base_rows_text`) | the mutants it killed are measured again without it |
+| `tests/<name>.rs` in a file's selection, at the head or at the complete run's sha | every file whose selection runs it (#685: the selection read with the binary's text at both commits) | a test reaches the files it tests |
+| `tests/<name>.rs` deleted | the same, judged by the base: the files whose selection held it at the complete run's sha (its text's `bsv_rs::` paths) | the mutants it killed are measured again without it |
 | `tests/<name>.rs` in no selection (a cost check, a binary run apart, one naming no module) | nothing | it never runs against a mutant, so no score can move |
-| a row file `tests/rows/<stem>.md` (and `tests/CLAUDE.md`, which held the rows until they moved one a file) | for each binary whose row changed, the files whose selection the change moves: those its row's modules at the head select and those at the base do not, or the reverse (#685) | a row's modules decide a binary's selection; a row whose words change and whose modules do not moves nothing |
 | a `.rs` file elsewhere under `tests/` (`support/`, `chain_vectors/`, ...) | what the sources that compile it in reach, followed through: a `#[path]` or `include!` string resolving to it, or the `mod` line of its parent module (`mod binary;` in `support/fixtures/mod.rs`); compiled in by none, nothing | a support module reaches a mutant only through the test that includes it; a bare word (`fixtures`, `binary`) in a source is not an inclusion |
 | any other file under `tests/` (`vectors/`, `fixtures/`, `support/*.mjs`, ...) | what the compiled sources naming it reach, followed through: its name whole in a source's text (`vectors/sighash.json`, not `tx-sequence-zero-sighash.json`), or its directory's path when that is two or more deep under `tests/` (`fixtures/wire/`, read through `format!("{}/tests/fixtures/wire/{call}.json")`); named by none, nothing | a vector reaches a mutant only through the test that reads it; a recorder (`.mjs`, `.lean`) is never compiled; a one-deep directory (`vectors/`) is every vector's, so it names none |
 | a test-only source under `src/` | the files it tests (never their callers) | its tests run against those files' mutants; it compiles into no caller |
@@ -2172,9 +2094,9 @@ The fuzz job files its own crashes (below).
 
 ## Fuzz (#82)
 
-**What runs.** One job per target of `fuzz/Cargo.toml` (each pinned to the matrix by `tests/arch_fuzz_targets_dispatched.rs`; their rules are `fuzz/fuzz_targets/CLAUDE.md`), each built with `cargo fuzz build -O --features "$FUZZ_FEATURES"` (`shipped`, which turns nothing on) on the pinned nightly (AddressSanitizer, but `-s none` for `fuzz_script_spend_default`, whose 128 MiB budget ASan's resident set takes past the 2,048 MB RSS limit, #398, for `fuzz_script_read_in_place`, two evaluations per mode under the node's 100 MB policy figure, #601 step 3, and for `fuzz_number_engine`, whose divides to three times Newton's threshold ASan's accounting takes past the same limit where a run without it holds under 60 MB, #514 step L5) (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for a fixed budget from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60))`): a crash is recorded and the run goes on. The budget is `FUZZ_MINUTES`, 10 minutes per target by default, set by the repository variable `NIGHTLY_FUZZ_MINUTES` (at most 30, under the job's 45-minute timeout); until cut 7 it was an hour (run 41347058507: 19 targets of 60 to 63 minutes each, six at a time, 4h07m of the night). The targets run at the plan's `max_parallel_fuzz`: the shards' figure by window (#791: 14 inside 01:00Z to 09:00Z, 6 outside, the dispatch input over both; a literal 6 until then), six after a tail (#791's fold). Every target runs every night within the budget. Each target is built from source on every run: the job restores and saves no cache, since it needs no saved state between runs (held by the same test).
+**What runs.** One job per target of `fuzz/Cargo.toml` (each pinned to the matrix by `tests/arch_fuzz_targets_dispatched.rs`; their rules at its head), each built with `cargo fuzz build -O --features "$FUZZ_FEATURES"` (`shipped`, which turns nothing on) on the pinned nightly (AddressSanitizer, but `-s none` for `fuzz_script_spend_default`, whose 128 MiB budget ASan's resident set takes past the 2,048 MB RSS limit, #398, for `fuzz_script_read_in_place`, two evaluations per mode under the node's 100 MB policy figure, #601 step 3, and for `fuzz_number_engine`, whose divides to three times Newton's threshold ASan's accounting takes past the same limit where a run without it holds under 60 MB, #514 step L5) (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for a fixed budget from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60))`): a crash is recorded and the run goes on. The budget is `FUZZ_MINUTES`, 10 minutes per target by default, set by the repository variable `NIGHTLY_FUZZ_MINUTES` (at most 30, under the job's 45-minute timeout); until cut 7 it was an hour (run 41347058507: 19 targets of 60 to 63 minutes each, six at a time, 4h07m of the night). The targets run at the plan's `max_parallel_fuzz`: the shards' figure by window (#791: 14 inside 01:00Z to 09:00Z, 6 outside, the dispatch input over both; a literal 6 until then), six after a tail (#791's fold). Every target runs every night within the budget. Each target is built from source on every run: the job restores and saves no cache, since it needs no saved state between runs (held by the same test).
 
-**The fuzz alone (`fuzz_only`).** The timed fuzz has a run of its own since 2026-12-19, when it left the speed guards (`docs/SPEED-LOOP.md`, item 5): what it judges is the line, not a change, the same targets on the same corpus whichever pair was guarded. `gh workflow run nightly.yml --ref main -f fuzz_only=true` runs this job, every target and its budget, at the dispatched commit (or `-f commit=<sha>`, a commit on the line), and nothing else of the workflow: the `source` job pins the commit and reads the fuzz stage's slots (`nightly_mutants.py fuzz-alone`: the window's figure, or `heavy_max_parallel`) and skips its every later step, and the mutant jobs, the score, the bench and the full-set dispatch are skipped (each `if:` holds `!inputs.fuzz_only`); a dispatch that also names another run's work (`mode: complete`, `weekly`, `surface`, a probe's input, any input but `commit` and `heavy_max_parallel` set from its default) is refused in that step. It is dispatched on the line once a day and on each release head before its tag (`RELEASING.md` step 4), never on a schedule; its concurrency group carries ` fuzz <commit>`, so it neither waits behind a night nor displaces one. Its summary says, a line a target, the runs made (the count of the last stat line the log's filter printed) and whether the target ended clean (libFuzzer exited 0 and wrote no failing input: a file named `crash-`, `oom-`, `timeout-` or `leak-`, the four kinds the guards' step counted; a file of another kind, a slow unit's, is named in the line and fails nothing); a failing input is filed and fails the job, and a libFuzzer exit other than 0 with no input written fails it too with nothing filed, on a night as on this run: the fuzz step ends on `nightly_mutants.py fuzz-verdict`, the speed guards' fuzz rule carried whole, red on a status other than 0 with an input or without one, the target's summary line saying which (`TheFuzzVerdict`). `.github/scripts/test_nightly_mutants.py`'s `TheFuzzAlone` holds that the run covers every target `fuzz/Cargo.toml` builds, that every other job and step is skipped under it (a step that reads a probe's input exempt by its name and its one condition), and that the fuzz step prints its log through the filter and ends on the verdict. Before a change lands, its fuzz targets are judged by the required replay of their stored corpus (`ci.yml`'s `fuzz corpus replay`), not by a timed run.
+**The fuzz alone (`fuzz_only`).** The timed fuzz has a run of its own since 2026-12-19, when it left the speed guards: what it judges is the line, not a change, the same targets on the same corpus whichever pair was guarded. `gh workflow run nightly.yml --ref main -f fuzz_only=true` runs this job, every target and its budget, at the dispatched commit (or `-f commit=<sha>`, a commit on the line), and nothing else of the workflow: the `source` job pins the commit and reads the fuzz stage's slots (`nightly_mutants.py fuzz-alone`: the window's figure, or `heavy_max_parallel`) and skips its every later step, and the mutant jobs, the score, the bench and the full-set dispatch are skipped (each `if:` holds `!inputs.fuzz_only`); a dispatch that also names another run's work (`mode: complete`, `weekly`, `surface`, a probe's input, any input but `commit` and `heavy_max_parallel` set from its default) is refused in that step. It is dispatched on the line once a day and on each release head before its tag (`RELEASING.md` step 4), never on a schedule; its concurrency group carries ` fuzz <commit>`, so it neither waits behind a night nor displaces one. Its summary says, a line a target, the runs made (the count of the last stat line the log's filter printed) and whether the target ended clean (libFuzzer exited 0 and wrote no failing input: a file named `crash-`, `oom-`, `timeout-` or `leak-`, the four kinds the guards' step counted; a file of another kind, a slow unit's, is named in the line and fails nothing); a failing input is filed and fails the job, and a libFuzzer exit other than 0 with no input written fails it too with nothing filed, on a night as on this run: the fuzz step ends on `nightly_mutants.py fuzz-verdict`, the speed guards' fuzz rule carried whole, red on a status other than 0 with an input or without one, the target's summary line saying which (`TheFuzzVerdict`). `.github/scripts/test_nightly_mutants.py`'s `TheFuzzAlone` holds that the run covers every target `fuzz/Cargo.toml` builds, that every other job and step is skipped under it (a step that reads a probe's input exempt by its name and its one condition), and that the fuzz step prints its log through the filter and ends on the verdict. Before a change lands, its fuzz targets are judged by the required replay of their stored corpus (`ci.yml`'s `fuzz corpus replay`), not by a timed run.
 
 **Where the results land.**
 

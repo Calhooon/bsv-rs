@@ -38,7 +38,7 @@
 04708f2f8b5fcc413ef19d2c56ffcc71025a42e8:tests/wallet_tests.rs:generic-api-key:915
 25b6823ee3645f61771ce9317d146e3d62c593db:tests/registry_integration_tests.rs:generic-api-key:374
 
-# Documentation and code naming a key type or a test key: CHANGELOG.md, src/primitives/CLAUDE.md,
+# Documentation and code naming a key type or a test key: CHANGELOG.md, the primitives guide since removed,
 # src/identity/types.rs, and src/hash.rs at 513073b.
 513073b9ce2e02e2c2faf4222cfaec85883418e0:src/hash.rs:generic-api-key:7
 5e4b95038ceab83631774f4e291401805cf2f781:src/identity/types.rs:generic-api-key:871

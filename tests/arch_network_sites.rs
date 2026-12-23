@@ -1,9 +1,7 @@
-//! Network clients live at transport boundaries. See docs/ARCH-RULES.md.
+//! Network clients live at transport boundaries.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
-
-use arch_support::rules;
 
 const HOMES: &[&str] = &[
     "src/wallet/substrates/",
@@ -122,7 +120,7 @@ fn network_clients_stay_in_their_homes() {
 // each must build its client through `crate::outward_client`, never a bare
 // `reqwest::Client::new()` (which follows redirects) or `reqwest::Client::builder()`
 // (which may omit the redirect policy). This holds the redirect-refusal class by
-// a CI machine, not by hand per door (root CLAUDE.md rule 11). The auth and
+// a CI machine, not by hand per door. The auth and
 // wallet transports are not here: they keep their own `Policy::none` builders
 // (bsv-rs#1244).
 const SHARED_BUILDER_HOMES: &[&str] = &[
@@ -179,7 +177,7 @@ fn shared_builder_doors_build_no_client_of_their_own() {
 // client by `allow_http`, and on the secure branch each must reach the
 // address-checking client (`public_outward_client` / `public_outward_client_builder`),
 // never the plain `outward_client` alone, so a future overlay or storage door
-// cannot silently omit the resolved-address check (root CLAUDE.md rule 11). The
+// cannot silently omit the resolved-address check. The
 // broadcasters, chain trackers and live fee policy talk to a configured host
 // and carry the redirect rule alone (the reference's `FetchHttpClient`), so
 // they are not here.
@@ -231,57 +229,4 @@ fn imports_aliases_and_socket_types_are_client_sites() {
             .iter()
             .any(|token| !token.literal && is_client_name(token.text)));
     }
-}
-
-/// The first row, home or count where section 1 of `docs/ARCH-RULES.md` differs from this
-/// test: the homes it lists (`HOMES`, then the overlay's and the builder's), its table (`ALLOWED`
-/// summed by file, in the order each file first appears) and the count of sites and files it
-/// states, or `None`.
-fn first_differing_rules_row(rules: &str) -> Option<String> {
-    let section = rules::section(rules, "1.");
-    let homes: Vec<String> = HOMES
-        .iter()
-        .chain([&OVERLAY_HOME, &BUILDER_HOME])
-        .map(|home| (*home).to_owned())
-        .collect();
-    let listed: Vec<String> = section
-        .lines()
-        .filter_map(|line| line.strip_prefix("- `"))
-        .filter_map(|rest| rest.split('`').next())
-        .map(str::to_owned)
-        .collect();
-    let sums = rules::sums_by_file(ALLOWED.iter().map(|(file, _, ceiling)| (*file, *ceiling)));
-    let held: Vec<String> = sums
-        .iter()
-        .map(|(file, sum)| format!("{file} {sum}"))
-        .collect();
-    let total: usize = sums.iter().map(|(_, sum)| sum).sum();
-    let count = format!("**{total} sites in {} files**", sums.len());
-    rules::first_differing_row("1.", &listed, &homes)
-        .or_else(|| rules::first_differing_row("1.", &rules::row_pairs(section), &held))
-        .or_else(|| rules::first_missing_phrase("1.", section, &[count]))
-}
-
-#[test]
-fn the_rules_table_of_client_sites_equals_the_tests() {
-    assert_eq!(first_differing_rules_row(&rules::document()), None);
-}
-
-#[test]
-fn a_rules_row_that_differs_from_the_client_sites_is_named() {
-    let rules = rules::document();
-    let row = "| `src/storage/uploader.rs` | 2 |";
-    assert!(rules.contains(row), "the plant found no uploader row");
-    let changed = rules.replacen(row, "| `src/storage/uploader.rs` | 4 |", 1);
-    assert_eq!(
-        first_differing_rules_row(&changed).as_deref(),
-        Some("docs/ARCH-RULES.md section 1, row 3: the document reads src/storage/uploader.rs 4, the test holds src/storage/uploader.rs 2")
-    );
-    let home = "- `src/auth/transports/`";
-    assert!(rules.contains(home), "the plant found no transports home");
-    let gone = rules.replacen(&format!("{home}\n"), "", 1);
-    assert_eq!(
-        first_differing_rules_row(&gone).as_deref(),
-        Some("docs/ARCH-RULES.md section 1, row 2: the document reads src/transaction/broadcasters/, the test holds src/auth/transports/")
-    );
 }

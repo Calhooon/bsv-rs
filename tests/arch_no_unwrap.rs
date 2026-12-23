@@ -1,10 +1,7 @@
-//! Executable unwrap/expect sites, with per-file ceilings that may only fall, and
-//! `docs/ARCH-RULES.md` section 2's table and count equal to the ceilings.
+//! Executable unwrap/expect sites, with per-file ceilings that may only fall.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
-
-use arch_support::rules;
 
 // Counted on efe12e6, excluding comments, literals and cfg-gated test items.
 // #78's original 276 also counted documentation and compound-cfg tests.
@@ -113,76 +110,6 @@ fn a_stale_ceiling_entry_reads_red_naming_the_entry() {
             "src/fallen.rs: ceiling entry 3 matches 1 unwrap/expect sites; lower its ceiling to 1",
             "src/gone.rs: ceiling entry 1 matches no unwrap/expect site; delete the entry",
         ]
-    );
-}
-
-/// The first row or count where section 2 of `docs/ARCH-RULES.md` differs from `CEILINGS`:
-/// its table (the file and its ceiling, row for row), then the count of sites and files it
-/// states, or `None`.
-fn first_differing_rules_row(rules: &str, ceilings: &[(&str, usize)]) -> Option<String> {
-    let section = rules::section(rules, "2.");
-    let held: Vec<String> = ceilings
-        .iter()
-        .map(|(file, ceiling)| format!("{file} {ceiling}"))
-        .collect();
-    rules::first_differing_row("2.", &rules::row_pairs(section), &held).or_else(|| {
-        let total: usize = ceilings.iter().map(|(_, ceiling)| ceiling).sum();
-        let count = format!("**{total} sites in {} files**", ceilings.len());
-        rules::first_missing_phrase("2.", section, &[count])
-    })
-}
-
-#[test]
-fn the_rules_table_of_ceilings_equals_the_tests() {
-    let rules = rules::document();
-    assert_eq!(first_differing_rules_row(&rules, CEILINGS), None);
-}
-
-#[test]
-fn a_rules_row_that_differs_from_the_ceilings_is_named() {
-    let rules = rules::document();
-    let row = "| `src/primitives/p256.rs` | 1 |";
-    assert!(rules.contains(row), "the plant found no P-256 row");
-    let changed = rules.replacen(row, "| `src/primitives/p256.rs` | 2 |", 1);
-    assert_eq!(
-        first_differing_rules_row(&changed, CEILINGS).as_deref(),
-        Some(
-            "docs/ARCH-RULES.md section 2, row 3: the document reads src/primitives/p256.rs 2, the test holds src/primitives/p256.rs 1"
-        )
-    );
-    let extra = rules.replacen(
-        row,
-        &format!("| `src/planted.rs` | 1 | planted |\n{row}"),
-        1,
-    );
-    assert_eq!(
-        first_differing_rules_row(&extra, CEILINGS).as_deref(),
-        Some(
-            "docs/ARCH-RULES.md section 2, row 3: the document reads src/planted.rs 1, the test holds src/primitives/p256.rs 1"
-        )
-    );
-    let total: usize = CEILINGS.iter().map(|(_, ceiling)| ceiling).sum();
-    let count = format!("**{total} sites in {} files**", CEILINGS.len());
-    let recount = rules.replacen(
-        &count,
-        &format!("**{} sites in {} files**", total + 1, CEILINGS.len()),
-        1,
-    );
-    assert_ne!(recount, rules, "the plant found no count");
-    assert_eq!(
-        first_differing_rules_row(&recount, CEILINGS),
-        Some(format!(
-            "docs/ARCH-RULES.md section 2: the document does not read `{count}`"
-        ))
-    );
-    let stale = format!("**{} sites in {} files**", total + 1, CEILINGS.len());
-    let doubled = rules.replacen(&count, &format!("{count}, once {stale}"), 1);
-    assert_ne!(doubled, rules, "the plant found no count");
-    assert_eq!(
-        first_differing_rules_row(&doubled, CEILINGS),
-        Some(format!(
-            "docs/ARCH-RULES.md section 2: the document reads `{stale}` beside `{count}`"
-        ))
     );
 }
 

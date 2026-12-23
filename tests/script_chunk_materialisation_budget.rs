@@ -32,7 +32,6 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 /// tests are threads of one process). A guard taken only around the measured
 /// call left the neighbours' setup outside it: a 4,000,000-byte script built
 /// by one test was counted into another's live figure.
-/// `tests/arch_heap_measuring_tests_take_the_guard.rs` holds the rule.
 static PROFILER: Mutex<()> = Mutex::new(());
 
 /// Waits for the guard; a poisoned lock still serializes the next test.

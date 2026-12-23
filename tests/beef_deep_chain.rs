@@ -567,8 +567,7 @@ fn read_reversed(reader: Reader, chain: ReversedChain) -> (Result<(), String>, D
 /// `N / 16`, the two depths read in turn twice and the least reading of each
 /// judged ([`LINEAR_ROUNDS`]), the longer under 64 times the shorter
 /// ([`LINEAR_RATIO_BOUND`]). No counter reaches the held set's release, so
-/// this claim stays on the clock; `tests/arch_wall_clock_bounds.rs` carries
-/// its figures. Until #1027 each reading was held under 30 s
+/// this claim stays on the clock. Until #1027 each reading was held under 30 s
 /// alone, a bound whose margin on the slowest hosted runner was not read:
 /// the whole test took 14.9 s and 19.1 s there (macos-15-intel, the
 /// full-matrix run 46243317204), so one reading could pass 30 s on a host

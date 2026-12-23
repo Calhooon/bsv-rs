@@ -60,8 +60,7 @@ pub(crate) fn storage_origin(text: &str) -> Result<String> {
 /// host's resolved address is checked by the secure client itself (bsv-rs#1244),
 /// which reqwest calls its resolver for; a URL that does not parse is left to
 /// reqwest, which rejects it too. One copy shared by the storage downloader's
-/// discovered hosts and the uploader's presigned send target (root `CLAUDE.md`
-/// rule 11); the caller invokes it only when the `allow_http` escape is off.
+/// discovered hosts and the uploader's presigned send target; the caller invokes it only when the `allow_http` escape is off.
 #[cfg(feature = "http")]
 pub(crate) fn refuse_insecure_host(host: &str) -> Result<()> {
     if let Ok(url) = Url::parse(host) {

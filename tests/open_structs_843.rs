@@ -3,8 +3,7 @@
 //! Each is `#[non_exhaustive]` since #843 (the decisions of 2026-11-17
 //! recorded on #843): a context or parameter block, a configuration, or a record
 //! this crate produces. A struct literal outside the crate no longer builds
-//! one (each type's `compile_fail` doc test, held by
-//! `tests/arch_non_exhaustive_pins_819.rs`); this file pins what each
+//! one (each type's `compile_fail` doc test); this file pins what each
 //! constructor and setter builds, field by field, and the three doors whose
 //! behaviour moved with their shapes: `ChainTip` (no Genesis height),
 //! `CreateActionOptionsRaw` (`trustSelf`, the reference's rule) and

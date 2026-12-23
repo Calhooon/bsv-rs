@@ -25,8 +25,7 @@
 //! failed under load (the large side's timings slowed four times, the small
 //! side's not at all).
 //!
-//! `tests/arch_wall_clock_bounds.rs` refuses a test that reads the clock
-//! anywhere but here or in a file it lists with its reason.
+//! A bound on the wall clock is written with these helpers and nowhere else.
 
 use std::time::{Duration, Instant};
 

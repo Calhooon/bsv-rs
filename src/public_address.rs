@@ -6,7 +6,7 @@
 //! (`crate::outward_client`, bsv-rs#1244). The reference holds this table once
 //! and asks it of every configured literal and every resolved address; this
 //! module is that one table, so a later change to the reference's ranges has
-//! one place to land (root `CLAUDE.md` rule 11).
+//! one place to land.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 #![allow(dead_code, reason = "which is read depends on features")]
 
@@ -33,7 +33,7 @@ pub(crate) fn is_public_ip(ip: IpAddr) -> bool {
 /// (`crate::outward_client`'s secure client checks the resolved answer); a URL
 /// that does not parse is left to reqwest, as the doors already do. One copy
 /// shared by the overlay facilitators and the storage downloader (bsv-rs#1244),
-/// so the literal check is one machine (root `CLAUDE.md` rule 11).
+/// so the literal check is one machine.
 pub(crate) fn refuse_non_public_literal(url: &str) -> Result<()> {
     if let Ok(parsed) = Url::parse(url) {
         let literal = match parsed.host() {

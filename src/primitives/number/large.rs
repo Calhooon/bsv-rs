@@ -29,7 +29,7 @@
 
 // `num-bigint`'s value and back: the unit tests' alone (the differential
 // doors hand bytes), so no operation of the engine reaches `num-bigint`
-// (#514, step L7, `tests/arch_number_engine_no_bridge_514.rs`)
+// (#514, step L7)
 #[cfg(test)]
 mod bridge;
 mod bytes;

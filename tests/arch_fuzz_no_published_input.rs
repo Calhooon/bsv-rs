@@ -73,11 +73,7 @@ const CORPUS_CONDITION: &str = "if: always() && steps.fuzz.outputs.clean == 'tru
 const CLEAN_LINE: &str = r#"if [ -z "$(find "$RUNNER_TEMP/artifacts" -type f -print -quit)" ]; then clean=true; else clean=false; fi"#;
 
 /// The documents that tell a reader where a fuzz job's results are.
-const DOCUMENTS: [&str; 3] = [
-    "docs/NIGHTLY.md",
-    "docs/ARCHITECTURE.md",
-    "fuzz/fuzz_targets/CLAUDE.md",
-];
+const DOCUMENTS: [&str; 2] = ["docs/NIGHTLY.md", "docs/ARCHITECTURE.md"];
 
 /// The kinds of input libFuzzer writes under `-artifact_prefix=` for a failure.
 const KINDS: [&str; 4] = ["crash", "oom", "timeout", "leak"];

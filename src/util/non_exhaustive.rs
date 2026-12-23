@@ -1,6 +1,9 @@
 // The module's doc is on its declaration in `src/util/mod.rs`: this file holds
 // no inner attribute, so the doc tests below `include!` it whole and run the
 // macros the crate runs (#819's third fold).
+//
+// A wildcard arm over an open enum refuses or declines, and never skips or
+// accepts: a variant added later lands there, and no test sees it.
 
 /// The pattern suffix of a variant with named fields.
 #[allow(unused_macros, reason = "unused when no enum is built")]
@@ -193,8 +196,8 @@ macro_rules! non_exhaustive_twin_block {
 /// ```
 ///
 /// What it cannot hold: a variant under `cfg` (its arm would be written
-/// whether or not the variant exists; `tests/arch_non_exhaustive_pins_819.rs`
-/// refuses one inside an invocation).
+/// whether or not the variant exists), so none is written inside an
+/// invocation.
 #[allow(unused_macros, reason = "unused when no enum is built")]
 macro_rules! non_exhaustive_enum {
     (
@@ -253,8 +256,7 @@ macro_rules! non_exhaustive_enum {
 /// with this assertion beside the struct an `impl Drop` for it, in any file
 /// the build compiles, fails the crate's build, while this macro keeps its
 /// one general arm (an arm for one type's name ahead of it would pass that
-/// type: this file is pinned whole by its digest and each macro to one arm,
-/// #819's fourth fold, in `tests/arch_non_exhaustive_pins_819.rs`) and its
+/// type) and its
 /// bounds name `::core::ops::Drop` and `::core::marker::Sized` (#819's fifth
 /// fold: every path in these macros' bodies is absolute, so no `use` at a
 /// call site, a `Drop` alias among them, changes what they mean). The second
@@ -266,8 +268,8 @@ macro_rules! non_exhaustive_enum {
 /// method is found through one of two blanket impls, ambiguous when the
 /// second, bounded on `Drop`, also applies. `T: Drop` holds only for a type
 /// with its own `impl Drop`, never for drop glue (a `String` field).
-/// `tests/arch_non_exhaustive_pins_819.rs` requires the invocation directly
-/// after every pinned struct, naming its pin's path.
+/// The invocation stands directly after every pinned struct, naming its pin's
+/// path.
 ///
 /// Held by what it does: on a type with its own `Drop` it fails to compile
 ///

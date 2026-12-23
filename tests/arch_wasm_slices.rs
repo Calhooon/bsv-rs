@@ -8,10 +8,9 @@
 //! resolved through `Cargo.toml`'s `[features]` as cargo resolves it, is the set of exactly one
 //! slice, built with default features off; and no two slices resolve to one set.
 //!
-//! The same slices are held where the workflows and the documents name them: the Clippy step's
-//! slice loop lints each slice's set; the `deny` step's wasm32 graph is a slice whose set holds
-//! every slice's, so its bans, licenses and sources cover each slice's dependencies; and the
-//! table of `docs/ARCH-RULES.md` names exactly the file's slices with their sets. Read at the
+//! The same slices are held where the workflows name them: the Clippy step's
+//! slice loop lints each slice's set; and the `deny` step's wasm32 graph is a slice whose set holds
+//! every slice's, so its bans, licenses and sources cover each slice's dependencies. Read at the
 //! string level; no network.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -258,48 +257,6 @@ fn deny_errors(manifest: &str, ci: &str, budgets: &str) -> Vec<String> {
     errors
 }
 
-/// The rows of `docs/ARCH-RULES.md`'s slice table, `(name, features)` as written.
-fn rules_rows(rules: &str) -> Vec<(String, String)> {
-    let start = rules
-        .find("| Consumer | Features |\n| --- | --- |\n")
-        .expect("docs/ARCH-RULES.md: no `| Consumer | Features |` table");
-    rules[start..]
-        .lines()
-        .skip(2)
-        .take_while(|l| l.starts_with('|'))
-        .map(|l| {
-            let cells: Vec<&str> = l.trim_matches('|').split('|').map(str::trim).collect();
-            assert_eq!(
-                cells.len(),
-                2,
-                "docs/ARCH-RULES.md: not a row of two cells: {l}"
-            );
-            (cells[0].to_string(), cells[1].trim_matches('`').to_string())
-        })
-        .collect()
-}
-
-fn rules_errors(rules: &str, budgets: &str) -> Vec<String> {
-    let want: BTreeSet<(String, String)> = slices(budgets)
-        .into_iter()
-        .map(|(name, set)| {
-            let mut title = name;
-            title[..1].make_ascii_uppercase();
-            (title, set)
-        })
-        .collect();
-    let have: BTreeSet<(String, String)> = rules_rows(rules).into_iter().collect();
-    let mut errors: Vec<String> = want
-        .difference(&have)
-        .map(|(n, s)| format!("docs/ARCH-RULES.md: no row `| {n} | `{s}` |`"))
-        .collect();
-    errors.extend(
-        have.difference(&want)
-            .map(|(n, s)| format!("docs/ARCH-RULES.md: the row `| {n} | `{s}` |` is no slice")),
-    );
-    errors
-}
-
 #[test]
 fn every_wasm32_row_of_the_lock_resolves_to_exactly_one_slice() {
     assert_eq!(
@@ -455,28 +412,6 @@ fn a_deny_graph_that_is_no_slice_or_leaves_one_out_is_refused() {
         1,
     );
     let errors = deny_errors(&manifest, &foreign, &budgets);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("is no slice"), "{errors:?}");
-}
-
-#[test]
-fn the_rules_table_names_exactly_the_slices() {
-    assert_eq!(
-        rules_errors(&read("docs/ARCH-RULES.md"), &read("docs/wasm-budgets.json")),
-        Vec::<String>::new()
-    );
-}
-
-#[test]
-fn a_rules_row_missing_or_extra_is_refused() {
-    let rules = read("docs/ARCH-RULES.md");
-    let budgets = read("docs/wasm-budgets.json");
-    let row = "| Relay | `auth,socketio,wasm` |\n";
-    assert!(rules.contains(row), "the plant found no relay row");
-    let errors = rules_errors(&rules.replacen(row, "", 1), &budgets);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    let extra = rules.replacen(row, &format!("{row}| Planted | `messages,wasm` |\n"), 1);
-    let errors = rules_errors(&extra, &budgets);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("is no slice"), "{errors:?}");
 }
