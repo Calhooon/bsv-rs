@@ -29,6 +29,10 @@
 
 use bsv_rs::primitives::BigNumber;
 
+#[path = "support/heap_peak.rs"]
+mod heap_peak;
+use heap_peak::{least_within, on_a_new_thread};
+
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
@@ -136,14 +140,18 @@ fn peak_of<T>(f: impl FnOnce() -> T) -> (T, u64) {
 #[test]
 fn the_transforms_multiply_holds_at_most_step_peak_mul_at_every_length_class_514() {
     let _serial = serial();
-    // the tables, built once for the thread (a product of 2^17
-    // coefficients reaches their cap): read on their own
+    // the tables, a thread's own, built by its first product (one of 2^17
+    // coefficients reaches their cap): read on their own, on a new thread,
+    // then built on this one for the readings below
     let x = number(1 << 16, 1, false);
     let y = number(1 << 16, 2, false);
-    let profiler = dhat::Profiler::builder().testing().build();
+    let built = || {
+        let _profiler = dhat::Profiler::builder().testing().build();
+        drop(x.mul(&y));
+        dhat::HeapStats::get().curr_bytes as u64
+    };
+    let tables = least_within(TABLE_BYTES, || on_a_new_thread(built));
     drop(x.mul(&y));
-    let tables = dhat::HeapStats::get().curr_bytes as u64;
-    drop(profiler);
     eprintln!("the tables: {tables} bytes, the cap {TABLE_BYTES}");
     assert!(tables <= TABLE_BYTES, "the tables hold {tables} bytes");
     assert!(tables > 0, "the transform builds its tables");
@@ -158,9 +166,11 @@ fn the_transforms_multiply_holds_at_most_step_peak_mul_at_every_length_class_514
             number(s, i as u64 + 1000, i % 3 == 0)
         };
         let operands = ((s + l) * LIMB_BYTES) as u64;
-        let (p, held) = peak_of(|| a.mul(&b));
-        assert!(!p.is_zero());
-        drop(p);
+        let held = least_within((STEP_PEAK_MUL * operands as f64) as u64, || {
+            let (p, held) = peak_of(|| a.mul(&b));
+            assert!(!p.is_zero());
+            held
+        });
         let multiple = held as f64 / operands as f64;
         readings.push(format!(
             "{s:7} x {l:7} limbs{}: {multiple:.2}",

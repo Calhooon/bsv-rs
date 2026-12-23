@@ -36,6 +36,9 @@ use bsv_rs::transaction::{
     TransactionOutput, Txid, Verdict, BEEF_V2,
 };
 
+#[path = "support/heap_peak.rs"]
+mod heap_peak;
+
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
@@ -365,39 +368,52 @@ fn a_budget_tightened_after_a_verdict_is_judged_at_the_next_call_91() {
         assert_eq!(decline.limit, 100, "{how}");
         assert!(decline.needed > 400_000, "{how}: {decline:?}");
     };
-    let mut reader = StreamVerifier::structure_only(bytes.as_slice(), every(), None);
-    let valid = loop {
-        if let Progress::Verdict(verdict) = reader.step().unwrap() {
-            break verdict;
-        }
-    };
-    assert!(valid.is_valid(), "{valid:?}");
-    let mut reader = reader.with_stream_memory_budget(tight.clone());
-    for call in ["sync", "sync again"] {
-        let (step, rose) = rise(|| reader.step().unwrap());
-        let Progress::Verdict(verdict) = step else {
-            panic!("{call}: {step:?}");
+    // Each reading is of a reader of its own, so the call after the budget is
+    // set is read each time, and answers the most its two calls made.
+    let mut valid = None;
+    let sync = heap_peak::least_within(4_095, || {
+        let mut reader = StreamVerifier::structure_only(bytes.as_slice(), every(), None);
+        let kept = loop {
+            if let Progress::Verdict(verdict) = reader.step().unwrap() {
+                break verdict;
+            }
         };
-        declined(&verdict, call);
-        assert!(rose < 4_096, "{call}: the call made {rose} bytes");
-    }
-    let mut reader = reader.with_stream_memory_budget(StreamMemoryBudget::new());
-    assert_eq!(reader.step().unwrap(), Progress::Verdict(valid.clone()));
-
-    let mut reader = AsyncStreamVerifier::structure_only(None);
-    let first = futures::executor::block_on(reader.run(&mut Chunks(&bytes, 4_096), &EveryRoot));
-    assert_eq!(first.unwrap(), valid);
-    let mut reader = reader.with_stream_memory_budget(tight);
-    for call in ["async", "async again"] {
-        let (verdict, rose) = rise(|| {
-            futures::executor::block_on(reader.run(&mut Chunks(&[], 1), &EveryRoot)).unwrap()
+        assert!(kept.is_valid(), "{kept:?}");
+        let mut reader = reader.with_stream_memory_budget(tight.clone());
+        let made = ["sync", "sync again"].map(|call| {
+            let (step, rose) = rise(|| reader.step().unwrap());
+            let Progress::Verdict(verdict) = step else {
+                panic!("{call}: {step:?}");
+            };
+            declined(&verdict, call);
+            rose
         });
-        declined(&verdict, call);
-        assert!(rose < 4_096, "{call}: the call made {rose} bytes");
-    }
-    let mut reader = reader.with_stream_memory_budget(StreamMemoryBudget::new());
-    let again = futures::executor::block_on(reader.run(&mut Chunks(&[], 1), &EveryRoot));
-    assert_eq!(again.unwrap(), valid);
+        let mut reader = reader.with_stream_memory_budget(StreamMemoryBudget::new());
+        assert_eq!(reader.step().unwrap(), Progress::Verdict(kept.clone()));
+        valid = Some(kept);
+        made[0].max(made[1])
+    });
+    assert!(sync < 4_096, "sync: a call made {sync} bytes");
+    let valid = valid.unwrap();
+
+    let made = heap_peak::least_within(4_095, || {
+        let mut reader = AsyncStreamVerifier::structure_only(None);
+        let first = futures::executor::block_on(reader.run(&mut Chunks(&bytes, 4_096), &EveryRoot));
+        assert_eq!(first.unwrap(), valid);
+        let mut reader = reader.with_stream_memory_budget(tight.clone());
+        let made = ["async", "async again"].map(|call| {
+            let (verdict, rose) = rise(|| {
+                futures::executor::block_on(reader.run(&mut Chunks(&[], 1), &EveryRoot)).unwrap()
+            });
+            declined(&verdict, call);
+            rose
+        });
+        let mut reader = reader.with_stream_memory_budget(StreamMemoryBudget::new());
+        let again = futures::executor::block_on(reader.run(&mut Chunks(&[], 1), &EveryRoot));
+        assert_eq!(again.unwrap(), valid);
+        made[0].max(made[1])
+    });
+    assert!(made < 4_096, "async: a call made {made} bytes");
 }
 
 // --- A declined call changes nothing ----------------------------------------

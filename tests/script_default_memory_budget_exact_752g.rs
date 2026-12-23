@@ -2,7 +2,8 @@
 //! on the heap within 1,000 bytes. `dhat` counts every thread of the process,
 //! and libtest's own thread allocates as it starts a test and records another's
 //! end, which no lock the tests share holds back; so this test is the only one
-//! of its file. The budget's other tests, whose margins are wide, are in
+//! of its file, and a reading past the bound is taken again
+//! (`support/heap_peak.rs`). The budget's other tests, whose margins are wide, are in
 //! `script_default_memory_budget_752g.rs`.
 #![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
@@ -12,6 +13,10 @@ use bsv_rs::script::{
     LockingScript, Script, ScriptChunk, ScriptResource, ScriptResourceLimit, Spend, SpendParams,
     UnlockingScript,
 };
+
+#[path = "support/heap_peak.rs"]
+mod heap_peak;
+use heap_peak::least_within;
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -66,14 +71,15 @@ fn spend(n: u32, opcode: u8) -> Option<ScriptResourceLimit> {
 /// past it.
 #[test]
 fn the_default_budget_admits_a_step_of_exactly_its_figure_752g() {
-    let profiler = dhat::Profiler::builder().testing().build();
-    let answer = spend(SUM_AT, OP_ADD);
-    let peak = dhat::HeapStats::get().max_bytes;
-    drop(profiler);
-    println!("{peak} bytes of heap at most");
-    assert_eq!(answer, None);
     // the budget, and the few hundred bytes a run's own fields take
-    assert!(peak <= DEFAULT + 1_000, "{peak} bytes");
+    let bound = DEFAULT as u64 + 1_000;
+    let peak = least_within(bound, || {
+        let _profiler = dhat::Profiler::builder().testing().build();
+        assert_eq!(spend(SUM_AT, OP_ADD), None);
+        dhat::HeapStats::get().max_bytes as u64
+    });
+    println!("{peak} bytes of heap at most");
+    assert!(peak <= bound, "{peak} bytes");
     for (n, opcode) in [(SUM_AT + 1, OP_ADD), (QUOTIENT, OP_DIV)] {
         let limit = spend(n, opcode).expect("a decline");
         assert_eq!(

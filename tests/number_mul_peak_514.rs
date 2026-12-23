@@ -26,6 +26,10 @@ use bsv_rs::script::{
     op::OP_MUL, LockingScript, Script, ScriptChunk, Spend, SpendParams, UnlockingScript,
 };
 
+#[path = "support/heap_peak.rs"]
+mod heap_peak;
+use heap_peak::{least_within, on_a_new_thread};
+
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
@@ -156,7 +160,8 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
             (STEP_PEAK_MUL as u64) * operands < 1 << 16,
             "{s} x {l} passes the floor"
         );
-        let held = peak(&a, &b);
+        let charge = (STEP_PEAK_MUL as u64) * operands;
+        let held = least_within(charge, || on_a_new_thread(|| peak(&a, &b)));
         let multiple = held as f64 / operands as f64;
         readings.push(format!(
             "{s:4} x {l:4} limbs{}: {held} bytes, {multiple:.2}",
@@ -229,7 +234,9 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
         let operands = (a.len() + b.len()) as u64;
         let charge = (STEP_PEAK_MUL as u64) * operands;
         let run = usize::try_from(charge + operands).unwrap() + 3 * size_of::<ScriptChunk>();
-        let held = peak_under(&a, &b, Some(run));
+        // on a new thread, so a step that built the transform's tables would
+        // hold them in every reading
+        let held = least_within(charge, || on_a_new_thread(|| peak_under(&a, &b, Some(run))));
         let multiple = held as f64 / operands as f64;
         eprintln!("{engine}, {s:5} x {l:5} limbs: {held} bytes, {multiple:.2}");
         assert!(

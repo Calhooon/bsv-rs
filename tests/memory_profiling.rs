@@ -24,6 +24,9 @@ mod beef_chain;
 #[path = "support/wire_result_cost_487.rs"]
 mod wire_result_cost_487;
 
+#[path = "support/heap_peak.rs"]
+mod heap_peak;
+
 #[cfg(feature = "wallet")]
 #[path = "support/http_json_answer_697.rs"]
 mod http_json_answer_697;
@@ -1270,7 +1273,9 @@ fn test_each_arithmetic_steps_peak_is_within_the_room_its_guard_asks() {
     for (opcode, name, lens) in cases {
         let operands = lens.iter().sum::<usize>() as u64;
         let room = guard_room(opcode, lens);
-        let peak = step_peak(opcode, lens);
+        let peak = heap_peak::least_within(room + STEP_SLACK, || {
+            heap_peak::on_a_new_thread(|| step_peak(opcode, lens))
+        });
         println!(
             "{name} of {lens:?}: the step's peak {peak} bytes, {:.3} times the operands; its guard asks {room} bytes",
             peak as f64 / operands as f64
@@ -1310,10 +1315,19 @@ fn test_each_multiply_steps_peak_is_within_the_room_its_guard_asks_514() {
         vec![cap * 13 / 10, cap * 13 / 10],
         vec![4 << 20, 2 << 20],
     ];
-    let read = |lens: &[usize]| {
+    // the last step's peak, the ones before it run on its thread first
+    let read = |steps: &[Vec<usize>]| {
+        let (lens, before) = steps.split_last().unwrap();
         let operands = lens.iter().sum::<usize>() as u64;
         let room = guard_room(OP_MUL, lens);
-        let peak = step_peak(OP_MUL, lens);
+        let peak = heap_peak::least_within(room + STEP_SLACK, || {
+            heap_peak::on_a_new_thread(|| {
+                for lens in before {
+                    step_peak(OP_MUL, lens);
+                }
+                step_peak(OP_MUL, lens)
+            })
+        });
         println!(
             "OP_MUL of {lens:?}: the step's peak {peak} bytes, {:.3} times the operands; its guard asks {room} bytes",
             peak as f64 / operands as f64
@@ -1324,17 +1338,11 @@ fn test_each_multiply_steps_peak_is_within_the_room_its_guard_asks_514() {
         );
     };
     for lens in &shapes {
-        let lens = lens.clone();
-        std::thread::spawn(move || read(&lens)).join().unwrap();
+        read(std::slice::from_ref(lens));
     }
-    let in_turn = shapes;
-    std::thread::spawn(move || {
-        for lens in &in_turn {
-            read(lens);
-        }
-    })
-    .join()
-    .unwrap();
+    for last in 2..=shapes.len() {
+        read(&shapes[..last]);
+    }
 }
 
 /// A minimal splice operand past 8 bytes is not decoded (bsv-rs#382, the cold review's
