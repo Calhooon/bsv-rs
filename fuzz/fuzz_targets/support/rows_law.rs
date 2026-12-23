@@ -15,6 +15,11 @@
 //!   moves a BUMP;
 //! - the rows as held, written by `to_writer`, read back as the same rows
 //!   (a txid-only entry's BUMP position aside: its frame carries none).
+//!
+//! A position is read as written (`bump_index_as_written`), the one a door
+//! stores and a writer writes: `bump_index` answers `None` for a 64-byte
+//! transaction, whose proof is set aside, whatever position it holds. Only
+//! `input_txids()` follows that rule, so its law alone asks `bump_index`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -22,7 +27,7 @@ use bsv_rs::primitives::Writer;
 use bsv_rs::transaction::{Beef, BeefTx, MerkleHash, MerklePathLeaf, Transaction, Txid};
 
 /// One row as the law compares it: its txid, whether it is a txid alone,
-/// the BUMP position it names and the bytes it writes.
+/// the BUMP position it names as written and the bytes it writes.
 type Row = (Txid, bool, Option<usize>, Option<Vec<u8>>);
 
 fn rows(beef: &Beef) -> Vec<Row> {
@@ -32,7 +37,7 @@ fn rows(beef: &Beef) -> Vec<Row> {
             (
                 t.txid(),
                 t.is_txid_only(),
-                t.bump_index(),
+                t.bump_index_as_written(),
                 t.raw_tx_or_compute(),
             )
         })
@@ -154,7 +159,7 @@ pub fn edits_keep_the_rows_law(beef: &Beef, data: &[u8]) {
                     .txs()
                     .iter()
                     .map(|t| {
-                        let old = t.bump_index()?;
+                        let old = t.bump_index_as_written()?;
                         match kept.get(old) {
                             Some(true) => Some(kept[..old].iter().filter(|k| **k).count()),
                             Some(false) => None,
@@ -163,7 +168,11 @@ pub fn edits_keep_the_rows_law(beef: &Beef, data: &[u8]) {
                     })
                     .collect();
                 beef.retain_bumps(|i, _| kept[i]);
-                let after: Vec<Option<usize>> = beef.txs().iter().map(BeefTx::bump_index).collect();
+                let after: Vec<Option<usize>> = beef
+                    .txs()
+                    .iter()
+                    .map(BeefTx::bump_index_as_written)
+                    .collect();
                 assert_eq!(after, want, "retain_bumps re-points every entry (#843b)");
                 let kept_heights: Vec<u32> = before
                     .iter()
@@ -183,7 +192,7 @@ pub fn edits_keep_the_rows_law(beef: &Beef, data: &[u8]) {
                     beef.set_bump_index(txid, index)
                         .expect("a held txid takes an index (#843b)");
                     assert_eq!(
-                        beef.find_txid(txid).and_then(BeefTx::bump_index),
+                        beef.find_txid(txid).and_then(BeefTx::bump_index_as_written),
                         index,
                         "stored as given (#843b)"
                     );
