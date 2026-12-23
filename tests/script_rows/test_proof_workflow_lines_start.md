@@ -1,1 +1,0 @@
-`.github/scripts/test_proof_workflow_lines_start.py` holds no Rust binary: every script a workflow runs starts as the workflow runs it (#1317): a script run under `python3 -I` that imports a module beside it puts its own file's folder ahead of every other entry of the import path first, held from the workflows' lines and from the scripts; run in `checks`' plan step.

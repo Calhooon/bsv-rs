@@ -134,8 +134,7 @@ fn a_key_that_is_no_point_passes_the_encoding_check_and_checks_false_in_every_mo
 /// alone: `03||p+1` passes both readings' encoding check, and the reference's
 /// reading reduces x to 1, a point, where the node's `secp256k1_ec_pubkey_parse`
 /// refuses x at or past p (the documenting line: the switch's rustdoc,
-/// "`false` is the node's reading in every mode", and `src/script/CLAUDE.md`'s
-/// rule on a public key at a signature site). The control `02||G.x` is a key to both.
+/// "`false` is the node's reading in every mode"). The control `02||G.x` is a key to both.
 #[test]
 fn an_x_past_the_field_prime_is_no_signature_key_in_every_mode_681() {
     let past = from_hex(&format!("03{P1}")).unwrap();

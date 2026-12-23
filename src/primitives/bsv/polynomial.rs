@@ -214,6 +214,8 @@ impl std::fmt::Debug for PointInFiniteField {
     }
 }
 
+/// The share's own text, its secret `y` included: a `{}` of one in an error or a
+/// log line writes the share; `{:?}` is the redacted form.
 impl std::fmt::Display for PointInFiniteField {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.to_point_string())

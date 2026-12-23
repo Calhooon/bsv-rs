@@ -878,8 +878,8 @@ fn test_beef_stream_memory_on_a_reversed_chain() {
 /// `R` the public `CreateActionResult` for createAction; the reader itself,
 /// `answer::success`, is `pub(super)`), the same reading here, so the peak is
 /// the reading's alone and the same on every run. Crate-contract pin, stated:
-/// `src/wallet/substrates/CLAUDE.md`, rule 2 ("No `Value` tree is built for a
-/// body, on the typed reading or on its fallback"). A `Value` tree, about 32
+/// no `Value` tree is built for a body, on the typed reading or on its
+/// fallback. A `Value` tree, about 32
 /// bytes a byte, is more than four times the text; the object form, which the
 /// typed reading refuses, is #365's fallback's to read.
 #[cfg(feature = "wallet")]

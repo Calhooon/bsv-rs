@@ -14,7 +14,7 @@
 //! be sent between threads safely" at each spawn).
 //!
 //! The crate's own witnesses, for every public async door and on wasm32 too,
-//! are `src/send_rule/`; `tests/arch_send_rule_843.rs` holds their census.
+//! are `src/send_rule/`.
 //! The reference has no such notion (a promise at each of these doors,
 //! `ts-stack@edf6e03` `Broadcaster.ts:148-151`, `LookupResolver.ts:692-707`,
 //! `SHIPBroadcaster.ts:88-90`): no wire byte, verdict or error text moves.

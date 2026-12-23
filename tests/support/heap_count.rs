@@ -30,8 +30,7 @@
 //! thread-local) is in the earliest count alone, and so is not in the answer;
 //! a test of such a block reads it otherwise.
 //!
-//! The rule that heap-count tests read their counts here alone is
-//! `tests/arch_heap_measuring_tests_take_the_guard.rs`'s.
+//! A heap-count test reads its counts here alone; no test holds that rule.
 
 /// How many times the closure is counted; more than the harness's one-time
 /// blocks of a process that runs one test, so one count at least is free of

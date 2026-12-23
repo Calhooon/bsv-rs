@@ -130,7 +130,7 @@ fn legacy_backup(key: &PrivateKey, threshold: usize, total: u64) -> Vec<String> 
 }
 
 /// One test, so no neighbour allocates while it counts (the profiler counts
-/// the whole process; `tests/arch_heap_measuring_tests_take_the_guard.rs`).
+/// the whole process).
 #[test]
 #[cfg_attr(
     not(target_pointer_width = "64"),

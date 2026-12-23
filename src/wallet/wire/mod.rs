@@ -121,8 +121,8 @@ use crate::primitives::{PublicKey, SeededIndexMap};
 use crate::wallet::types::{Counterparty, Protocol};
 use crate::Error;
 
-// The u32 field readers live here, not in encoding.rs: that file is held
-// under the ratchet's line ceiling (docs/RATCHETS.md).
+// The u32 field readers live here, not in encoding.rs: that file is near the
+// line ceiling a file is held under.
 impl WireReader<'_> {
     /// Reads an unsigned varint carrying a `u32` field: an output or input
     /// index, a sequence number, a version, a lock time, a height, a total.

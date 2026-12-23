@@ -25,6 +25,10 @@
 //! default policy applies. A consensus oracle selects the block word. The
 //! `flags` module documents every rule, its gate and its site.
 //!
+//! A change of an opcode, a flag or a digest is asked of the node oracle's
+//! corpora before it lands (`tests/sibling/CLAUDE.md`): a verdict that is wrong
+//! in both this crate and its own tests is seen by no other check.
+//!
 //! # The memory budget
 //!
 //! `SpendParams::memory_limit` is a LOCAL budget: exhausting it stops the

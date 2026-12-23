@@ -339,8 +339,7 @@ fn widened_answers() -> Vec<String> {
     answers
 }
 
-/// One test, so no neighbour allocates while it counts
-/// (`tests/arch_heap_measuring_tests_take_the_guard.rs`).
+/// One test, so no neighbour allocates while it counts.
 #[test]
 #[cfg_attr(
     not(target_pointer_width = "64"),

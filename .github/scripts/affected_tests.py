@@ -5,7 +5,7 @@ The night's reach rule (`nightly_mutants.py`, #666) maps a changed path to the
 measured sources it re-mutates; this maps a changed path to the test targets
 that can see it: the integration binaries (`tests/*.rs`), the unit tests
 (`--lib`), the doc tests, the memory binary and the tracing step's three. It
-reuses the night's readings (`test_rows`, `is_doc`, `is_test_only`,
+reuses the night's readings (`is_doc`, `is_test_only`,
 `callers`) and runs as its own script because its question is the inverse one:
 the night asks which mutants a change can create, this which tests can fail.
 
@@ -163,52 +163,6 @@ def used_modules(text, modules, exported):
     return found
 
 
-# The `## Files` table's columns (#706): the module naming is the fourth cell.
-MODULES_CELL = 4
-
-
-# A table row's cells, the outer pipes dropped: a `|` inside a code span or escaped is text
-# (`nightly_mutants.cell_spans`, the one splitter of the table's readers and writer).
-row_cells = nightly.row_cells
-cell_spans = nightly.cell_spans
-
-
-def shared_cell(cell):
-    """A shared row's Modules cell, file by file (#708 fold): `` `a.rs`: `m`, `n`; `b.rs`: none ``
-    gives each file's stem to its modules' names; None when the cell names no file."""
-    if not re.search(r"`[^`]+\.rs`", cell):
-        return None
-    parts = {}
-    for part in cell.split(";"):
-        names = re.findall(r"`([^`]+)`", part)
-        if names and names[0].endswith(".rs"):
-            parts[Path(names[0]).stem] = {n for n in names[1:] if not n.endswith(".rs")}
-    return parts
-
-
-def row_modules(row, modules, stem=None):
-    """The modules a binary's row (`tests/rows/<stem>.md`) names: the backticked names of its Modules cell
-    (#706). A path in the description (`src/<m>/`, `` `<m>::` ``) names nothing: the rows
-    point at other files' witnesses that way (`src/identity/client_field_value_261_tests.rs`
-    in an auth binary's row), which put a binary in a module it never reaches. A row of
-    four cells is the table before #706 (read at an older commit, or a fixture of its
-    shape), read by the night's two patterns as it was then. A row shared by several files
-    names each file's modules apart (`shared_cell`), and `stem`'s part is its reading: the
-    row's union is no file's (#708 fold: the #537 and #544 rows put twelve binaries in
-    modules their sources never name)."""
-    cells = row_cells(row)
-    if len(cells) > MODULES_CELL:
-        cell = cells[MODULES_CELL - 1]
-        shared = shared_cell(cell)
-        if shared is not None:
-            chosen = shared.get(stem, set()) if stem else set().union(*shared.values())
-            return chosen & modules
-        return set(re.findall(r"`([a-z_]+)`", cell)) & modules
-    named = set(re.findall(r"src/([a-z_]+)/", row)) | set(
-        re.findall(r"`(?:crate::|bsv_rs::|bsv::)?([a-z_]+)::", row))
-    return named & modules
-
-
 # One token of a Rust source that can hold a quote: a comment, a raw string
 # (`r#"..."#`), a string, a char literal (`'"'`); a lifetime (`'a`) matches none.
 TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|(?<![\w])b?r(#*)"(.*?)"\1|"((?:[^"\\]|\\.)*)"|'(?:\\[^']{1,10}|[^'\\\n])'""",
@@ -241,7 +195,7 @@ def literals(text):
 def literal_text(text):
     """The source's string literals alone, one per line: a file is read by a literal,
     never by a comment that names it, nor by a literal holding whitespace, which is a
-    sentence, a message or a command (#689: `arch_ci_lines`'s needle `case "$file" in
+    sentence, a message or a command (#689: a needle `case "$file" in
     Cargo.toml | CHANGELOG.md) ;;` and its message read no file; no tracked path holds a space)."""
     return "\n".join(s for s in strings(text) if not re.search(r"\s", s))
 
@@ -250,7 +204,7 @@ def names_path(text, path):
     """True when `text` names `path`: its whole path, or (for a distinctive name, or any
     file under `tests/`) its name whole, or its directory two deep under `tests/` (#666 F3)."""
     target = Path(path)
-    # the whole path, not the tail of a longer one (`CLAUDE.md` inside `tests/CLAUDE.md`);
+    # the whole path, not the tail of a longer one (`CLAUDE.md` inside `tests/sibling/CLAUDE.md`);
     # `\Z`, never `$`, which also matches before a newline: the text is one literal per line,
     # so `$` read the previous literal's last character as this path's (#680 fold). A slash
     # opening a literal (`concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")`) is a path
@@ -277,13 +231,11 @@ class Tree:
         self.binaries = binaries(root)
         self.modules = {p.name for p in (root / "src").iterdir() if p.is_dir()}
         self.exported = reexports(root)
-        self.rows = nightly.test_rows(root)
         self.sources = {b: module_sources(root, f"tests/{b}.rs") for b in self.binaries}
         self.texts = {b: "\n".join((root / s).read_text(errors="replace") for s in sources)
                       for b, sources in self.sources.items()}
         self.literal_texts = {b: literal_text(t) for b, t in self.texts.items()}
-        self.uses = {b: used_modules(t, self.modules, self.exported) | row_modules(
-            self.rows.get(b, ""), self.modules, b) for b, t in self.texts.items()}
+        self.uses = {b: used_modules(t, self.modules, self.exported) for b, t in self.texts.items()}
         # `os.path.isdir`, never `Path.is_dir`: a literal longer than a file name (a BEEF hex
         # string) raises `OSError` (ENAMETOOLONG) from `Path.is_dir` on Python 3.11 to 3.13,
         # the runner's 3.12 among them; `os.path.isdir` answers False on any `OSError` (#680 fold)
@@ -312,9 +264,8 @@ class Tree:
         return {f.split("/")[1] for f in calling} - {module}
 
     def direct(self, module):
-        """The binaries that name `module` themselves: a `bsv_rs::<module>` path, a crate-root
-        re-export of it, or their row (`tests/rows/<stem>.md`) naming it or a file of it. The
-        night's selection for its files (#685, decided 2026-11-03)."""
+        """The binaries that name `module` themselves: a `bsv_rs::<module>` path or a crate-root
+        re-export of it. The night's selection for its files (#685, decided 2026-11-03)."""
         return {b for b, used in self.uses.items() if module in used}
 
     def users(self, module):
@@ -336,33 +287,12 @@ class Tree:
         return False
 
 
-def changed_rows(base_rows, head_rows):
-    """The binaries whose row (`tests/rows/<stem>.md`) differs between the base and the head."""
-    return {stem for stem in set(base_rows) | set(head_rows)
-            if base_rows.get(stem) != head_rows.get(stem)}
-
-
-def row_stems(path, base_rows, head_rows):
-    """The stems a changed rows path can move: every stem for `tests/CLAUDE.md` (the rows
-    lived there until they moved to `tests/rows/`), and for a row file the stem it is named
-    by with every stem its row names at the base and at the head (a shared row's files)."""
-    if path == "tests/CLAUDE.md":
-        return set(base_rows) | set(head_rows)
-    own = Path(path).stem
-    rows = [table.get(own, "") for table in (base_rows, head_rows)]
-    return {own} | {stem for row in rows for _, stem in nightly.row_names(row)}
-
-
-def reach(changed, root=Path("."), base_rows=None, tree=None):
+def reach(changed, root=Path("."), tree=None):
     """Each changed path to the targets it reaches.
 
     Returns the plan: `everything` (the path that reaches every target, or None),
     `lib`, `doc`, `binaries` (each to the changed paths and reasons that reach it)
-    and `reasons` (each changed path to what it reaches and why). `base_rows` is the
-    base's rows as a table's text (`nightly.base_rows_text`): a changed row reaches its
-    binary (a row file by the stems its row names, `row_stems`), and the rows
-    decide nothing else here than which binaries a library change reaches, which the
-    head's rows decide (None when the base has none: every row is new). `tree` is the
+    and `reasons` (each changed path to what it reaches and why). `tree` is the
     head tree's readings when the caller holds them already (the night's selection, #685).
     """
     tree = tree or Tree(root)
@@ -373,7 +303,6 @@ def reach(changed, root=Path("."), base_rows=None, tree=None):
             if b in tree.binaries:
                 plan["binaries"].setdefault(b, []).append(f"{path}: {why}")
 
-    moved = None
     for path in sorted(changed):
         whole = EVERYTHING.get(path) or next(
             (why for prefix, why in EVERYTHING_UNDER.items() if path.startswith(prefix)), None)
@@ -401,13 +330,6 @@ def reach(changed, root=Path("."), base_rows=None, tree=None):
                 plan["everything"] = path
                 plan["reasons"][path] = {"reaches": "everything", "why": "a crate-root source"}
                 continue
-        elif nightly.is_rows_path(path):
-            if moved is None:
-                base_table = nightly.test_rows(root, base_rows or "")
-                moved = changed_rows(base_table, tree.rows), base_table
-            rows = moved[0] & row_stems(path, moved[1], tree.rows)
-            reached |= rows
-            why.append(f"the test rows: the {len(rows)} binaries whose row changed")
         elif path.startswith("tests/") and path.count("/") == 1 and path.endswith(".rs"):
             stem = Path(path).stem
             if stem in tree.binaries:
@@ -657,7 +579,7 @@ def group_plan(root, history, base, head, runs=()):
             raise ValueError("the group's head is not the tree checked out")
         changed, reason = read_change(root, history, head, base, head)
         result = (whole_plan(root, reason, changed) if reason else
-                  finish(reach(changed, root, nightly.base_rows_text(history, base)), changed))
+                  finish(reach(changed, root), changed))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"the group's diff was not read ({error})")
         return whole_plan(root, GROUP_UNREAD)
@@ -673,8 +595,7 @@ def plan_command(args):
     changed, whole = ([], args.whole) if args.whole else changed_files(root, history, args.range)
     if whole:
         return write_plan(args, whole_plan(root, whole, changed), changed, runs)
-    base_rows = nightly.base_rows_text(history, base_of(history, args.range))
-    return write_plan(args, finish(reach(changed, root, base_rows), changed), changed, runs)
+    return write_plan(args, finish(reach(changed, root), changed), changed, runs)
 
 
 def write_plan(args, result, changed, runs):

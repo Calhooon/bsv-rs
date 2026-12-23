@@ -20,7 +20,7 @@ mod heap_count;
 /// process's: EVERY test of this binary takes this guard as its opening
 /// statement and holds it for its whole body, so no neighbour allocates while
 /// another counts its blocks (under `cargo test` the tests are threads of one
-/// process). `tests/arch_heap_measuring_tests_take_the_guard.rs` holds the rule.
+/// process).
 static PROFILER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Waits for the guard; a poisoned lock still serializes the next test.

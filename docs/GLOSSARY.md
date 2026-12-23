@@ -1,11 +1,8 @@
 # Glossary
 
-The guides (every `CLAUDE.md`) and the pages beside them use a few words in a sense of their
+The guides (`CLAUDE.md`, `tests/sibling/CLAUDE.md`) and the pages beside them use a few words in a sense of their
 own. This page says what each one means here, in the order of the alphabet. A word that means
 what it means everywhere else (a function, a test, a feature) is not listed.
-
-The page is read as the guides are: `.github/scripts/guides_check.py` holds every file and item
-it names to the tree, and `tests/arch_guides_1331.rs` holds its size.
 
 ## Bitcoin terms
 
@@ -30,7 +27,7 @@ set on one target, one input shape under one flag word, one job of a workflow's 
 Linux stable cell" is the test job on Linux with the stable compiler.
 
 **Census.** A count of every instance of a thing in the tree, made by a run, with the command
-that shows it: the witnesses of the Send rule (`tests/arch_send_rule_843.rs`), the vectors of
+that shows it: the vectors of
 the conformance corpus by class (`tests/conformance_scripts.rs`). A census total that moves is
 a finding to explain, not a number to update.
 
@@ -62,13 +59,12 @@ request is `.github/workflows/sibling-run.yml`, which judges nothing). The node'
 fixtures are read in place from a bitcoin-sv checkout (`$BSV_NODE_DIR`).
 
 **Pin.** A test that fixes one behavior, value or text so that a change to it fails the test:
-"pinned by `tests/front_page.rs`". A pinned count (a class total, a test count) moves only in a
+"pinned by `tests/readme_examples.rs`". A pinned count (a class total, a test count) moves only in a
 commit that says why. A pin also means a fixed version or commit of another repository (the
 corpus's `ts-stack` commit, `tests/sibling/PIN`).
 
-**Ratchet.** A counter of the code that may fall but not rise: lines over a file's limit, lint
-allowances, duplicated code. `tools/ratchet/run --check --base BASE` measures the tree and its
-base and refuses a total that rises; no file holds a count. `docs/RATCHETS.md` lists each counter.
+**Ratchet.** A limit that may move one way alone: a file's ceiling of `unwrap` sites
+(`tests/arch_no_unwrap.rs`) may fall, a mutation floor (`docs/ratchets/tree.json`) may rise.
 
 **Red before.** Every fix lands with a test that failed on the code before the fix (the test is
 red there, green after). The proof is a run of the new test on a copy of the tree with the fix
@@ -79,9 +75,7 @@ repository), which this crate follows for wire formats, verdicts, derivations an
 The Go SDK is the second source it is checked against. "At the reference's head" means at that
 repository's newest commit.
 
-**Row.** One line of a table that a check reads. Each integration test binary has its row in a
-file of its own, `tests/rows/<stem>.md`; each Python test its row in
-`tests/script_rows/<stem>.md`; each divergence its row in `docs/DIVERGENCES.md`. An allowlist in
+**Row.** One line of a table: each divergence has its row in `docs/DIVERGENCES.md`. An allowlist in
 an architecture test is a list of rows too, each with its reason.
 
 **Sibling.** A separate repository written to check this one, in the Lean language:

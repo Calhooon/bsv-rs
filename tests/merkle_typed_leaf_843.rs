@@ -7,7 +7,7 @@
 //!
 //! What a caller can rely on, one test each. What a caller can no longer
 //! write is held by the `compile_fail` doc tests on `MerkleHash` and
-//! `MerklePathLeaf` and by `tests/arch_merkle_typed_doors_843.rs`. No wire
+//! `MerklePathLeaf`. No wire
 //! byte moves: the BUMPs here are read by a walker written in this file from
 //! BRC-74's layout and written back to the bytes they were read from.
 #![cfg(feature = "transaction")]

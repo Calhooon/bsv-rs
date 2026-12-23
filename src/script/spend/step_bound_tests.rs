@@ -28,7 +28,7 @@ const PAST_BOUND: &str = "The interpreter took more steps than";
 const STALLED: &str = "A walk of the script took more reads than its";
 
 /// The budget that is none, `usize::MAX`, as a decline states it at the
-/// target's width (`docs/RULES.md`, rule 6).
+/// target's width.
 #[cfg(target_pointer_width = "64")]
 const NO_BUDGET: u64 = 18_446_744_073_709_551_615;
 #[cfg(target_pointer_width = "32")]

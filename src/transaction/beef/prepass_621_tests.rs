@@ -297,7 +297,6 @@ fn the_pre_pass_is_the_round_trip_on_every_vector_beef_621() {
     // running this test,
     // whose failing assertion prints the new figures as `left`, and carry
     // them to the records that cite them (`CHANGELOG.md`'s #621 entry,
-    // `src/transaction/CLAUDE.md`'s `beef/prepass_621_tests.rs` row,
     // `docs/lanes/fix-621.md`, and the two sweeps over the same seeds,
     // `tests/beef_v1_txid_only_writer_817.rs`' `SWEPT` and
     // `tests/beef_writer_refusals_817.rs`' `6 * read`). A split that moves

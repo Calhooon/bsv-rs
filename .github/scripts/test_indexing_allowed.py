@@ -267,7 +267,7 @@ class TheCheck(unittest.TestCase):
         hidden = "#[cfg(not(clippy))]\nfn unseen() {}\n"
         with Tree() as tree:
             (tree.root / "src/wallet/plain.rs").write_text(plain, encoding="utf-8")
-            (tree.root / "src/wallet/CLAUDE.md").write_text(hidden, encoding="utf-8")
+            (tree.root / "src/wallet/GUIDE.md").write_text(hidden, encoding="utf-8")
             (tree.root / "tests").mkdir(exist_ok=True)
             (tree.root / "tests/outside.rs").write_text(hidden, encoding="utf-8")
             self.assertEqual(tree.main()[0], 0)

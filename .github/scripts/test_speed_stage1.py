@@ -1312,11 +1312,11 @@ class RecordedDiffs(unittest.TestCase):
             "src/script/mod.rs": SCRIPT_MOD,
             "src/script/chunk.rs": CHUNK,
             "src/script/chunk_tests.rs": CHUNK_TESTS,
-            "src/script/CLAUDE.md": "# Script\n",
+            "src/script/GUIDE.md": "# Script\n",
             "src/wallet/mod.rs": WALLET,
             "src/auth/mod.rs": AUTH,
             "tests/a_test.rs": "#[test]\nfn t() {}\n",
-            "benches/CLAUDE.md": "# Benches\n",
+            "benches/GUIDE.md": "# Benches\n",
             "benches/baseline.json": "{}\n",
             "benches/script_bench.rs": SCRIPT_BENCH,
             "benches/numbers.rs": NUMBERS_BENCH,
@@ -1371,7 +1371,7 @@ class Affected(RecordedDiffs):
         self.assertEqual(self.change({"src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')}), "wire_codec; sign_paths")
 
     def test_a_document_alone_reaches_none(self) -> None:
-        self.assertEqual(self.change({"README.md": "# another tree\n", "src/script/CLAUDE.md": "# Scripts\n"}), "none")
+        self.assertEqual(self.change({"README.md": "# another tree\n", "src/script/GUIDE.md": "# Scripts\n"}), "none")
 
     def test_a_test_file_alone_reaches_none(self) -> None:
         got = self.change({
@@ -1452,7 +1452,7 @@ class Affected(RecordedDiffs):
             ({"tests/support/script_seed.rs": "pub fn seed() -> u8 {\n    2\n}\n"}, "script_bench"),
             ({"benches/numbers_large.rs": NUMBERS_BENCH + "// more\n"}, "none"),
             ({"benches/support/unread.rs": "pub fn x() {}\n"}, EVERY_OTHER_TARGET),
-            ({"benches/baseline.json": "{\"a\": 1}\n", "benches/CLAUDE.md": "# The benches\n"}, "none"),
+            ({"benches/baseline.json": "{\"a\": 1}\n", "benches/GUIDE.md": "# The benches\n"}, "none"),
             (
                 {"benches/script_bench.rs": SCRIPT_BENCH + "// more\n", "src/wallet/mod.rs": WALLET.replace('"wallet"', '"a wallet"')},
                 "script_bench; wire_codec; sign_paths",

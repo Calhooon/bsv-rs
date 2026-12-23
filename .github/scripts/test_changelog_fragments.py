@@ -31,6 +31,7 @@ No test reaches the network.
 import contextlib
 from datetime import datetime, timezone
 import io
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -40,7 +41,6 @@ import unittest
 from unittest import mock
 
 import changelog_fragments as cf
-import rows_from_sources
 import front_pages as fp
 
 CHANGELOG = """# Changelog
@@ -467,13 +467,11 @@ class ChangelogFragments(unittest.TestCase):
 # The checkers that read the tree's documents, each run on the folded copy as the week's
 # step runs it: a command, or the tests of a script (`unittest`).
 FOLDED_CHECKS = (
-    ("rows_from_sources.py", "--check"),
     ("changelog_fragments.py", "--check"),
     ("public_surface.py", "--check"),
     ("unittest", "test_front_pages.py"),
     ("unittest", "test_changelog_breaks.py"),
     ("unittest", "test_line_summary.py"),
-    ("unittest", "test_rows_from_sources.py"),
 )
 
 
@@ -485,8 +483,11 @@ class TheFoldedTree(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory(prefix="changelog-folded-")
         self.addCleanup(scratch.cleanup)
         copy = Path(scratch.name) / "tree"
-        # the repository's files as the row writer lists them (`walk` of `rows_from_sources.py`)
-        for name in rows_from_sources.walk(cf.ROOT):
+        # the files git holds or would add; a host's own ignore file is not read
+        listed = subprocess.run(["git", "-C", str(cf.ROOT), "-c", "core.excludesFile=" + os.devnull,
+                                 "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                                capture_output=True, text=True, check=True).stdout
+        for name in filter(None, listed.split("\0")):
             source = cf.ROOT / name
             if source.is_symlink() or not source.is_file():
                 continue

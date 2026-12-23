@@ -34,9 +34,7 @@ pub(crate) mod idle_gap;
 ///
 /// The file holds no inner attribute (#819's third fold): its own doc tests
 /// `include!` it whole, so the macros are held by what they write and what
-/// they refuse to compile, not by their text. The doc suite's lines for every
-/// pinned type and for those doc tests are read by
-/// `tests/arch_non_exhaustive_pins_819.rs` from the log of CI's doc step.
+/// they refuse to compile, not by their text.
 /// The crate's one JSON reader: a struct read from a JSON object alone,
 /// by its members' names, at every depth.
 #[cfg(feature = "transaction")]
@@ -59,7 +57,6 @@ pub(crate) mod wall_paced_clock_tests;
 /// one: the transport passes over a message whose identity key does not
 /// parse, so a test that waited ten minutes for its dispatch outlasted the
 /// run's timeout and no fault of the hex encoder could be judged.
-/// `tests/arch_test_hang_guard_1689.rs` holds twice the guard under that floor.
 ///
 /// Compiled into the test builds that use it alone: its users are the
 /// WebSocket transport's tests (`websocket`), the Socket.IO transport's

@@ -35,6 +35,10 @@ features = ["full", "http", "websocket", "internal-test-doors"]
 # passes `--features shipped`. It turns nothing on.
 shipped = []
 
+# A target: its name begins with `fuzz_`, it has a row in the nightly's fuzz matrix
+# (`.github/workflows/nightly.yml`) and at least one seed, a real input, under
+# `corpus/<target>/`. It opens no socket, reads no clock and starts no thread, so a run is a
+# function of its input, and it is built with the `shipped` feature set.
 [[bin]]
 name = "fuzz_script_parser"
 path = "fuzz_targets/fuzz_script_parser.rs"

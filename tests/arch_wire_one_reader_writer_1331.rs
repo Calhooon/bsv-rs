@@ -1,4 +1,4 @@
-//! One reader and one writer for each wire format (#1331, `docs/ARCH-RULES.md` rule 14).
+//! One reader and one writer for each wire format (#1331).
 //!
 //! Each format of `FORMATS` (the transaction, the Extended Format, the BEEF, the merkle
 //! path, the script and the certificate) has one canonical reader and one canonical

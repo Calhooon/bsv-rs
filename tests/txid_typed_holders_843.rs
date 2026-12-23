@@ -3,9 +3,7 @@
 //! parameter and return that carried a transaction's id as text holds a
 //! `Txid`, each read here through its door. The broadcast answer's own two
 //! fields are `tests/broadcast_answer_one_type_843.rs`'; the JSON these
-//! records write is pinned, unmoved, by `tests/txid_json_bytes_843.rs`; the
-//! holders that stay text, each with its reason, are the list of
-//! `tests/arch_txid_text_holders_843.rs`.
+//! records write is pinned, unmoved, by `tests/txid_json_bytes_843.rs`.
 #![cfg(all(feature = "registry", feature = "kvstore", feature = "auth"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 

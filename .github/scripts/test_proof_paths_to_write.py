@@ -58,7 +58,6 @@ WRITERS = {
         ["latest-record", "--dest=-x"],
     ],
     ".github/scripts/public_surface.py": [["--root=-x"]],
-    ".github/scripts/rows_from_sources.py": [["--root=-x"]],
     ".github/scripts/speed_stage1.py": [
         ["measure", "--output=-x"],
         ["measure", "--scratch=-x"],

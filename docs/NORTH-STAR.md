@@ -27,7 +27,7 @@ not that its target passed.
 | Signing and verification | Multi-input signing and verification | `bench.yml`'s `benchmarks` job (`transaction_sign_verify`) | `benches/baseline.json` and the run's `benchmark-evidence-*` artifact |
 | Wallet wire codec | Encoding and decoding every call's request and result | `bench.yml`'s `benchmarks` job (`wire_codec`) | `benches/baseline.json` and the run's `benchmark-evidence-*` artifact |
 | wasm32 | Every consumer's feature slice builds; each slice's size against its budget | builds: `features.yml`'s `wasm32-slices` job, one cell per consumer, and the combined slice in `ci.yml`'s `checks`, every wasm32 row of `docs/dependents.lock` one slice's set (`tests/arch_wasm_slices.rs`); sizes: the same job measures each slice's release size through `.github/scripts/wasm_sizes.py` (the slices in `docs/wasm-budgets.json`) and, beside it, the size a Worker can reach with its bytes by crate (the probe of `tools/wasm-probe/`; the combined slice's from the job `wasm32 (combined) sizes`); budgets: each slice's probe size, raw and gzip, held by `wasm_sizes.py check` to its ceiling in `docs/wasm-budgets.json` (the recorded figure times 1.05, rounded down, written by the script beside its record: commit, run, `rustc -V`, bytes by crate; [#1353](https://github.com/Calhooon/bsv-rs/issues/1353)), a step after the upload in both size jobs, so it runs before a tag, on the weekly run and on a dispatch of `features.yml`, and the combined slice's on every pull request, in `ci.yml`'s `checks`, its probe built under the compiler the record names, pinned by number ([#1354](https://github.com/Calhooon/bsv-rs/issues/1354)); a raise is its own pull request recording every slice again and naming each crate that grew or entered | builds: each run's job result; sizes: the record `docs/wasm-budgets.json`, read by the collector on every run as a repository baseline, and the run's `wasm-sizes-<slice>` artifacts (`wasm-sizes.json`, `wasm-attribution.json`), read by it in a tag's run, whose `bench` waits for `features` ([#1352](https://github.com/Calhooon/bsv-rs/issues/1352)); budgets: the check step's result (on a pull request, `checks`' step `wasm32 (combined)`), red naming the slice, the figure, the ceiling, the record and the crates that grew |
-| Code health | Counters that may only fall, the supply chain, each feature alone, a mutation floor per measured file | the `ratchet` step of `ci.yml`'s `lint` ([RATCHETS.md](RATCHETS.md)); the `deny` step of the same job; `features.yml`'s `features`; `nightly.yml`'s `mutation-score` job ([NIGHTLY.md](NIGHTLY.md)) | the counters: the `lint` job's summary on each pull request, merge group and push (each total at the base and here, with the change; no file holds them); the floors: `docs/ratchets/tree.json`, read by the collector as a repository baseline; the `deny` step's log; the `features` job result; the nightly run's `mutation-summary` artifact (`mutation-summary.json`) |
+| Code health | The supply chain, each feature alone, a mutation floor per measured file | the `deny` step of `ci.yml`'s `lint`; `features.yml`'s `features`; `nightly.yml`'s `mutation-score` job ([NIGHTLY.md](NIGHTLY.md)) | the floors: `docs/ratchets/tree.json`, read by the collector as a repository baseline; the `deny` step's log; the `features` job result; the nightly run's `mutation-summary` artifact (`mutation-summary.json`) |
 | Dependents | Each listed consumer builds against the change; a break of the public surface is refused | `ci.yml`'s `dependents` and `semver` jobs, both required on `main` | the `dependents` job's summary; [DEPENDENTS.md](DEPENDENTS.md) and [dependents.lock](dependents.lock); `docs/public-surface.txt` |
 | Identity and framing | Every reader door, found by signature, has a framing row; no type that caches or indexes has a public field it derives from; the fuzz targets of the types that keep a cache round-trip through the fields ([the record](design/843-identity-and-framing.md)) | the Test Suite of `ci.yml` (`tests/arch_reader_doors_framing_843.rs`, `tests/arch_owned_fields_843.rs`, `tests/arch_field_writes_843.rs`); `nightly.yml`'s `fuzz` job (`fuzz_transaction_parser`, `fuzz_beef_parser`, `fuzz_script_parser`) | the Test Suite's result on each pull request; the nightly run's fuzz job result |
 
@@ -41,7 +41,7 @@ with `ratchet` containing `ratchets/tree.json`; wasm artifacts
 named with `wasm` containing `wasm-sizes.json`; and mutation artifacts named with
 `mutant` or `mutation` containing `mutation-summary.json`. Paths may have a
 directory prefix. Repository baselines (`benches/baseline.json`,
-`docs/ratchets/tree.json`, the mutation floors and the duplicate windows' ceiling, `docs/wasm-budgets.json`) are collected separately; the ratchet's counters are in no file, so the collector holds no figure of them. The collector reads artifacts
+`docs/ratchets/tree.json`, the mutation floors, and `docs/wasm-budgets.json`) are collected separately. The collector reads artifacts
 from its own run only, so the nightly run's `mutation-summary` stays in that
 run and is read there. This avoids treating an earlier run as the current
 PR's mutation score and preserves the reusable release workflow's existing
@@ -86,8 +86,8 @@ green collector authorizes a release or a pin move.
    crash or regression becomes an issue and a replayable witness.
 
 Every claim carries its command and output tail: `[X]` means run, `[D]` means
-told or proposed. A missing run is not a pass. The gate and lane boundaries are
-in [lanes/README.md](lanes/README.md) and [CLAUDE.md](../CLAUDE.md).
+told or proposed. A missing run is not a pass. The gates and the rules no
+check can hold are in [CLAUDE.md](../CLAUDE.md).
 
 ## BRC-100
 
@@ -136,7 +136,7 @@ milestone's page lists them and states its exit:
 
 - [0.9.2](https://github.com/Calhooon/bsv-rs/milestone/11): the next patch release of the 0.9 line.
 - [No warnings](https://github.com/Calhooon/bsv-rs/milestone/12): every analyzer prints nothing, and each one is a CI gate.
-- [Code health at target](https://github.com/Calhooon/bsv-rs/milestone/13): every counter of the ratchet at its target and locked there.
+- [Code health at target](https://github.com/Calhooon/bsv-rs/milestone/13): the code's size and shape at their targets.
 - [The speed loop](https://github.com/Calhooon/bsv-rs/milestone/14): every scoreboard row moves only by a change measured A against B and guarded by the parity vectors, the conformance corpus and a differential.
 - [wasm32 size budgets](https://github.com/Calhooon/bsv-rs/milestone/15): CI builds every named wasm32 slice within its size budget.
 - [One line, true records](https://github.com/Calhooon/bsv-rs/milestone/16): the repository describes itself truly with `main` as its one line.

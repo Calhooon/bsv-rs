@@ -1,7 +1,7 @@
 //! #843, the setter rule (a public field's setter is a chainable `self`
 //! method): the seven `#[non_exhaustive]` structs that had a public field no
-//! setter set each have one per field now, 26 setters, so the list of the
-//! excused in `tests/arch_non_exhaustive_843d.rs` is gone. Each setter takes
+//! setter set each have one per field now, 26 setters, and none is
+//! excused. Each setter takes
 //! its field's own type, what converts into it, or (for `AbortAcceptance`'s
 //! `txid`, `status` and `accepting_word`) the value it sets as `Some`, sets
 //! its field and no other, and answers what an assignment to the public field

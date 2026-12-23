@@ -84,7 +84,6 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 /// statement and holds it for its whole body, its setup included, so no
 /// neighbour allocates or frees while another measures (under `cargo test` the
 /// tests are threads of one process; a second profiler panics).
-/// `tests/arch_heap_measuring_tests_take_the_guard.rs` holds the rule.
 static PROFILER: Mutex<()> = Mutex::new(());
 
 /// Waits for the profiler; a poisoned lock still serializes the next test.

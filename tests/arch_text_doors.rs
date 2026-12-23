@@ -7,8 +7,7 @@
 //!
 //! The byte-offset `str` index sites are counted by the census command
 //! `cargo clippy --lib --features full,http,websocket -- -A clippy::all
-//! -W clippy::string_slice` (its count and its reading in this binary's row,
-//! `tests/rows/arch_text_doors.md`).
+//! -W clippy::string_slice` (39 when they were last read, each one).
 //!
 //! A lexical scan, not name resolution: comments and literals are blanked, a
 //! `#[cfg(test)]` module is skipped, a file whose name ends in `tests.rs` is

@@ -456,7 +456,7 @@ class TheGroupsChange(unittest.TestCase):
         return re.search(r"^count=(\d+)$", output.read_text(), re.MULTILINE).group(1)
 
     def test_documents_and_tests_alone_build_no_consumer(self):
-        for name in ("README.md", "src/wallet/CLAUDE.md", "docs/public-surface.txt", "tests/a.rs",
+        for name in ("README.md", "src/wallet/GUIDE.md", "docs/public-surface.txt", "tests/a.rs",
                      "tests/vectors/v.json", "changelog.d/x.md"):
             self.write(name, "x\n")
         self.commit()

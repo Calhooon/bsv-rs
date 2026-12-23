@@ -266,8 +266,8 @@ fn the_migration_lines_compile_and_answer_843() {
 /// The four enums this change decided closed stay matchable without a
 /// wildcard arm from outside the crate: `wallet::Network`,
 /// `wallet::QueryMode`, and under their features `overlay::Protocol` and
-/// `compat::bip32::Network` (each a row of `CLOSED_ENUMS` in
-/// `tests/arch_non_exhaustive_843d.rs` with the reference's lines). A pin
+/// `compat::bip32::Network` (each closed as the
+/// reference's own type is). A pin
 /// of the unchanged shape: green before and after; it stops compiling when
 /// one takes `#[non_exhaustive]`.
 #[test]
