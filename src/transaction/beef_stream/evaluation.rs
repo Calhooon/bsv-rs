@@ -7,6 +7,7 @@ use crate::block::ChainParams;
 use crate::script::{NotJudgedCause, ScriptFlags, Word};
 use crate::transaction::WorkBudget;
 
+use super::index_bound::IndexBound;
 use super::{
     referenced_outpoints, AsyncStreamVerifier, ChainTip, Hash32, Headers, StreamError,
     StreamVerifier, Verdict,
@@ -19,6 +20,8 @@ pub(super) struct Evaluation {
     pub(super) chain: Option<ChainParams>,
     /// The caller's spend height, read only when no tip is given (#1720).
     pub(super) spend_height: Option<u32>,
+    /// The caller's index bound (#91).
+    pub(super) index: IndexBound,
 }
 
 impl Evaluation {
@@ -27,6 +30,7 @@ impl Evaluation {
         memory: None,
         chain: None,
         spend_height: None,
+        index: IndexBound::NONE,
     };
 
     /// The height of the block an unproven transaction would be mined in:

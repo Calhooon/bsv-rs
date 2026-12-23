@@ -9,6 +9,7 @@
 //! floor code ([`floor_steps`]) are bounded by the entries and edges.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
+use super::door::Boxed;
 use super::proven_floor_1793_tests::{any_root, atomic, chain, graph, proven, spend, Seeded};
 use super::spends::floor_steps;
 use super::*;
@@ -225,16 +226,17 @@ fn crafted_before_the_repeat(
     } else {
         let e = cursor.index.txs.get_mut(&h(t64)).unwrap();
         e.raw = false;
-        e.prevs = Box::default();
+        e.prevs = Boxed::empty();
         e.outputs = None;
         e.live = 0;
         e.proof_set_aside = false;
     }
     let p = cursor.index.txs.get_mut(&h(p0)).unwrap();
-    p.outputs = Some(Box::new([Some(Retained {
+    let kept = Retained {
         satoshis: 1_000_000,
         script: vec![0x51].into(),
-    })]));
+    };
+    p.outputs = Some(vec![Some(kept)].into());
     p.live = 1;
     cursor
 }
@@ -301,6 +303,75 @@ fn ring(n: usize) -> (Vec<u8>, Cursor, usize) {
         e.prevs = prevs.into();
     }
     (bytes, cursor, n)
+}
+
+/// The reading of `bytes` from `cursor` under `limit` on the index: its
+/// verdict, and the most the index held at once in the steps read.
+fn bounded(cursor: &Cursor, bytes: &[u8], limit: Option<u64>) -> (Verdict, u64) {
+    let at = saturating_usize(cursor.offset());
+    let mut r = StreamVerifier::resume(cursor.clone(), &bytes[at..], AtChronicle)
+        .with_chain_params(ChainParams::mainnet())
+        .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(limit));
+    let mut most = 0;
+    loop {
+        let step = r.step().unwrap();
+        most = most.max(r.index().held_peak_bytes());
+        if let Progress::Verdict(v) = step {
+            return (v, most);
+        }
+    }
+}
+
+// The third part of the index bound's contract (#91): the walk's two lists are
+// a spend check's own. Its room is bounded by the edges the index holds, and it
+// moves no decline: a reader whose floors are off declines where one that keeps
+// them does, with the same fields, under every bound down to nothing.
+#[test]
+fn the_floor_walks_lists_are_bounded_by_the_edges_and_move_no_decline_91() {
+    for n in [3, 40, 400] {
+        let (bytes, ringed, _) = ring(n);
+        let ringed = Cursor::from_binary(&ringed.to_binary()).unwrap();
+        assert!(!ringed.index.floors_kept);
+        let edges: usize = ringed.index.txs.values().map(|e| e.prevs.len()).sum();
+        for txid in ringed.index.txs.keys() {
+            // A step is a place taken off the list or an edge read, and a place
+            // is put on it by an edge read alone, the start aside: so at most
+            // twice the edges and one say each list holds at most one an edge
+            // and one more.
+            let before = floor_steps();
+            ringed.index.proven_floor(txid);
+            let steps = floor_steps() - before;
+            assert!(
+                steps <= 2 * edges as u64 + 1,
+                "{steps} steps, {edges} edges"
+            );
+        }
+
+        let sid = h_of_the_last(&bytes);
+        let coin = ringed.index.txs.iter().max_by_key(|(_, e)| e.at).unwrap().0;
+        let kept = stepped_to(&bytes, sid, coin).cursor();
+        assert!(kept.index.floors_kept);
+        let mut off = kept.clone();
+        off.index.floors_off();
+        for (cursor, twin) in [(&kept, &off), (&ringed, &ringed)] {
+            let (whole, most) = bounded(cursor, &bytes, None);
+            assert!(matches!(whole, Verdict::Valid { .. }), "{whole:?}");
+            assert_eq!(bounded(twin, &bytes, Some(most)).0, whole);
+            for limit in (0..16).map(|part| (most - 1) / 15 * part).chain([most - 1]) {
+                let (declined, _) = bounded(cursor, &bytes, Some(limit));
+                assert!(declined.is_decline(), "{limit} of {most}: {declined:?}");
+                assert_eq!(bounded(twin, &bytes, Some(limit)).0, declined);
+            }
+        }
+    }
+}
+
+/// The txid of the last transaction of `bytes`: the subject.
+fn h_of_the_last(bytes: &[u8]) -> Hash32 {
+    match BeefStream::new(bytes).last() {
+        Some(Ok(Element::Tx { txid, .. })) => txid,
+        other => panic!("no transaction last: {other:?}"),
+    }
 }
 
 /// The entries and edges of `index`.
@@ -433,7 +504,7 @@ fn craft(index: &mut BeefIndex, rng: &mut Seeded) -> bool {
                 return false;
             };
             e.raw = false;
-            e.prevs = Box::default();
+            e.prevs = Boxed::empty();
             e.outputs = None;
             e.live = 0;
             e.proof_set_aside = false;

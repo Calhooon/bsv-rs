@@ -80,9 +80,13 @@ impl Judge {
             }
             other => self.index.fold_structure(other),
         };
-        // A structure-only index stops for invalid bytes alone.
-        if let Err(Stop::Invalid(refusal)) = folded {
-            self.refused = Some(refusal);
+        match folded {
+            Err(Stop::Invalid(refusal)) => self.refused = Some(refusal),
+            // A structure-only index checks no spend and asks for no context,
+            // and this one is the judge's own, given no limit: it stops for
+            // invalid bytes alone.
+            Ok(())
+            | Err(Stop::Spend { .. } | Stop::Unverifiable { .. } | Stop::ReaderDeclined(_)) => {}
         }
     }
 

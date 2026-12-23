@@ -5,10 +5,10 @@
 //! stream's probe work stays linear in its elements. The count the probe keeps
 //! ([`spender_probe`]) pins the tree's form; no clock is read.
 
-use super::{
-    read_held, reset_spender_probe, spender_probe, write_held, Deferred, HeldInput, HeldTx,
-};
-use crate::primitives::{Reader, SeededHashSet, Writer};
+use super::super::door::Ledger;
+use super::super::held_cursor::{read_held, write_held};
+use super::{reset_spender_probe, spender_probe, Deferred, HeldInput, HeldTx};
+use crate::primitives::{Reader, Writer};
 
 /// A parent txid no held transaction supplies.
 const PARENT: [u8; 32] = [0x11; 32];
@@ -23,26 +23,25 @@ fn child_txid(i: u64) -> [u8; 32] {
 
 /// A held transaction at `offset` whose one input names `PARENT`.
 fn child(offset: u64, i: u64) -> HeldTx {
-    HeldTx {
-        offset,
-        txid: child_txid(i),
-        wire_len: 60,
-        inputs: vec![HeldInput {
-            at: offset,
-            prev: PARENT,
-            vout: 0,
-            sequence: 0xffff_ffff,
-        }]
-        .into(),
-        spends: None,
-    }
+    let input = HeldInput {
+        at: offset,
+        prev: PARENT,
+        vout: 0,
+        sequence: 0xffff_ffff,
+    };
+    HeldTx::read_back(offset, child_txid(i), 60, vec![input].into(), None)
 }
 
-/// `{PARENT}`.
-fn on_parent() -> SeededHashSet<[u8; 32]> {
-    let mut s = SeededHashSet::default();
-    s.insert(PARENT);
-    s
+/// `tx` held in `d` on `parents` (sorted, each once), with no limit set.
+fn hold(d: &mut Deferred, tx: HeldTx, parents: &[[u8; 32]]) {
+    d.hold(&mut Ledger::default(), tx, parents)
+        .expect("no limit is set");
+}
+
+/// `parent` read: what waits on it alone is ready.
+fn wake(d: &mut Deferred, parent: &[u8; 32]) {
+    d.wake(&mut Ledger::default(), parent)
+        .expect("no limit is set");
 }
 
 /// Holds `n` children on `PARENT` (offsets `0, 100, ..`) and probes `PARENT`
@@ -50,7 +49,7 @@ fn on_parent() -> SeededHashSet<[u8; 32]> {
 fn probe_cost(n: u64, m: u64) -> u64 {
     let mut d = Deferred::default();
     for i in 0..n {
-        d.hold(child(i * 100, i), &on_parent());
+        hold(&mut d, child(i * 100, i), &[PARENT]);
     }
     reset_spender_probe();
     for _ in 0..m {
@@ -95,7 +94,7 @@ fn the_probe_answers_the_least_offset_whatever_the_arrival_order_1793() {
     // `min()` scan exactly.
     let mut d = Deferred::default();
     for (offset, i) in [(300u64, 3u64), (100, 1), (200, 2)] {
-        d.hold(child(offset, i), &on_parent());
+        hold(&mut d, child(offset, i), &[PARENT]);
     }
     assert_eq!(
         d.earliest_spender_of(&PARENT),
@@ -110,10 +109,10 @@ fn a_waiter_woken_leaves_the_probe_with_nothing_1793() {
     // then answers nothing: the maintained offset is removed in step with it.
     let mut d = Deferred::default();
     for i in 0..4u64 {
-        d.hold(child(i * 100, i), &on_parent());
+        hold(&mut d, child(i * 100, i), &[PARENT]);
     }
     assert!(d.earliest_spender_of(&PARENT).is_some());
-    d.wake(&PARENT);
+    wake(&mut d, &PARENT);
     assert_eq!(
         d.earliest_spender_of(&PARENT),
         None,
@@ -129,7 +128,7 @@ fn a_cursor_resume_rebuilds_the_probe_and_keeps_it_bounded_1793() {
     let (n, m) = (160u64, 160u64);
     let mut before = Deferred::default();
     for i in 0..n {
-        before.hold(child(i * 100, i), &on_parent());
+        hold(&mut before, child(i * 100, i), &[PARENT]);
     }
     let mut w = Writer::new();
     write_held(&mut w, &before);
@@ -137,7 +136,8 @@ fn a_cursor_resume_rebuilds_the_probe_and_keeps_it_bounded_1793() {
 
     let pos = n * 100 + 100;
     let mut after = Deferred::default();
-    read_held(&mut Reader::new(&bytes), &mut after, false, pos, |h| {
+    let (mut r, mut ledger) = (Reader::new(&bytes), Ledger::default());
+    read_held(&mut r, &mut ledger, &mut after, false, pos, |h| {
         *h != PARENT
     })
     .expect("the held set reads back");
@@ -162,37 +162,16 @@ fn a_cursor_resume_rebuilds_the_probe_and_keeps_it_bounded_1793() {
 /// A second parent txid no held transaction supplies.
 const OTHER: [u8; 32] = [0x22; 32];
 
-/// `{PARENT, OTHER}`: the parents a two-parent waiter names.
-fn on_two_parents() -> SeededHashSet<[u8; 32]> {
-    let mut s = SeededHashSet::default();
-    s.insert(PARENT);
-    s.insert(OTHER);
-    s
-}
-
 /// A held transaction at `offset` whose two inputs name `PARENT` and `OTHER`.
 fn child_on_two(offset: u64, i: u64) -> HeldTx {
-    HeldTx {
-        offset,
-        txid: child_txid(i),
-        wire_len: 60,
-        inputs: vec![
-            HeldInput {
-                at: offset,
-                prev: PARENT,
-                vout: 0,
-                sequence: 0xffff_ffff,
-            },
-            HeldInput {
-                at: offset + 48,
-                prev: OTHER,
-                vout: 1,
-                sequence: 0xffff_ffff,
-            },
-        ]
-        .into(),
-        spends: None,
-    }
+    let input = |at, prev, vout| HeldInput {
+        at,
+        prev,
+        vout,
+        sequence: 0xffff_ffff,
+    };
+    let inputs = vec![input(offset, PARENT, 0), input(offset + 48, OTHER, 1)];
+    HeldTx::read_back(offset, child_txid(i), 60, inputs.into(), None)
 }
 
 #[test]
@@ -203,10 +182,10 @@ fn the_probe_answers_a_waiter_after_a_second_parent_it_names_is_read_1793() {
     // offset keeps step with the held set across a wake of another parent.
     let mut d = Deferred::default();
     // The least-offset child names both parents.
-    d.hold(child_on_two(100, 1), &on_two_parents());
+    hold(&mut d, child_on_two(100, 1), &[PARENT, OTHER]);
     // Later children name the earlier parent alone, at higher offsets.
     for i in 2..5u64 {
-        d.hold(child(i * 100, i), &on_parent());
+        hold(&mut d, child(i * 100, i), &[PARENT]);
     }
     assert_eq!(
         d.earliest_spender_of(&PARENT),
@@ -215,7 +194,7 @@ fn the_probe_answers_a_waiter_after_a_second_parent_it_names_is_read_1793() {
     );
     // The second parent is read: its one waiter still names the earlier parent,
     // so it is not ready and stays held.
-    d.wake(&OTHER);
+    wake(&mut d, &OTHER);
     assert_eq!(
         d.earliest_spender_of(&PARENT),
         Some(child_txid(1)),

@@ -3,7 +3,14 @@
 //! fold, the spend and the cursor's read, so the sizes answer without a walk.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::{BeefIndex, Hash32, Retained, TxEntry, INDEX_TX_ENTRY_HEAP};
+use super::deferred::{HeldInput, HeldOutput, HeldSpends, HeldTx};
+use super::door::{Cost, Ledger, List, Over, Owns};
+use super::{BeefIndex, Hash32, Retained, TxEntry};
+
+/// The unspent outputs of a table.
+pub(super) fn live_of(outputs: Option<&[Option<Retained>]>) -> usize {
+    outputs.map_or(0, |o| o.iter().filter(|slot| slot.is_some()).count())
+}
 
 /// The counts of the index's transaction entries that a size answers from.
 /// Derived from the entries at every change, never written to a cursor: a
@@ -89,49 +96,97 @@ impl Held {
     }
 }
 
-/// The heap a table's slot of `n` entries of `T` occupies.
-fn slots_of<T>(n: usize) -> u64 {
-    (n as u64).saturating_mul(size_of::<T>() as u64)
+/// The held transactions waiting on one parent txid, what a bucket of the
+/// table of waits keeps beside it: the offsets of the transactions whose
+/// inputs name it, and the least of those offsets kept beside them. The list
+/// is put to as each waiting transaction arrives and drained whole when the
+/// parent is read (never one entry at a time), so the least offset is the
+/// minimum since the parent entered the wait and is maintained in step with
+/// the list rather than scanned for (bsv-rs#1793).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Waiters {
+    /// The least offset in `offsets`; `u64::MAX` for none.
+    earliest: u64,
+    /// The offsets of the held transactions waiting on this parent, in the
+    /// order they were held.
+    offsets: List<u64>,
 }
 
-impl BeefIndex {
-    /// An entry put under `txid`, the one it replaces (if any) counted out.
-    pub(super) fn put(&mut self, txid: Hash32, entry: TxEntry) {
-        self.held.add(&entry);
-        if let Some(old) = self.txs.insert(txid, entry) {
-            self.held.remove(&old);
+impl Waiters {
+    pub(super) const fn new() -> Self {
+        Self {
+            earliest: u64::MAX,
+            offsets: List::new(),
         }
     }
 
-    /// The bytes of the heap the index holds, by a model, as
-    /// [`spec_size`](Self::spec_size) is a count: one table slot per BUMP,
-    /// per proven txid, per txid a later BUMP carries again, per transaction
-    /// and per outpoint a first pass named; 32 bytes per edge; per retained
-    /// output table one slot an output, and each unspent output's script
-    /// bytes; and the bytes of the transactions held for a parent
-    /// ([`deferred`](Self::deferred)). Each slot is its key and value as this
-    /// build lays them out; a table's spare capacity and the allocator's
-    /// rounding are not counted, so the heap is this or more. Counted at each
-    /// change, never walked; the sum saturates at `u64::MAX`.
-    pub fn held_bytes(&self) -> u64 {
-        let wanted = self
-            .wanted
-            .as_ref()
-            .map_or(0, crate::primitives::SeededHashSet::len);
-        [
-            slots_of::<(u64, Hash32)>(self.bumps.len()),
-            slots_of::<(Hash32, u64)>(self.proven.len()),
-            slots_of::<(Hash32, u64)>(self.proven_again.len()),
-            (self.txs.len() as u64).saturating_mul(INDEX_TX_ENTRY_HEAP as u64),
-            self.held.edges.saturating_mul(32),
-            self.held
-                .slots
-                .saturating_mul(size_of::<Option<Retained>>() as u64),
-            self.held.script_bytes,
-            slots_of::<(Hash32, u32)>(wanted),
-            self.deferred.bytes,
-        ]
-        .into_iter()
-        .fold(0u64, u64::saturating_add)
+    /// `at` put on the list, its room judged beforehand (#91): past the limit
+    /// nothing changes.
+    pub(super) fn put(&mut self, ledger: &mut Ledger, at: u64) -> Result<(), Over> {
+        self.offsets.put(ledger, at)?;
+        self.earliest = self.earliest.min(at);
+        Ok(())
+    }
+
+    /// What [`put`](Self::put) of one offset more costs.
+    pub(super) fn cost(&self) -> Cost {
+        self.offsets.cost(1)
+    }
+
+    /// The offsets waiting, in the order they were held.
+    pub(super) fn offsets(&self) -> &[u64] {
+        &self.offsets
+    }
+
+    /// The least offset waiting; an entry of the table of waits has one.
+    pub(super) fn earliest(&self) -> u64 {
+        self.earliest
+    }
+}
+
+impl Owns for Waiters {
+    fn owned(&self) -> u64 {
+        self.offsets.owned()
+    }
+}
+
+impl BeefIndex {
+    /// An entry put under a `txid` its caller found no entry of (a repeat
+    /// in a cursor's bytes replaces the one held, counted out and given
+    /// back), so the table is not searched twice; the table's room asked for
+    /// beforehand (#91), so a decline puts nothing and gives back what the entry
+    /// holds.
+    pub(super) fn put_new(&mut self, txid: Hash32, entry: TxEntry) -> Result<(), Over> {
+        if let Err(over) = self.txs.reserve(&mut self.ledger, 1) {
+            self.ledger.release(entry);
+            return Err(over);
+        }
+        self.held.add(&entry);
+        if let Ok(Some(old)) = self.txs.put(&mut self.ledger, txid, entry) {
+            self.held.remove(&old);
+            self.ledger.release(old);
+        }
+        Ok(())
+    }
+}
+
+// What a held entry's values own, each counted where it was built (#91).
+impl Owns for HeldInput {}
+
+impl Owns for HeldOutput {
+    fn owned(&self) -> u64 {
+        self.script.owned()
+    }
+}
+
+impl Owns for HeldSpends {
+    fn owned(&self) -> u64 {
+        self.unlocking.owned().saturating_add(self.outputs.owned())
+    }
+}
+
+impl Owns for HeldTx {
+    fn owned(&self) -> u64 {
+        self.inputs.owned().saturating_add(self.spends.owned())
     }
 }

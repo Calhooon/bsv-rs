@@ -3,7 +3,8 @@
 
 use std::fmt;
 
-use super::{Hash32, Kind, ReaderDecline, Reason, Refusal};
+use super::cursor_tip::{RawEntry, RawProof};
+use super::{Element, Hash32, Kind, ReaderDecline, Reason, Refusal};
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::beef_stream::SpendRefusal;
@@ -146,8 +147,17 @@ pub(super) enum Folded {
     Paused(u32),
     /// Held until a parent is in ([`Deferred`](super::deferred::Deferred)).
     Held,
-    /// Folded in; `new` when its txid was not in the index before.
-    In { txid: Hash32, new: bool },
+    /// Folded in, and what waited on it woken.
+    In,
+}
+
+/// Where the element a step folds came from (#91): left in hand by an earlier
+/// call, or read by this one, with the pending the call began with, which a
+/// decline of the element gives back so the cursor stands as it stood.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Came {
+    InHand,
+    Read(Option<super::Pending>),
 }
 
 /// What stops a step: invalid bytes, or a spend the interpreter refused.
@@ -183,6 +193,11 @@ pub enum Stop {
         /// Why.
         why: SpendRefusal,
     },
+    /// The reader stopped at a bound its caller set
+    /// ([`StreamMemoryBudget`](super::StreamMemoryBudget)): local policy, never
+    /// invalid bytes and never an invalid spend. The index's public fold doors
+    /// take no budget and never answer it, on a clone of a reader's index too.
+    ReaderDeclined(ReaderDecline),
 }
 
 impl From<Refusal> for Stop {
@@ -362,6 +377,7 @@ impl From<Stop> for Verdict {
                 input,
                 why,
             },
+            Stop::ReaderDeclined(decline) => Self::ReaderDeclined(decline),
         }
     }
 }
@@ -558,4 +574,82 @@ pub enum LastEntryUndetermined {
     /// reader, which tracks the last-written transaction by its wire position.
     NotInWireOrder,
 }
+}
+
+/// What the last-entry answer reads of the index (bsv-rs#1296), moved from
+/// `index.rs` (#91).
+impl super::BeefIndex {
+    /// The last raw transaction on the wire, a held one included, with its
+    /// length and the verifier's fold-time proof decision (never derived
+    /// again); the subject's entry its latest copy, as the in-memory index.
+    pub(super) fn note_raw(&mut self, txid: &Hash32, offset: u64, length: u64, proof: RawProof) {
+        let entry = RawEntry::new(*txid, offset, length, proof);
+        let later = |held: Option<RawEntry>| held.is_none_or(|e| e.offset <= offset);
+        if later(self.last_raw) {
+            self.last_raw = Some(entry);
+        }
+        if self.subject == Some(*txid) && later(self.subject_entry) {
+            self.subject_entry = Some(entry);
+        }
+    }
+
+    /// The txid of the last raw transaction folded in (the bundle's
+    /// last-written transaction), when one has been.
+    pub(super) fn last_raw_txid(&self) -> Option<Hash32> {
+        self.last_raw.map(|e| e.txid)
+    }
+
+    /// Whether `txid` is already an entry of the index, raw or txid-only
+    /// (bsv-rs#1296): read when a raw transaction is peeked, so the last-entry
+    /// answer can tell that the last-written txid was written before (a
+    /// spender may have folded against the earlier entry without being held).
+    pub(super) fn is_entered(&self, txid: &Hash32) -> bool {
+        self.txs.contains_key(txid)
+    }
+
+    /// Whether the last raw transaction's txid was folded again from a copy
+    /// written before it (bsv-rs#1296): a copy held for a parent when the last
+    /// one was read, which the peek's [`is_entered`](Self::is_entered) cannot
+    /// see, released and folded after the txid was entered.
+    pub(super) fn last_raw_entered_earlier(&self) -> bool {
+        self.last_raw
+            .is_some_and(|last| self.last_raw_repeat == Some(last.txid))
+    }
+
+    /// The [`LastEntrySpend`] answer from this index
+    /// and a reader's last candidate ([`last_entry_spend_of`]).
+    pub(super) fn last_entry_spend(
+        &self,
+        candidate: Option<(Hash32, Option<Hash32>, bool)>,
+    ) -> LastEntrySpend {
+        last_entry_spend_of(
+            self.last_raw_txid(),
+            self.last_raw_entered_earlier(),
+            candidate,
+        )
+    }
+
+    /// The earliest transaction in wire order held to spend `parent`
+    /// ([`Deferred::earliest_spender_of`](super::deferred::Deferred::earliest_spender_of)),
+    /// read before `parent`'s fold wakes its waiters (bsv-rs#1296).
+    pub(super) fn earliest_spender_of(&self, parent: &Hash32) -> Option<Hash32> {
+        self.deferred.earliest_spender_of(parent)
+    }
+
+    /// The last-entry spend candidate at `element`, read BEFORE it folds and
+    /// wakes its waiters (bsv-rs#1296): for a raw transaction, its txid, its
+    /// earliest held spender and whether its txid was already an entry; `None` for
+    /// any other element, so a caller leaves its current candidate. Both the
+    /// synchronous and asynchronous readers record through this one peek.
+    pub(super) fn candidate_for(
+        &self,
+        element: &Element,
+    ) -> Option<(Hash32, Option<Hash32>, bool)> {
+        match element {
+            Element::Tx { txid, .. } => {
+                Some((*txid, self.earliest_spender_of(txid), self.is_entered(txid)))
+            }
+            _ => None,
+        }
+    }
 }

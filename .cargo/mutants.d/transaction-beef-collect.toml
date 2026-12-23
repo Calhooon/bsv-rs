@@ -13,5 +13,5 @@ exclude_re = [
   # `prepass_621_tests.rs` and `fuzz_beef_parser`. Stated beside it: with overflow checks on the
   # product panics only at 2^64, more than 4 GiB of BUMPs ahead of a leaf more than 4 GiB into
   # its own. Three independent reads accept it as equivalent.
-  '^src/transaction/beef/collect\.rs:200:25: replace \+= with \*= in Beef::bumps_as_read$',
+  '^src/transaction/beef/collect\.rs:204:25: replace \+= with \*= in Beef::bumps_as_read$',
 ]

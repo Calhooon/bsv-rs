@@ -60,8 +60,8 @@
 //!   no work bound; [`StreamVerifier::with_work_budget`] shares the counter
 //!   of `Transaction::verify_with_work_budget` and `SpendParams::work_limit`.
 //!   These are local policies, never invalid-script verdicts. The reader's
-//!   own bound is the charter's: none, unless the caller sets one on the
-//!   element in hand ([`StreamMemoryBudget`], [`Verdict::ReaderDeclined`], #91).
+//!   own bound is the charter's: none, unless the caller sets one
+//!   ([`StreamMemoryBudget`], [`Verdict::ReaderDeclined`], #91).
 //!
 //! # The format, at the pin
 //!
@@ -111,7 +111,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::primitives::{to_hex, SeededHashMap, SeededHashSet};
+use crate::primitives::{to_hex, SeededHashSet};
 use crate::transaction::beef_tx::BEEF_V2;
 
 /// A 32-byte digest in the order the wire carries it (a txid or a merkle
@@ -139,7 +139,9 @@ mod cursor_tip;
 pub use cursor_tip::{CursorTip, TipProof};
 use cursor_tip::{RawEntry, RawProof};
 mod deferred;
+mod door;
 mod evaluation;
+mod held_cursor;
 #[cfg(test)]
 mod not_judged_tests;
 #[cfg(test)]
@@ -172,13 +174,14 @@ mod held;
 mod held_tests;
 pub use headers::{Headers, HeadersFn};
 mod index;
+mod index_bound;
 mod memory_budget;
 use memory_budget::ElementBound;
 pub use memory_budget::{ReaderDecline, StreamMemoryBound, StreamMemoryBudget};
 mod stream;
 pub use stream::StreamError;
 mod verdict;
-use verdict::{last_entry_spend_of, Folded};
+use verdict::{Came, Folded};
 pub use verdict::{
     LastEntrySpend, LastEntryUndetermined, MiningCheck, SpendRefusal, Stop, Verdict,
 };
@@ -547,7 +550,7 @@ pub struct BeefStream<R> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Retained {
     satoshis: u64,
-    script: Box<[u8]>,
+    script: door::Boxed<u8>,
 }
 
 /// A transaction the index knows.
@@ -558,7 +561,7 @@ struct TxEntry {
     /// The txids its inputs name, in input order, when it is raw and the
     /// index is held to a subject: the edges the atomic walk follows (the
     /// Lean's `prevs`, 0.8.1). Empty otherwise.
-    prevs: Box<[Hash32]>,
+    prevs: door::Boxed<Hash32>,
     /// Its raw bytes were read (a txid-only entry leaves this false).
     raw: bool,
     /// The atomic walk's mark ([`atomic_unreached`]): false between walks,
@@ -568,7 +571,7 @@ struct TxEntry {
     coinbase_height: Option<u64>,
     /// Its unspent outputs by index, when spends are checked. A spent output
     /// is `None`; the whole table goes when the last one is spent.
-    outputs: Option<Box<[Option<Retained>]>>,
+    outputs: Option<door::Boxed<Option<Retained>>>,
     /// The outputs of the table still unspent: the table goes at zero, with
     /// no walk over it per spend (bsv-low #591). Derived; never stored.
     live: usize,
@@ -600,11 +603,6 @@ struct TxEntry {
 /// accounting assumes. `size_of` is evaluated for the build target.
 pub(crate) const INDEX_TX_ENTRY_HEAP: usize = size_of::<(Hash32, TxEntry)>();
 
-/// The unspent outputs of a table.
-fn live_of(outputs: Option<&[Option<Retained>]>) -> usize {
-    outputs.map_or(0, |o| o.iter().filter(|slot| slot.is_some()).count())
-}
-
 /// The reader's state: what it keeps of the elements it has read.
 ///
 /// One entry per BUMP, one per transaction, and one per txid a BUMP carries
@@ -623,12 +621,12 @@ fn live_of(outputs: Option<&[Option<Retained>]>) -> usize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BeefIndex {
     /// Height and root of each BUMP, by position.
-    bumps: Vec<(u64, Hash32)>,
+    bumps: door::List<(u64, Hash32)>,
     /// Each level-0 txid and the earliest BUMP that carries it.
-    proven: SeededHashMap<Hash32, u64>,
+    proven: door::Table<Hash32, u64>,
     /// A txid carried again by a later BUMP.
-    proven_again: SeededHashSet<(Hash32, u64)>,
-    txs: SeededHashMap<Hash32, TxEntry>,
+    proven_again: door::Set<(Hash32, u64)>,
+    txs: door::Table<Hash32, TxEntry>,
     /// The last raw transaction: its txid, offset, serialized length and the
     /// verifier's fold-time proof decision (the one reading of the
     /// ambiguous-length rule), read back through [`Cursor::tip`].
@@ -663,13 +661,15 @@ pub struct BeefIndex {
     /// The outputs worth keeping, when a first pass named them: the outpoints
     /// the unproven inputs of the BEEF spend, less the ones spent so far.
     /// `None` keeps every output until it is spent.
-    wanted: Option<SeededHashSet<(Hash32, u32)>>,
+    wanted: Option<door::Set<(Hash32, u32)>>,
     /// The transactions read ahead of a parent, held until it arrives
     /// (bsv-rs#240).
     deferred: Deferred,
     /// The retained outputs, their bytes and the edges, counted at each
     /// change of `txs` (#91). Derived; never stored.
     held: held::Held,
+    /// What the collections above asked for and hold (#91). Derived; never stored.
+    ledger: door::Ledger,
 }
 
 /// The outpoints the unproven transactions of a BEEF spend: what a first
@@ -761,9 +761,7 @@ pub struct AsyncStreamVerifier {
     decoder: BeefDecoder,
     judge: Judge,
     evaluation: Evaluation,
-    /// The last raw transaction element read, the earliest entry held to spend
-    /// it (if any), and whether its txid was already an entry, raw or
-    /// txid-only, when it was read (bsv-rs#1296,
+    /// As [`StreamVerifier`]'s own (bsv-rs#1296,
     /// [`AsyncStreamVerifier::last_entry_spend`]).
     last_spend: Option<(Hash32, Option<Hash32>, bool)>,
     /// Terminal once a verdict is reached: a [`run`](AsyncStreamVerifier::run)
@@ -779,6 +777,8 @@ pub struct AsyncStreamVerifier {
     /// `run` returned or a `run` future dropped mid-fold and driven again
     /// (#1512, bsv-rs#1547); the read stays aligned either way.
     unfolded: Option<(Element, u32)>,
+    /// Where the element in hand came from in the current `run` ([`Came`], #91).
+    read_in_run: Came,
     /// The current chunk and the offset consumed in it (`chunk_at`), held here
     /// BEFORE each fold is awaited: a pause (a retryable error `run` returned,
     /// or a `run` future dropped mid-fold) resumes at the right byte rather

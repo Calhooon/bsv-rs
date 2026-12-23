@@ -1,25 +1,26 @@
 //! The memory budget a caller sets on the streaming readers (#91):
 //! [`StreamMemoryBudget`], whose rustdoc states what it bounds, the decline
-//! past a bound ([`ReaderDecline`]), and where the bound is judged: the
-//! element's, at every length the decoder reads, before the bytes it promises
-//! are kept, and again at every call by what the reader holds then. Off by
-//! default: a valid BEEF is never refused for its size unless a caller sets a
-//! bound.
+//! past a bound ([`ReaderDecline`]), and where each bound is judged: the
+//! element's at every length the decoder reads, before the bytes it promises
+//! are kept; the index's before each growth of its collections; both again at
+//! every call, by what the reader holds then. Off by default: a valid BEEF is
+//! never refused for its size unless a caller sets a bound.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
 
 use sha2::Digest;
 
+use super::index_bound::IndexBound;
 use super::{
-    AsyncStreamVerifier, BeefDecoder, BeefStream, BumpBuilder, BumpFixed, BumpVarint, Cursor,
+    AsyncStreamVerifier, BeefDecoder, BeefStream, BumpBuilder, BumpFixed, BumpVarint, Came, Cursor,
     Element, Frame, InputRef, Judge, Leaf, OutputRef, Refusal, St, Step, StreamError,
     StreamVerifier, TxBuilder, TxField, TxFixed, TxRun, TxVarint, Verdict,
 };
 
 /// What a streaming reader may hold, in bytes by its own count.
 ///
-/// Its bound defaults to `None`, which bounds nothing: every valid BEEF reads
+/// Both bounds default to `None`, which bounds nothing: every valid BEEF reads
 /// as it does with no budget. Past a bound the reader stops with a
 /// [`ReaderDecline`], which says nothing about the bytes: never an invalid
 /// verdict and never a valid one. So a caller that sets a budget asks
@@ -30,23 +31,48 @@ use super::{
 /// reader's, with no spend to carry it, so it is [`Verdict::ReaderDeclined`],
 /// an arm of its own.
 ///
-/// What it bounds: [`element_bytes`](Self::element_bytes), the element the
-/// reader holds while it reads it. It does not bound the index the verifiers
-/// keep across elements, nor the memory of a spend check while it runs, which
-/// the interpreter's own budgets bound
-/// ([`StreamVerifier::set_memory_limit`](super::StreamVerifier::set_memory_limit)).
+/// What it bounds, in three parts:
 ///
-/// A budget set or tightened on a reader that holds something (inside an
-/// element, an element read and not folded) is judged at the next call,
-/// before it reads on, and a reader past it declines there. A decline is
-/// kept: every later call answers it. A budget is local policy, absent from a
-/// [`Cursor`]: set it again after a `resume`. The cursor taken after a decline
-/// stands before the element declined, so a resume reads that element again:
-/// with no budget it reads on, since its caller chose no bound; under the same
-/// budget it declines again at the same element and offset, and under a
-/// tighter one no later.
+/// 1. [`element_bytes`](Self::element_bytes) bounds the element the reader
+///    holds while it reads it.
+/// 2. [`index_bytes`](Self::index_bytes) bounds the bytes the index's own
+///    collections have asked for and still hold
+///    ([`BeefIndex::held_bytes`](super::BeefIndex::held_bytes)), judged
+///    before every growth; a refusal is a [`ReaderDecline`] that names the
+///    element. Between two public calls those collections hold at most 1.25
+///    times that figure and 24 KiB.
+/// 3. The memory of a spend check while it runs is not the index's: the
+///    scripts handed to a check are parsed and written by the interpreter
+///    and the sighash writer, bounded by the interpreter's own budgets
+///    ([`StreamVerifier::set_memory_limit`](super::StreamVerifier::set_memory_limit);
+///    chunk headers at most the larger of that limit and 32 MB; with no
+///    limit set, unbounded, as the reference's default is), and gone when
+///    the step returns. With them stand the two lists of the walk over an
+///    unproven coin's ancestors, made under chain parameters where the index
+///    keeps no floor (a cursor no straight reading writes): each at most one
+///    place for each parent the index's entries name, and one more. The lists
+///    that find the floors again belong to the reading of a cursor's bytes,
+///    before any budget is set, and are gone when it returns.
 ///
-/// Construct one with [`Self::new`] and its setter; fields remain readable,
+/// A caller sizing a small heap adds the three: the index's bound alone does
+/// not bound a spend check's peak.
+///
+/// A budget set or tightened on a reader that holds something (between two
+/// steps, inside an element, after a `resume`, after a verdict) is judged at
+/// the next call, before it reads on, and a reader past it declines there.
+/// A declined call changes nothing: the cursor's bytes stand as they stood
+/// before it, and the call repeated declines the same. A budget is local
+/// policy, absent from a [`Cursor`]: set it again after a `resume`. A cursor
+/// taken after a decline resumed with no budget reads on, since its caller
+/// chose no bound; under the same budget it declines again at the same
+/// offset with the same kind and figure, and under a tighter one it may
+/// decline sooner. A cursor read back from its bytes, resumed under the same
+/// budget, decides as the reader it was written from, whatever budgets that
+/// reader was stepped under before. A verdict is kept: a budget tightened
+/// after it below what the answer's copy of the roots needs beside the index
+/// is answered by the decline, and nothing sized by the input is made.
+///
+/// Construct one with [`Self::new`] and its setters; fields remain readable,
 /// and destructuring outside this crate requires `..`. No struct expression
 /// builds one there:
 ///
@@ -65,7 +91,9 @@ use super::{
 /// ```
 /// use bsv_rs::transaction::beef_stream::StreamMemoryBudget;
 ///
-/// let budget = StreamMemoryBudget::new().with_element_bytes(Some(64 * 1024));
+/// let budget = StreamMemoryBudget::new()
+///     .with_element_bytes(Some(64 * 1024))
+///     .with_index_bytes(Some(8 * 1024 * 1024));
 /// assert_eq!(budget.element_bytes, Some(64 * 1024));
 /// assert_eq!(StreamMemoryBudget::new(), StreamMemoryBudget::default());
 /// ```
@@ -87,6 +115,14 @@ pub struct StreamMemoryBudget {
     /// length again), the spare buckets of the set of offsets, and the
     /// allocator's rounding.
     pub element_bytes: Option<u64>,
+    /// The most the index's own collections may ask for and hold, by
+    /// [`BeefIndex::held_bytes`](super::BeefIndex::held_bytes); `None`
+    /// bounds nothing. Judged before every growth (a table's growth with its
+    /// old room beside the new, an entry's parts, a transaction held for a
+    /// parent and its waits, the walk at the end), so a decline folds nothing
+    /// of the entry it names. Setting it allocates nothing. A [`BeefStream`]
+    /// keeps no index, so this bounds nothing there.
+    pub index_bytes: Option<u64>,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -100,6 +136,7 @@ impl StreamMemoryBudget {
     pub const fn new() -> Self {
         Self {
             element_bytes: None,
+            index_bytes: None,
         }
     }
 
@@ -107,6 +144,13 @@ impl StreamMemoryBudget {
     #[must_use]
     pub const fn with_element_bytes(mut self, limit: Option<u64>) -> Self {
         self.element_bytes = limit;
+        self
+    }
+
+    /// Sets the bound on the index.
+    #[must_use]
+    pub const fn with_index_bytes(mut self, limit: Option<u64>) -> Self {
+        self.index_bytes = limit;
         self
     }
 }
@@ -119,6 +163,8 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
 pub enum StreamMemoryBound {
     /// [`StreamMemoryBudget::element_bytes`].
     Element,
+    /// [`StreamMemoryBudget::index_bytes`].
+    Index,
 }
 }
 
@@ -126,8 +172,8 @@ pub enum StreamMemoryBound {
 ///
 /// A decline is local policy: it says nothing about the bytes, so the BEEF is
 /// neither invalid nor valid by it, and the same bytes may read to their end
-/// under a larger budget. It is carried as [`Verdict::ReaderDeclined`] and
-/// [`StreamError::ReaderDeclined`].
+/// under a larger budget. It is carried as [`Verdict::ReaderDeclined`],
+/// [`Stop::ReaderDeclined`](super::Stop::ReaderDeclined) and [`StreamError::ReaderDeclined`].
 ///
 /// An answer this crate produces, so it is `#[non_exhaustive]`: read its
 /// fields; no struct expression builds one outside the crate.
@@ -146,18 +192,26 @@ pub enum StreamMemoryBound {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ReaderDecline {
-    /// The stream offset of the leading byte of the element that passed the
-    /// bound.
+    /// The stream offset of the leading byte of the entry that passed the
+    /// bound: the element in hand, or the entry whose fold did (a transaction
+    /// held for a parent and released later is named at its own offset).
     pub offset: u64,
-    /// The position on the wire, from 0, of the element that passed the
-    /// bound.
+    /// The position on the wire, from 0, of the element the reader stood at:
+    /// the element in hand for [`StreamMemoryBound::Element`]; for
+    /// [`StreamMemoryBound::Index`], the last element read, or, when the reader
+    /// holds an element it read and has not folded, the one before it, where
+    /// its cursor stands. A transaction held for a parent and declined at its
+    /// release is named by the element whose fold released it, the last one
+    /// read, never by its own place on the wire, which `offset` gives.
     pub element: u64,
     /// The bound passed.
     pub bound: StreamMemoryBound,
     /// The bound's figure, as the caller set it.
     pub limit: u64,
     /// The bytes the bound would have had to admit where the reading stopped:
-    /// more than `limit`, and the whole element may need more still.
+    /// more than `limit`, and the whole reading may need more still. For the
+    /// index, the figure after the entry's fold; for a BUMP that names a txid
+    /// at two offsets, at least the figure the room left could not take.
     pub needed: u64,
 }
 
@@ -191,6 +245,7 @@ impl fmt::Display for ReaderDecline {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let bound = match self.bound {
             StreamMemoryBound::Element => "element",
+            StreamMemoryBound::Index => "index",
         };
         write!(
             f,
@@ -234,10 +289,15 @@ const LEVEL_HELD: u64 = size_of::<Vec<Leaf>>() as u64;
 /// The exact sum of `parts`, `u64::MAX` when it overflows: a figure past every
 /// bound below `u64::MAX`, so no such bound is passed by a sum that wrapped or
 /// saturated.
-fn exact_sum(parts: &[u64]) -> u64 {
+pub(super) fn exact_sum(parts: &[u64]) -> u64 {
+    exact_total(parts.iter().copied())
+}
+
+/// [`exact_sum`] over the figures `parts` yields.
+pub(super) fn exact_total(parts: impl IntoIterator<Item = u64>) -> u64 {
     parts
-        .iter()
-        .try_fold(0u64, |sum, part| sum.checked_add(*part))
+        .into_iter()
+        .try_fold(0u64, u64::checked_add)
         .unwrap_or(u64::MAX)
 }
 
@@ -470,12 +530,49 @@ impl BeefDecoder {
 }
 
 impl Judge {
+    /// The bounds judged against what the reader holds now, before a step
+    /// reads or folds anything (#91): the element in hand or the one the
+    /// reader took and has not folded (`kept`), then the index, named at
+    /// `boundary`, the frame the reader's last fold left, where its cursor
+    /// then stands.
+    pub(super) fn judge_held(
+        &mut self,
+        decoder: &mut BeefDecoder,
+        kept: Option<&Element>,
+        bound: IndexBound,
+        boundary: &Frame,
+    ) -> Option<Verdict> {
+        // The call begins: the limit recorded for the index's door, and
+        // under a bound the room the waits no longer need given back, judged.
+        self.index.begin(bound.limit);
+        if let Some(decline) = decoder.judge_held(kept) {
+            return Some(Verdict::ReaderDeclined(decline));
+        }
+        bound.limit?;
+        // Named where the cursor then stands: with an element read and not
+        // folded, before it, as its resumed twin names it.
+        let element = match kept {
+            Some(_) => boundary.k.saturating_sub(1),
+            None => decoder.elements_read().saturating_sub(1),
+        };
+        self.index
+            .within_index(bound, element, boundary.pos)
+            .err()
+            .map(Verdict::from)
+    }
+
     /// The cursor of a reader whose decoder is `decoder` and whose last folded
-    /// element ended at `boundary`: between two elements the decoder's own
-    /// frame; after a decline of the element bound, the frame before the
-    /// element in hand, so a resume reads that element again (#91).
-    pub(super) fn cursor_between(&self, decoder: &BeefDecoder, boundary: &Frame) -> Cursor {
-        if decoder.declined().is_some() {
+    /// element ended at `boundary`, `latched` the verdict it answered if any:
+    /// between two elements the decoder's own frame; after a decline (either
+    /// bound, a budget newly seen inside an element among them) the frame
+    /// before the element in hand, so a resume reads that element again.
+    pub(super) fn cursor_between(
+        &self,
+        decoder: &BeefDecoder,
+        boundary: &Frame,
+        latched: Option<&Verdict>,
+    ) -> Cursor {
+        if decoder.declined().is_some() || matches!(latched, Some(Verdict::ReaderDeclined(_))) {
             self.paused_cursor(boundary, self.resume_at)
         } else {
             self.cursor(decoder)
@@ -488,7 +585,8 @@ impl<R> BeefStream<R> {
     /// [`element_bytes`](StreamMemoryBudget::element_bytes): past it the stream
     /// yields [`StreamError::ReaderDeclined`] and ends, as it ends on a refusal.
     /// A bound set or tightened between two calls is judged at the next call,
-    /// by what the element in hand holds then.
+    /// by what the element in hand holds then. The stream keeps no index, so
+    /// [`index_bytes`](StreamMemoryBudget::index_bytes) bounds nothing here.
     #[must_use]
     pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self {
         self.decoder.bound_by(budget);
@@ -508,40 +606,42 @@ impl<R, H> StreamVerifier<R, H> {
     /// budget allocates nothing: the next call judges it.
     #[must_use]
     pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self {
+        self.evaluation.index.limit = budget.index_bytes;
         self.source.decoder.bound_by(budget);
         self
-    }
-
-    /// The element bound judged before a step reads or folds anything: the
-    /// element in hand, or `kept`, one a pause left (#91).
-    pub(super) fn declined_before_step(&mut self) -> Option<Verdict> {
-        let kept = self.held.as_ref().map(|(element, _)| element);
-        self.source
-            .decoder
-            .judge_held(kept)
-            .map(Verdict::ReaderDeclined)
     }
 }
 
 impl AsyncStreamVerifier {
     /// The verdict a drive answers before it reads anything: the one latched,
-    /// else a decline of the element bound by what the reader holds now, the
+    /// else a decline of the caller's bounds by what the reader holds now, the
     /// element it took and has not folded among it, so a budget set or
     /// tightened between two drives declines here (#91).
     pub(super) fn answered(&mut self) -> Option<Verdict> {
-        if let Some(verdict) = &self.verdict {
-            return Some(verdict.clone());
+        // A call begins: no element is this call's own yet.
+        self.read_in_run = Came::InHand;
+        if let Some(kept) = &self.verdict {
+            return Some(
+                self.judge
+                    .answer(kept, self.evaluation.index, &self.decoder),
+            );
         }
         let kept = self.unfolded.as_ref().map(|(element, _)| element);
-        let declined = self.decoder.judge_held(kept)?;
-        Some(self.latch(Verdict::ReaderDeclined(declined)))
+        let declined = self.judge.judge_held(
+            &mut self.decoder,
+            kept,
+            self.evaluation.index,
+            &self.boundary,
+        )?;
+        Some(self.latch(declined))
     }
 
-    /// As [`StreamVerifier::with_stream_memory_budget`]: the same bound, the
+    /// As [`StreamVerifier::with_stream_memory_budget`]: the same bounds, the
     /// same decline at the same offset. Set it again after `resume`, before the
     /// first `run`.
     #[must_use]
     pub fn with_stream_memory_budget(mut self, budget: StreamMemoryBudget) -> Self {
+        self.evaluation.index.limit = budget.index_bytes;
         self.decoder.bound_by(budget);
         self
     }

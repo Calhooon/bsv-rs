@@ -3197,7 +3197,10 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # and again when the readers' element memory bound (`beef_stream/memory_budget.rs`, #91)
 # joined it: 69 more. The script set's again when the run over lent scripts and its owner
 # (`spend/owner.rs`, #91) joined it: 46 more.
-SET_MUTANTS = {"script": 2606, "beef": 1612, "merkle": 222, "wire": 746,
+# The BEEF set's again when the index's bound joined it (#91): its collections behind one
+# door (`beef_stream/door.rs`, `door_ordered.rs`), the bound (`index_bound.rs`) and the held
+# cursor's reads (`held_cursor.rs`): 351 more (1,929 listed to 2,280, 48 files to 52).
+SET_MUTANTS = {"script": 2606, "beef": 1963, "merkle": 222, "wire": 746,
                "substrates": 1153, "identity": 995, "numbers": 1972}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the

@@ -11,6 +11,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Test code: a failed unwrap is the test failing.
 
 use super::super::deferred::HeldOutput;
+use super::super::door::Boxed;
 use super::*;
 
 /// `OP_1 OP_EQUAL`: spent by a push of 1 (`51`), refused for a push of 2.
@@ -100,8 +101,7 @@ fn paused_in_the_child() -> (Cursor, Transaction, Vec<u8>, SeededHashMap<u64, Ha
 /// byte each and outputs locked by 1 and 2 bytes: 152 without spends, 197
 /// with. Read back from the cursor's bytes, the same.
 ///
-/// Kills: `held_bytes` 129:28, 129:42 (both), 129:9, 131:19 (both), 132:19,
-/// 133:19 (both), 136:29.
+/// Kills: every mutant of `HeldTx::held_bytes` (`deferred.rs`).
 #[test]
 fn the_bytes_held_are_the_entry_fields_counted_817() {
     let (parent, child) = family(2);
@@ -210,7 +210,7 @@ fn a_held_entry_output_values_hold_under_money_range_817() {
         let outputs = values.iter().map(|&satoshis| HeldOutput {
             at: 0,
             satoshis,
-            script: Box::default(),
+            script: Boxed::empty(),
         });
         held_entry(&mut changed).spends.as_mut().unwrap().outputs = outputs.collect();
         reread(&changed)

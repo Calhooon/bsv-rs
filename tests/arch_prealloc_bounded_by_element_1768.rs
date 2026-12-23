@@ -48,7 +48,7 @@ const ALLOWED: &[&str] = &[
     // the bytes left at 48 bytes an input when `read_held_inputs` read it; an
     // internal deferred-buffer re-reader, not an external count, and each
     // element's own minimum encoding is one byte.
-    "src/transaction/beef_stream/deferred.rs",
+    "src/transaction/beef_stream/held_cursor.rs",
 ];
 
 /// `file:line` of every `bounded_capacity(a, b, 1)` call in `source`: the

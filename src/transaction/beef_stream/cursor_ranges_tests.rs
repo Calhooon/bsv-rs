@@ -565,7 +565,7 @@ fn a_cursor_naming_edges_of_a_txid_only_entry_is_refused_817() {
     assert!(!last.index.txs.get(&child.hash()).unwrap().prevs.is_empty());
     assert!(reread(&last).is_ok());
     let mut changed = last.clone();
-    changed.index.txs.get_mut(&parent.hash()).unwrap().prevs = vec![[0x5a; 32]].into_boxed_slice();
+    changed.index.txs.get_mut(&parent.hash()).unwrap().prevs = vec![[0x5a; 32]].into();
     assert_eq!(
         reread(&changed).unwrap_err(),
         not_a_cursor("edges of no raw transaction")
@@ -594,11 +594,11 @@ fn a_many_entry_cursors_bytes_are_pinned_so_each_sort_of_its_writer_holds() {
         cursor.index.proven_again.insert((txid, u64::from(i) + 1));
         let mut entry = raw.clone();
         entry.at = 1_000 + u64::from(i);
-        entry.prevs = vec![[i; 32], [0xee; 32]].into_boxed_slice();
+        entry.prevs = vec![[i; 32], [0xee; 32]].into();
         cursor.index.txs.insert(txid, entry);
         wanted.insert((txid, u32::from(i)));
     }
-    cursor.index.wanted = Some(wanted);
+    cursor.index.wanted = Some(wanted.into());
     let written = cursor.to_binary();
     assert_eq!(
         to_hex(&crate::primitives::sha256(&written)),

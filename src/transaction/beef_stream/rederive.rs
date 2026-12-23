@@ -12,11 +12,12 @@
 //! before the headers are asked and before the index reads a field. The
 //! crate's readers fold what their decoder yielded through the crate-private
 //! `fold_decoded` and `fold_bump_decoded`, so nothing is computed twice on
-//! the decode path.
+//! the decode path; the BUMP's fold itself stands here beside its door.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::primitives::{sha256d, Reader};
 
+use super::index_bound::declined;
 use super::{bump_root, BeefIndex, Bump, Element, Hash32, Headers, Reason, Refusal, Stop, TxBody};
 
 impl BeefIndex {
@@ -68,6 +69,72 @@ impl BeefIndex {
     pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
         bump_follows(bump)?;
         self.fold_bump_decoded(bump, carried)
+    }
+
+    /// [`fold_bump`](Self::fold_bump) for a decoder's BUMP, its root trusted.
+    pub(crate) fn fold_bump_decoded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
+        self.fold_bump_bounded(bump, carried)
+    }
+
+    /// [`fold_bump_decoded`](Self::fold_bump_decoded) under the caller's index
+    /// bound, its tables grown through the door after the BUMP's own checks
+    /// (#91): what its root and its txids cost is judged as one before any
+    /// table changes, so a decline leaves the index as it was.
+    pub(super) fn fold_bump_bounded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
+        if !carried {
+            return Err(Refusal::new(
+                bump.offset,
+                Reason::RootNotCarried {
+                    height: bump.block_height,
+                    root: bump.root,
+                },
+            )
+            .into());
+        }
+        bump_root(bump.offset, &bump.levels, true)?; // a proven txid's own-path step (BRC-240 3.2)
+        let position = self.bumps.len() as u64;
+        if self.ledger.limited() {
+            // Each txid the BUMP carries is new to the proven table or a
+            // pair new to the table of repeats (a txid it carries twice is
+            // counted twice: the cost is the most it can take).
+            let (mut first, mut again) = (0, 0);
+            for txid in bump.proven() {
+                match self.proven.get(txid) {
+                    None => first += 1,
+                    Some(_) => again += 1,
+                }
+            }
+            let txids = self
+                .proven
+                .cost(first)
+                .beside(self.proven_again.cost(again));
+            let cost = self.bumps.cost(1).then(txids);
+            (self.ledger.judge_cost(cost)).map_err(|over| declined(bump.offset, over))?;
+        }
+        if !self.txs.is_empty() {
+            self.floors_off(); // a BUMP after an entry: no straight reading folds one (#1793)
+        }
+        self.bumps
+            .put(&mut self.ledger, (bump.block_height, bump.root))
+            .map_err(|over| declined(bump.offset, over))?;
+        let mut hashed = 0u64;
+        for txid in bump.proven() {
+            hashed += 1;
+            let put = match self.proven.get(txid) {
+                None => self.proven.put(&mut self.ledger, *txid, position).map(drop),
+                Some(earliest) if *earliest != position => self
+                    .proven_again
+                    .put(&mut self.ledger, (*txid, position))
+                    .map(drop),
+                Some(_) => Ok(()),
+            };
+            // Judged above as one: nothing past it is asked.
+            put.map_err(|over| declined(bump.offset, over))?;
+        }
+        let leaves: u64 = bump.levels.iter().map(|l| l.len() as u64).sum();
+        let walk = 2 * leaves + 6 * bump.levels.len() as u64 * hashed;
+        self.count_fold(bump.wire_len.saturating_add(walk + 1 + 2 * hashed));
+        Ok(())
     }
 }
 

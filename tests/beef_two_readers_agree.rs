@@ -668,8 +668,8 @@ fn bounded_async(
         .expect("neither the source nor the tracker fails")
 }
 
-/// The caller's element memory bound (bsv-rs#91) on every BEEF the tree holds
-/// and each one's transactions reversed: under a budget the reader over a `Read`,
+/// The caller's memory budget (bsv-rs#91) on every BEEF the tree holds and
+/// each one's transactions reversed: under a budget the reader over a `Read`,
 /// the asynchronous reader at two chunk sizes, and a reading resumed from every
 /// cursor (the budget set again) give one verdict, the same decline at the same
 /// offset with the same fields; and a budget moves no verdict but to the
@@ -683,9 +683,18 @@ fn the_stream_readers_and_a_resumed_cursor_agree_under_a_memory_budget_91() {
         }
         inputs.push((name, bytes));
     }
-    let budgets: Vec<StreamMemoryBudget> = [64, 120, 400, 1_000]
+    let budgets: Vec<StreamMemoryBudget> = [(Some(64), None), (Some(400), None), (None, Some(0))]
         .into_iter()
-        .map(|element| StreamMemoryBudget::new().with_element_bytes(Some(element)))
+        .chain([
+            (None, Some(400)),
+            (None, Some(3_000)),
+            (Some(1_000), Some(1_500)),
+        ])
+        .map(|(element, index)| {
+            StreamMemoryBudget::new()
+                .with_element_bytes(element)
+                .with_index_bytes(index)
+        })
         .collect();
     let (mut cells, mut declines, mut readings_resumed) = (0usize, 0usize, 0usize);
     let mut by_bound = BTreeMap::new();
@@ -747,8 +756,8 @@ fn the_stream_readers_and_a_resumed_cursor_agree_under_a_memory_budget_91() {
         inputs.len()
     );
     assert!(
-        by_bound.len() == 1,
-        "the element bound declines somewhere: {by_bound:?}"
+        by_bound.len() == 2,
+        "both bounds decline somewhere: {by_bound:?}"
     );
     assert!(
         declines * 4 > cells,
