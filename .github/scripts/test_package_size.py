@@ -1,7 +1,8 @@
 """The package size gate (#1458): the ceiling below the registry's limit, the gate red over it
-and green under it, judged on a stand-in file; the docs folder out of the manifest's package;
-and the gate's package the commit's, an untracked file of a small repository of the test's own
-left out of it, its name and version the commit's manifest's and its lockfile the workspace's.
+and green under it, judged on a stand-in file; the docs folder, save its migration pages, out of
+the manifest's package; and the gate's package the commit's, an untracked file of a small
+repository of the test's own left out of it, its name and version the commit's manifest's and
+its lockfile the workspace's.
 The crate is never built."""
 
 import io
@@ -34,9 +35,12 @@ class Ceiling(unittest.TestCase):
         self.assertEqual(package_size.CEILING, 9_961_472)
         self.assertLess(package_size.CEILING, package_size.REGISTRY_LIMIT)
 
-    def test_the_docs_folder_is_left_out_of_the_package(self):
+    def test_the_docs_folder_is_left_out_of_the_package_save_the_migration_pages(self):
         manifest = tomllib.loads((package_size.ROOT / "Cargo.toml").read_text(encoding="utf-8"))
-        self.assertIn("/docs/", manifest["package"]["exclude"])
+        exclude = manifest["package"]["exclude"]
+        self.assertIn("/docs/", exclude)
+        # the last pattern that matches a file decides, so the pages' own stands after the folder's
+        self.assertIn("!/docs/MIGRATION-*.md", exclude[exclude.index("/docs/"):])
 
 
 class Gate(unittest.TestCase):
