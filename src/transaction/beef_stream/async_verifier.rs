@@ -8,8 +8,9 @@ use crate::transaction::chain_tracker::{ChainTracker, ChainTrackerError};
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 
 use super::evaluation::Evaluation;
+use super::memory_budget::StreamMemoryBound;
 use super::{
-    display_hex, AsyncStreamVerifier, BeefDecoder, BeefIndex, Cursor, Element, Frame, Hash32,
+    display_hex, AsyncStreamVerifier, BeefDecoder, BeefIndex, Came, Cursor, Element, Frame, Hash32,
     Judge, LastEntrySpend, Pending, Step, Verdict,
 };
 
@@ -67,6 +68,7 @@ impl AsyncStreamVerifier {
             last_spend: None,
             verdict: None,
             unfolded: None,
+            read_in_run: Came::InHand,
             chunk: None,
             chunk_at: 0,
             boundary,
@@ -109,12 +111,19 @@ impl AsyncStreamVerifier {
         self.judge.index.last_entry_spend(self.last_spend)
     }
 
+    /// The index, as [`StreamVerifier::index`](super::StreamVerifier::index).
+    #[must_use]
+    pub fn index(&self) -> &BeefIndex {
+        &self.judge.index
+    }
+
     /// The state after the elements read so far, or, paused mid-element for a
     /// retryable error, the state before that element and the input it reached,
     /// as [`StreamVerifier::cursor`](super::StreamVerifier::cursor) is at a
     /// pause. A resume from it re-reads the held element rather than skipping
     /// it (#1512), so it is faithful whether `run` returned a verdict or a
-    /// retryable error.
+    /// retryable error. Its index is a copy the caller owns, outside the
+    /// reader's budget.
     pub fn cursor(&self) -> Cursor {
         match &self.unfolded {
             // A transaction a retryable error paused before its fold: the frame
@@ -143,9 +152,11 @@ impl AsyncStreamVerifier {
             // rather than from the byte the source cut on (bsv-rs#1793).
             None if self.verdict.is_none() => self.judge.resumable_cursor(&self.boundary),
             // A terminal reading keeps the decoder's own frame, save a decline
-            // of the element bound, which `cursor_between` stands at the
+            // of either bound, which `cursor_between` stands at the
             // boundary too so a resume re-reads the declined element (#91).
-            None => self.judge.cursor_between(&self.decoder, &self.boundary),
+            None => self
+                .judge
+                .cursor_between(&self.decoder, &self.boundary, self.verdict.as_ref()),
         }
     }
 
@@ -174,7 +185,7 @@ impl AsyncStreamVerifier {
         tracker: &dyn ChainTracker,
     ) -> Result<Verdict, AsyncVerifyError> {
         // Terminal: a re-drive re-answers the verdict and reads nothing; past
-        // the caller's element bound by what it holds now, it declines (#91).
+        // the caller's bounds by what it holds now, it declines (#91).
         if let Some(verdict) = self.answered() {
             return Ok(verdict);
         }
@@ -291,11 +302,18 @@ impl AsyncStreamVerifier {
                 element
             }
         };
-        // The spend candidate and the input a resumed reading
-        // reached are read once, before the fold's tracker call
-        // (which may pause): a re-drive folds the held element
-        // without re-reading them (bsv-rs#1296; see the sync
-        // reader). The dup flag marks a repeated last-written txid.
+        self.take_in_hand(element);
+        Next::Fold
+    }
+
+    /// The element read, taken in hand to fold. The spend candidate and the
+    /// input a resumed reading reached are read once, before the fold's
+    /// tracker call (which may pause): a re-drive folds the held element
+    /// without re-reading them (bsv-rs#1296; see the sync reader). The dup
+    /// flag marks a repeated last-written txid. The pending the call began
+    /// with is kept, which a decline of this element gives back (#91).
+    fn take_in_hand(&mut self, element: Element) {
+        self.read_in_run = Came::Read(self.judge.resume_at);
         let from = match &element {
             Element::Bump(_) => 0,
             other => {
@@ -306,7 +324,6 @@ impl AsyncStreamVerifier {
             }
         };
         self.unfolded = Some((element, from));
-        Next::Fold
     }
 
     /// What a fold's answer leaves `run` to do: `Some` is `run`'s own answer,
@@ -323,11 +340,28 @@ impl AsyncStreamVerifier {
             // The element and the chunk offset are already held in `self`.
             Err(e) => return Some(Err(e)),
         };
-        // The fold completed: drain the held element.
-        self.unfolded = None;
         if let Some(verdict) = folded {
+            // Declined before the fold changed the index (#91), so a cursor
+            // stands where it stood before the call: an element an earlier
+            // call left in hand stays there; one this call read is let go,
+            // the pending it began with given back. Else the fold completed:
+            // drain the held element.
+            if let Verdict::ReaderDeclined(mut decline) = verdict {
+                // Named where the reader stands as the decline is made (#91).
+                if decline.bound == StreamMemoryBound::Index {
+                    decline.element = self.decoder.elements_read().saturating_sub(1);
+                }
+                if let Came::Read(pending) = self.read_in_run {
+                    self.unfolded = None;
+                    self.judge.resume_at = pending;
+                }
+                return Some(Ok(self.latch(Verdict::ReaderDeclined(decline))));
+            }
+            self.unfolded = None;
             return Some(Ok(self.latch(verdict)));
         }
+        // The fold completed: drain the held element.
+        self.unfolded = None;
         // The element folded: the decoder now stands at the boundary
         // after it, which a cursor taken at the next element's pause
         // stands at (the frame does not advance over a held element or a
@@ -358,7 +392,7 @@ impl AsyncStreamVerifier {
     /// Keeps `verdict` as the terminal state and answers it, so a later `run`
     /// never reads past a verdict.
     pub(super) fn latch(&mut self, verdict: Verdict) -> Verdict {
-        self.verdict = Some(verdict.clone());
+        self.verdict = Some(Judge::kept(&verdict));
         verdict
     }
 
@@ -389,7 +423,7 @@ impl AsyncStreamVerifier {
                         .map_err(AsyncVerifyError::Headers)?,
                     Err(_) => false,
                 };
-                index.fold_bump_decoded(bump, carried)
+                index.fold_bump_bounded(bump, carried)
             }
             other => {
                 // The mining tip is read whenever the fold checks spends and

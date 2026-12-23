@@ -111,6 +111,12 @@ const KEPT: &[(&str, Family, usize, &str)] = &[
         "#843d7's JSON fields",
     ),
     (
+        "fuzz_cursor_resume",
+        Family::Prefix("issue-91-"),
+        1,
+        "#91's cursor at the last position, two held at one offset",
+    ),
+    (
         "fuzz_script_spend",
         Family::Merged,
         25,
@@ -161,7 +167,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_broadcast_answers", 104, 0),
     ("fuzz_bsm", 18, 0),
     ("fuzz_chain_primitives", 4, 0),
-    ("fuzz_cursor_resume", 19, 0),
+    ("fuzz_cursor_resume", 20, 0),
     ("fuzz_ecies", 25, 1),
     ("fuzz_endpoint_constructors", 208, 1),
     ("fuzz_host_answer_maps", 7, 0),

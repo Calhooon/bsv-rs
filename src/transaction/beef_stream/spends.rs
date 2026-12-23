@@ -368,6 +368,85 @@ fn shared_sighash(body: &impl TxFields) -> Arc<TxSighashCache> {
     ))
 }
 
+/// The P2SH output rule of an unproven transaction: an output of the P2SH
+/// form is refused from the Genesis height on.
+pub(super) fn refuse_p2sh_output<T: TxFields>(
+    txid: &Hash32,
+    body: &T,
+    evaluation: &Evaluation,
+    tip: Option<ChainTip>,
+) -> Result<(), Stop> {
+    // [SRC] sibling@87f0461 Properties/P2SH.lean:198-204. Without
+    // chain parameters the default path reads the tip's Genesis
+    // height, mainnet's without a tip; the spend's height is #1720's.
+    let genesis_height = evaluation.chain.as_ref().map_or_else(
+        || {
+            tip.map_or_else(
+                || crate::block::ChainParams::mainnet().genesis_height,
+                |t| t.genesis_height,
+            )
+        },
+        |chain| chain.genesis_height,
+    );
+    let spend_height = evaluation.spend_height(tip);
+    if spend_height.is_none_or(|height| height >= u64::from(genesis_height)) {
+        for vout in 0..body.output_count() {
+            let (at, _, script) = body.output(vout);
+            if matches!(script, [0xa9, 0x14, hash @ .., 0x87] if hash.len() == 20) {
+                return Err(Stop::Spend {
+                    offset: at,
+                    txid: *txid,
+                    input: None,
+                    why: SpendRefusal::P2shOutput {
+                        vout: u32::try_from(vout).unwrap_or(u32::MAX),
+                    },
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The finality rule of an unproven transaction: a lock time the next block
+/// does not meet is refused, and one no chain tip can judge is unverifiable.
+pub(super) fn refuse_non_final<T: TxFields>(
+    offset: u64,
+    txid: &Hash32,
+    n_inputs: usize,
+    body: &T,
+    tip: Option<ChainTip>,
+) -> Result<(), Stop> {
+    // [SRC] sibling@87f0461 BLOCK-CONSENSUS.md:83-88,
+    // node@879fc8b42 validation.cpp:228-248 as cited there.
+    let lock_time = body.lock_time();
+    if lock_time != 0 && (0..n_inputs).any(|i| body.input(i).sequence != u32::MAX) {
+        let unavailable = || Stop::Unverifiable {
+            offset,
+            txid: *txid,
+            input: None,
+            check: MiningCheck::Finality,
+        };
+        let context = tip.ok_or_else(unavailable)?;
+        let next_height = u64::from(context.height) + 1;
+        let limit = if lock_time < 500_000_000 {
+            next_height
+        } else if next_height >= u64::from(context.csv_height) {
+            u64::from(context.median_time_past)
+        } else {
+            u64::from(context.next_block_time.ok_or_else(unavailable)?)
+        };
+        if u64::from(lock_time) >= limit {
+            return Err(Stop::Spend {
+                offset,
+                txid: *txid,
+                input: None,
+                why: SpendRefusal::NonFinal { lock_time },
+            });
+        }
+    }
+    Ok(())
+}
+
 impl BeefIndex {
     /// The highest proven ancestor height of the unproven source `source`
     /// (#1793): a lower bound on the protocol era its creator could sit in,
@@ -453,7 +532,7 @@ impl BeefIndex {
             return;
         }
         self.floors_kept = false;
-        for entry in self.txs.values_mut() {
+        for (_, entry) in self.txs.iter_mut() {
             entry.floor = 0;
         }
     }
@@ -473,7 +552,7 @@ impl BeefIndex {
             .filter(|(txid, e)| e.raw && self.proven_source_position(txid).is_none())
             .map(|(txid, _)| *txid)
             .collect();
-        for entry in self.txs.values_mut() {
+        for (_, entry) in self.txs.iter_mut() {
             entry.floor = 0;
         }
         if !self.floors_kept {

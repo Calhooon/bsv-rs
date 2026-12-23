@@ -4,7 +4,7 @@
 //! runs at the platform's width and at a 32-bit index (`at_index_width`), and
 //! the two answers are the same verdict and the same words.
 
-use super::{read_held_inputs, read_held_spends};
+use super::super::held_cursor::{read_held_inputs, read_held_spends};
 use crate::primitives::{at_both_widths, Reader};
 
 const PAST_32: [u8; 9] = [0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00];
@@ -44,7 +44,13 @@ fn a_held_set_answers_a_count_or_length_past_a_32_bit_index_alike_1650() {
     ];
     for (site, bytes) in &sites {
         let [wide, narrow] = at_both_widths(|| {
-            read_held_spends(&mut Reader::new(bytes), true, 1).map(|held| held.is_some())
+            read_held_spends(
+                &mut Reader::new(bytes),
+                &mut super::super::door::Ledger::default(),
+                true,
+                1,
+            )
+            .map(|held| held.is_some())
         });
         assert!(wide.is_err(), "{site}: read as {wide:?}");
         assert_eq!(wide, narrow, "{site}: moved with the width");
