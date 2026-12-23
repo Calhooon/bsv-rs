@@ -7,6 +7,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
+### Fuzzing: the BEEF target reads an entry's BUMP position as written (#1818)
+
+Nothing of the library moves: no line under `src/`, no public item, no wire format.
+
+`fuzz_beef_parser` edits each BEEF it parses through the public doors and asserts after each that every entry names the BUMP position the door gave it. It read that position through `BeefTx::bump_index`, which answers `None` for a transaction of 64 bytes, whose proof is set aside, whatever position the entry holds; so the target failed on a right answer. It now reads `BeefTx::bump_index_as_written`, the position a door stores and a writer writes, in the four places it compares one: after `set_bump_index`, before and after `retain_bumps`, and in the rows a clone and a round trip must give back. The law on such an entry is stricter for it: a position lost by one of those doors was not seen before. The input that failed is a seed of the target, so the merge queue's corpus replay holds it.
+
+### Changed: the memory budget bounds a signature check's scriptCode and preimage, and an `OP_IF`'s branch flags decline rather than abort (#1817)
+
+Two more interpreter allocations are asked of the one memory budget
+(`SpendParams::memory_limit`, the default where a caller sets none) like every
+stack element and step, so no step allocates without the budget judging it
+first.
+
+- **A signature check's scriptCode and preimage.** A `OP_CHECKSIG` or
+  `OP_CHECKMULTISIG` builds, from the script's own bytes, the scriptCode it
+  commits to and the preimage it hashes — transients several times the script's
+  length, held beside the live stacks. The budget is asked for their peak before
+  the first copy: a script whose scriptCode would pass the budget is declined as
+  a resource (`ScriptEvaluationError::is_resource_limit`), never held and then
+  judged. The figure is bounded by the active script's length (and the locking
+  script it appends inside the unlocking script), computed without an
+  allocation, so an honest check — whose scriptCode is a handful of bytes — is
+  untouched.
+- **An `OP_IF`'s branch flags.** The two branch-flag entries an `OP_IF` opens
+  are reserved through the allocator (`try_reserve`) before they are pushed, so
+  a host too tight to grow them declines rather than aborting (a panic on
+  `wasm32` is an abort nobody can catch), as every other interpreter allocation
+  does. One entry per open `OP_IF`, bounded by the script's length, so an honest
+  script is untouched.
+- **Pinned by.** `tests/script_sig_check_memory_budget_1817.rs` (a `OP_CHECKSIG`
+  and a `OP_CHECKMULTISIG` whose scriptCode passes a caller's budget are declined
+  as a resource, and an ordinary check under a modest budget is a verdict, not a
+  decline); `tests/script_error_capture_1817.rs` (a refusal taken with the stacks
+  near a budget captures no second copy of them, while one with room, and one
+  with no budget, keep the full capture); and
+  `src/script/spend/conditional.rs`'s
+  `op_if_declines_when_the_allocator_refuses_the_branch_flags` (the branch flags
+  decline, not abort, when the allocator refuses them).
+
+Migration: none for a caller whose scripts are ordinary. A caller that verifies
+a script whose scriptCode (roughly, the script's own length three times over)
+would pass its `memory_limit` now receives a resource decline where it received
+a verdict; a decline is `ScriptEvaluationError::is_resource_limit`, never
+"invalid", and is answered by the same opt-out as every budget
+(`Some(usize::MAX)`).
+
+### Security (breaking): a caller who sets no memory budget has one, 32,000,000 bytes, judged before a script's step allocates (GHSA-752g-c73c-cpq3)
+
+BREAKING: `memory_limit: None` was no budget in the default evaluation mode, so a script of a few dozen bytes could make this crate allocate hundreds of megabytes, in one arithmetic step or one element, with nothing to stop it before the allocation. `None` is now 32,000,000 bytes in every mode, over everything the run holds together, and what passes it is declined as a resource (`Error::ScriptEvaluationDeclined`, `ScriptEvaluationError::resource_limit`), never judged invalid.
+
+Migration: pass `Some(usize::MAX)` as the memory limit (`SpendParams::memory_limit`, the third parameter of `Transaction::verify`, `StreamVerifier::set_memory_limit`, `InputRules::with_memory_limit(usize::MAX)`) to keep the old behaviour, or a smaller figure, such as `Some(8_000_000)`, on a host with less memory to give than a Worker's 128 MB; a caller that already passes a figure raises it if its scripts need that much for the two stacks and a step together. A budget a caller names now counts everything a run holds, a script's chunks included (32 bytes each, 16 where pointers are 32 bits wide), so a figure pinned to the byte in a caller's test moves, and a script that sat just under a caller's own budget can now be declined.
+
+- **One budget.** Both stacks, the element arriving, a step's operands and working memory, and the chunk headers of both scripts (one `ScriptChunk` per opcode) count together against one figure, each element at its size and 32 bytes, in one place (`src/script/spend/limits.rs`) before each allocation. What a step pops counts until it is released, a multisig's lists of keys and signatures count beside its stack, and a stack of many elements counts the slots it has reserved where they are more than its elements' 32 bytes, the slots it leaves among them while it grows.
+- **A caller's figure is the budget.** `Some(n)` bounds a step under a flag word as it does without one, and the chunk headers count within the same `n`. `Spend::memory_limit()` answers 32,000,000 in every mode where none is set, and `Some(usize::MAX)` is no budget at every pointer width.
+- **Under a flag word** the node's own count and its verdicts are unchanged, and the budget beside them only declines. A caller that models a node, whose policy default is 100,000,000 bytes, names a budget past the figure it models.
+- **The error.** `ScriptResource::Stack` is the class of the budget over both stacks, so a run answers no `ScriptResource::AltStack`; the error's captured stacks are copied once the refused step has released what it held, where the one budget has room for the copy beside the stacks, and are empty where it has not (`stack_mem` and `alt_stack_mem` say what they held).
+- **The order of a refusal.** An operand that is not minimally encoded is invalid before the budget is asked for its read; a copy the node's policy refuses has spent its work; an element that finds no room is not in the node's count.
+- **A run again.** `Spend::reset` gives back all that a run counted, the slots its stacks had reserved among them, so the next run has the whole budget and answers as the first.
+- **The doors.** `Spend::new`, `Spend::with_transaction`, `Transaction::verify` and its budgeted forms, `StreamVerifier`, `AsyncStreamVerifier`, `verify_input`, the pay-to-script-hash step and the second judgement of a coin from before Genesis: each runs the one interpreter.
+- **The cost, by the hosted counts against 0.10.0.** Eight rows of 328 are slower by the rule (instructions up by more than 1 percent and by more than 50, or any rise of the heap; run 51348529704 of `speed-stage1.yml`, every bench target, every reading exact). The cause: every allocation of a script's run is now counted and judged against one budget before it is made, a count and a comparison on each push, copy and step.
+  - `numbers/spend_loop`, six rows, each with fewer heap bytes: `OP_ADD/8` 2,883,818 to 3,411,650 instructions (+18.30%), `OP_ADD/9` 2,889,256 to 3,417,347 (+18.28%), `OP_DIV/8` 2,662,244 to 3,190,141 (+19.83%), `OP_DIV/9` 2,698,221 to 3,226,165 (+19.57%), `OP_MUL/8` 2,890,064 to 3,418,961 (+18.30%), `OP_MUL/9` 3,391,347 to 3,920,557 (+15.60%).
+  - `script_spend/seed_block` 445,336,412 to 502,527,038 instructions (+12.84%), heap blocks 658,192 to 658,431, bytes 50,121,447 to 59,040,159. The heap's rise is the slots of a stack of many elements, which now grow by a third at a time where they doubled, so that they stay within what the budget counts.
+  - `beef_payment/large` 3,034,700,627 to 3,038,196,905 instructions (+0.12%), blocks 55,403 to 55,401, bytes 5,738,048 to 5,740,496. The bound on the readers' index (#1808) took it to 3,035,636,305 instructions (+0.03%) and made the whole of the rise in bytes; this change made the rest of the instructions (+0.08%) and moved no heap count.
+  - Not slower by the rule, and named because they run scripts: `beef_stream/scripts/1000000` 77,328,832 to 77,560,854 instructions (+0.30%) and `beef_stream/scripts/10000000` 769,727,265 to 772,076,324 (+0.31%), each with fewer heap blocks and bytes.
+  - A change that makes the count cheap where a run is nowhere near its budget is to follow as a patch.
+- **Pinned by.** `tests/script_default_memory_budget_752g.rs`, which measures the heap: at seven doors with no budget set, over both stacks and a step together, and under a caller's figure with a word and without one; and `tests/script_budget_every_step_752g.rs`, which measures 559 generated scripts over every family of opcode that copies or grows, and the steps named above, each under the budget and 64 KiB.
+
+### Documents: the migration pages ship in the package
+
+The changelog sends a caller to `docs/MIGRATION-0.10.md` and `docs/MIGRATION-0.9.md`, and the package on the registry held neither, since it leaves out `docs/`. It now holds every `docs/MIGRATION-*.md` page, beside the changelog; the rest of `docs/` stays out. Nothing of the library moves. `.github/scripts/test_package_size.py` holds the pattern in `Cargo.toml`.
+
+The `dependents` check builds a consumer again: one row of `docs/dependents.lock` follows its consumer's line to `0.10`.
+
+Migration: none.
+
+### Docs: the guides are two files and the row records are gone
+
+What a change to the crate must keep is now one page, `CLAUDE.md`: eight rules no check can hold, and how to run the checks. The node oracle's judge keeps its own, `tests/sibling/CLAUDE.md`. The guides of the modules, the three pages of rules beside them (`docs/RULES.md`, `docs/ARCH-RULES.md`, `docs/RATCHETS.md`) and the record of each test's row are removed; a trap of a module that no test catches is a comment at the code it concerns. Nothing of the library, its public items or its wire formats moves.
+
+The mutation run picks a file's tests by the modules a test's own source names, where it also read the rows.
+
+### CI: the checks a change waits for are cut to what caught a real fault
+
+A change to the crate now waits for eight required checks in place of ten: `Test Suite (ubuntu-latest, stable)`, `lint`, `checks`, `semver` and `sibling-judge` on a pull request, and `dependents`, `tests (32-bit, affected)` and `fuzz corpus replay` once more in the merge queue. Nothing of the library, its public items or its wire formats moves.
+
+Gone are the checks that found no fault in the thirty days read: most of the source-shape tests under `tests/arch_*.rs`, the ratchet and the proofs beside it, the duplicate-version list, the spelling, TOML, Python-lint and public-text checks, Clippy's pedantic and nursery groups (eleven of their lints that name a fault stay, by name, in `Cargo.toml`), and the speed record with its guards. The speed counts (`speed-stage1.yml`) and the benches stay. The Windows tests, `tests (feature sets)`, the scripts' own tests, the workflows' lint, the documentation's build and the package's size run each week and before a tag; the fuzz corpus is replayed in the merge queue and on a tag.
+
+### Added: a bound a caller sets on what the streaming readers' index holds; `BeefIndex::held_bytes` answers another figure (#91)
+
+- **What changed.** `StreamMemoryBudget` gains `index_bytes: Option<u64>` beside the `element_bytes` that 0.9.15 released (#1780), set by `with_index_bytes(..)`; `new()` and `Default` bound nothing, so a valid BEEF is never refused for its size unless a caller sets a bound. Past it `StreamVerifier` and `AsyncStreamVerifier` stop with the type the element's bound stops with, `ReaderDecline { offset, element, bound, limit, needed }`, its `bound` the new `StreamMemoryBound::Index`, carried as `Verdict::ReaderDeclined`, and between the index and its reader as the new `Stop::ReaderDeclined`, which the index's public folds never answer, on a clone of a reader's index too: a clone counts what it clones and keeps no bound. `BeefStream` keeps no index, so `index_bytes` bounds nothing there. `AsyncStreamVerifier::index()` answers the reader's index, as `StreamVerifier::index()` does, and `BeefIndex::held_peak_bytes()` the most the index held at once since the reader's last call began.
+- **A behaviour that moves: `BeefIndex::held_bytes()`.** Its signature is unchanged and its figure is another. In 0.9.14 and 0.9.15 it answers a model: a slot for each entry, with the tables' spare room left out. It now answers the bytes the index's own collections have asked for and still hold, which is what `index_bytes` is judged against, and so a larger number. At the end of a reading of the bench's BEEFs, on a 64-bit target: 104,080 before and 215,276 now at 1 MB (`structure`), 1,040,080 and 1,720,556 at 10 MB; written children before parents at 10 MB with scripts run, the most between two steps is 10,649,095 before and 16,196,671 now. The heap itself did not grow: every row of `beef_stream` allocates fewer bytes than before.
+- **What it bounds, in three parts** (the rustdoc of `StreamMemoryBudget`):
+  1. `element_bytes` bounds the element the reader holds while it reads it: a transaction's raw bytes and one `InputRef` an input and one `OutputRef` an output, a BUMP's table of levels and its leaves, judged at each length the bytes state before the bytes it promises are kept.
+  2. `index_bytes` bounds the bytes the index's own collections have asked for and still hold (`BeefIndex::held_bytes`), judged before every growth; a refusal is a typed decline that names the element. Between two public calls those collections hold at most 1.25 times that figure and 24 KiB. A list of waits opens at one place, as before this change, so a held transaction of many inputs costs the whole-BEEF reader no more heap on any pointer width. Every collection of the index is a type of `src/transaction/beef_stream/door.rs` (its ordered ones in `door_ordered.rs`), whose storage is private there.
+  3. The memory of a spend check while it runs is not the index's: the scripts handed to a check are parsed and written by the interpreter and the sighash writer, bounded by the interpreter's own budgets (`set_memory_limit`; with no limit set, 32,000,000 bytes, the chunk headers among them), and gone when the step returns. With them stand the two lists of the walk over an unproven coin's ancestors, made under chain parameters where the index keeps no floor (a cursor no straight reading writes): each at most one place for each parent the index's entries name, and one more. The lists that find the floors again belong to the reading of a cursor's bytes, before any budget is set, and are gone when it returns.
+
+  A caller sizing a small heap adds the three: the index's bound alone does not bound a spend check's peak.
+- **The decline.** A budget set or tightened on a reader that holds something (between two steps, inside an element, after `resume`, after a verdict) is judged at the next call, before it reads on. A declined call changes nothing: the cursor's bytes stand as they stood before it, and every later call answers the same decline; `BeefStream::next_element` keeps answering it and never answers `Ok(None)` after it (as an iterator the stream yields it once and ends). The budget is local policy, absent from a `Cursor`: set it again after `resume`. A cursor taken after a decline, resumed with no budget, reads on; under the same budget it declines again at the same offset with the same kind and figure, and under a tighter one it may decline sooner. A cursor read back from its bytes and resumed under the same budget decides as the reader it was written from, whatever budgets that reader was stepped under before. A verdict is kept: a budget tightened after it below what the answer's copy of the roots needs beside the index is answered by the decline, and nothing sized by the input is made. `is_valid()` is `false` for a decline, which is not "invalid": a caller that sets a budget asks `is_decline()` before anything else.
+- **With no budget.** Every verdict, cursor byte and error text is what it was: 492,014 inputs (the BEEFs of the tree's fixtures and vectors, of the stream fuzz corpora and of the `ts-stack` conformance corpus at `57c5f130`, with the tree's and the conformance corpus's also reversed, and the short ones of them cut and changed at every byte outside a hash) read in 3,936,112 readings, their 7,600,146 cursors after every step byte for byte the ones of the code before this change (a scratch comparison, not in the tree). No row of `beef_stream`, forward or reversed, reads slower: no row's median rises (0.13 to 1.59 percent fewer instructions), and every row takes fewer heap blocks and fewer heap bytes than before (ten fresh processes a side by the processor's count of retired instructions, one codegen unit, aarch64-apple-darwin; not the hosted counts). The set of outpoints an earlier pass wants settles at the least room that holds it as they are spent, and the earlier pass of two inserts its outpoints one at a time, so the set the reader adopts keeps no room for repeats.
+- **Why.** Beyond the element it reads, the streaming reader holds one index entry a transaction and each output's script until it is spent. Those grow with the count of entries, and `element_bytes` does not bound them. A service that verifies BEEFs from strangers on a small heap had no way to say how much the index may hold.
+- **Pinned by.** `tests/beef_stream_index_bound_91.rs` (17 tests): a budget that bounds nothing changes no step and no cursor; a decline is never valid and never invalid at every door and is answered at every later call; the index bound is exact before every fold; a budget tightened between two steps or two drives declines at the next; a decline resumed under the same budget declines again at the same offset, under a tighter one at no later element; the two readers and a resumed cursor decline alike. `tests/beef_stream_door_shapes_91.rs` (7 tests): a declined call leaves the cursor's bytes as they stood and is answered the same again, on both readers, at the stream's end, a fold, a hold and a release; a reader of two passes given a budget after unbounded spends decides under every bound as its cursor read back; a hold's every decline needs one figure in sixteen processes, whatever the hash seed; a budget tightened after a verdict over 10,000 one-leaf BUMPs declines at the next call and makes nothing sized by the input; the roots a verdict answers copied once and judged (64,512 one-leaf BUMPs); a wake of 4,000 children judged with its step; a reader resumed from every cursor deciding as a fresh one. `tests/beef_stream_index_sweep_91.rs`, by `dhat`, at the return of every public call (the setters, `cursor()`, `step`, `step_until` pausing every 2,048th input, the asynchronous `run`, both `resume`s, `BeefStream`'s `next` under its element bound, a budget tightened to what the index holds and to half of it mid-stream, and after the verdict to 100 bytes and loose again) over the three stream fuzz corpora, a seeded matrix (one seed in eight of up to 124 transactions) and ten shapes (a child of 19,116 inputs given twice, 65,536 empty outputs none wanted, a subject of 60,000 inputs, 256 one-leaf BUMPs with 32 repeats, a child of a 50,000-byte script before its parent, 64 children woken by a txid-only entry and by a raw parent, three BUMPs with repeats, a parent of a 500,000-byte locking script then its child, a child of a 1,000,000-byte unlocking script before its parent): 7,512 readings and 225,570 calls, the heap, the element in hand aside, at most 0.797 of 1.25 times the figure and 24 KiB. `tests/beef_stream_index_heap_91.rs`, by `dhat`, over ten shapes at a table's doubling or shrink and a bound set or tightened on the way: the heap after every step within 1.25 times `held_bytes` and 24 KiB (past 24 KiB at most 0.999 times the figure); a table of waits drained under a bound holds within 4 KiB of the same transactions read parents ahead; a BUMP that carries one txid at two leaves where the table of repeats is full to its capacity, and the waits filled to the edge of each doubling of their table from 64 buckets to 8,192, one woken and one held in turn there, within the same bound. `src/transaction/beef_stream/held_tests.rs`: two transactions held at one stream offset, by a resumed cursor and by the public fold, are woken once, with the figures what a walk of the index reads. `tests/beef_two_readers_agree.rs` grows the cells: the two readers and a resumed cursor under six budgets on every BEEF the tree holds and each one reversed. The fuzz targets `fuzz_beef_parser`, `fuzz_beef_async_reader` and `fuzz_cursor_resume` read each input again under a small budget drawn from its bytes and hold that the budget moves no verdict but to the decline, that a decline resumed under the same budget declines again with the same fields, and that a stream answers its decline at every call (`fuzz/fuzz_targets/support/stream_budget_law.rs`).
+- **Pins moved.** `test_beef_stream_peak_follows_held_bytes_91` (`tests/memory_profiling.rs`) reads the most `held_peak_bytes` answered, and holds the peak above the stream's chunk to 0.9 to 1.25 times it (0.955 to 0.997 measured).
+
+Migration: none for a caller that sets no budget and does not read `BeefIndex::held_bytes()`. A caller that compares that figure with a threshold of its own measures the threshold again, since the figure rises about 1.5 to 2.1 times on the BEEFs above. `Stop` and `StreamMemoryBound` are `#[non_exhaustive]`, so a `match` outside the crate already ends in a wildcard arm; where that arm reads "invalid", name `Stop::ReaderDeclined` before it, since a decline says nothing about the bytes. `StreamMemoryBudget` is `#[non_exhaustive]` too and is built by `new()` and its setters.
+
+### Notes: cross-SDK parity
+
+The reference has no streaming reader (`ts-stack@edf6e03` `packages/sdk/src/transaction/Beef.ts:1240-1319` reads the whole body), so it has no such bound. The streaming reader is this crate's addition over it, and so is this budget; a row of `docs/DIVERGENCES.md` states it. No verdict on any bytes moves.
+
 ## [0.10.0] - 2026-12-23
 
 ### Changed: the streaming index's end-of-stream orphan check holds whatever the held transactions' offsets are (#1807)

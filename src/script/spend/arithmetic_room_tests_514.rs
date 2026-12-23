@@ -8,7 +8,7 @@
 //! does, before any operand is decoded.
 
 use super::rungs_1520::at_every_edge;
-use super::{run_mem, then_true, widest};
+use super::{budget_at, run_mem, then_true, widest};
 use crate::script::op::{OP_DIV, OP_MOD, OP_MUL};
 
 /// `magnitude` with `padding` zero bytes after it: the same number, a
@@ -27,10 +27,11 @@ fn charge(opcode: u8, operands: &[Vec<u8>]) -> u64 {
 }
 
 /// The two divides a padded divisor took to the top rung uncharged: under
-/// a budget of twelve times the encodings' bytes (twice the multiple the
-/// step charges on 64-bit pointers, #514's step L6) the top rung's whole
-/// charge, its tables beside the multiple, does not fit, so each step runs
-/// on the rungs below the transform and builds no table (#1520).
+/// a budget that leaves the step twelve times the encodings' bytes beside its
+/// operands and the chunk headers (`budget_at`; the multiple the step charges
+/// on 32-bit pointers, twice the one on 64-bit ones, #514's step L6) the top
+/// rung's whole charge, its tables beside the multiple, does not fit, so each
+/// step runs on the rungs below the transform and builds no table (#1520).
 #[test]
 fn a_zero_padded_divisor_that_takes_the_top_rung_is_charged_its_tables_514() {
     let shapes = [
@@ -50,8 +51,9 @@ fn a_zero_padded_divisor_that_takes_the_top_rung_is_charged_its_tables_514() {
         let operands = [dividend, divisor];
         for opcode in [OP_DIV, OP_MOD] {
             let before = transforms();
-            let budget = Some(usize::try_from(multiple).unwrap());
-            let verdict = run_mem(&operands, &then_true(opcode), budget);
+            let lock = then_true(opcode);
+            let budget = Some(budget_at(&operands, &lock, multiple));
+            let verdict = run_mem(&operands, &lock, budget);
             assert_eq!(verdict.map_err(|e| e.message), Ok(true));
             assert_eq!(transforms(), before, "a table built");
             assert!(charge(opcode, &operands) > multiple);

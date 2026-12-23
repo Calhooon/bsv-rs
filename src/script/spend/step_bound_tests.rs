@@ -461,7 +461,7 @@ fn no_walk_of_a_generated_script_is_stopped_601() {
             if fold {
                 assert_eq!(
                     super::super::program::charge_bytes_headers(&bytes, unit, usize::MAX),
-                    Ok(chunks.len() * unit)
+                    Ok((chunks.len() * unit) as u64)
                 );
             }
             let (again, stop) = parse_chunks_within(&bytes, fold, chunks.len() * unit);
@@ -490,7 +490,7 @@ fn a_walk_that_does_not_advance_is_stopped_at_its_length_by_every_door_601() {
     }
     assert_eq!(
         super::super::program::charge_bytes_headers(&bytes, unit, usize::MAX),
-        Ok(3 * unit)
+        Ok(3 * unit as u64)
     );
 
     STALL_FROM.with(|s| s.set(1));

@@ -16,8 +16,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::script::{
-    LockingScript, ProtocolEra, ScriptFlags, ScriptResource, ScriptResourceLimit, Spend,
-    SpendParams, UnlockingScript,
+    LockingScript, ProtocolEra, ScriptChunk, ScriptFlags, ScriptResource, ScriptResourceLimit,
+    Spend, SpendParams, UnlockingScript,
 };
 
 const FOUR: &str = "51515151";
@@ -39,13 +39,15 @@ enum Outcome {
 use Outcome::{Declined, Valid, Verdict};
 
 /// `lock_hex` spent by an empty unlocking script in a version-2 transaction
-/// on a coin created after Chronicle, `tune` applied after the word.
+/// on a coin created after Chronicle, `tune` applied after the word. A caller's
+/// budget is given, and its decline reported, beside the lock's chunk headers.
 fn outcome(
     lock_hex: &str,
     mode: Mode,
     memory_limit: Option<usize>,
     tune: impl FnOnce(&mut Spend),
 ) -> Outcome {
+    let headers = lock_hex.len() / 2 * size_of::<ScriptChunk>();
     let mut s = Spend::new(SpendParams {
         source_txid: [0x11; 32],
         source_output_index: 0,
@@ -58,7 +60,7 @@ fn outcome(
         unlocking_script: UnlockingScript::new(),
         input_sequence: 0xffff_ffff,
         lock_time: 0,
-        memory_limit,
+        memory_limit: memory_limit.map(|bytes| bytes + headers),
         work_limit: None,
     });
     match mode {
@@ -76,7 +78,11 @@ fn outcome(
         Err(e) => {
             if let Some(limit) = e.resource_limit {
                 assert!(e.is_resource_limit());
-                Declined(limit)
+                Declined(ScriptResourceLimit::new(
+                    limit.resource,
+                    limit.limit - headers as u64,
+                    limit.attempted - headers as u64,
+                ))
             } else {
                 assert!(!e.is_resource_limit());
                 Verdict(e.message)
@@ -146,7 +152,7 @@ fn the_consensus_figure_is_in_force_on_the_block_path_only() {
 }
 
 /// Without the knob the block path has no verdict: the script is valid at the
-/// 100,000,000-byte local budget, and a decline above a `memory_limit` below
+/// default memory budget, and a decline above a `memory_limit` below
 /// it (the decline, not the node's verdict: `memory_limit: Some(100)` models a
 /// node set to 100 only so).
 #[test]

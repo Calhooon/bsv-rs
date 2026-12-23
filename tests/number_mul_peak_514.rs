@@ -22,7 +22,9 @@
 #![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test assertions
 
-use bsv_rs::script::{op::OP_MUL, LockingScript, Script, Spend, SpendParams, UnlockingScript};
+use bsv_rs::script::{
+    op::OP_MUL, LockingScript, Script, ScriptChunk, Spend, SpendParams, UnlockingScript,
+};
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -80,7 +82,7 @@ fn number(len: usize, seed: u64, all_ones: bool) -> Vec<u8> {
 /// it (a small step), the reading is that earlier peak's, never less than
 /// the step's own.
 fn peak(a: &[u8], b: &[u8]) -> u64 {
-    peak_under(a, b, None)
+    peak_under(a, b, Some(usize::MAX))
 }
 
 /// [`peak`] under a caller's `memory_limit`.
@@ -171,7 +173,8 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
 
     // The worst shape past the floor, and past the transform's threshold
     // the shapes a caller's budget sends to the rungs below it (#1520): each
-    // step run under a `memory_limit` of exactly its charge on those rungs,
+    // step run under a `memory_limit` that leaves it, past its operands and
+    // the three chunks' headers, exactly its charge on those rungs,
     // `STEP_PEAK_MUL` times the operands' bytes, which the transform's own
     // charge (`STEP_PEAK_MUL_TRANSFORM` times them and the tables) passes, so
     // the step takes the rungs below the transform. Past the floor the step
@@ -225,7 +228,8 @@ fn an_op_mul_step_below_the_transform_holds_at_most_step_peak_mul_514() {
         };
         let operands = (a.len() + b.len()) as u64;
         let charge = (STEP_PEAK_MUL as u64) * operands;
-        let held = peak_under(&a, &b, Some(usize::try_from(charge).unwrap()));
+        let run = usize::try_from(charge + operands).unwrap() + 3 * size_of::<ScriptChunk>();
+        let held = peak_under(&a, &b, Some(run));
         let multiple = held as f64 / operands as f64;
         eprintln!("{engine}, {s:5} x {l:5} limbs: {held} bytes, {multiple:.2}");
         assert!(

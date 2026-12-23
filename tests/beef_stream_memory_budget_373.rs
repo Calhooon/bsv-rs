@@ -1,6 +1,6 @@
 //! The streaming reader takes the caller's memory budget for its scripts, as
 //! `Transaction::verify` does since bsv-rs#331 (bsv-rs#373, the keeper's word
-//! of 2026-10-27 under the owner's ruling (c)): `None` uncapped, `Some(n)` the
+//! of 2026-10-27 under the owner's ruling (c)): `None` the default budget, `Some(n)` the
 //! caller's local budget per input's stacks, a decline
 //! (`SpendRefusal::Resource`) naming the transaction and the input, never a
 //! verdict; local configuration, absent from the cursor; the structure-only
@@ -17,7 +17,10 @@
 use std::collections::HashMap;
 use std::future::Future;
 
-use bsv_rs::script::{LockingScript, Script, ScriptResource, ScriptResourceLimit, UnlockingScript};
+use bsv_rs::script::{
+    flags::STACK_ELEMENT_OVERHEAD, LockingScript, Script, ScriptChunk, ScriptResource,
+    ScriptResourceLimit, UnlockingScript,
+};
 use bsv_rs::transaction::beef_stream::{AsyncByteSource, Hash32, SpendRefusal};
 use bsv_rs::transaction::{
     AsyncStreamVerifier, MerklePath, MockChainTracker, Progress, StreamVerifier, Transaction,
@@ -79,10 +82,14 @@ fn fixture(answer: u8) -> Fixture {
     }
 }
 
+/// What the subject's input holds with the duplicate: two elements of 600
+/// bytes and the headers of the two scripts' four chunks.
+const HELD: usize = 2 * (PUSHED + STACK_ELEMENT_OVERHEAD) + 4 * size_of::<ScriptChunk>();
+
 /// The interpreter's figures for the subject's input under `BUDGET`: the
 /// 600-byte push held, the duplicate asked for.
 fn expected_limit() -> ScriptResourceLimit {
-    ScriptResourceLimit::new(ScriptResource::Stack, BUDGET as u64, 2 * PUSHED as u64)
+    ScriptResourceLimit::new(ScriptResource::Stack, BUDGET as u64, HELD as u64)
 }
 
 fn assert_declined(verdict: Verdict, subject: &Hash32) {
@@ -124,11 +131,11 @@ fn a_stream_with_no_memory_budget_judges_the_script() {
         bsv_rs::transaction::verify_stream(valid.beef.as_slice(), &valid.headers, None)
             .unwrap()
             .is_valid(),
-        "the default is uncapped"
+        "the default budget holds the script"
     );
     // A budget the script fits under judges it as `None` does.
     let mut ample = StreamVerifier::new(valid.beef.as_slice(), &valid.headers, None);
-    ample.set_memory_limit(Some(2 * PUSHED));
+    ample.set_memory_limit(Some(HELD));
     assert!(ample.run().unwrap().is_valid());
 
     let invalid = fixture(OP_0);
@@ -172,7 +179,8 @@ fn a_resumed_reader_keeps_a_memory_budget_set_after_resumption() {
     resumed.set_memory_limit(Some(BUDGET));
     assert_declined(resumed.run().unwrap(), &f.subject);
 
-    // The budget is not cursor state: a resumed reader without one is uncapped.
+    // The budget is not cursor state: a resumed reader without one has the
+    // default.
     let unbudgeted = StreamVerifier::resume(cursor, rest, &f.headers);
     assert!(unbudgeted.run().unwrap().is_valid());
 }
@@ -200,9 +208,9 @@ async fn the_asynchronous_reader_names_the_same_memory_decline() {
         .unwrap();
     assert_declined(verdict, &f.subject);
 
-    let mut uncapped = AsyncStreamVerifier::new(None);
-    uncapped.set_memory_limit(None);
-    let verdict = uncapped
+    let mut unset = AsyncStreamVerifier::new(None);
+    unset.set_memory_limit(None);
+    let verdict = unset
         .run(&mut Chunk(Some(f.beef.clone())), &tracker)
         .await
         .unwrap();

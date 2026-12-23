@@ -92,7 +92,7 @@ fn remainder(c: &mut Criterion) {
 }
 
 /// #378's witness: `OP_1 <16777216> OP_NUM2BIN OP_INVERT OP_DUP OP_MUL OP_DROP OP_1`, one
-/// `Spend::validate` in the default mode at version 2 with no memory limit; the `Spend` is
+/// `Spend::validate` in the default mode at version 2 with no memory budget; the `Spend` is
 /// built outside the timing.
 fn op_mul_step(c: &mut Criterion) {
     let mut lock = Script::new();
@@ -118,7 +118,7 @@ fn op_mul_step(c: &mut Criterion) {
             unlocking_script: UnlockingScript::new(),
             input_sequence: 0xffff_ffff,
             lock_time: 0,
-            memory_limit: None,
+            memory_limit: Some(usize::MAX),
             work_limit: None,
         })
     };

@@ -20,8 +20,9 @@
 //! - bit 4, a mining tip (mainnet's, at height 900,000, or at 100 when byte
 //!   1's top bit is set); without it the tracker answers no tip;
 //! - bit 5, the structure alone (no script is run);
-//! - bit 6, the two budgets: 20,000 units of work and 64 KiB a stack for each
-//!   input, so a decline is reached; without it both are uncapped;
+//! - bit 6, the two budgets: 20,000 units of work and 64 KiB of memory for each
+//!   input, so a decline is reached; without it the work is uncapped and the
+//!   memory budget is the default, 32,000,000 bytes for each input;
 //! - bit 7, a named subject: bytes 4 to 35 of the BEEF (the txid an Atomic
 //!   prefix names).
 //!

@@ -5,11 +5,10 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource};
-use crate::script::flags::STACK_ELEMENT_OVERHEAD;
 use crate::script::op::{OP_NOP4, OP_NOP5, OP_NOP6, OP_NOP7};
 use crate::script::script_num::ScriptNum;
 
-use super::limits::{reserve_element, MAX_SCRIPT_ELEMENT_SIZE};
+use super::limits::{element_bytes, reserve_element, MAX_SCRIPT_ELEMENT_SIZE};
 use super::num::number_text;
 use super::num::{Num, Number};
 use super::reference_read;
@@ -42,10 +41,15 @@ impl SpendRun<'_> {
         let buf2 = self.pop_stack()?;
         let mut result = self.pop_stack()?;
         self.pre_genesis_element(i64::try_from(result.len() + buf2.len()).unwrap_or(i64::MAX))?;
-        reserve_element(&mut result, buf2.len()).map_err(|_| {
-            let in_hand = (result.len() + buf2.len()) as u64;
-            self.allocation_declined_holding(in_hand, buf2.len())
-        })?;
+        // The first operand grows by the second's length: where it cannot grow
+        // in place the allocator holds it beside the whole result, so the
+        // budget is asked for both operands and the result.
+        let in_hand = (result.len() + buf2.len()) as u64;
+        if !buf2.is_empty() {
+            self.memory_room(ScriptResource::Stack, in_hand.saturating_mul(2))?;
+        }
+        reserve_element(&mut result, buf2.len())
+            .map_err(|_| self.allocation_declined_holding(in_hand, buf2.len()))?;
         result.extend(buf2);
         // The default mode's 1 GiB element bound; under a word an element
         // after Genesis is bounded by the stack memory budget alone
@@ -66,7 +70,7 @@ impl SpendRun<'_> {
         let pos_bytes = self.pop_stack()?;
         let data = self.pop_stack()?;
 
-        let pos_bn = self.read_number(&pos_bytes)?;
+        let pos_bn = self.read_number_holding(&pos_bytes, data.len() as u64)?;
         let split_idx = self.split_position(&pos_bn, data.len())?;
         // `split_position` admits no position past the data's size, so the
         // split is there; a miss is its refusal.
@@ -87,28 +91,26 @@ impl SpendRun<'_> {
         }
         let size_bytes = self.pop_stack()?;
         let size_bn = self.read_number(&size_bytes)?;
+        drop(size_bytes);
         let size = self.num2bin_size(&size_bn)?;
 
         let rawnum = self.pop_stack()?;
         let minimal = self.minimally_encode_within(&rawnum)?;
+        drop(rawnum);
 
         if minimal.len() > size {
             return Err(self.error(NUM2BIN_TOO_SMALL));
         }
 
-        // Under a word the growth is charged before the element is
-        // resized (`LimitedVector::padRight`, `limitedstack.cpp:60-71`:
-        // the charge at `:66`, the resize at `:68`), so a size the budget
-        // refuses is refused before it is allocated. The node's count
-        // after the pad equals the count of the padded element pushed
-        // here (the value's minimal encoding is never longer than it).
-        if self.flags.is_some() && minimal.len() < size {
-            self.check_node_budget(self.node_mem + size as u64 + STACK_ELEMENT_OVERHEAD as u64)?;
-        }
-
         if minimal.len() == size {
             self.push_stack(minimal)?;
         } else {
+            // Under a word the growth is charged before the element is
+            // resized (`LimitedVector::padRight`, `limitedstack.cpp:60-71`:
+            // the charge at `:66`, the resize at `:68`), so a size the budget
+            // refuses is refused before it is allocated. The node's count
+            // after the pad equals the count of the padded element pushed
+            // here (the value's minimal encoding is never longer than it).
             let mut result = self.zeroed_element(minimal.len() as u64, size)?;
             if !pad_into(&minimal, &mut result) {
                 return Err(self.error(NUM2BIN_TOO_SMALL));
@@ -156,14 +158,12 @@ impl SpendRun<'_> {
                 return Err(self.error("OP_NUM2BIN size exceeds the node int32 push limit."));
             };
             // Reference parity (0.3.23): the element the script asks for is
-            // refused BEFORE it is allocated when it alone exceeds the
-            // local memory budget — the TypeScript SDK's `element-size`
+            // refused BEFORE it is allocated when it exceeds the local
+            // memory budget beside what the stacks hold — the TypeScript SDK's `element-size`
             // resource check. Without this a 9-byte script could make the
             // evaluator allocate up to MAX_SCRIPT_ELEMENT_SIZE (1 GB) and
             // only then trip the stack budget on the push.
-            if size > self.memory_limit() {
-                return Err(self.resource_error(ScriptResource::ElementSize, size));
-            }
+            self.memory_room(ScriptResource::ElementSize, size as u64)?;
             // the default mode's 1 GiB element bound, a refusal the
             // reference does not make (its `Array.from` of the size aborts)
             if size > MAX_SCRIPT_ELEMENT_SIZE {
@@ -249,8 +249,8 @@ impl SpendRun<'_> {
         // (data offset len -- data[offset..offset+len])
         let len_bytes = self.pop_stack()?;
         let off_bytes = self.pop_stack()?;
-        let len = self.read_splice_operand(&len_bytes)?;
-        let offset = self.read_splice_operand(&off_bytes)?;
+        let len = self.read_splice_operand_holding(&len_bytes, off_bytes.len() as u64)?;
+        let offset = self.read_splice_operand_holding(&off_bytes, len_bytes.len() as u64)?;
         let data = self.pop_stack()?;
         let size = i64::try_from(data.len()).unwrap_or(i64::MAX);
         // The range test, then the conversion it makes exact on every target:
@@ -326,6 +326,9 @@ impl SpendRun<'_> {
         // (x n -- x << n) / (x n -- x >> n), on script numbers
         let n_bytes = self.pop_stack()?;
         let n_bn = num(self, &n_bytes)?;
+        // the count as a number, in its bytes' place
+        let n_len = n_bytes.len() as u64;
+        drop(n_bytes);
         if n_bn.is_negative() {
             return Err(self.error(&format!("{name} bits to shift must not be negative.")));
         }
@@ -337,9 +340,12 @@ impl SpendRun<'_> {
             return Err(self.error(&format!("{name} shift count exceeds INT_MAX.")));
         }
         let x_bytes = self.pop_stack()?;
-        let x = num(self, &x_bytes)?;
-        // the two operands, held off the stack to the push
-        let in_hand = (x_bytes.len() + n_bytes.len()) as u64;
+        let x = self.read_number_holding(&x_bytes, n_len)?;
+        // the value as a number, in its bytes' place, and the count,
+        // held off the stack to the push
+        let x_len = x_bytes.len() as u64;
+        drop(x_bytes);
+        let in_hand = x_len + n_len;
         if let Some(max) = self.max_script_num_length() {
             // Under a word, the reference's bounds (Calhooon/bsv-rs#21).
             // A left shift first tests the result's size, the value's
@@ -373,7 +379,7 @@ impl SpendRun<'_> {
             }
         }
         let n = n_bn.to_u64().unwrap_or(u64::MAX);
-        let out = self.shift_num_result(opcode, x, n, &x_bytes, in_hand)?;
+        let out = self.shift_num_result(opcode, x, n, x_len, in_hand)?;
         self.push_number(out)?;
         Ok(())
     }
@@ -387,7 +393,7 @@ impl SpendRun<'_> {
         opcode: u8,
         x: Num,
         n: u64,
-        x_bytes: &[u8],
+        x_len: u64,
         in_hand: u64,
     ) -> Result<Num, ScriptEvaluationError> {
         let out = if opcode == OP_NOP7 {
@@ -395,7 +401,7 @@ impl SpendRun<'_> {
                 x
             } else {
                 // the room the shift's step asks first, by the mode
-                let room = self.shift_left_room(&x, n)?;
+                let room = self.shift_left_room(&x, n, in_hand)?;
                 self.number_room(in_hand, room)?;
                 // the engine's refusal a decline (#514, the design's section 2.2)
                 self.shl_result(&x, n, in_hand)?
@@ -403,7 +409,7 @@ impl SpendRun<'_> {
         } else if n >= x.bit_length() as u64 {
             Num::zero()
         } else {
-            self.number_room(in_hand, 2 * x_bytes.len() as u64 + 16)?;
+            self.number_room(in_hand, 2 * x_len + 16)?;
             self.shr_result(&x, n, in_hand)?
         };
         Ok(out)
@@ -414,7 +420,7 @@ impl SpendRun<'_> {
     /// number length and the node's stack memory count; in the default mode
     /// the local budget, the element bound and the reference's own refusal.
     #[inline]
-    fn shift_left_room(&self, x: &Num, n: u64) -> Result<u64, ScriptEvaluationError> {
+    fn shift_left_room(&self, x: &Num, n: u64, in_hand: u64) -> Result<u64, ScriptEvaluationError> {
         // the result's bits, the magnitude's plus the count
         let bits = (x.bit_length() as u64).saturating_add(n);
         let room = if let Some(max) = self.max_script_num_length() {
@@ -430,7 +436,7 @@ impl SpendRun<'_> {
             if len > max as u64 {
                 return Err(self.overflow_error(len, max));
             }
-            self.check_node_budget(self.node_mem + len + STACK_ELEMENT_OVERHEAD as u64)?;
+            self.check_node_budget(element_bytes(crate::primitives::saturating_usize(len)))?;
             2 * len + 16
         } else {
             // the default mode: the result's size, before allocating
@@ -439,12 +445,7 @@ impl SpendRun<'_> {
             // uncapped budget leaves, bsv-rs#331; the exact length
             // is the word branch's)
             let bytes = bits / 8 + 2;
-            if bytes > self.memory_limit() as u64 {
-                return Err(self.resource_error(
-                    ScriptResource::ElementSize,
-                    crate::primitives::saturating_usize(bytes),
-                ));
-            }
+            self.memory_room(ScriptResource::ElementSize, in_hand.saturating_add(bytes))?;
             // Unreachable since #383 and pinned by no test: a readable
             // value (536,870,888 bits) shifted by at most INT_MAX is
             // 335 MB, and `shift_refusal` below refuses past 2^30 bits;
@@ -458,9 +459,8 @@ impl SpendRun<'_> {
             // the reference's `new BigNumber(value << bits)`
             // (`Spend.ts:1066`) past V8's largest `BigInt` or its
             // longest string, its words before the shift
-            // allocates; the budget's decline first
+            // allocates; the budget's decline, above, first
             if let Some(words) = reference_read::shift_refusal(bits) {
-                self.ensure_stack_mem(crate::primitives::saturating_usize(bits / 8 + 1))?;
                 return Err(self.error(words));
             }
             2 * bytes + 16
@@ -519,6 +519,16 @@ impl SpendRun<'_> {
     /// outside `int64` refused, both in `script number overflow`, the value
     /// clamped to the `int` range.
     pub(super) fn read_splice_operand(&self, bytes: &[u8]) -> Result<i64, ScriptEvaluationError> {
+        self.read_splice_operand_holding(bytes, 0)
+    }
+
+    /// [`read_splice_operand`](Self::read_splice_operand) while the step holds
+    /// `others` bytes off the stacks beside `bytes` (`OP_SUBSTR`'s other operand).
+    fn read_splice_operand_holding(
+        &self,
+        bytes: &[u8],
+        others: u64,
+    ) -> Result<i64, ScriptEvaluationError> {
         if self.flags.is_none() {
             const OVERFLOW: &str = "script number overflow";
             if bytes.len() > SPLICE_OPERAND_MAX_BYTES {
@@ -532,13 +542,13 @@ impl SpendRun<'_> {
             }
             // nine bytes or fewer: a magnitude below 2^72, judged against int64
             let value = self
-                .read_number(bytes)?
+                .read_number_holding(bytes, others)?
                 .to_i64()
                 .ok_or_else(|| self.error(OVERFLOW))?;
             return Ok(value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
         }
         // Preserve the era-width/minimality ordering and their messages.
-        let as_number = self.read_number(bytes)?;
+        let as_number = self.read_number_holding(bytes, others)?;
         let decode_error = || self.error("Script number overflow: operand does not fit int64.");
         if bytes.len() > SPLICE_OPERAND_MAX_BYTES
             || (bytes.len() == 9 && bytes.last().is_some_and(|last| last & 0x7f != 0))

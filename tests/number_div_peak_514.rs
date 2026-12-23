@@ -26,7 +26,7 @@
 
 use bsv_rs::primitives::BigNumber;
 use bsv_rs::script::op::{OP_DIV, OP_MOD};
-use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript};
+use bsv_rs::script::{LockingScript, Script, ScriptChunk, Spend, SpendParams, UnlockingScript};
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -124,7 +124,14 @@ fn number(len: usize, seed: u64, all_ones: bool) -> Vec<u8> {
 
 /// The bytes the step of `opcode` on `a` and `b` holds past them at its peak.
 fn step_peak(opcode: u8, a: &[u8], b: &[u8]) -> u64 {
-    step_peak_under(opcode, a, b, None)
+    step_peak_under(opcode, a, b, Some(usize::MAX))
+}
+
+/// The budget that leaves a step of `operands` bytes, popped from a lock of
+/// `chunks` chunks, exactly `charge`: the budget counts them all.
+fn budget_for(charge: u64, operands: u64, chunks: usize) -> usize {
+    let headers = chunks * size_of::<ScriptChunk>();
+    usize::try_from(charge + operands).unwrap() + headers
 }
 
 /// [`step_peak`] under a caller's `memory_limit`.
@@ -305,12 +312,13 @@ fn a_long_divide_holds_at_most_step_peak_div_514() {
     );
 }
 
-/// `opcode` on `a` and `b` under a caller's `memory_limit`, its verdict.
+/// `opcode` on `a` and `b` under the budget that leaves its step `charge`
+/// bytes, its verdict.
 fn run_with_limit(
     opcode: u8,
     a: &[u8],
     b: &[u8],
-    limit: u64,
+    charge: u64,
 ) -> Result<bool, Box<bsv_rs::script::ScriptEvaluationError>> {
     let mut lock = Script::new();
     lock.write_bin(a).write_bin(b).write_opcode(opcode);
@@ -328,15 +336,15 @@ fn run_with_limit(
         unlocking_script: UnlockingScript::new(),
         input_sequence: u32::MAX,
         lock_time: 0,
-        memory_limit: Some(usize::try_from(limit).unwrap()),
+        memory_limit: Some(budget_for(charge, (a.len() + b.len()) as u64, 5)),
         work_limit: None,
     });
     spend.validate().map_err(Box::new)
 }
 
 /// The divide a caller's budget sends to the rungs below the transform
-/// (#1520): past the top rung's threshold, a budget of exactly
-/// `STEP_PEAK_DIV` times the operands, which the top rung's own charge (the
+/// (#1520): past the top rung's threshold, a budget that
+/// leaves the step exactly `STEP_PEAK_DIV` times the operands, which the top rung's own charge (the
 /// same multiple and the tables) passes, takes the recursive division at
 /// every length. The reading is the larger of the step's reservation of its
 /// charge and what its arithmetic allocates, so a reading at the charge is
@@ -363,7 +371,7 @@ fn a_divide_on_the_rungs_below_the_transform_holds_at_most_step_peak_div_1520() 
         let operands = (a.len() + b.len()) as u64;
         let charge = STEP_PEAK_DIV * operands;
         for opcode in [OP_DIV, OP_MOD] {
-            let held = step_peak_under(opcode, &a, &b, Some(usize::try_from(charge).unwrap()));
+            let held = step_peak_under(opcode, &a, &b, Some(budget_for(charge, operands, 3)));
             let multiple = held as f64 / operands as f64;
             eprintln!(
                 "rungs below the transform, quotient {quotient}, divisor {divisor} limbs: \
@@ -386,7 +394,7 @@ fn a_divide_on_the_rungs_below_the_transform_holds_at_most_step_peak_div_1520() 
 /// reservation of its charge and what its arithmetic allocates, so a reading
 /// at the charge is arithmetic within it): the reading is at most the top
 /// rung's whole charge (`STEP_PEAK_DIV` times the operands and the tables,
-/// #514); a caller's budget of that charge runs the step, one byte under it
+/// #514); a caller's budget that leaves it that charge runs the step, one byte under it
 /// runs it on the rungs below the transform (#1520), and one byte under
 /// their own charge declines it, the decline naming that charge.
 #[test]

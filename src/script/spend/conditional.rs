@@ -17,6 +17,30 @@
 //! against the derivation.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+#[cfg(test)]
+use std::cell::Cell;
+use std::collections::TryReserveError;
+
+#[cfg(test)]
+thread_local! {
+    /// The conditional tests' model of an allocator that refuses an `OP_IF`'s
+    /// branch flags, so [`op_if`](ConditionalStack::op_if)'s decline-not-abort
+    /// contract can be driven without a real out-of-memory host.
+    static CONDITIONS_REFUSED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Room for one more entry of `vec`, asked of the allocator (`try_reserve`): its
+/// refusal is an `OP_IF`'s decline, never an abort (a panic on `wasm32` is an
+/// abort nobody can catch). Outside the unit tests its body is the reservation
+/// alone; under `cfg(test)` a set `CONDITIONS_REFUSED` forces the refusal.
+fn reserve_one<T>(vec: &mut Vec<T>) -> Result<(), TryReserveError> {
+    #[cfg(test)]
+    if CONDITIONS_REFUSED.with(Cell::get) {
+        return vec.try_reserve(usize::MAX);
+    }
+    vec.try_reserve(1)
+}
+
 /// The open conditionals of one script evaluation and the "am I executing"
 /// answer read from the false-branch count.
 pub(super) struct ConditionalStack {
@@ -64,14 +88,23 @@ impl ConditionalStack {
     }
 
     /// Opens a conditional whose active branch is `condition`
-    /// (`conditional_tracker::op_if`).
-    pub(super) fn op_if(&mut self, condition: bool) {
+    /// (`conditional_tracker::op_if`). The two branch-flag vectors grow by one
+    /// entry each; the room is asked of the allocator first
+    /// ([`reserve_one`]), so a host too tight to grow them declines rather than
+    /// aborts (rule 5; no step allocates without asking). Both reservations
+    /// precede either push, so a refusal leaves the two vectors and the count in
+    /// step. Bounded by the script's length (one entry per open `OP_IF`), so an
+    /// honest script is untouched.
+    pub(super) fn op_if(&mut self, condition: bool) -> Result<(), TryReserveError> {
+        reserve_one(&mut self.conditions)?;
+        reserve_one(&mut self.elses)?;
         self.conditions.push(condition);
         self.elses.push(false);
         if !condition {
             self.false_count += 1;
         }
         self.debug_check();
+        Ok(())
     }
 
     /// Toggles the innermost open conditional's branch and records its

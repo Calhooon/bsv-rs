@@ -54,7 +54,8 @@
 //! - The scripts run under the caller's two LOCAL budgets per input, set on
 //!   the reader and absent from the cursor ([`StreamVerifier::set_work_limit`],
 //!   [`StreamVerifier::set_memory_limit`], `Transaction::verify`'s `memory_limit`,
-//!   bsv-rs#373): `None` uncapped. Work exhaustion is [`Verdict::NotJudged`]
+//!   bsv-rs#373): no work bound and 32,000,000 bytes of memory
+//!   by default. Work exhaustion is [`Verdict::NotJudged`]
 //!   with [`crate::script::NotJudgedCause::WorkBudgetExceeded`] (#378); memory
 //!   exhaustion is [`SpendRefusal::Resource`]. The reference's `verify` has
 //!   no work bound; [`StreamVerifier::with_work_budget`] shares the counter

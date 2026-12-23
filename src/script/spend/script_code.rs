@@ -14,12 +14,19 @@
 //! `findAndDelete`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError};
+use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError, ScriptResource};
 use crate::script::op::{OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4};
 use crate::script::{Script, ScriptFlags};
 
 use super::crypto::has_forkid_bit;
 use super::SpendRun;
+
+/// The fixed bytes a signature preimage carries beside the scriptCode: BIP143's
+/// version, its three precomputed hashes, the outpoint, amount, sequence,
+/// locktime and sighash type (`primitives/bsv/sighash.rs`), a few hundred at
+/// most. Added to the scriptCode-derived figure so the budget the sig check is
+/// asked for covers the whole preimage, not the scriptCode alone.
+const SIGHASH_PREIMAGE_OVERHEAD: u64 = 512;
 
 impl SpendRun<'_> {
     /// The scriptCode base: the active script's bytes from the byte after the
@@ -38,6 +45,36 @@ impl SpendRun<'_> {
             code.extend_from_slice(&self.locking_code_bytes());
         }
         code
+    }
+
+    /// The peak memory a signature check over `sigs` holds off the stacks,
+    /// bounded by the active script's length (and the locking script it
+    /// appends), computed without an allocation so the budget is asked before
+    /// the first copy. The scriptCode tail lives three times over at the peak:
+    /// the base copy [`script_code_base`](Self::script_code_base) slices, the
+    /// bytes [`verify_signature`](Self::verify_signature) re-serialises to hash,
+    /// and the preimage that embeds them. Beside them, the whole active script
+    /// that base copy is sliced from (its prefix before an executed
+    /// `OP_CODESEPARATOR`, zero without one), the push [`find_and_delete`] scans
+    /// away for each signature, and the preimage's fixed header
+    /// ([`SIGHASH_PREIMAGE_OVERHEAD`]).
+    fn script_code_memory<S: AsRef<[u8]>>(&self, sigs: &[S]) -> u64 {
+        let appends = self
+            .flags
+            .is_none_or(|word| word.contains(ScriptFlags::CHRONICLE));
+        let mut base = self.active_script_code_base_len() as u64;
+        if self.context == ExecutionContext::UnlockingScript && appends {
+            base = base.saturating_add(self.locking_code_bytes_len() as u64);
+        }
+        let prefix = self.active_script_code_prefix_len() as u64;
+        let pushes: u64 = sigs
+            .iter()
+            .map(|sig| (sig.as_ref().len() as u64).saturating_add(5))
+            .sum();
+        base.saturating_mul(3)
+            .saturating_add(prefix)
+            .saturating_add(pushes)
+            .saturating_add(SIGHASH_PREIMAGE_OVERHEAD)
     }
 
     /// The scriptCode of the signature check executing now, with the push of
@@ -61,10 +98,23 @@ impl SpendRun<'_> {
     /// by `verify_signature`; the base read is this check's, whether or not any
     /// digest follows. Without a budget the charge is a no-op and the default
     /// mode is unchanged.
-    pub(super) fn script_code(&mut self, sigs: &[&[u8]]) -> Result<Script, ScriptEvaluationError> {
+    pub(super) fn script_code<S: AsRef<[u8]>>(
+        &mut self,
+        sigs: &[S],
+    ) -> Result<Script, ScriptEvaluationError> {
+        // A signature check builds its scriptCode and the preimage it hashes
+        // from the script's own bytes — transients several times the script's
+        // length, held beside the live stacks. Ask the memory budget for their
+        // peak before the first copy, as every stack element and step is asked
+        // (GHSA-752g-c73c-cpq3, the one budget): a script whose scriptCode would
+        // pass the budget is declined, never held and then judged.
+        self.memory_room(ScriptResource::Stack, self.script_code_memory(sigs))?;
         let code = self.script_code_base();
         if self.work_limit.is_some() {
-            let scans = sigs.iter().filter(|sig| !has_forkid_bit(sig)).count() as u64;
+            let scans = sigs
+                .iter()
+                .filter(|sig| !has_forkid_bit(sig.as_ref()))
+                .count() as u64;
             let reads = scans.saturating_add(1); // one base build, then one scan per signature
             self.charge_work((code.len() as u64).saturating_mul(reads))?;
         }
@@ -82,9 +132,11 @@ impl SpendRun<'_> {
 
 /// `CleanupScriptCode`'s `FindAndDelete` for the push of each signature without
 /// `SIGHASH_FORKID`, in order (`interpreter.cpp:255-263`).
-fn delete_non_forkid_sig_pushes(mut code: Vec<u8>, sigs: &[&[u8]]) -> Vec<u8> {
-    for sig in sigs {
-        if !has_forkid_bit(sig) {
+/// A push is longer than what it pushes, so a signature as long as the code is
+/// in no push of it, and none is built to look for it.
+fn delete_non_forkid_sig_pushes<S: AsRef<[u8]>>(mut code: Vec<u8>, sigs: &[S]) -> Vec<u8> {
+    for sig in sigs.iter().map(AsRef::as_ref) {
+        if !has_forkid_bit(sig) && sig.len() < code.len() {
             code = find_and_delete(&code, &push_of(sig));
         }
     }

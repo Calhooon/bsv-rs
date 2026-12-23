@@ -3,6 +3,7 @@
 use super::owner::OwnedRun as Spend;
 use super::*;
 use crate::script::flags::ProtocolEra;
+use crate::script::ScriptResource;
 
 #[test]
 fn test_is_opcode_disabled() {
@@ -390,11 +391,22 @@ fn run_705(asm: &str, memory_limit: Option<usize>) -> Result<bool, ScriptEvaluat
     spend_705(LockingScript::from_asm(asm).unwrap(), memory_limit).validate()
 }
 
-/// The memory budget's decline of `asm`: its resource, limit and attempt.
-fn declined_705(asm: &str, memory_limit: usize) -> (ScriptResource, u64, u64) {
-    let error = run_705(asm, Some(memory_limit)).expect_err("a decline");
-    let limit = error.resource_limit.expect("a resource limit");
-    (limit.resource, limit.limit, limit.attempted)
+/// A run's answer, or its decline's resource and the bytes attempted.
+type Budgeted = Result<bool, (ScriptResource, u64)>;
+
+/// `asm` run under a memory budget of `stacks` bytes beside its own chunk
+/// headers: its answer, the headers taken off the attempt, and the main stack
+/// it left.
+fn over_the_headers_705(asm: &str, stacks: usize) -> (Budgeted, Vec<Vec<u8>>) {
+    let locking = LockingScript::from_asm(asm).unwrap();
+    let headers = size_of_val(locking.as_script().chunks());
+    let mut spend = spend_705(locking, Some(headers + stacks));
+    let answer = spend.validate().map_err(|error| {
+        let limit = error.resource_limit.expect("a resource limit");
+        assert_eq!(limit.limit, (headers + stacks) as u64);
+        (limit.resource, limit.attempted - headers as u64)
+    });
+    (answer, spend.stack.clone())
 }
 
 /// A two-operand opcode over one item is refused by the shared guard in its
@@ -441,39 +453,33 @@ fn from_alt_stack_returns_the_element_moved_there_and_removes_it_705() {
 }
 
 /// An element that leaves the alt stack leaves its count: six bytes moved
-/// there, back, and there again stay inside a six-byte budget.
+/// there, back, and there again beside one more byte stay inside a budget of
+/// the two elements, 38 and 33 bytes.
 #[test]
 fn an_element_popped_from_the_alt_stack_is_uncounted_705() {
-    assert_eq!(
-        run_705(
-            "aabbccddeeff OP_TOALTSTACK OP_FROMALTSTACK OP_TOALTSTACK OP_1",
-            Some(6)
-        )
-        .map_err(|e| e.message),
-        Ok(true)
-    );
+    let script = "aabbccddeeff OP_TOALTSTACK OP_FROMALTSTACK OP_TOALTSTACK OP_1";
+    assert_eq!(over_the_headers_705(script, 71).0, Ok(true));
 }
 
-/// The alt stack's budget is judged before an element joins it, whatever
-/// follows: a move that is the script's last operation is declined too, with
-/// the bytes it would have held; a move that fills the budget exactly is made.
+/// What the alt stack holds is under the one budget beside the main stack:
+/// the element that would pass it is declined with the bytes both would have
+/// held (33, 35 and 35), and a script that fills the budget exactly runs.
 #[test]
-fn a_move_past_the_alt_stack_budget_is_declined_and_one_at_it_is_made_705() {
+fn an_element_past_the_budget_beside_the_alt_stack_is_declined_and_one_at_it_is_made_705() {
     let script = "OP_1 aabbcc OP_TOALTSTACK ddeeff OP_TOALTSTACK";
-    assert_eq!(declined_705(script, 5), (ScriptResource::AltStack, 5, 6));
-    assert_eq!(run_705(script, Some(6)).map_err(|e| e.message), Ok(true));
+    assert_eq!(
+        over_the_headers_705(script, 102).0,
+        Err((ScriptResource::Stack, 103))
+    );
+    assert_eq!(over_the_headers_705(script, 103).0, Ok(true));
 }
 
 /// A stack that holds exactly its budget is inside it at the next step, the
 /// main stack and the alt stack alike.
 #[test]
 fn a_stack_at_its_budget_is_inside_it_at_the_next_step_705() {
-    for script in ["OP_1 OP_NOP", "OP_1 OP_TOALTSTACK OP_1 OP_NOP"] {
-        assert_eq!(
-            run_705(script, Some(1)).map_err(|e| e.message),
-            Ok(true),
-            "{script}"
-        );
+    for (script, stacks) in [("OP_1 OP_NOP", 33), ("OP_1 OP_TOALTSTACK OP_1 OP_NOP", 66)] {
+        assert_eq!(over_the_headers_705(script, stacks).0, Ok(true), "{script}");
     }
 }
 
@@ -505,19 +511,36 @@ fn the_copying_stack_opcodes_run_on_a_deeper_stack_and_refuse_a_shallower_705() 
     }
 }
 
-/// `OP_ROLL` uncounts the element it removes before it pushes it back: four
-/// bytes rolled to the top of a seven-byte budget leave room for one more
-/// byte and none for a second, which is declined at eight.
+/// `OP_ROLL` uncounts the element it removes before it pushes it back: a
+/// budget of four elements and their seven bytes (135) holds the roll and one
+/// more byte after it, and declines a second at 168.
 #[test]
 fn a_rolled_element_is_uncounted_where_it_was_and_counted_on_top_705() {
-    assert_eq!(
-        declined_705("aabbccdd OP_1 OP_1 OP_2 OP_ROLL OP_1 OP_1", 7),
-        (ScriptResource::Stack, 7, 8)
-    );
-    let error = run_705("aabbccdd OP_1 OP_1 OP_2 OP_ROLL OP_1 OP_1", Some(7)).unwrap_err();
-    assert_eq!(error.stack_mem, 7);
-    assert_eq!(error.stack.last(), Some(&vec![1u8]));
-    assert_eq!(error.stack[2], vec![0xaa, 0xbb, 0xcc, 0xdd]);
+    let (answer, stack) = over_the_headers_705("aabbccdd OP_1 OP_1 OP_2 OP_ROLL OP_1 OP_1", 135);
+    assert_eq!(answer, Err((ScriptResource::Stack, 168)));
+    let rolled = vec![0xaa, 0xbb, 0xcc, 0xdd];
+    assert_eq!(stack, [vec![1u8], vec![1], rolled, vec![1]]);
+}
+
+/// An error's captured stacks count against the one budget, to the byte, and
+/// the error states what the stacks held.
+#[test]
+fn an_error_copies_the_stacks_where_the_budget_holds_the_copy_752g() {
+    let headers = 2 * size_of::<crate::script::ScriptChunk>();
+    // the refused run holds its headers and one element of 36 bytes: the copy
+    // is 36 more
+    for (limit, copied) in [(headers + 72, true), (headers + 71, false)] {
+        let locking = LockingScript::from_asm("aabbccdd OP_ADD").unwrap();
+        let error = spend_705(locking, Some(limit)).validate().unwrap_err();
+        assert_eq!(error.resource_limit, None, "{}", error.message);
+        assert_eq!((error.stack_mem, error.alt_stack_mem), (4, 0));
+        let expected: &[&[u8]] = if copied {
+            &[&[0xaa, 0xbb, 0xcc, 0xdd]]
+        } else {
+            &[]
+        };
+        assert_eq!(error.stack, expected, "under {limit}");
+    }
 }
 
 /// MINIMALDATA on a one-byte push of 2 to 16: only `OP_2` to `OP_16` push it

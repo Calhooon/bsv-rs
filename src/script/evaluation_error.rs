@@ -39,15 +39,18 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ScriptResource {
-    /// The main stack's memory budget (`memory_limit`); under a flag word the
-    /// one budget of both stacks on the node's count (`Spend::memory_limit`),
-    /// every refusal of it labelled here, before any allocation.
+    /// The memory budget (`Spend::memory_limit`): both stacks, the element
+    /// arriving and a step's working memory together, in every mode, refused
+    /// before any allocation.
     Stack,
-    /// The alt stack's memory budget (`memory_limit`), in the default mode.
+    /// The alt stack's memory budget, the reference's name for it. The
+    /// interpreter reports [`Stack`](Self::Stack) for both stacks: they share
+    /// one budget.
     AltStack,
-    /// A single element the script asked to allocate (`OP_NUM2BIN`'s size
-    /// operand, the numeric left shift's result), refused BEFORE the
-    /// allocation, in the default mode.
+    /// The memory budget, where a single element the script asked for would
+    /// pass it (`OP_NUM2BIN`'s size operand, the numeric left shift's result,
+    /// in the default mode), or the chunk headers of the two scripts; refused
+    /// BEFORE the allocation. Also the 1 GiB bound on one element.
     ElementSize,
     /// A LOCAL bound on opcode steps and bytes hashed, never a script verdict.
     Work,
@@ -125,7 +128,7 @@ impl ScriptResourceLimit {
 
 /// The interpreter's sentence for the limit (#228), the one place its words
 /// live: the interpreter's message (`src/script/spend/limits.rs`,
-/// `resource_error` and `work_error`) and `SpendRefusal::Resource` both print
+/// `memory_room` and `work_error`) and `SpendRefusal::Resource` both print
 /// it. A memory resource prints `<label> has exceeded <limit> bytes` (the
 /// reference's `ScriptResourceLimitError` shape); `Work` prints `Work budget
 /// exhausted: spent <work_spent> units, budget <limit>`, or `Work budget

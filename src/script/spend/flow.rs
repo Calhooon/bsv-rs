@@ -94,7 +94,9 @@ impl SpendRun<'_> {
                 f_value = !f_value;
             }
         }
-        self.conditionals.op_if(f_value);
+        if self.conditionals.op_if(f_value).is_err() {
+            return Err(self.allocation_declined(size_of::<bool>()));
+        }
         Ok(())
     }
 
@@ -133,7 +135,9 @@ impl SpendRun<'_> {
                 f_value = !f_value;
             }
         }
-        self.conditionals.op_if(f_value);
+        if self.conditionals.op_if(f_value).is_err() {
+            return Err(self.allocation_declined(size_of::<bool>()));
+        }
         Ok(())
     }
 

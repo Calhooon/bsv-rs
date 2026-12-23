@@ -205,7 +205,7 @@ impl NodeFigures {
     /// as `INT64_MAX` ([`Spend::set_stack_memory_consensus`]). A node run with
     /// 0 judges every stack: pass a memory limit of `usize::MAX`
     /// ([`InputRules::with_memory_limit`]) beside it, as the local budget of
-    /// 100,000,000 bytes otherwise declines first. The mempool word ignores it.
+    /// 32,000,000 bytes otherwise declines first. The mempool word ignores it.
     #[must_use]
     pub const fn with_stack_memory_consensus(mut self, bytes: usize) -> Self {
         self.stack_memory_consensus = bytes;
@@ -275,7 +275,8 @@ impl InputRules {
     /// [`Transaction::verify`] runs every input when no chain parameters are
     /// given: strict at a version of 1 or below, relaxed above, no NULLFAIL,
     /// the Chronicle opcodes at every version (the contract on
-    /// [`crate::script::Spend`]). No memory or work budget.
+    /// [`crate::script::Spend`]). The default memory budget
+    /// ([`InputRules::with_memory_limit`]), no work budget.
     #[must_use]
     pub const fn reference_default() -> Self {
         Self::reference_default_with(DefaultMode::new())
@@ -341,9 +342,9 @@ impl InputRules {
 
     /// A LOCAL memory budget in bytes: exhausting it is
     /// [`InputRefusal::Declined`], never a verdict
-    /// ([`crate::script::SpendParams::memory_limit`]). Without one the
-    /// default mode is uncapped, as the reference's `Spend` is, and a word
-    /// counts the node's 100,000,000 bytes. A Worker passes one.
+    /// ([`crate::script::SpendParams::memory_limit`]). Without one it
+    /// is 32,000,000 bytes, in the default mode and under a word;
+    /// `usize::MAX` is no budget.
     #[must_use]
     pub const fn with_memory_limit(mut self, bytes: usize) -> Self {
         self.memory_limit = Some(bytes);
@@ -387,7 +388,7 @@ impl InputRules {
         }
     }
 
-    /// The memory budget, `None` for the mode's.
+    /// The memory budget, `None` for the default.
     #[must_use]
     pub const fn memory_limit(&self) -> Option<usize> {
         self.memory_limit

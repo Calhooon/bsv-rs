@@ -7,7 +7,8 @@
 #![cfg(feature = "script")]
 use bsv_rs::script::op::*;
 use bsv_rs::script::{
-    LockingScript, Script, ScriptResource, ScriptResourceLimit, Spend, SpendParams, UnlockingScript,
+    flags::STACK_ELEMENT_OVERHEAD, LockingScript, Script, ScriptChunk, ScriptResource,
+    ScriptResourceLimit, Spend, SpendParams, UnlockingScript,
 };
 use std::time::Instant;
 
@@ -51,7 +52,9 @@ fn num2bin_refuses_an_oversized_element_before_allocating_it() {
         .expect("a resource limit, not a script verdict");
     assert_eq!(limit.resource, ScriptResource::ElementSize);
     assert_eq!(limit.limit, 64 * 1024);
-    assert_eq!(limit.attempted, 1_000_000_000);
+    // beside the element: its 32 bytes, the byte padded, the three chunks' headers
+    let beside = STACK_ELEMENT_OVERHEAD + 1 + 3 * size_of::<ScriptChunk>();
+    assert_eq!(limit.attempted, 1_000_000_000 + beside as u64);
     assert!(err.is_resource_limit());
     assert!(
         err.message

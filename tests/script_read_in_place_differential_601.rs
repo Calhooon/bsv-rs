@@ -28,7 +28,7 @@ use bsv_rs::script::{
 
 /// The runs of one input: fourteen modes under three budgets (none, the node's
 /// stack memory policy figure and one byte; these inputs are bounded, so the
-/// uncapped run the default verify path takes is compared too).
+/// run with no budget is compared too).
 const RUNS: usize = 14 * 3;
 
 /// Runs `unlocking`/`locking` through both programs and asserts agreement and
@@ -472,47 +472,50 @@ fn realistic_shapes_agree() {
 
 #[test]
 fn a_script_too_long_for_the_chunk_header_budget_agrees() {
-    // Over 1,000,000 single-byte opcodes: the chunk-header memory (32 bytes per
-    // chunk) crosses the 32 MB budget floor, so a tight memory_limit declines
+    // `full` headers fill the 32,000,000-byte budget of a caller who names none:
+    // 1,000,000 of 32 bytes on 64-bit pointers, 2,000,000 of 16 on 32-bit ones.
+    // One single-byte opcode more crosses it, a decline
     // at construction. Both programs must decline identically at the same
     // crossing instruction with the same figures (design row 23, #1151 kept on
-    // the Bytes path). `read_in_place_agree_for_test` runs memory_limit Some(1)
+    // the Bytes path). `read_in_place_agree_for_test` runs a budget of 1,000 bytes
     // among its settings, so this exercises the decline on both paths.
-    let big = vec![OP_DROP; 1_000_001];
+    let header = size_of::<ScriptChunk>();
+    let full = 32_000_000 / header;
+    assert_eq!(full * header, 32_000_000);
+    let big = vec![OP_DROP; full + 1];
     agree("big script decline", &[OP_1], &big);
     // At the budget and one header past it: with the unlocking script's one
-    // header, 1,000,000 headers of 32 bytes fill the 32,000,000-byte floor on a
-    // 64-bit host exactly and 1,000,001 cross it.
+    // header, `full` headers fill the budget exactly and one more crosses it.
     agree(
         "exactly the header budget",
         &[OP_1],
-        &vec![OP_DROP; 999_999],
+        &vec![OP_DROP; full - 1],
     );
-    agree(
-        "one header over the budget",
-        &[OP_1],
-        &vec![OP_DROP; 1_000_000],
-    );
+    agree("one header over the budget", &[OP_1], &vec![OP_DROP; full]);
     // Which side declines (the agreement above compares the two programs, not
-    // the figure): one header over, the chunk-header budget's floor at
-    // construction; at the figure, no decline: the one-byte push fits the
-    // budget and the second OP_DROP finds an empty stack, a verdict.
-    let over = header_spend(&vec![OP_DROP; 1_000_000])
-        .validate()
-        .unwrap_err();
+    // the figure): one header over, a decline at construction; at the figure
+    // the headers fit and the push of `OP_1`, 33 bytes, is declined.
+    let over = header_spend(&vec![OP_DROP; full]).validate().unwrap_err();
     assert_eq!(
         over.resource_limit
             .map(|l| (l.resource, l.limit, l.attempted)),
-        Some((ScriptResource::ElementSize, 32_000_000, 32_000_032))
+        Some((
+            ScriptResource::ElementSize,
+            32_000_000,
+            32_000_000 + header as u64
+        ))
     );
-    let at = header_spend(&vec![OP_DROP; 999_999])
+    let at = header_spend(&vec![OP_DROP; full - 1])
         .validate()
         .unwrap_err();
-    assert_eq!(at.resource_limit, None, "{at:?}");
-    assert_eq!(at.program_counter, 1, "{}", at.message);
+    assert_eq!(
+        at.resource_limit
+            .map(|l| (l.resource, l.limit, l.attempted)),
+        Some((ScriptResource::Stack, 32_000_000, 32_000_033))
+    );
 }
 
-/// A default-mode spend of `locking` by `OP_1` under a one-byte budget, built
+/// A default-mode spend of `locking` by `OP_1` with no budget set, built
 /// through the public `Spend::new` (the program the build selects).
 fn header_spend(locking: &[u8]) -> Spend {
     Spend::new(SpendParams {
@@ -530,7 +533,7 @@ fn header_spend(locking: &[u8]) -> Spend {
         unlocking_script: UnlockingScript::from_binary(&[OP_1]).expect("unlocking"),
         input_sequence: 0xffff_ffff,
         lock_time: 0,
-        memory_limit: Some(1),
+        memory_limit: None,
         work_limit: None,
     })
 }
