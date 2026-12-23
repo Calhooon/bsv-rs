@@ -36,7 +36,7 @@ Reference: the sibling `bsv-script-lean` at the commit `tests/sibling/PIN` names
    column read against that base), its copy of `sibling-run.yml` must be the tip's, and its
    title says what was judged (`GREEN on its own change over <merge base>, <n> commits behind
    main`); it is judged so only when one GET of the rules active on `main`, made with the
-   judge's own token, finds the merge queue rule (rebase, all-green) beside its ruleset's rule
+   judge's own token, finds the merge queue rule (rebase or squash, all-green) beside its ruleset's rule
    requiring `sibling-judge`, and is refused as behind `main` otherwise, with no single merge
    base, or when that read fails. Such a green is no verdict on `main`'s tip: the queue judges
    the group built on the tip before anything lands (`.github/scripts/test_sibling_judge.py`).
@@ -55,7 +55,7 @@ Reference: the sibling `bsv-script-lean` at the commit `tests/sibling/PIN` names
    `.github/scripts/sibling_words.rs` and an item the adapter builds against) lands in two pull
    requests, the reader made tolerant and then the writer; no test: the order of two pull
    requests is no property of one tree.
-10. A guide, a changelog fragment and a row file are class N and reach no verdict: none is read
+10. A guide and a changelog fragment are class N and reach no verdict: none is read
     by an `include_str!`, `include_bytes!` or `include!` under `src/` or in `build.rs`
     (`tests/arch_ci_sibling_judge_97.rs`).
 
@@ -63,7 +63,10 @@ Reference: the sibling `bsv-script-lean` at the commit `tests/sibling/PIN` names
 
 11. Stage R takes `merge_group` on `main`, since a required check no run reports holds the
     queue, and a group is judged by every rule a pull request's head is, each comparison made
-    against the group's base (`.github/scripts/test_sibling_judge.py`).
+    against the group's base. The base of a pull request of several commits is read by the
+    queue's method, one GET of the rules active on `main`: squash lands one commit, rebase each;
+    a method the judge does not take, or a read that fails, judges nothing
+    (`.github/scripts/test_sibling_judge.py`).
 
 ## What the judge does not hold
 
