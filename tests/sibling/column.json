@@ -95,7 +95,7 @@
     "crypto-00079": "#657: CHECKMULTISIG returns the encoding helper's words (here the low-S refusal), as the node returns its error; the sibling's bsv-rs@0.7.0 record keeps the older 'OP_CHECKMULTISIG requires correct encoding for the public key and signature.' (ruled, Q97.5, 2026-11-10)"
   },
   "rules_pin": "0.3.33",
-  "sibling": "1c051eaef1077cc95e5d1618686d5efacc4aa097",
+  "sibling": "7239326498524c9dd06d2ac62b33078a47de1e3f",
   "withheld": {
     "gen": 150
   },
