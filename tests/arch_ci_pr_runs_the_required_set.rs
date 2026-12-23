@@ -5,7 +5,7 @@
 //! holds the constant until that change removes both.
 #![allow(clippy::expect_used)] // Source reads are test assertions.
 
-/// `main`'s required contexts that `ci.yml` reports. The seventh, `sibling-judge`, is the App's.
+/// `main`'s required contexts that `ci.yml` reports. The eighth, `sibling-judge`, is the App's.
 const REQUIRED_ON_MAIN: &[&str] = &[
     "Test Suite (ubuntu-latest, stable)",
     "lint",
@@ -13,6 +13,7 @@ const REQUIRED_ON_MAIN: &[&str] = &[
     "dependents",
     "semver",
     "tests (32-bit, affected)",
+    "fuzz corpus replay",
 ];
 
 #[test]

@@ -1,0 +1,1 @@
+| `arch_one_wallet_byte_bound.rs` | 1 | default | none | The wallet substrates' 256 MiB byte bound has one definition (bsv-rs#526): `MAX_BYTES` in `substrates/byte_fields.rs`, which `result_values/boundary.rs` reads rather than defining a second; read from the sources |

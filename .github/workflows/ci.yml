@@ -46,20 +46,20 @@ on:
 permissions:
   contents: read
 
-# What runs on each event. Seven checks are required on main; six are this file's and the
-# seventh, sibling-judge, is the App's, over sibling-run.yml.
+# What runs on each event. Eight checks are required on main; seven are this file's and the
+# eighth, sibling-judge, is the App's, over sibling-run.yml.
 #   a pull request   `Test Suite (ubuntu-latest, stable)`, `lint`, `checks` and `semver` judge it.
-#                    `dependents` and `tests (32-bit, affected)` are skipped, which GitHub reads
-#                    as passed
-#   a queued group   the same four over the group's diff, and `dependents` and the 32-bit tests,
-#                    each skipping a group they have nothing to judge in
+#                    `dependents`, `tests (32-bit, affected)` and `fuzz corpus replay` are
+#                    skipped, which GitHub reads as passed
+#   a queued group   the same four over the group's diff, and `dependents`, the 32-bit tests and
+#                    the fuzz corpus's replay, each skipping a group it has nothing to judge in
 #   a push to main,  the caches a pull request restores are saved again: the Test Suite, `lint`,
-#   the schedule     `checks`, the 32-bit tests and `semver`'s tool
+#   the schedule     `checks`, the 32-bit tests, the fuzz targets and `semver`'s tool
 #   a dispatch (the  every test cell, Windows and macOS among them, the feature sets,
 #   week's, a hand's), `dependents`, `sibling` and `weekly checks` (the 32-bit tests are then
-#   a tag's call     features.yml's)
+#   a tag's call     features.yml's); a tag's call also replays the fuzz corpus
 # A pull request or a group of documents alone (affected_tests.py plan) skips every build inside
-# each of those jobs; the job still answers. The fuzz corpus is replayed by nightly.yml, whose
+# each of those jobs; the job still answers. The timed fuzz is nightly.yml's, whose
 # `fuzz_only` run RELEASING.md asks for before a tag. bench.yml, features.yml, machete.yml and
 # docs.yml judge something other than a change and have workflows of their own.
 #
@@ -1172,6 +1172,181 @@ jobs:
           echo "the three shards: $SHARDS"
           if [ "$SHARDS" != success ]; then
             echo "::error::a shard of the 32-bit run did not pass: $SHARDS"
+            exit 1
+          fi
+
+  # The checked-in corpus of every fuzz target replayed (`-runs=0`): a seed that crashes, or a
+  # target whose own expectation a change made stale, holds the group before it lands. No new input
+  # is searched for (nightly.yml's timed fuzz does that). Each target is built as nightly.yml
+  # builds it: its toolchain, cargo-fuzz's version, the features `shipped`, and AddressSanitizer
+  # but for the targets nightly.yml's `include:` gives `sanitizer: none`; the library is built once
+  # for each sanitizer, so each has a runner. The targets are cargo-fuzz's own list of
+  # `fuzz/Cargo.toml`, every one on every run. Run on a group of the merge queue (a group of
+  # documents alone builds nothing) and by a tag's call; a push to main and the scheduled run on
+  # main run it too and save the caches a group restores. A seed is public text already, so its
+  # failure's log is printed whole
+  fuzz-corpus-sets:
+    name: fuzz corpus replay (sanitizer ${{ matrix.sanitizer }})
+    if: github.event_name == 'merge_group' || startsWith(github.ref, 'refs/tags/') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read # the checkout
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, none]
+    env:
+      # the warnings of the library's build are the lint job's; this job judges the targets' verdicts
+      RUSTFLAGS: ""
+    steps:
+      # the whole history: a group's base commit is read for what the group changes
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the nightly's pins
+        id: pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pin in FUZZ_TOOLCHAIN CARGO_FUZZ_VERSION; do
+            grep -oE "^  $pin: [^ ]+$" .github/workflows/nightly.yml | sed 's/^ *//; s/: /=/' >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Plan whether the group is documents alone
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = merge_group ]; then
+            python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --output "$RUNNER_TEMP/affected.json"
+            exit 0
+          fi
+          if [ "$EVENT" != pull_request ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ steps.pins.outputs.FUZZ_TOOLCHAIN }}
+
+      # cargo-fuzz's binary, keyed by nightly.yml, which pins its version and the toolchain it
+      # is built with: restored on every event, saved below from main alone
+      - name: Restore cargo-fuzz
+        id: cargo-fuzz
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: cargo-fuzz-${{ hashFiles('.github/workflows/nightly.yml') }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install cargo-fuzz
+        if: steps.plan.outputs.docs_only != 'true' && steps.cargo-fuzz.outputs.cache-hit != 'true'
+        env:
+          CARGO_FUZZ_VERSION: ${{ steps.pins.outputs.CARGO_FUZZ_VERSION }}
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked --root "$RUNNER_TEMP/tools"
+
+      - name: Resolve the fuzz crate's dependencies when no lock is committed
+        if: steps.plan.outputs.docs_only != 'true'
+        run: test -f fuzz/Cargo.lock || cargo generate-lockfile --manifest-path fuzz/Cargo.toml
+
+      # The targets' build under fuzz/target, keyed by the sanitizer, nightly.yml, rustc's
+      # version, the job's CARGO*/RUST* environment and the fuzz crate's manifest and lockfile;
+      # saved by a push to main and the scheduled run on main alone
+      - name: Cache the fuzz targets' build
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+          shared-key: fuzz-corpus-${{ hashFiles('.github/workflows/nightly.yml') }}-${{ matrix.sanitizer }}
+          workspaces: fuzz -> target
+          cache-bin: "false"
+          save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' }}
+
+      # every target of the set built and run over its checked-in corpus alone, whatever the one
+      # before it answered, and the step red when any was; a target with no seed is red. Every
+      # command's input is /dev/null, so none can eat the targets after it
+      - name: Replay the corpus of every target
+        if: steps.plan.outputs.docs_only != 'true'
+        shell: bash
+        env:
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/artifacts"
+          cargo fuzz list | sort > "$RUNNER_TEMP/every"
+          grep -xF -B1 '            sanitizer: none' .github/workflows/nightly.yml | sed -n 's/^ *- target: //p' | sort > "$RUNNER_TEMP/none"
+          # a name the nightly gives no sanitizer and the fuzz crate does not build
+          unbuilt="$(comm -13 "$RUNNER_TEMP/every" "$RUNNER_TEMP/none")"
+          if [ -n "$unbuilt" ]; then
+            echo "::error::nightly.yml gives no sanitizer to a target the fuzz crate does not build: $unbuilt"
+            exit 1
+          fi
+          if [ "$SANITIZER" = none ]; then
+            cp "$RUNNER_TEMP/none" "$RUNNER_TEMP/set"
+          else
+            comm -23 "$RUNNER_TEMP/every" "$RUNNER_TEMP/none" > "$RUNNER_TEMP/set"
+          fi
+          test -s "$RUNNER_TEMP/set"
+          red=()
+          replayed=0
+          while read -r target <&3; do
+            echo "::group::$target ($SANITIZER)"
+            if [ -n "$(ls -A "fuzz/corpus/$target")" ] \
+              && cargo fuzz build -O -s "$SANITIZER" --features shipped "$target" < /dev/null \
+              && cargo fuzz run -O -s "$SANITIZER" --features shipped "$target" "fuzz/corpus/$target" -- \
+                -runs=0 -artifact_prefix="$RUNNER_TEMP/artifacts/" < /dev/null; then
+              echo "$target: every seed of its corpus passed"
+            else
+              red+=("$target")
+            fi
+            replayed=$((replayed + 1))
+            echo "::endgroup::"
+          done 3< "$RUNNER_TEMP/set"
+          echo "replayed: $replayed targets of $(wc -l < "$RUNNER_TEMP/every") in the fuzz crate"
+          if [ "${#red[@]}" -ne 0 ]; then
+            echo "::error::the checked-in corpus failed on: ${red[*]}"
+            exit 1
+          fi
+
+      - name: Save cargo-fuzz
+        if: steps.plan.outputs.docs_only != 'true' && steps.cargo-fuzz.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && matrix.sanitizer == 'address'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: cargo-fuzz-${{ hashFiles('.github/workflows/nightly.yml') }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Nothing to replay
+        if: steps.plan.outputs.docs_only == 'true'
+        run: echo "the group changes documents alone, so no corpus is replayed"
+
+  # The one context of the corpus replay: green only when both sets above ended green (a red,
+  # cancelled or skipped one fails it), so a protection can name one check for the two
+  fuzz-corpus:
+    name: fuzz corpus replay
+    needs: [fuzz-corpus-sets]
+    if: always() && (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/tags/') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Both sets passed
+        env:
+          SETS: ${{ needs.fuzz-corpus-sets.result }}
+        run: |
+          echo "the two sets: $SETS"
+          if [ "$SETS" != success ]; then
+            echo "::error::a set of the corpus replay did not pass: $SETS"
             exit 1
           fi
 

@@ -218,6 +218,19 @@ cargo_common_metadata = "deny"
 negative_feature_names = "deny"
 redundant_feature_names = "deny"
 wildcard_dependencies = "deny"
+# Lints of its nursery and pedantic groups, by name and never as a group: each refuses code that
+# can be wrong, exhaust a stack or never end, not a style.
+debug_assert_with_mut_call = "deny"
+future_not_send = "deny"
+large_futures = "deny"
+large_stack_arrays = "deny"
+large_stack_frames = "deny"
+maybe_infinite_iter = "deny"
+path_buf_push_overwrite = "deny"
+read_zero_byte_vec = "deny"
+significant_drop_in_scrutinee = "deny"
+suspicious_operation_groupings = "deny"
+unchecked_time_subtraction = "deny"
 
 [dev-dependencies]
 rand = "0.10"

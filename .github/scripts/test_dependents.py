@@ -428,6 +428,8 @@ class TheGroupsChange(unittest.TestCase):
         self.write("Cargo.toml", '[package]\nname = "x"\nversion = "0.9.1"\n')
         self.write("docs/dependents.lock", self.LOCK)
         self.write("src/lib.rs", "")
+        self.write("docs/compiled-documents.txt", "# the record\nsrc/wallet/compiled.md\n")
+        self.write("src/wallet/compiled.md", "x\n")
         self.base = self.commit()
 
     def git(self, *args):
@@ -470,6 +472,29 @@ class TheGroupsChange(unittest.TestCase):
                 self.commit()
                 self.assertEqual(self.count(self.base), "1")
                 self.git("reset", "-q", "--hard", self.base)
+
+    def test_a_document_the_library_compiles_builds_every_consumer(self):
+        """The compiled document itself, a document a tracked link points at, a link retargeted
+        between documents, and a record that is gone; a document beside them builds none."""
+        self.write("docs/linked.md", "x\n")
+        (self.root / "src/link.md").symlink_to("../docs/linked.md")
+        base = self.commit()
+
+        def retarget():
+            (self.root / "src/link.md").unlink()
+            (self.root / "src/link.md").symlink_to("../src/wallet/compiled.md")
+
+        for name, change, count in (
+                ("compiled", lambda: self.write("src/wallet/compiled.md", "moved\n"), "1"),
+                ("linked", lambda: self.write("docs/linked.md", "moved\n"), "1"),
+                ("link", retarget, "1"),
+                ("no record", (self.root / "docs/compiled-documents.txt").unlink, "1"),
+                ("beside", lambda: self.write("docs/notes.md", "x\n"), "0")):
+            with self.subTest(name):
+                change()
+                self.commit()
+                self.assertEqual(self.count(base), count)
+                self.git("reset", "-q", "--hard", base)
 
     def test_a_source_moved_into_the_tests_is_a_source_removed(self):
         self.write("src/gone.rs", "fn a() {}\n" * 20)

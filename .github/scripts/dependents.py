@@ -6,7 +6,8 @@ this tree is run once more without it (`baseline`); one that fails that way too 
 judged, and `aggregate`, the one required status, says which were and which were not.
 
 `plan --base` names the base commit of a group of the merge queue: a group that changes
-documents and tests alone, which no consumer builds, plans no consumer.
+documents and tests alone, which no consumer builds, plans no consumer. A document the library
+compiles is not one of them.
 """
 
 import argparse
@@ -24,6 +25,7 @@ import tomllib
 # trusted: it is the checkout this script was fetched in and run from, never a tree it is
 # pointed at to read or measure.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import affected_tests  # noqa: E402
 import cli_paths  # noqa: E402
 
 # A cell's verdict, written to its slot of the job's outputs and read by `aggregate`.
@@ -98,16 +100,30 @@ def builds_in_no_consumer(path):
     return path.endswith(".md") or path.startswith(("docs/", "tests/", "changelog.d/"))
 
 
+def compiled_document(sdk, paths):
+    """Whether one of `paths` is a document the library compiles, by the record
+    `docs/compiled-documents.txt` (one that cannot be read answers yes), or one a tracked
+    symbolic link touches: a link's own path, or what a link points at."""
+    try:
+        recorded = affected_tests.record_lines((sdk / affected_tests.RECORD).read_text(encoding="utf-8"))
+        links = affected_tests.linked_reason(sdk, "HEAD", paths)
+    except (OSError, UnicodeError, subprocess.CalledProcessError):
+        return True
+    return bool(links or set(recorded) & set(paths) or any((sdk / path).is_symlink() for path in paths))
+
+
 def nothing_to_build(sdk, base):
-    """Whether the change from `base` to this tree's HEAD is documents and tests alone. No base,
-    a diff that cannot be read and an empty one are not: every consumer is built."""
+    """Whether the change from `base` to this tree's HEAD is documents and tests alone, none of
+    them a document the library compiles. No base, a diff that cannot be read and an empty one
+    are not: every consumer is built."""
     if not re.fullmatch(r"[0-9a-f]{40}", base or ""):
         return False
     # -z, so a path is read as it is written; no rename, so a moved file is read at both names
     done = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD"],
                           cwd=sdk, capture_output=True, text=True, check=False)
     paths = [path for path in done.stdout.split("\0") if path]
-    return done.returncode == 0 and bool(paths) and all(builds_in_no_consumer(path) for path in paths)
+    return (done.returncode == 0 and bool(paths) and all(builds_in_no_consumer(path) for path in paths)
+            and not compiled_document(sdk, paths))
 
 
 def plan(sdk, output, base=None):
