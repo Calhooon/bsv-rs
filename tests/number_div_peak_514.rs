@@ -28,6 +28,10 @@ use bsv_rs::primitives::BigNumber;
 use bsv_rs::script::op::{OP_DIV, OP_MOD};
 use bsv_rs::script::{LockingScript, Script, ScriptChunk, Spend, SpendParams, UnlockingScript};
 
+#[path = "support/heap_peak.rs"]
+mod heap_peak;
+use heap_peak::{least_within, on_a_new_thread, READINGS};
+
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
@@ -76,12 +80,6 @@ const TABLE_BYTES: u64 = if cfg!(target_pointer_width = "64") {
 
 /// The interpreter's reservation floor, in bytes of a step's peak.
 const RESERVATION_FLOOR: u64 = 1 << 16;
-
-/// The readings taken of each step, the least of them kept: the step's own
-/// allocations are the same every time, and the profiler also counts what the
-/// test harness's thread allocates meanwhile (some 600 bytes as it records
-/// another test's end, many times a short step's operands), which only adds.
-const READINGS: usize = 5;
 
 /// A limb's bytes on this target.
 const LIMB: usize = size_of::<usize>();
@@ -176,7 +174,9 @@ fn number_peak(remainder: bool, a: &[u8], b: &[u8]) -> u64 {
     peak
 }
 
-/// Every reading at most `STEP_PEAK_DIV` times the operands, each printed.
+/// Every reading at most `STEP_PEAK_DIV` times the operands, each printed: the
+/// least of [`READINGS`] of each step, since what the test harness's thread
+/// allocates meanwhile is many times a short step's operands.
 fn judge(
     classes: &[(usize, usize)],
     under_the_floor: bool,
@@ -350,7 +350,8 @@ fn run_with_limit(
 /// charge and what its arithmetic allocates, so a reading at the charge is
 /// arithmetic within it. Measured with that reservation lowered under the
 /// arithmetic, on 64-bit limbs, at most 2.42 times the operands' bytes over
-/// these classes.
+/// these classes. These rungs build no table: a step that did would hold it in
+/// every reading, each taken on a new thread.
 #[test]
 fn a_divide_on_the_rungs_below_the_transform_holds_at_most_step_peak_div_1520() {
     let _serial = serial();
@@ -371,7 +372,10 @@ fn a_divide_on_the_rungs_below_the_transform_holds_at_most_step_peak_div_1520() 
         let operands = (a.len() + b.len()) as u64;
         let charge = STEP_PEAK_DIV * operands;
         for opcode in [OP_DIV, OP_MOD] {
-            let held = step_peak_under(opcode, &a, &b, Some(budget_for(charge, operands, 3)));
+            let limit = Some(budget_for(charge, operands, 3));
+            let held = least_within(charge, || {
+                on_a_new_thread(|| step_peak_under(opcode, &a, &b, limit))
+            });
             let multiple = held as f64 / operands as f64;
             eprintln!(
                 "rungs below the transform, quotient {quotient}, divisor {divisor} limbs: \
@@ -388,7 +392,7 @@ fn a_divide_on_the_rungs_below_the_transform_holds_at_most_step_peak_div_1520() 
 
 /// The top rung's step on a divisor of 4,096 limbs under a dividend of
 /// twice that, each minimal and zero padded to twice its length (the
-/// divisor alone, the dividend alone, both), measured in a thread of its own
+/// divisor alone, the dividend alone, both), measured on a new thread
 /// (the transform's tables are the thread's, so its first step builds them
 /// and the reading holds them; the reading is the larger of the step's
 /// reservation of its charge and what its arithmetic allocates, so a reading
@@ -418,10 +422,9 @@ fn a_padded_operands_top_rung_is_charged_what_it_allocates_514() {
         let rungs = STEP_PEAK_DIV * operands;
         let whole = rungs + TABLE_BYTES;
         for opcode in [OP_DIV, OP_MOD] {
-            let (a, b) = (dividend.clone(), divisor.clone());
-            let peak = std::thread::spawn(move || step_peak(opcode, &a, &b))
-                .join()
-                .unwrap();
+            let peak = least_within(whole, || {
+                on_a_new_thread(|| step_peak(opcode, &dividend, &divisor))
+            });
             eprintln!(
                 "top rung, {} by {} bytes: {peak} bytes read, {whole} charged",
                 dividend.len(),
