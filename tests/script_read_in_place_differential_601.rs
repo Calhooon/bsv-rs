@@ -173,6 +173,62 @@ fn every_truncated_tail_agrees() {
 }
 
 #[test]
+fn a_truncated_push_scriptcode_tail_agrees_at_the_budget() {
+    // A signature check whose scriptCode is the whole script, which ends in a
+    // truncated OP_PUSHDATA4 (`4e 6c`: one byte where four frame the length).
+    // The two programs must charge the signature check the same
+    // scriptCode-memory figure and reach the same verdict at the tight budget
+    // for this tail as for a complete script (#1823). A multisig check builds
+    // the scriptCode once per signature, so the figure is asked near the
+    // budget.
+    const OP_10: u8 = 0x5a;
+    const OP_CHECKMULTISIG: u8 = 0xae;
+    const OP_UNKNOWN: u8 = 0xd0;
+    agree(
+        "truncated pushdata4 tail under a multisig check",
+        &[
+            OP_10,
+            OP_0,
+            OP_16,
+            OP_0,
+            OP_0,
+            OP_0,
+            OP_CHECKMULTISIG,
+            OP_UNKNOWN,
+            OP_0,
+            OP_PUSHDATA4,
+            0x6c,
+        ],
+        &[],
+    );
+}
+
+#[test]
+fn a_truncated_push_tail_in_the_appended_locking_script_agrees_at_the_budget() {
+    // In the default mode a signature check running in the unlocking script
+    // appends the locking script's bytes to its scriptCode (design row 17), so
+    // the locking length joins the scriptCode-memory figure the budget is asked
+    // for before the copy is made. The unlocking script here runs a multisig
+    // check; the locking script is a complete push long enough for that figure
+    // to reach the tight budget, then a truncated OP_PUSHDATA4 (`4e 6c`: one
+    // byte where four frame the length). The two programs must take the
+    // appended locking length from the bytes they hold, so they charge one
+    // figure and reach one verdict for this tail as for a complete locking
+    // script (#1823).
+    const OP_10: u8 = 0x5a;
+    const OP_CHECKMULTISIG: u8 = 0xae;
+    let unlocking = [OP_10, OP_0, OP_16, OP_0, OP_0, OP_0, OP_CHECKMULTISIG];
+    let mut locking = vec![OP_PUSHDATA2, 0x90, 0x01];
+    locking.extend(std::iter::repeat_n(0x42u8, 400));
+    locking.extend([OP_PUSHDATA4, 0x6c]);
+    agree(
+        "truncated pushdata4 tail in the appended locking script",
+        &unlocking,
+        &locking,
+    );
+}
+
+#[test]
 fn an_empty_script_agrees() {
     agree("both empty", &[], &[]);
     agree("empty locking", &[OP_1], &[]);

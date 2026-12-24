@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-24
+
+### Fixed: the interpreter measures a signature check's scriptCode length from the bytes it holds
+
+The interpreter runs a script either as its own bytes read in place or as its parsed chunk list, and the two forms agree on verdict, error and work for every input (#601). A signature check asks the memory budget for the length of its scriptCode before it copies those bytes. Both forms now take that length from the bytes they hold for the script — for the chunk form through `Script::serialized_len_when_held`, which reads the held byte count with no copy made before the budget is asked — so the figure is exactly the bytes the scriptCode copy carries, by the same measure on both forms. A complete script is unchanged.
+
+`tests/script_read_in_place_differential_601.rs` pins the two forms' agreement on a scriptCode whose tail is a truncated push, beside the budget figures and the scriptCode bytes it compares for every input; the `fuzz_script_read_in_place` corpus gains a matching seed.
+
+### Speed: a script's run asks its memory budget cheaply where it is nowhere near it
+
+0.11.0 gave every script run one memory budget, judged before each allocation, and counted all the run holds each time it asked. A run now reads one upper bound of that count first: both stacks' bytes, the chunk headers and 32 bytes for each slot the stacks have reserved, which what the run holds never passes. Where that bound leaves room the answer is the one the exact count gives; where it does not, the exact count is made as before and decides. An arithmetic step asks once where it asked twice. Every verdict, every decline and its place before the allocation, every error text and every work figure is the one 0.11.0 gives.
+
+Instructions, 0.10.0 to 0.11.0 to this change, counted on an Apple M5 Max with rustc 1.100.1 and one codegen unit (the percentages are against 0.10.0). The hosted counts of `speed-stage1.yml`, on another processor, read the six `spend_loop` rows at +15.60 to +19.83 percent in 0.11.0 and -1.33 to -1.57 percent with this change, and `seed_block` at +12.84 and +0.10 percent:
+
+- `script_spend/seed_block`: 425,785,361 to 496,591,746 (+16.63%) to 430,646,357 (+1.14%).
+- `numbers/spend_loop/OP_ADD/8`: 2,687,891 to 3,399,596 (+26.48%) to 2,739,694 (+1.93%).
+- `numbers/spend_loop/OP_ADD/9`: 2,702,613 to 3,416,730 (+26.42%) to 2,771,598 (+2.55%).
+- `numbers/spend_loop/OP_MUL/8`: 2,680,312 to 3,393,270 (+26.60%) to 2,749,723 (+2.59%).
+- `numbers/spend_loop/OP_MUL/9`: 3,250,396 to 3,969,068 (+22.11%) to 3,298,712 (+1.49%).
+- `numbers/spend_loop/OP_DIV/8`: 2,393,655 to 3,112,993 (+30.05%) to 2,442,447 (+2.04%).
+- `numbers/spend_loop/OP_DIV/9`: 2,409,530 to 3,129,872 (+29.90%) to 2,458,466 (+2.03%).
+
+Pinned by three tests in `src/script/spend/limits_tests.rs`: `the_quick_reading_of_the_budget_answers_as_the_exact_one`, over generated stacks and budgets on both sides of each figure where either reading turns, `a_copy_is_asked_of_the_budget_to_the_byte` and `a_short_numbers_read_is_asked_of_the_budget_to_the_byte`.
+
+Migration: none.
+
+### Tests: a heap peak judged at its exact figure is read again where the test harness's thread allocated inside it
+
+Nothing of the library moves: no line under `src/`, no public item, no budget, no figure a test judges by.
+
+`tests/number_div_peak_514.rs` failed once, on the 32-bit release run of 0.11.0: a divide that reserves exactly `STEP_PEAK_DIV` times its operands read 6,761 bytes past them. `dhat` counts every thread of the process, and the test harness's own thread allocates as it starts the tests and files each; the divide's own bytes were the same as in every other reading. A peak judged at the exact bytes a step reserves, or within a few thousand of them, is now the least of up to five readings (`tests/support/heap_peak.rs`), another taken only while the least is past the bound, each on a new thread where the thread keeps the transform's tables. Code that passes its bound passes it in every reading, so the tests refuse what they refused. The multiply's two files, the default budget's exact figure, the arithmetic steps of `memory_profiling.rs` and the tightened budget of `beef_stream_door_shapes_91.rs` had the same shape and read the same way.
+
 ## [0.11.0] - 2026-12-23
 
 ### Fuzzing: the BEEF target reads an entry's BUMP position as written (#1818)

@@ -336,11 +336,21 @@ impl<'a> SpendRun<'a> {
     /// beside it.
     pub(super) fn active_script_code_base_len(&self) -> usize {
         match self.active_program() {
-            Program::Chunks { chunks, .. } => {
+            Program::Chunks { script, chunks, .. } => {
                 let start = self.last_code_separator.map_or(0, |i| i + 1);
+                // The prefix before the tail holds no truncated push (one ends
+                // the parse, so it is the last chunk, and a code separator
+                // cannot follow it), so its chunk length is its byte offset.
                 let consumed =
                     Script::compute_serialized_length(chunks.get(..start).unwrap_or(chunks));
-                Script::compute_serialized_length(chunks).saturating_sub(consumed)
+                // The whole length is the bytes the tail is sliced from
+                // (`active_script_code_base`'s `script.to_binary()`), not the
+                // chunks' re-serialized length, which over-counts a truncated
+                // push's absent header bytes: the two must name the same tail so
+                // the budget charges what the slice holds (#1823).
+                script
+                    .serialized_len_when_held(chunks)
+                    .saturating_sub(consumed)
             }
             Program::Bytes { bytes } => bytes.as_slice().len().saturating_sub(self.codesep_byte),
         }
@@ -369,7 +379,10 @@ impl<'a> SpendRun<'a> {
     /// without serialising them.
     pub(super) fn locking_code_bytes_len(&self) -> usize {
         match &self.locking_program {
-            Program::Chunks { chunks, .. } => Script::compute_serialized_length(chunks),
+            // The bytes appended are `locking_code_bytes`'s `script.to_binary()`,
+            // whose length a truncated push makes shorter than the chunks'
+            // re-serialized length: the figure must match those bytes (#1823).
+            Program::Chunks { script, chunks, .. } => script.serialized_len_when_held(chunks),
             Program::Bytes { bytes } => bytes.as_slice().len(),
         }
     }
