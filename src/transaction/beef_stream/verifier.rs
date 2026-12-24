@@ -294,8 +294,8 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// than from the mid-element byte the source cut on (bsv-rs#1793): faithful
     /// whether the last step folded an element, paused under a budget or
     /// returned a retryable error. After a verdict it stands at the decoder's
-    /// own frame, save a decline of either bound, which stands at the last
-    /// boundary too, so a resume re-reads the declined element (#91). Its index is
+    /// own frame, save a decline ([`Verdict::is_decline`]), which stands at the
+    /// last boundary too, so a resume re-reads the declined element (#91). Its index is
     /// a copy the caller owns, at the rooms the reader's tables keep: made
     /// outside any step, it is not judged against the reader's budget.
     pub fn cursor(&self) -> Cursor {
@@ -313,8 +313,8 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             // decoder partway through the next element while the boundary stays
             // at the last one folded. Either way the boundary is the resume
             // point (bsv-rs#1793). A terminal reading keeps the decoder's frame,
-            // save a decline of either bound, which `cursor_between` stands
-            // at the boundary too (#91).
+            // save a decline, which `cursor_between` stands at the boundary too
+            // so a resume re-reads the declined element (#91).
             _ if self.verdict.is_none() => self.judge.resumable_cursor(&self.boundary),
             _ => self.judge.cursor_between(
                 &self.source.decoder,

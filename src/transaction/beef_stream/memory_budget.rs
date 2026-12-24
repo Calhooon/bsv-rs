@@ -562,16 +562,24 @@ impl Judge {
 
     /// The cursor of a reader whose decoder is `decoder` and whose last folded
     /// element ended at `boundary`, `latched` the verdict it answered if any:
-    /// between two elements the decoder's own frame; after a decline (either
-    /// bound, a budget newly seen inside an element among them) the frame
-    /// before the element in hand, so a resume reads that element again.
+    /// between two elements the decoder's own frame; after any decline
+    /// ([`Verdict::is_decline`], a budget newly seen inside an element among
+    /// them) the frame before the element in hand, so a resume reads that
+    /// element again rather than past it.
+    ///
+    /// The rewind follows the one classifier a decline is named by
+    /// ([`Verdict::is_decline`]): every verdict that invites the caller to
+    /// supply what was missing and resume rewinds, so the invitation and the
+    /// cursor cannot drift apart. A verdict on the bytes
+    /// ([`Verdict::Valid`], [`Verdict::Invalid`], a spend refused on its
+    /// merits) keeps the decoder's own frame.
     pub(super) fn cursor_between(
         &self,
         decoder: &BeefDecoder,
         boundary: &Frame,
         latched: Option<&Verdict>,
     ) -> Cursor {
-        if decoder.declined().is_some() || matches!(latched, Some(Verdict::ReaderDeclined(_))) {
+        if decoder.declined().is_some() || latched.is_some_and(Verdict::is_decline) {
             self.paused_cursor(boundary, self.resume_at)
         } else {
             self.cursor(decoder)
