@@ -53,6 +53,9 @@ pub(super) const fn element_bytes(len: usize) -> u64 {
     (len as u64).saturating_add(STACK_ELEMENT_OVERHEAD as u64)
 }
 
+// `SpendRun::most_held` counts a slot at what an element's overhead counts.
+const _: () = assert!(size_of::<Vec<u8>>() <= STACK_ELEMENT_OVERHEAD);
+
 /// Whether `attempted` bytes pass `budget`, both counted in `u64`, at a width
 /// whose `usize::MAX` is `none`: that budget is no budget ([`bound_at`]), so no
 /// count passes it, on a 32-bit target as on a 64-bit one.
@@ -100,12 +103,52 @@ impl SpendRun<'_> {
             .saturating_add(self.program_mem)
     }
 
+    /// A figure [`held`](Self::held) never passes, read without its floor and
+    /// its larger of two: 32 bytes for each slot both stacks have reserved. A
+    /// stack has no more elements than slots, so that covers their overhead,
+    /// and a slot is no more than 32 bytes, so it covers the slots. What the
+    /// stacks hold is allocated, under 2^63 bytes together, so four thirds of
+    /// it does not wrap.
+    #[inline]
+    fn most_held(&self) -> u64 {
+        let slots = self.stack.capacity() as u64 + self.alt_stack.capacity() as u64;
+        let stacks = self.stack_mem as u64 + self.alt_stack_mem as u64;
+        (stacks + slots * STACK_ELEMENT_OVERHEAD as u64).saturating_add(self.program_mem)
+    }
+
+    /// Whether [`most_held`](Self::most_held) already leaves the budget room
+    /// for `working` bytes: `true` is [`over_budget`](Self::over_budget)'s
+    /// `None`, since the run holds no more than that; `false` says nothing, and
+    /// the exact count decides.
+    #[inline]
+    pub(super) fn fits(&self, working: u64) -> bool {
+        self.most_held().saturating_add(working)
+            <= bound_at(self.memory_limit() as u64, usize::MAX as u64)
+    }
+
     /// The memory budget's one judgement (GHSA-752g-c73c-cpq3): what the run
     /// holds and the `working` bytes a step holds or is about to allocate off
     /// the stacks, together, against [`memory_limit`](Self::memory_limit).
     /// `Some` is the decline, and every allocation of a stack element or of a
-    /// number asks here first.
+    /// number asks here first. A run nowhere near its budget is answered by
+    /// [`fits`](Self::fits), with the same answer.
+    #[inline]
     pub(super) fn over_budget(
+        &self,
+        resource: ScriptResource,
+        working: u64,
+    ) -> Option<ScriptResourceLimit> {
+        if self.fits(working) {
+            None
+        } else {
+            self.over_budget_exact(resource, working)
+        }
+    }
+
+    /// [`over_budget`](Self::over_budget) by the exact count.
+    #[cold]
+    #[inline(never)]
+    fn over_budget_exact(
         &self,
         resource: ScriptResource,
         working: u64,
@@ -120,12 +163,28 @@ impl SpendRun<'_> {
     /// decline ([`over_budget`](Self::over_budget)): the reference's
     /// `ScriptResourceLimitError`, its message shape (`<label> has exceeded
     /// <limit> bytes`) and the `resource_limit` a caller branches on.
+    #[inline]
     pub(super) fn memory_room(
         &self,
         resource: ScriptResource,
         working: u64,
     ) -> Result<(), ScriptEvaluationError> {
-        match self.over_budget(resource, working) {
+        if self.fits(working) {
+            Ok(())
+        } else {
+            self.memory_room_exact(resource, working)
+        }
+    }
+
+    /// [`memory_room`](Self::memory_room) by the exact count.
+    #[cold]
+    #[inline(never)]
+    fn memory_room_exact(
+        &self,
+        resource: ScriptResource,
+        working: u64,
+    ) -> Result<(), ScriptEvaluationError> {
+        match self.over_budget_exact(resource, working) {
             Some(limit) => Err(self.error(&limit.to_string()).with_resource_limit(limit)),
             None => Ok(()),
         }
@@ -134,6 +193,7 @@ impl SpendRun<'_> {
     /// Room for an element of `len` bytes that arrives while the step holds
     /// `in_hand` bytes off the stacks: under a word the node's verdict on its
     /// count first, then the memory budget.
+    #[inline]
     pub(super) fn element_room(
         &self,
         in_hand: u64,
@@ -193,10 +253,16 @@ impl SpendRun<'_> {
     /// `SCRIPT_ERR_STACK_SIZE` (`interpreter.cpp:1815-1817`). Without a word
     /// neither figure is in force. The memory budget is asked beside it and
     /// after it ([`element_room`](Self::element_room)).
+    #[inline]
     pub(super) fn check_node_budget(&self, arriving: u64) -> Result<(), ScriptEvaluationError> {
         if self.flags.is_none() {
             return Ok(());
         }
+        self.check_the_words_budget(arriving)
+    }
+
+    /// [`check_node_budget`](Self::check_node_budget) under a word.
+    fn check_the_words_budget(&self, arriving: u64) -> Result<(), ScriptEvaluationError> {
         let attempted = self.node_mem.saturating_add(arriving);
         if let Some(policy) = self.stack_memory_policy() {
             if attempted > policy as u64 {
