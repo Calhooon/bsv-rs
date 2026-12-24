@@ -499,9 +499,16 @@ impl SpendRun<'_> {
         // transaction's, shared by every input's spend (bsv-low #591).
         let script_bytes = subscript.to_binary();
         if self.work_limit.is_some() {
-            let cost = self
-                .transaction
-                .hashing_work(self.input_index, &script_bytes, tx_sig.scope);
+            let (cost, midstates) = self.transaction.hashing_work(
+                self.input_index,
+                &script_bytes,
+                tx_sig.scope,
+                self.midstates_owed,
+            );
+            // Before the charge, which may decline: a run after a reset owes
+            // them then too, whoever has hashed them since.
+            self.midstates_charged |= midstates;
+            self.midstates_owed &= !midstates;
             self.charge_work(cost)?;
         }
         let sighash = self.transaction.sighash_dispatched_for_signing(

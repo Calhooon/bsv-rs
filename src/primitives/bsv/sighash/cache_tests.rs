@@ -149,7 +149,7 @@ mod tests {
                         }
                     }
                     assert_eq!(
-                        cache.hashing_work(index, &code, scope),
+                        cache.hashing_work(index, &code, scope, 0).0,
                         expected,
                         "cold {scope:#x} {index}"
                     );
@@ -160,7 +160,7 @@ mod tests {
                         preimage
                     };
                     assert_eq!(
-                        cache.hashing_work(index, &code, scope),
+                        cache.hashing_work(index, &code, scope, 0).0,
                         warm,
                         "warm {scope:#x} {index}"
                     );
@@ -434,7 +434,7 @@ mod tests {
                 scope,
             });
             assert_eq!(
-                cache.hashing_work(1, &code, scope),
+                cache.hashing_work(1, &code, scope, 0).0,
                 preimage.len() as u64 + 32,
                 "scope {scope:#x}"
             );
@@ -515,7 +515,7 @@ mod tests {
                             );
                             assert_eq!(preimage.capacity(), preimage.len(), "{case}");
                             assert_eq!(
-                                cache.hashing_work(index, &code, scope),
+                                cache.hashing_work(index, &code, scope, 0).0,
                                 preimage.capacity() as u64 + 32,
                                 "{case}"
                             );
