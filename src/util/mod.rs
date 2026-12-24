@@ -14,8 +14,6 @@ pub(crate) mod debug_redact;
 /// of the tests that pin a door linear in its input.
 #[cfg(test)]
 pub(crate) mod growth_tests;
-/// An idle-gap bound for an HTTP exchange: no byte in either direction for
-/// the bound ends it, however long a steady transfer takes (#1162).
 #[cfg(all(feature = "http", any(feature = "auth", feature = "storage")))]
 pub(crate) mod idle_gap;
 /// `non_exhaustive_enum!`: an enum's `#[non_exhaustive]` pinned by a doc test
