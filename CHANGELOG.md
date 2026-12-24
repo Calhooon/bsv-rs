@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-24
+
+### Documentation: the two links rustdoc 1.101.0 names (#1838)
+
+- **What changed.** Under Rust 1.101.0 the `Documentation` step a release runs failed: `rustdoc::redundant_explicit_links` names two links in the documentation of the private module `util::idle_gap`. That module was documented in two places, at its declaration and in its file, and the compilers before 1.101.0 read the file's links from the declaration's module, so each link spelled its path out. The declaration's text, which the file's first paragraph repeats, is gone, and the two links are plain: they resolve to the same two functions on 1.100.1 and on 1.101.0.
+
+Migration: none. No shipped code, public item, wire form, verdict, derivation or error text moves.
+
+### Changed: a streaming BEEF reader's resume cursor rewinds for every decline, named by one classifier (#1837)
+
+`StreamVerifier::cursor` and `AsyncStreamVerifier::cursor` give the point a resume reads from. After a verdict that declines — one that invites the caller to supply what was missing (a larger memory budget, a larger work budget, a mining tip for a finality question) and read again — the cursor stands at the boundary before the element in hand, so a resume re-reads that element. The decision follows the crate's single decline classifier, `Verdict::is_decline`, so the resume point and the set of verdicts that invite a resume stay in step: a decline arm added later is classed once, in one place, and the cursor rewinds for it with no second edit. A verdict on the bytes — `Valid`, `Invalid`, or a spend refused on its merits — keeps the decoder's own frame, and a two-pass verification, which exposes no resume, is unaffected.
+
+Migration: none.
+
+### Tests: a BEEF entry that names no proof is judged as unmined beside a proven spender (#1833)
+
+- **What is stated.** The streaming reader judges an entry that names no proof as an unmined transaction, whoever spends it: a spender proven in the same bytes changes no verdict, in either order of the entries. So a bundle can be refused for a script the chain itself took. The remedy is the sender's: that entry's own proof exists whenever its spender's does, and the bundle that carries it is valid. `docs/CONTRACTS.md` says so, and `tests/beef_unproven_entry_proven_spender_1833.rs` pins the answers of `verify_stream`, by default and under chain parameters, `Beef::verify_valid` and `Transaction::verify`.
+
+Migration: none. No shipped code, public item, wire form, verdict, derivation or error text moves.
+
+### Tests: the two lines Clippy 1.101.0 names (#1832)
+
+- **What changed.** Rust 1.101.0's Clippy adds `clippy::unnecessary_box_pin`, which the `lint` check denies with every warning. It names two lines, both in tests: a waiting `recv` pinned on the heap by `Box::pin` where nothing moves it afterwards. Each is pinned in place by `std::pin::pin!` instead. The tests poll the same future the same way and assert what they asserted.
+
+Migration: none. No shipped code, public item, wire form, verdict, derivation or error text moves.
+
+### Release: the tag's run drops the parts that gate nothing new
+
+- **What changed.** `release.yml` no longer calls `docs.yml`, `msrv.yml`, `machete.yml` and `bench.yml`, runs no `front-pages` job, and does not run the page script's tests a second time inside `page`. The publish waits for `ci.yml`, `features.yml`, `advisories`, `release-checks.yml` and the signing.
+- **Why nothing is lost.** On a tag `ci.yml` still runs the workflow lint and the page script's tests (`weekly checks`) and the two builds on the minimum compiler (`checks`). A test now holds those two builds in `checks` and refuses a condition that skips them at a tag, and another holds `Cargo.toml` to `rust-version = "1.88"`, which `msrv.yml` read. The unused-dependency check could not fail its run, and the benchmark build, the scoreboard and the front pages' check never held the publish. The five workflows stay and are dispatched by hand; `front-pages.yml` is the last act of a release sitting (`RELEASING.md` steps 4, 5 and 24).
+
+Migration: none. No code, public item, wire form, verdict, derivation or error text moves.
+
+### Docs: the tree keeps the pages something reads; the lane records stay in git
+
+- **What changed.** Of the 737 records under `docs/` (the lane briefs, the censuses, the designs, the measurements, the release notes and four pages beside them) the 495 that no test, tool, workflow, build file or kept page names are gone, 2,885,098 bytes, all of them under `docs/lanes/`; the package ships none of them. A record something names stays where it was.
+- **Why.** The tree keeps what a reader or a machine uses. The history of a change is in git and in its pull request: `git log --diff-filter=D -- docs/lanes` names the commit that removed a record, and `git show <that commit>^:<path>` prints it.
+
+Migration: none. No code, public item, wire form, verdict, derivation or error text moves.
+
+### Fixed: a `Spend` run again after `reset()` is charged the work its first run was (#1826)
+
+The BIP-143 hashes a signature check computes once a transaction (`hashPrevouts`, `hashSequence`, `hashOutputs`) stay in the transaction's cache across a `reset()`, and the run after it was not charged for them. Under a `work_limit` the second run of a script that checks a signature so reported less work than the first, and a limit below the first run's figure could decline the first run and admit the second. A run after a `reset()` is now charged again for each such hash the spend was charged for before, so it reports the same work and gives the same answer. The hashes stay cached, and one that another spend of the same transaction paid for stays free. No verdict on a script moves, and nothing about a first run, or a run with no `work_limit`, changes.
+
+Migration: none.
+
+### Docs: the toolbox's row follows its line to 0.11, and the named budget's count is a stated difference
+
+`docs/dependents.lock`'s row for the toolbox moves to the tip of its `beta`, `97c63968`, which asks `0.11.1`: the first consumer on this line, so the `dependents` check builds and tests one against every change again. No code of the crate changes.
+
+Migration: none.
+
+### Notes: cross-SDK parity
+
+Under a named memory budget this crate counts, since 0.11.0, each stack element's own bytes and 32 bytes for holding it, a header for each chunk of the scripts (32 bytes, 16 where pointers are 32 bits wide), and a step's working memory, both stacks together, under one figure. This counts the same named figure differently from the reference's `memoryLimit` (`ts-stack@57c5f130` `packages/sdk/src/script/Spend.ts:437-464,512-516,751-758`), so a spend valid under some figure may be declined here and need a larger one: of 100-byte copies, 16 MiB holds about 93,000 here. The decline is a resource limit, never a verdict on the script, and a larger figure admits the spend. A new row of `docs/DIVERGENCES.md` states it, with its witness in `tests/resource_limits.rs`, `a_named_budget_of_100_100_bytes_declines_what_180_164_bytes_keeps`.
+
 ## [0.11.1] - 2026-12-24
 
 ### Fixed: the interpreter measures a signature check's scriptCode length from the bytes it holds

@@ -151,9 +151,9 @@ impl AsyncStreamVerifier {
             // is the resume point, so a resume re-reads that element whole
             // rather than from the byte the source cut on (bsv-rs#1793).
             None if self.verdict.is_none() => self.judge.resumable_cursor(&self.boundary),
-            // A terminal reading keeps the decoder's own frame, save a decline
-            // of either bound, which `cursor_between` stands at the
-            // boundary too so a resume re-reads the declined element (#91).
+            // A terminal reading keeps the decoder's own frame, save a decline,
+            // which `cursor_between` stands at the boundary too so a resume
+            // re-reads the declined element (#91).
             None => self
                 .judge
                 .cursor_between(&self.decoder, &self.boundary, self.verdict.as_ref()),
