@@ -27,7 +27,7 @@ same file, dispatched each week and called by every tag, runs the other platform
 sets, the scripts' tests, the workflows' lint, the documentation's build with warnings denied and
 the package's size. Each other workflow runs on dispatch and before every tag:
 [bench.yml](../.github/workflows/bench.yml) (the benchmark
-build and the scoreboard on tags; regression comparisons on branch dispatches),
+build, the scoreboard and, on a branch, the regression comparisons),
 [msrv.yml](../.github/workflows/msrv.yml),
 [features.yml](../.github/workflows/features.yml) (each feature alone, the
 other wasm32 slices, the tests on a 32-bit target; a dispatch's `jobs` input,

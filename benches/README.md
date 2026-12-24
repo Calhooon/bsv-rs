@@ -988,24 +988,21 @@ The `benchmarks` job (Benchmark Regression Check) lives in
 scoreboard. No branch push and no pull request runs it: it judges the runner's load
 as much as the commit (beta's push run went red on it alone, and the owner's
 word of 2026-10-27 took it off the push run). It runs on a dispatch
-(`gh workflow run bench.yml --ref <line>`). Every version tag's `release.yml`
-calls the workflow beside the publish, which it does not hold, after `features.yml`,
-so the scoreboard reads that run's `wasm-sizes-*` artifacts (#1352), but only builds
-the benchmarks and collects the scoreboard: comparisons reject tag refs,
-including a tag selected for manual dispatch (#515).
+(`gh workflow run bench.yml --ref <line>`). No tag's run calls it, and
+comparisons reject a tag selected for manual dispatch (#515).
 A dispatch can ask for the same on a branch
 (`gh workflow run bench.yml --ref <line> -f bench_build_only=true`, off by
 default; #1247): the benches are built and the scoreboard runs, the A/B, the
 record comparison and `A/B every row resolved` do not, and the run's summary
 ends with one sentence: `bench: BUILD ONLY at <sha>: every bench was built
-(cargo bench --no-run --all-features --locked) and the scoreboard ran, as a
-tag's run does; NO benchmark was measured and NO speed was compared, so this
+(cargo bench --no-run --all-features --locked) and the scoreboard ran;
+NO benchmark was measured and NO speed was compared, so this
 green says nothing about a regression (a comparison is a dispatch of
 bench.yml without bench_build_only, or the speed loop).`
 A build-only run has its own concurrency mark, so it never waits behind a
 comparison dispatched on the same ref.
-The weekly run (`weekly.yml`, #1025) dispatches it so: its charter is what a
-tag's run calls, and a tag's run never compares. The hosted A/B answered
+The weekly run (`weekly.yml`, #1025) dispatches it so: its charter is what is
+read before a tag, and no tag waits on a comparison. The hosted A/B answered
 `PASS` in none of its nine two-attempt runs to 2026-12-05 (4 `FAIL`, 5
 `UNRESOLVED`) and named rows on all three pairs of trees whose measured
 sources were identical (runs 47424790375, 47437317247, 47454313198; the last
@@ -1397,7 +1394,7 @@ What they do not hold:
   artifact's entry against the committed one, byte for byte).
 - Any pull request. The tool's tests run in `ci.yml`'s job `weekly checks`
   (each week and on a tag) and in `bench.yml`'s `benchmarks` job on a
-  dispatch that compares; a build-only dispatch and a tag's call skip that
+  dispatch that compares; a build-only dispatch skips that
   job.
 
 ## Stack alignment

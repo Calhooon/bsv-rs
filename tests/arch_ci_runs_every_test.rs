@@ -1123,6 +1123,102 @@ fn the_scripts_tests_are_run_by_the_weekly_job() {
     );
 }
 
+/// `checks`' step that builds the library on the minimum compiler, whole: the version read from
+/// `Cargo.toml`, the native and the wasm32 build, and a red one's status the step's own.
+const MSRV_STEP: &str = r#"      - name: msrv
+        id: msrv
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS msrv"; else echo "FAIL msrv"; fi' EXIT
+          msrv=$(sed -n 's/^rust-version = "\([0-9][0-9.]*\)"$/\1/p' Cargo.toml)
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal --target wasm32-unknown-unknown --no-self-update
+          tracked=false
+          git ls-files --error-unmatch Cargo.lock > /dev/null 2>&1 && tracked=true
+          rm -f "$RUNNER_TEMP/Cargo.lock.job"
+          if [ "$tracked" = false ] && [ -f Cargo.lock ]; then mv Cargo.lock "$RUNNER_TEMP/Cargo.lock.job"; fi
+          verdict=0
+          cargo "+$msrv" check --lib --all-features || verdict=1
+          cargo "+$msrv" check --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm" || verdict=1
+          if [ "$tracked" = false ]; then rm -f Cargo.lock; fi
+          if [ -f "$RUNNER_TEMP/Cargo.lock.job" ]; then mv "$RUNNER_TEMP/Cargo.lock.job" Cargo.lock; fi
+          exit "$verdict"
+
+"#;
+
+/// The row of `checks`' last step that fails the job when [`MSRV_STEP`] did not run.
+const MSRV_ROW: &str = "${{ steps.msrv.outcome }} msrv";
+
+/// A tag's publish waits for `ci.yml` and for no `msrv.yml`, so `checks` holds the two builds on
+/// the minimum compiler: [`MSRV_STEP`] and [`MSRV_ROW`] stand in it, and the job has no key
+/// (`if:`, `continue-on-error:`, `defaults:`) that skips or absorbs them.
+fn msrv_refusals(ci: &str) -> Vec<String> {
+    let job = job_text(ci, "checks").unwrap_or_default();
+    let keys: Vec<&str> = job
+        .lines()
+        .filter_map(|l| l.strip_prefix("    "))
+        .filter(|l| !l.starts_with([' ', '#']))
+        .filter_map(|l| l.split(':').next())
+        .collect();
+    let mut errors = Vec::new();
+    if keys != ["name", "runs-on", "permissions", "env", "steps"] {
+        errors.push(format!("ci.yml: the keys of `checks` are {keys:?}"));
+    }
+    if !job.contains(MSRV_STEP) || !command_lines(job).contains(&MSRV_ROW) {
+        errors.push("ci.yml: `checks` does not hold the minimum compiler's builds".to_owned());
+    }
+    errors
+}
+
+#[test]
+fn the_minimum_compilers_builds_are_held_by_checks_at_a_tag() {
+    let (ci, _, _) = tree();
+    assert_eq!(msrv_refusals(&ci), Vec::<String>::new());
+    let runs = "        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n";
+    let not_a_tag = "if: ${{ !startsWith(github.ref, 'refs/tags/') }}\n";
+    let (head, id) = ("    name: checks\n", "        id: msrv\n");
+    for (from, to) in [
+        (MSRV_STEP, String::new()),
+        (
+            "cargo \"+$msrv\" check --lib --all-features",
+            "true".to_owned(),
+        ),
+        ("cargo \"+$msrv\" check --lib --target", "true".to_owned()),
+        (MSRV_ROW, String::new()),
+        (head, format!("{head}    {not_a_tag}")),
+        (head, format!("{head}    continue-on-error: true\n")),
+        (&format!("{id}{runs}"), format!("{id}        {not_a_tag}")),
+        (id, format!("{id}        continue-on-error: true\n")),
+    ] {
+        let faulty = in_part(&ci, "checks", from, &to);
+        assert_eq!(msrv_refusals(&faulty).len(), 1, "{from} -> {to}");
+    }
+}
+
+/// The minimum compiler `Cargo.toml` declares: [`MSRV_STEP`] builds on whatever number stands there.
+const RUST_VERSION: &str = r#"rust-version = "1.88""#;
+
+fn rust_version_refusals(manifest: &str) -> Vec<String> {
+    if manifest.lines().any(|line| line == RUST_VERSION) {
+        return Vec::new();
+    }
+    vec![format!(
+        "Cargo.toml: no line `{RUST_VERSION}`: a raise is a deliberate change that moves this line with it"
+    )]
+}
+
+#[test]
+fn the_manifest_declares_the_pinned_minimum_compiler() {
+    let (_, manifest, _) = tree();
+    assert_eq!(rust_version_refusals(&manifest), Vec::<String>::new());
+    for planted in [r#"rust-version = "1.90""#, ""] {
+        let faulty = manifest.replacen(RUST_VERSION, planted, 1);
+        assert_eq!(rust_version_refusals(&faulty).len(), 1, "{planted}");
+    }
+}
+
 /// Speed loop three (#672): in the Test Suite job exactly one step runs the lib's unit tests (the
 /// unit step's `--lib`; a whole-suite `--tests` runs them again, `--test '*'` does not, so a job
 /// without the unit step runs them nowhere: the #691 fold's refusal), save one more on the

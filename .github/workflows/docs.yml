@@ -1,10 +1,10 @@
 name: Docs
 
-# Workflow lint on demand (`gh workflow run docs.yml --ref <line>`) and called by release.yml
-# on every version tag before it publishes. Rustdoc with warnings denied is now a required
+# Workflow lint on demand (`gh workflow run docs.yml --ref <line>`); a tag's run
+# lints them in ci.yml's `weekly checks`. Rustdoc with warnings denied is now a required
 # job in ci.yml on pull requests and pushes too (#515, the keeper's word of 2026-10-30).
 # A dispatch also runs the doc suite on a dated nightly, where rustdoc reads the error number
-# of every `compile_fail` block (#908, line 1); a tag's call does not, so no publish waits on
+# of every `compile_fail` block (#908, line 1); no tag's run does, so no publish waits on
 # a nightly compiler: RELEASING.md step 4 dispatches this workflow before any tag. A dispatch
 # also calls release-checks.yml, the two release checks of #99, at the line's tip.
 on:
@@ -18,7 +18,7 @@ env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -Dwarnings
 
-# a newer dispatch on the same ref waits for the one running; a tag's call is never cancelled
+# a newer dispatch on the same ref waits for the one running
 concurrency:
   group: docs-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
@@ -58,7 +58,7 @@ jobs:
 
   # The release checks of #99 (release-checks.yml: `semver` against the previous version
   # crates.io serves, `package` built twice with its SBOM) at the line's tip, before any tag
-  # (RELEASING.md step 4). On a dispatch alone: a tag's call skips it, release.yml calling
+  # (RELEASING.md step 4). On a dispatch alone: a tag's run has release.yml calling
   # release-checks.yml itself. This workflow is on the default branch, so its dispatch at
   # `--ref <line>` runs the line's copy of both files; release-checks.yml asks nothing written,
   # so this door cannot sign or publish.
@@ -73,7 +73,7 @@ jobs:
   # number: a block that fails for another reason (a misspelt path, a missing import) reads
   # `compile fail ... ok` on the required cell. A nightly rustdoc requires the number a block
   # names among its errors, so this job is the doc suite on the dated nightly the fuzz job builds with
-  # (nightly.yml's FUZZ_TOOLCHAIN, one date in the tree). On a dispatch alone: a tag's call skips it.
+  # (nightly.yml's FUZZ_TOOLCHAIN, one date in the tree). On a dispatch alone.
   doc-error-numbers:
     name: doc error numbers
     if: github.event_name == 'workflow_dispatch'
