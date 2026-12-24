@@ -256,6 +256,28 @@ impl Script {
         total
     }
 
+    /// The byte length of [`to_binary`](Self::to_binary) computed WITHOUT a new
+    /// serialization: the held bytes' length when the script holds its bytes,
+    /// else the chunks' serialized length. These two agree for every complete
+    /// script, and differ only when the held bytes encode a truncated push,
+    /// which [`compute_serialized_length`](Self::compute_serialized_length)
+    /// counts as the full push header while the held bytes carry only what is
+    /// present. A caller that needs the length of the scriptCode the bytes
+    /// yield, before the memory budget is asked, reads it so the figure matches
+    /// the bytes the copy slices, with no copy made first (#1823).
+    #[cfg_attr(
+        not(feature = "transaction"),
+        allow(
+            dead_code,
+            reason = "read by the interpreter's scriptCode path, with `transaction`"
+        )
+    )]
+    pub(crate) fn serialized_len_when_held(&self, chunks: &[ScriptChunk]) -> usize {
+        self.cache
+            .held_bytes_len()
+            .unwrap_or_else(|| Self::compute_serialized_length(chunks))
+    }
+
     /// Appends another script to this script.
     pub fn write_script(&mut self, script: &Self) -> &mut Self {
         // the write door parses BEFORE it drops the byte cache: on a `from_binary` script the

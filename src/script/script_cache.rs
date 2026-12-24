@@ -99,6 +99,16 @@ impl Cache {
         }
     }
 
+    /// The length of [`Cache::bytes`] when the script already holds its bytes,
+    /// with no serialisation: `Some` of the held bytes' length (a script read
+    /// from bytes keeps them until an edit, and they may encode a truncated
+    /// push in fewer bytes than those bytes' parse re-serialises to), `None`
+    /// when the script holds chunks alone and its bytes are not yet built.
+    /// Reads one field and fills none, so it serializes and parses nothing.
+    pub(super) fn held_bytes_len(&self) -> Option<usize> {
+        self.raw.get().map(Vec::len)
+    }
+
     /// The hex of [`Cache::bytes`].
     pub(super) fn hex(&self) -> &str {
         self.hex.get_or_init(|| to_hex(self.bytes()))

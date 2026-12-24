@@ -200,7 +200,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_script_numbers_long", 4, 0),
     ("fuzz_script_parse_before", 30, 0),
     ("fuzz_script_parser", 128, 1),
-    ("fuzz_script_read_in_place", 12, 0),
+    ("fuzz_script_read_in_place", 13, 0),
     ("fuzz_script_spend", 678, 0),
     ("fuzz_script_spend_default", 684, 0),
     ("fuzz_shamir_backup", 15, 0),
