@@ -126,13 +126,15 @@ impl SpendRun<'_> {
             }
         }
         let total: u64 = lens.iter().map(|&l| l as u64).sum();
-        let (peak, rungs) = step_charge(opcode, operands, self.memory_left(total));
         // The operands and the step's working memory are charged against the
         // memory budget before the allocator is asked (bsv-rs#1244): a plain
         // comparison, so a host that would grant the reservation and then be
-        // killed when the pages are touched is bounded all the same.
-        if let Some(limit) = self.over_budget(ScriptResource::Stack, total.saturating_add(peak)) {
-            return Err(self.step_over_budget(opcode, &lens, limit, peak));
+        // killed when the pages are touched is bounded all the same. The most
+        // any budget charges the step is asked first: where it fits, what the
+        // budget leaves holds it too and chooses the same rungs.
+        let (mut peak, mut rungs) = step_charge(opcode, operands, u64::MAX);
+        if !self.fits(total.saturating_add(peak)) {
+            (peak, rungs) = self.charge_near_the_budget(opcode, operands, &lens)?;
         }
         if peak >= RESERVATION_FLOOR {
             let below = rungs_charge(opcode, total, STEP_PEAK_DIV);
@@ -144,6 +146,23 @@ impl SpendRun<'_> {
         Ok(rungs)
     }
 
+    /// What `opcode`'s step is charged, and its rungs, where the most it can be
+    /// charged may not fit: chosen by what the budget leaves, then judged.
+    #[inline(never)]
+    fn charge_near_the_budget(
+        &self,
+        opcode: u8,
+        operands: &[&[u8]],
+        lens: &[usize],
+    ) -> Result<(u64, Rungs), ScriptEvaluationError> {
+        let total: u64 = lens.iter().map(|&l| l as u64).sum();
+        let (peak, rungs) = step_charge(opcode, operands, self.memory_left(total));
+        match self.over_budget(ScriptResource::Stack, total.saturating_add(peak)) {
+            Some(limit) => Err(self.step_over_budget(opcode, lens, limit, peak)),
+            None => Ok((peak, rungs)),
+        }
+    }
+
     /// Room for a step outside the arithmetic opcodes that allocates at most
     /// `len` bytes past its operands (a number's read, a numeric shift's
     /// result and its encoding): its working memory charged against the
@@ -152,7 +171,19 @@ impl SpendRun<'_> {
     /// (the budget's, or
     /// [`allocation_declined_holding`](Self::allocation_declined_holding) when
     /// the allocator refuses), never an abort.
+    #[inline]
     pub(super) fn number_room(&self, in_hand: u64, len: u64) -> Result<(), ScriptEvaluationError> {
+        if len < RESERVATION_FLOOR && self.fits(in_hand.saturating_add(len)) {
+            Ok(())
+        } else {
+            self.number_room_asked(in_hand, len)
+        }
+    }
+
+    /// [`number_room`](Self::number_room) of a step the budget is near, or one
+    /// large enough to ask the allocator for.
+    #[inline(never)]
+    fn number_room_asked(&self, in_hand: u64, len: u64) -> Result<(), ScriptEvaluationError> {
         if let Some(limit) = self.over_budget(ScriptResource::Stack, in_hand.saturating_add(len)) {
             return Err(self
                 .error(&format!(
@@ -341,6 +372,7 @@ fn rungs_charge(opcode: u8, total: u64, div: u64) -> u64 {
 /// charged (6 for a product, 12 for a divide), so a step a budget admitted
 /// before the switch is admitted after it. With no budget (`Some(usize::MAX)`) a step that can reach the transform takes it,
 /// unless the allocator refuses its whole room (`reserve_step`).
+#[inline]
 pub(super) fn step_charge(opcode: u8, operands: &[&[u8]], budget: u64) -> (u64, Rungs) {
     let total: u64 = operands.iter().map(|o| o.len() as u64).sum();
     let tables = super::num_int::transform_tables(opcode, operands);

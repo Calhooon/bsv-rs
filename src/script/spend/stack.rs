@@ -92,7 +92,12 @@ impl SpendRun<'_> {
 
     /// Pushes a copy of the `n`th item from the top.
     pub(super) fn push_copy_of_item(&mut self, n: usize) -> Result<(), ScriptEvaluationError> {
-        let copy = self.copy_of_item(n)?;
+        let item = self.stack_top_n(n)?;
+        let copy = if self.fits(element_bytes(item.len())) {
+            self.copy_element(item)?
+        } else {
+            self.copy_of_item(n)?
+        };
         self.push_stack(copy)
     }
 
@@ -109,6 +114,7 @@ impl SpendRun<'_> {
     /// stack. Where there is room the copy is made and its push asks the rest,
     /// the work budget and then the node's count; where there is none the run
     /// ends here, with the refusal the push would have made first if it has one.
+    #[inline]
     fn copy_room(&mut self, len: usize) -> Result<(), ScriptEvaluationError> {
         if self
             .over_budget(ScriptResource::Stack, element_bytes(len))
@@ -135,6 +141,7 @@ impl SpendRun<'_> {
             .ok_or_else(|| self.error("Stack is empty."))
     }
 
+    #[inline]
     pub(super) fn stack_top_n(&self, n: usize) -> Result<&Vec<u8>, ScriptEvaluationError> {
         // The `n`th item from the top, `n` from 1; an `n` of 0 names no item
         // and is refused as an underflow too.
@@ -193,13 +200,24 @@ impl SpendRun<'_> {
     /// stacks without a charge (`limitedstack.cpp:290-305`); here it leaves one
     /// and joins the other, released then charged again, the same count at every
     /// step.
+    #[inline]
     pub(super) fn reserve_stack(
         &mut self,
         len: usize,
         alt: bool,
     ) -> Result<(), ScriptEvaluationError> {
         self.element_room(0, len)?;
-        self.slot_room(len, alt)?;
+        self.take_slot(len, alt)
+    }
+
+    /// The slot of an element of `len` bytes the budgets have room for, then
+    /// its charge to the node's count.
+    #[inline]
+    fn take_slot(&mut self, len: usize, alt: bool) -> Result<(), ScriptEvaluationError> {
+        let stack = if alt { &self.alt_stack } else { &self.stack };
+        if stack.len() == stack.capacity() {
+            self.slot_room(len, alt)?;
+        }
         if self.flags.is_some() {
             self.node_mem = self.node_mem.saturating_add(element_bytes(len));
         }
@@ -223,18 +241,16 @@ impl SpendRun<'_> {
         slot_bytes(self.stack.capacity()).saturating_add(slot_bytes(self.alt_stack.capacity()))
     }
 
-    /// A slot for an element of `len` bytes. Where doubling a full stack would
+    /// A slot for an element of `len` bytes on a full stack. Where doubling it would
     /// take the slots, those it leaves among them, to [`RESERVATION_FLOOR`], it
     /// grows by a third, which its elements' overhead pays for (a slot is 24
     /// bytes of their 32 on 64-bit pointers), and the memory budget is asked
     /// first, the slots it leaves held beside the new ones while they are
     /// copied.
+    #[inline(never)]
     fn slot_room(&mut self, len: usize, alt: bool) -> Result<(), ScriptEvaluationError> {
         let stack = if alt { &self.alt_stack } else { &self.stack };
         let count = stack.len();
-        if count < stack.capacity() {
-            return Ok(());
-        }
         let doubled = slot_bytes(count.saturating_mul(2).max(4));
         let grown = self.slots_reserved().saturating_add(doubled) >= RESERVATION_FLOOR;
         let more = if grown { count / 3 + 1 } else { 1 };

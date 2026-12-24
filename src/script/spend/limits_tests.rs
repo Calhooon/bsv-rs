@@ -14,7 +14,7 @@ use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, Scr
 use crate::script::flags::{ProtocolEra, ScriptFlags};
 use crate::script::op::{
     OP_0, OP_1, OP_1ADD, OP_ADD, OP_CAT, OP_DROP, OP_DUP, OP_ENDIF, OP_IF, OP_LSHIFT, OP_NOP4,
-    OP_NOP5, OP_NOP6, OP_NUM2BIN, OP_RSHIFT, OP_SPLIT, OP_TOALTSTACK, OP_VERIFY,
+    OP_NOP5, OP_NOP6, OP_NUM2BIN, OP_PICK, OP_RSHIFT, OP_SPLIT, OP_TOALTSTACK, OP_TUCK, OP_VERIFY,
 };
 use crate::script::spend::{
     arithmetic_room::RESERVATION_FLOOR, owner::OwnedRun as Spend, SpendParams,
@@ -331,6 +331,113 @@ fn a_stack_asks_for_its_new_slots_beside_the_old_752g() {
             let capacity = if answer.is_none() { grown } else { COUNT };
             assert_eq!(stack.capacity(), capacity);
         }
+    }
+}
+
+/// The two readings of the budget's one judgement agree: what a run holds never
+/// passes the figure the quick one reads, and `SpendRun::over_budget` answers
+/// as the exact count does, over stacks of no slot, of few and of enough that
+/// their slots count, empty, part full and full, their bytes, the headers and
+/// the step's bytes, under each budget where either reading turns and with none.
+#[test]
+fn the_quick_reading_of_the_budget_answers_as_the_exact_one() {
+    // where 24-byte and 12-byte slots reach the floor under which none count
+    let slots = [0, 4, 2_730, 2_731, 5_461, 5_462, 9_000];
+    let (mut quick, mut exact, mut declined) = (0, 0, 0);
+    let mut spend = uncapped(Script::new());
+    for (main, alt) in slots.iter().flat_map(|m| slots.map(|a| (*m, a))) {
+        for part in [0, 2, 1] {
+            let stack = |capacity: usize| {
+                let mut stack = Vec::with_capacity(capacity);
+                stack.resize(capacity.checked_div(part).unwrap_or(0), Vec::new());
+                stack
+            };
+            (spend.stack, spend.alt_stack) = (stack(main), stack(alt));
+            for (bytes, headers) in [(0, 0), (0, 64), (70_000, 64), (70_000, 1 << 33)] {
+                (spend.stack_mem, spend.alt_stack_mem) = (bytes, bytes / 2);
+                spend.program_mem = headers;
+                let (held, most) = (spend.held(), spend.most_held());
+                assert!(held <= most, "{held} past {most}: {main} and {alt}, {part}");
+                for working in [0, 33, 1 << 20, u64::MAX] {
+                    let turns = [held, most].map(|h| h.saturating_add(working));
+                    let edges = turns.map(|t| [t.saturating_sub(1), t, t.saturating_add(1)]);
+                    let budgets = edges.concat().into_iter().chain([0, u64::MAX]);
+                    for budget in budgets.filter_map(|b| usize::try_from(b).ok()) {
+                        spend.memory_limit = Some(budget);
+                        let of = |limit: Option<ScriptResourceLimit>| {
+                            limit.map(|l| (l.resource, l.limit, l.attempted))
+                        };
+                        let answer = of(spend.over_budget(ScriptResource::Stack, working));
+                        let counted = of(spend.over_budget_exact(ScriptResource::Stack, working));
+                        assert_eq!(answer, counted, "{main} and {alt}, {part}, under {budget}");
+                        if spend.fits(working) {
+                            quick += 1;
+                        } else if answer.is_none() {
+                            exact += 1;
+                        } else {
+                            declined += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(quick > 1_000 && exact > 1_000 && declined > 1_000);
+}
+
+/// A copy is asked of the budget to the byte before it is made, whichever door
+/// makes it: `OP_DUP`, `OP_TUCK` and a data push of 100 bytes each run where the
+/// budget holds what the run holds and the copy with its 32 bytes, and one byte
+/// under it are declined by that figure, not by an allocator that would refuse
+/// the copy: the budget is asked first. The stacks are full, so the budget's
+/// quick read of them is to the byte too.
+#[test]
+fn a_copy_is_asked_of_the_budget_to_the_byte() {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ELEMENT_CEILING.with(|c| c.set(usize::MAX));
+        }
+    }
+    let item = vec![7; 100];
+    let mut push = Script::new();
+    push.write_bin(&item);
+    let four = [item.clone(), item.clone(), item.clone(), item.clone()];
+    let doors: [(&str, &dyn Fn() -> Spend); 3] = [
+        ("OP_DUP", &|| at(OP_DUP, &four)),
+        ("OP_TUCK", &|| at(OP_TUCK, &four)),
+        ("a push", &|| uncapped(push.clone())),
+    ];
+    for (name, build) in doors {
+        let mut spend = build();
+        assert_eq!(spend.stack.len(), spend.stack.capacity(), "{name}");
+        let asked = spend.held() + 132;
+        spend.memory_limit = usize::try_from(asked).ok();
+        assert_eq!(spend.step().map_err(|e| e.message), Ok(true), "{name}");
+        assert_eq!(spend.held(), asked, "{name}");
+        let mut spend = build();
+        spend.memory_limit = usize::try_from(asked - 1).ok();
+        let _restore = Restore;
+        ELEMENT_CEILING.with(|c| c.set(0));
+        let limit = spend.step().unwrap_err().resource_limit.unwrap();
+        let figures = (limit.resource, limit.limit, limit.attempted);
+        assert_eq!(figures, (ScriptResource::Stack, asked - 1, asked), "{name}");
+    }
+}
+
+/// The read of a number far under the size asked of the allocator is asked of
+/// the budget to the byte: `OP_PICK`'s count of 300 bytes, popped, is read
+/// where the budget holds the rest, its bytes and the 458 the read may take
+/// (then refused as past the stack), and declined by that figure one byte under.
+#[test]
+fn a_short_numbers_read_is_asked_of_the_budget_to_the_byte() {
+    let build = || at(OP_PICK, &[Vec::new(), vec![7; 300]]);
+    let asked = build().held() - 332 + 300 + 458;
+    for (limit, answer) in [(asked, None), (asked - 1, Some((asked - 1, asked)))] {
+        let mut spend = build();
+        spend.memory_limit = usize::try_from(limit).ok();
+        let declined = spend.step().unwrap_err().resource_limit;
+        assert_eq!(declined.map(|l| (l.limit, l.attempted)), answer);
     }
 }
 
