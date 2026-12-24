@@ -5,6 +5,8 @@
 # line's tip again on 2026-12-15 (docs/DEPENDENTS.md, "The toolbox's row at its 0.9 line").
 # It moved again on 2026-12-23, to that line's tip, its port to 0.10
 # (docs/DEPENDENTS.md, "The toolbox's row at its 0.10 line (2026-12-23)").
+# It moved again on 2026-12-24, to that line's tip, its port to 0.11
+# (docs/DEPENDENTS.md, "The toolbox's row at its 0.11 line (2026-12-24)").
 # Four rows (bsv-wallet-infra-cloudflare, chaintracks-cloudflare, bsv-middleware-rs, bsv-middleware-cloudflare)
 # moved on 2026-12-17 to the tips of their `main` lines, each of which asks a 0.9 requirement
 # (docs/DEPENDENTS.md, "The rows at their consumers' 0.9 lines (2026-12-17)").
@@ -44,9 +46,9 @@ test_args = ["--workspace", "--tests"]
 id = "bsv-wallet-toolbox-rs"
 repository = "Calhooon/bsv-wallet-toolbox-rs"
 branch = "beta"
-rev = "7c5571adabd92399b4b4c5eaa1dc4825b6fd487f"
+rev = "97c63968c5acc839d5dbc1343e418577443af8b6"
 private = false
-requirement = "0.10"
+requirement = "0.11.1"
 sdk_features = ["full", "http"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
