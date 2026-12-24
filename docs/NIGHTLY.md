@@ -10,14 +10,11 @@ main`), never on a schedule: the decision of 2026-10-27 (the nightly runs
 were a waste of resources) took the 03:00 UTC cron off both lines. Since cut 7
 (decided on 2026-11-02: a fraction of the nightly in its place), a night is incremental: it mutates the files the reach
 rule names since the last complete run and carries every other file's figure
-with that run's id and sha; the complete run (`-f mode=complete`), as
-decided on 2026-12-02, belongs to a release that moves the minor version (a
-release with breaks), at most once or twice a month: it is dispatched on the
-line's tip before any public step of that release, and its figures and
-survivors are read into the release's record (`RELEASING.md` step 3 names the
-dispatch). A complete run dispatched on a ref that is not `main` is refused by
+with that run's id and sha; the complete run (`-f mode=complete`) is
+dispatched by hand and is no part of a release (`RELEASING.md` step 3). A
+complete run dispatched on a ref that is not `main` is refused by
 the `source` job's opening step, its summary saying so, unless the dispatch sets
-`-f allow_complete_on_branch=true`. It is not run before a patch of the stable line, not on a schedule
+`-f allow_complete_on_branch=true`. It is not run on a schedule
 and not weekly, and it is no publish gate: this workflow is not callable, and
 a tag's run does not call it. Until 2026-12-02 it was dispatched at each
 prerelease pin and before each minor tag. The probe of a pull request's own
@@ -48,10 +45,10 @@ matrices carry `max-parallel: 6` (decided at 10:0xZ 2026-11-03;
 14 before it), so the seven dependents run six, then one, wherever they run; main's run, on main's file, still holds
 up to 22 for a minute and a half at its start, the residual the next complete run
 measures (`docs/lanes/ci-speed-7.md`, "The runner cap"). The other measurements
-are workflows of their own, dispatched on the line and called by `release.yml`
-before every tag: `bench.yml` (build and scoreboard; comparisons only on branch
+are workflows of their own, dispatched on the line before every tag, `features.yml`
+alone of them also called by `release.yml`: `bench.yml` (build and scoreboard; comparisons only on branch
 dispatches), `msrv.yml`, `features.yml`, `machete.yml`, `docs.yml` (actionlint;
-on a dispatch alone, never in a tag's call, also the doc suite on the fuzz job's
+also the doc suite on the fuzz job's
 dated nightly, where rustdoc reads the error number of each `compile_fail`
 block, #908).
 Documentation is a step of `ci.yml`'s required `checks` job on both lines
@@ -1532,9 +1529,8 @@ only when the file or the tests that reach it change. A night therefore
 mutates only the files changed since the last complete run, judges them
 against their floors, and carries every other file's figure forward from the
 record with the run's id and sha named per file. The complete run over every
-measured file is once per release that moves the minor version, before any public step of it, its figures and survivors read into the release's record
-(decided on 2026-12-02; once per prerelease, at the pin, until then), and by
-hand, never nightly, never weekly, never before a patch. The fuzz targets keep a fixed small
+measured file is dispatched by hand, never nightly, never weekly, and is no part of a
+release (`RELEASING.md` step 3). The fuzz targets keep a fixed small
 budget each; the bench is weekly.
 
 **The reach rule** (`nightly_mutants.py plan`, `reach`). The changed paths are
@@ -1688,7 +1684,7 @@ table, never a new failure of the night.
 ```sh
 # The night (by hand in the one daily slot, 07:00Z; 00:00Z retired 2026-11-03): the reach rule's files, the rest carried.
 gh workflow run nightly.yml --ref main
-# The complete run (the day's one dispatch in the 01:00Z slot from the chain of 2026-11-05 on, the window's start, so the whole run fits at fourteen by the record's minutes; decided on 2026-11-04 18:2xZ; 07:00Z until the beta.7 cut; the incremental night keeps 07:00Z): for a release that moves the minor version, before any public step of it (RELEASING.md step 3, decided on 2026-12-02; at each prerelease pin until then), after a measured cap change, by hand.
+# The complete run (the day's one dispatch in the 01:00Z slot from the chain of 2026-11-05 on, the window's start, so the whole run fits at fourteen by the record's minutes; decided on 2026-11-04 18:2xZ; 07:00Z until the beta.7 cut; the incremental night keeps 07:00Z): by hand, after a measured cap change for one; no part of a release (RELEASING.md step 3).
 gh workflow run nightly.yml --ref main -f mode=complete
 # One surface of the complete run alone (here the BEEF surface, at most 20 slots): its files in the shards the plan derives, judged against their floors, recorded nowhere; no fuzz target, no full-set dispatch, no bench.
 gh workflow run nightly.yml --ref main -f mode=complete -f surface=beef -f heavy_max_parallel=20

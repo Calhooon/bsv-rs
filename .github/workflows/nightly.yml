@@ -8,9 +8,8 @@ name: Nightly oracles
 # waste of resources). Since cut 7 (the owner's word of 2026-11-02, "or maybe
 # a fraction"): a night mutates only the files the reach rule names since the
 # last complete run and carries every other figure with its run's id and sha
-# (`nightly_mutants.py plan`); the complete run is `mode: complete`, for a
-# release that moves the minor version, before any public step of it, and by
-# hand (RELEASING.md step 3, decided on 2026-12-02; never weekly, never a
+# (`nightly_mutants.py plan`); the complete run is `mode: complete`, by
+# hand and no part of a release (RELEASING.md step 3; never weekly, never a
 # publish gate); the fuzz targets run a fixed budget each; the
 # bench runs on the `weekly` input. The `fuzz_only` input runs the fuzz targets
 # and nothing else (since 2026-12-19, when the timed fuzz left the speed
@@ -24,7 +23,7 @@ on:
         required: false
         default: ''
       mode:
-        description: incremental (the night, the reach rule's files) or complete (every measured file, the shards the plan derives; a release that moves the minor version)
+        description: incremental (the night, the reach rule's files) or complete (every measured file, the shards the plan derives; no part of a release)
         type: choice
         options: [incremental, complete]
         default: incremental
@@ -256,7 +255,7 @@ jobs:
       # #705: a probe of a diff that changes no file a probe measures (#1187) skips the rest of the run.
       probe_skip: ${{ steps.diff.outputs.skip }}
     steps:
-      # A complete run is the line's (a release that moves the minor version, RELEASING.md step
+      # A complete run is the line's (by hand, no part of a release, RELEASING.md step
       # 3): on a ref that is not `main` it is refused here, before anything is checked out or
       # built, and the run's summary says why and how to run it all the same
       # (`allow_complete_on_branch: true`). Every heavy job needs this one; the two that do not

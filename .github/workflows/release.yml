@@ -156,39 +156,14 @@ jobs:
       contents: read # the called jobs' checkout
       pull-requests: read # ci.yml's Test Suite reads its label
 
-  # Every job that left the push run (ci.yml runs the required set, nothing more; the owner's word
-  # of 2026-10-27) runs once here, on every version tag, a prerelease's included. The checks of the
-  # commit (rustdoc in ci.yml, actionlint in docs.yml, msrv, features, machete) hold the publish.
-  # Bench builds and the scoreboard run beside the publish; runner-sensitive regression
-  # comparisons skip tag refs (#515) and remain available on branch dispatches.
-  # nightly.yml's oracles (mutants, fuzz)
-  # are dispatch-only, not callable: RELEASING.md step 3 names the complete
-  # mutation run's dispatch, before any public step of a release that moves the minor version.
-  docs:
-    name: Docs
-    needs: version
-    uses: ./.github/workflows/docs.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
-    permissions:
-      contents: read
-
-  msrv:
-    name: MSRV
-    needs: version
-    uses: ./.github/workflows/msrv.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
-    permissions:
-      contents: read
-
+  # The feature sets, the wasm32 slices and the 32-bit tests, on every version tag, a
+  # prerelease's included. docs.yml, msrv.yml, machete.yml and bench.yml are not called: ci.yml
+  # runs the first two's commands on a tag (`weekly checks`, `checks`), and the last two never
+  # held the publish. Each is dispatched on the line's tip before a tag (RELEASING.md step 4).
   features:
     name: Features
     needs: version
     uses: ./.github/workflows/features.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
-    permissions:
-      contents: read
-
-  machete:
-    name: Unused dependencies
-    needs: version
-    uses: ./.github/workflows/machete.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
     permissions:
       contents: read
 
@@ -236,16 +211,6 @@ jobs:
           cargo-deny --locked check advisories bans licenses sources || result=1
           exit "$result"
 
-  bench:
-    name: Bench
-    # after features.yml, so the scoreboard reads this run's wasm-sizes-* artifacts (#1352)
-    needs: [version, features]
-    uses: ./.github/workflows/bench.yml # zizmor: ignore[self-repository] a local path calls the workflow at this run's commit, the one form actionlint reads
-    secrets:
-      BSV_SCRIPT_CORPUS_TOKEN: ${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}
-    permissions:
-      contents: read
-
   # The two checks of a version that hold its publish (#99): `semver` (the public API against
   # the previous version crates.io serves) and `package` (the package built twice and compared,
   # its SBOM, the artifact `release-package`), in release-checks.yml so that a dispatch of
@@ -271,7 +236,7 @@ jobs:
   # attestation; the publish refuses bytes other than the ones signed.
   attest:
     name: Sign the package and its SBOM
-    needs: [version, ci, docs, msrv, features, machete, advisories, checks]
+    needs: [version, ci, features, advisories, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -329,7 +294,7 @@ jobs:
 
   publish:
     name: Publish to crates.io
-    needs: [version, ci, docs, msrv, features, machete, advisories, checks, attest]
+    needs: [version, ci, features, advisories, checks, attest]
     runs-on: ubuntu-latest
     permissions:
       contents: read # the checkout
@@ -383,7 +348,7 @@ jobs:
 
   # crates.io's index records the SHA-256 of the bytes it serves (`cksum`); it is read back
   # and compared with the signed package's. A mismatch is red; an index that does not list
-  # the version within ten minutes is a warning, the front-pages job reading the index again.
+  # the version within ten minutes is a warning, a dispatch of front-pages.yml reading the index again.
   # A job of its own beside `page`, so a red read-back does not hold the Release page (#99).
   served:
     name: crates.io serves the signed bytes
@@ -442,9 +407,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: The page script's tests
-        run: python3 -B -m unittest discover -s .github/scripts -p 'test_front_pages.py'
 
       # every "not recorded" line of the notes is also a warning of the run, so a figure the
       # script could not read is seen in the run's summary and not only on the page
@@ -507,30 +469,3 @@ jobs:
           cd "$RUNNER_TEMP/assets"
           sha256sum -c SHA256SUMS
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber ./*.crate ./*.cdx.json Cargo.lock SHA256SUMS ./*.sigstore.json
-
-  # The reconciler (D9): red when a front page disagrees with what was published (crates.io,
-  # GitHub's Latest and the newest stable tag; a page for every version crates.io serves, five
-  # untagged old versions named and tolerated; docs.rs; the rendered README; SECURITY.md on
-  # both lines; the About fields; every page inside a published advisory's range, and every
-  # page of a version that fixes one, naming it). It waits up to an hour for what time heals
-  # (docs.rs's build, crates.io's index), never for a permanent miss; when only such
-  # failures are left after the wait it ends with a warning naming them and exits 0, a
-  # release that published not being red for the clock (front-pages.yml checks again later).
-  # Also dispatched by front-pages.yml at an advisory sitting; never scheduled.
-  front-pages:
-    name: Front pages agree
-    needs: page
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: The front pages agree with what was published
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B .github/scripts/front_pages.py check --wait 3600

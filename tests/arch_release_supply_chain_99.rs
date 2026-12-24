@@ -481,16 +481,7 @@ fn package_errors(text: &str) -> Vec<String> {
 }
 
 /// Every job the publish waits for but `attest` itself: `attest` waits for them all.
-const HELD_BY: [&str; 8] = [
-    "version",
-    "ci",
-    "docs",
-    "msrv",
-    "features",
-    "machete",
-    "advisories",
-    "checks",
-];
+const HELD_BY: [&str; 5] = ["version", "ci", "features", "advisories", "checks"];
 
 fn attest_errors(text: &str) -> Vec<String> {
     let mut errors = Vec::new();
@@ -798,7 +789,7 @@ fn the_package_and_its_sbom_are_signed_before_the_publish_99() {
         ),
         // signed before ci and the other gates are green
         (
-            "    needs: [version, ci, docs, msrv, features, machete, advisories, checks]\n",
+            "    needs: [version, ci, features, advisories, checks]\n",
             "    needs: checks\n",
             "every job that holds the publish",
         ),

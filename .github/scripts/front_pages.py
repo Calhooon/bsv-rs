@@ -61,8 +61,8 @@ is one of those, red when any other is. A rule whose source did not answer is re
 after `RETRY_PAUSE` (20 s; seven rules, so at most 140 s a pass); those pauses are not taken
 off `--wait`'s bound, so the pass that crosses the deadline can end up to 140 s after it
 plus the time of its reads (an HTTP read times out at 60 s, a `gh` call has no timeout of
-its own; the job's `timeout-minutes` bounds both) (#909). It is run by `release.yml` after the publish and by a dispatch
-of `front-pages.yml` at an advisory sitting, never on a schedule (the owner's word of
+its own; the job's `timeout-minutes` bounds both) (#909). It is run by a dispatch
+of `front-pages.yml`, a release sitting's last act, never on a schedule (the owner's word of
 2026-11-10).
 
 Advisories: PUBLISHED alone. Every advisory call filters on `state == "published"` in its
