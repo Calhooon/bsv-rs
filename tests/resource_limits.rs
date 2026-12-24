@@ -182,3 +182,44 @@ fn the_interpreters_message_is_the_limits_sentence() {
     let limit = err.resource_limit.expect("a resource limit");
     assert!(err.message.starts_with(&limit.to_string()));
 }
+
+/// The figure a caller names counts each element's holding and the scripts'
+/// chunks here, not the elements' bytes alone, a row of `docs/DIVERGENCES.md`
+/// (the reference's counterpart is `ts-stack@57c5f130` `Spend.ts:437-464`).
+/// One push of 100 bytes and 1,000 copies of it hold 100,100 bytes of
+/// elements; here each element counts 32 bytes more and each chunk its header,
+/// 180,164 bytes in all on 64-bit pointers, so 180,164 is kept and 100,100 is
+/// a decline, never a verdict.
+#[test]
+fn a_named_budget_of_100_100_bytes_declines_what_180_164_bytes_keeps() {
+    const COPIES: usize = 1_000;
+    let mut script = Script::new();
+    script.write_bin(&[1; 100]);
+    for _ in 0..COPIES {
+        script.write_opcode(OP_DUP);
+    }
+    for _ in 0..COPIES / 2 {
+        script.write_opcode(OP_2DROP);
+    }
+    let elements = COPIES + 1;
+    let chunks = 1 + COPIES + COPIES / 2;
+    let element_bytes = 100 * elements;
+    assert_eq!(element_bytes, 100_100);
+    let counted_here =
+        element_bytes + STACK_ELEMENT_OVERHEAD * elements + size_of::<ScriptChunk>() * chunks;
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(counted_here, 180_164);
+
+    let under = |figure| spend(script.clone(), Script::new(), figure);
+    let kept = under(counted_here).validate();
+    assert!(kept.expect("the figure this crate counts"));
+    for figure in [counted_here - 1, element_bytes] {
+        let answer = under(figure).validate();
+        let error = answer.expect_err("past the named budget");
+        let limit = error.resource_limit.expect("a decline, never a verdict");
+        assert_eq!(
+            (limit.resource, limit.limit),
+            (ScriptResource::Stack, figure as u64)
+        );
+    }
+}
