@@ -294,6 +294,9 @@ impl Spend {
     }
 
     /// Resets the interpreter state for re-execution, with the whole of both budgets.
+    ///
+    /// The next run is charged the work the first was: a sighash midstate this
+    /// spend paid for stays in the transaction's cache and is charged again.
     pub fn reset(&mut self) {
         self.run.reset();
     }

@@ -468,3 +468,195 @@ async fn whole_transaction_charges_the_existing_signature_work_378() {
             .unwrap());
     }
 }
+
+/// Spends of input 0 of one transaction of two inputs, whose signature checks
+/// read the BIP-143 midstates the transaction's cache keeps (#1826).
+struct Signed {
+    inputs: Vec<TxInput>,
+    outputs: Vec<TxOutput>,
+    lock: Script,
+    unlock: Script,
+}
+impl Signed {
+    /// One check a scope, run in the order of `scopes`: `OP_CHECKSIGVERIFY` for
+    /// each, or one `OP_CHECKMULTISIG` whose first key is not the first signature's.
+    fn new(scopes: &[u32], multisig: bool) -> Self {
+        let key = PrivateKey::from_hex(&format!("{:064x}", 42)).unwrap();
+        let input = |byte: u8| TxInput {
+            txid: [byte; 32],
+            output_index: 0,
+            script: vec![],
+            sequence: u32::MAX,
+        };
+        let inputs = vec![input(0xaa), input(0xbb)];
+        let outputs = vec![TxOutput {
+            satoshis: 100,
+            script: vec![0x51; 40],
+        }];
+        let pubkey = key.public_key().to_compressed();
+        let mut lock = Script::new();
+        if multisig {
+            let other = PrivateKey::from_hex(&format!("{:064x}", 43)).unwrap();
+            let count = 0x50 + u8::try_from(scopes.len()).unwrap();
+            lock.write_opcode(count);
+            for _ in scopes {
+                lock.write_bin(&pubkey);
+            }
+            lock.write_bin(&other.public_key().to_compressed())
+                .write_opcode(count + 1)
+                .write_opcode(0xae);
+        } else {
+            for _ in scopes {
+                lock.write_bin(&pubkey).write_opcode(0xad);
+            }
+            lock.write_opcode(0x51);
+        }
+        let code = lock.to_binary();
+        let mut unlock = Script::new();
+        if multisig {
+            unlock.write_opcode(0);
+        }
+        // The last signature pushed is the first one checked.
+        for &scope in scopes.iter().rev() {
+            let digest = compute_sighash_dispatched_for_signing(&SighashParams {
+                version: 2,
+                inputs: &inputs,
+                outputs: &outputs,
+                locktime: 0,
+                input_index: 0,
+                subscript: &code,
+                satoshis: 1000,
+                scope,
+            });
+            let sig = TransactionSignature::new(key.sign(&digest).unwrap(), scope);
+            unlock.write_bin(&sig.to_checksig_format());
+        }
+        Self {
+            inputs,
+            outputs,
+            lock,
+            unlock,
+        }
+    }
+    fn cache(&self) -> Arc<TxSighashCache> {
+        Arc::new(TxSighashCache::new(
+            2,
+            self.inputs.clone(),
+            self.outputs.clone(),
+            0,
+        ))
+    }
+    /// The spend that owns its transaction.
+    fn owned(&self, limit: u64) -> Spend {
+        Spend::new(SpendParams {
+            source_txid: self.inputs[0].txid,
+            source_output_index: 0,
+            source_satoshis: 1000,
+            locking_script: LockingScript::from_script(self.lock.clone()),
+            transaction_version: 2,
+            other_inputs: self.inputs[1..].to_vec(),
+            outputs: self.outputs.clone(),
+            input_index: 0,
+            unlocking_script: UnlockingScript::from_script(self.unlock.clone()),
+            input_sequence: u32::MAX,
+            lock_time: 0,
+            memory_limit: None,
+            work_limit: Some(limit),
+        })
+    }
+    /// The spend that shares it.
+    fn shared(&self, transaction: &Arc<TxSighashCache>, limit: u64) -> Spend {
+        Spend::with_transaction(TxSpendParams {
+            transaction: transaction.clone(),
+            input_index: 0,
+            source_satoshis: 1000,
+            locking_script: LockingScript::from_script(self.lock.clone()),
+            unlocking_script: UnlockingScript::from_script(self.unlock.clone()),
+            memory_limit: None,
+            work_limit: Some(limit),
+        })
+        .unwrap()
+    }
+}
+
+/// A run's whole answer and the work it was charged.
+fn answer(spend: &mut Spend) -> (String, u64) {
+    let verdict = format!("{:?}", spend.validate());
+    (verdict, spend.work_spent())
+}
+
+/// Whether two runs after a `reset`, the second of them after a run cut short
+/// at `cut` steps, answer and are charged as the first.
+fn runs_again_as_first(mut spend: Spend, cut: usize, case: &str) -> (String, u64) {
+    let first = answer(&mut spend);
+    spend.reset();
+    assert_eq!(answer(&mut spend), first, "{case}: the second run");
+    spend.reset();
+    for _ in 0..cut {
+        drop(spend.step());
+    }
+    spend.reset();
+    assert_eq!(answer(&mut spend), first, "{case}: after a run cut short");
+    first
+}
+
+#[test]
+fn a_run_after_a_reset_is_charged_as_the_first_1826() {
+    let bases = [0x41, 0x42, 0x43, 0xc1, 0xc2, 0xc3, ORIGINAL];
+    let mut cases: Vec<(Vec<u32>, bool)> = Vec::new();
+    for scope in bases {
+        cases.extend([(vec![scope], false), (vec![scope], true)]);
+    }
+    // Checks that read some midstates, then all: each is paid for once a run,
+    // and in the first case each by a check of its own.
+    cases.extend([
+        (vec![0x42, 0xc1, 0x41], false),
+        (vec![0x42, 0x41, 0xc1, 0x41], false),
+        (vec![0x43, 0x41], true),
+    ]);
+    for (scopes, multisig) in cases {
+        let signed = Signed::new(&scopes, multisig);
+        let case = format!("scopes {scopes:x?}, multisig {multisig}");
+        // The signatures, a key and its `OP_CHECKSIGVERIFY`: the first check alone.
+        let cut = scopes.len() + 2;
+        let (verdict, work) = runs_again_as_first(signed.owned(u64::MAX), cut, &case);
+        assert_eq!(verdict, "Ok(true)", "{case}");
+        // The first run's figure, one below it, and limits closer together than
+        // any signature check's charge: a decline falls on each of them.
+        for limit in (0..work - 1).step_by(97).chain([work - 1, work]) {
+            let case = format!("{case}, limit {limit} of {work}");
+            let (verdict, _) = runs_again_as_first(signed.owned(limit), cut, &case);
+            assert_eq!(verdict == "Ok(true)", limit == work, "{case}: {verdict}");
+            let shared = signed.shared(&signed.cache(), limit);
+            assert_eq!(runs_again_as_first(shared, cut, &case).0, verdict, "{case}");
+        }
+    }
+}
+
+/// A spend pays again for the midstates it paid for and no others: those
+/// another spend of the transaction computed first stay free to it, and those
+/// another computed after its own charge do not become free.
+#[test]
+fn a_run_after_a_reset_pays_for_its_own_midstates_alone_1826() {
+    let signed = Signed::new(&[0x41], false);
+    let cold = answer(&mut signed.owned(u64::MAX)).1;
+
+    // `SIGHASH_NONE` computes `hashPrevouts` alone; the check pays the rest.
+    let partly = signed.cache();
+    partly.sighash_dispatched_for_signing(1, &[], 1, 0x42);
+    let work = runs_again_as_first(signed.shared(&partly, u64::MAX), 3, "partly warm").1;
+    assert_eq!(work, cold - (2 * 36 + 32));
+    // The transaction's cache is whole now: a new spend of it pays for none.
+    let warm = runs_again_as_first(signed.shared(&partly, u64::MAX), 3, "warm").1;
+    assert_eq!(warm, work - (2 * 4 + 32) - (8 + 1 + 40 + 32));
+
+    // The charge declines, another spend fills the cache, and the run after
+    // the reset is refused as the first was.
+    let filled = signed.cache();
+    let mut spend = signed.shared(&filled, warm);
+    let first = answer(&mut spend);
+    assert!(first.0.contains("Work"), "{first:?}");
+    assert_eq!(answer(&mut signed.shared(&filled, u64::MAX)).1, cold);
+    spend.reset();
+    assert_eq!(answer(&mut spend), first);
+}

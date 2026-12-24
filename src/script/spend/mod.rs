@@ -433,6 +433,12 @@ pub(crate) struct SpendRun<'a> {
     work_limit: Option<u64>,
     work_spent: u64,
     work_declined: Option<u64>,
+    /// The transaction's shared midstates this spend's runs were charged for,
+    /// in the bits of `TxSighashCache::hashing_work`. They outlive a reset in
+    /// the cache, so [`reset`](Self::reset) makes the next run owe them.
+    midstates_charged: u8,
+    /// Those of them this run has yet to pay for, cached or not (#1826).
+    midstates_owed: u8,
     pre_genesis: Option<u64>,
     stack_mem: usize,
     alt_stack_mem: usize,
@@ -587,6 +593,8 @@ impl<'a> SpendRun<'a> {
             work_limit,
             work_spent: 0,
             work_declined: None,
+            midstates_charged: 0,
+            midstates_owed: 0,
             pre_genesis: None,
             stack_mem: 0,
             alt_stack_mem: 0,
@@ -644,6 +652,7 @@ impl<'a> SpendRun<'a> {
         self.node_mem = 0;
         self.work_spent = 0;
         self.work_declined = None;
+        self.midstates_owed = self.midstates_charged;
         self.steps_left = self.step_bound();
     }
 

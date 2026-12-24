@@ -27,6 +27,15 @@ pub(super) fn output_size(output: &TxOutput) -> u64 {
     8 + varint_size(output.script.len() as u64) + output.script.len() as u64
 }
 
+/// The midstates a [`TxSighashCache`] keeps, a bit each, as
+/// [`TxSighashCache::hashing_work`] names the ones it counted.
+#[cfg(any(feature = "script", test))]
+const HASH_PREVOUTS: u8 = 1;
+#[cfg(any(feature = "script", test))]
+const HASH_SEQUENCE: u8 = 1 << 1;
+#[cfg(any(feature = "script", test))]
+const HASH_OUTPUTS_ALL: u8 = 1 << 2;
+
 /// [`SighashCache`](super::SighashCache)'s midstates over a transaction it owns, for sharing
 /// among the spends of every input of that transaction.
 ///
@@ -129,17 +138,25 @@ impl TxSighashCache {
 
     /// Bytes the dispatched digest will hash, counted BEFORE hashing. Each
     /// double hash includes its 32-byte second SHA-256 input. Shared BIP-143
-    /// cache hits cost zero; SINGLE outputs are not cached by this cache.
-    /// A concurrent cache fill may make this reservation conservative.
+    /// cache hits cost zero, save those `owed` names, which a spend run again
+    /// after a reset pays for again; SINGLE outputs are not cached by this cache.
+    /// A concurrent cache fill may make this reservation conservative. Beside
+    /// the bytes, the shared midstates counted in them, in `owed`'s bits.
     #[cfg(any(feature = "script", test))]
-    pub(crate) fn hashing_work(&self, input_index: usize, subscript: &[u8], scope: u32) -> u64 {
+    pub(crate) fn hashing_work(
+        &self,
+        input_index: usize,
+        subscript: &[u8],
+        scope: u32,
+        owed: u8,
+    ) -> (u64, u8) {
         let base = scope & SIGHASH_BASE_MASK;
         let anyone = scope & SIGHASH_ANYONECANPAY != 0;
         if scope & SIGHASH_FORKID == 0 || scope & SIGHASH_CHRONICLE != 0 {
             if input_index >= self.inputs.len()
                 || (base == SIGHASH_SINGLE && input_index >= self.outputs.len())
             {
-                return 0; // The constant one, no hash.
+                return (0, 0); // The constant one, no hash.
             }
             let n_inputs = if anyone { 1 } else { self.inputs.len() as u64 };
             let n_outputs = match base {
@@ -160,25 +177,33 @@ impl TxSighashCache {
                 }
                 _ => self.output_bytes,
             };
-            return 12 + varint_size(n_inputs) + n_inputs * 41 - 1
+            let bytes = 12 + varint_size(n_inputs) + n_inputs * 41 - 1
                 + script_bytes
                 + varint_size(n_outputs)
                 + outputs
                 + 32;
+            return (bytes, 0);
         }
+        let mut counted = 0;
+        let hashed = |midstate: u8, cache: &OnceLock<[u8; 32]>| {
+            owed & midstate != 0 || cache.get().is_none()
+        };
         let mut bytes = 156 + varint_size(subscript.len() as u64) + subscript.len() as u64 + 32;
-        if !anyone && self.hash_prevouts.get().is_none() {
+        if !anyone && hashed(HASH_PREVOUTS, &self.hash_prevouts) {
+            counted |= HASH_PREVOUTS;
             bytes += self.inputs.len() as u64 * 36 + 32;
         }
         if !anyone
             && base != SIGHASH_SINGLE
             && base != SIGHASH_NONE
-            && self.hash_sequence.get().is_none()
+            && hashed(HASH_SEQUENCE, &self.hash_sequence)
         {
+            counted |= HASH_SEQUENCE;
             bytes += self.inputs.len() as u64 * 4 + 32;
         }
         if base != SIGHASH_SINGLE && base != SIGHASH_NONE {
-            if self.hash_outputs_all.get().is_none() {
+            if hashed(HASH_OUTPUTS_ALL, &self.hash_outputs_all) {
+                counted |= HASH_OUTPUTS_ALL;
                 bytes += self.output_bytes + 32;
             }
         } else if base == SIGHASH_SINGLE {
@@ -186,7 +211,7 @@ impl TxSighashCache {
                 bytes += output_size(output) + 32;
             }
         }
-        bytes
+        (bytes, counted)
     }
 
     /// The digest a signature over input `input_index` must verify against,
