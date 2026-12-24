@@ -227,7 +227,7 @@ mod tests {
         let counted = Arc::new(Counted(AtomicUsize::new(0)));
         let waker = Waker::from(Arc::clone(&counted));
         let mut cx = Context::from_waker(&waker);
-        let mut recv = Box::pin(rx.recv());
+        let mut recv = std::pin::pin!(rx.recv());
         assert_eq!(recv.as_mut().poll(&mut cx), Poll::Pending);
         assert_eq!(counted.0.load(Ordering::SeqCst), 0);
         tx.unbounded_send(event("woken"))

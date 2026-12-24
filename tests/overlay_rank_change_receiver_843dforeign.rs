@@ -216,7 +216,7 @@ fn a_waiting_recv_is_woken_by_the_next_change_843dforeign() {
     let counted = Arc::new(Counted(AtomicUsize::new(0)));
     let waker = Waker::from(Arc::clone(&counted));
     let mut cx = Context::from_waker(&waker);
-    let mut recv = Box::pin(rx.recv());
+    let mut recv = std::pin::pin!(rx.recv());
     assert!(recv.as_mut().poll(&mut cx).is_pending());
     assert_eq!(counted.0.load(Ordering::SeqCst), 0);
     change(&tracker, 0);
