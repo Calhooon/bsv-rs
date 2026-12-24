@@ -92,7 +92,9 @@ reads the same bound across its whole walk of unproven ancestry, in the walk's
 order. `WorkBudget::charge_stream` is the rule both totals are charged by.
 
 The streaming BEEF reader verifies element by element, checks proof roots
-through supplied headers and executes unproven inputs. A transaction of the
+through supplied headers and executes unproven inputs. An entry that names no
+proof is judged as unmined, even beside a proven spender, in any wire order: carry its
+own proof ([tests](../tests/beef_unproven_entry_proven_spender_1833.rs)). A transaction of the
 64-byte length whose txid collides with a merkle inner node (CVE-2017-12842) is
 never taken as proven by its path: a claimed proof that does not carry the txid
 at its lowest level is refused whatever the length, and a carrying 64-byte
