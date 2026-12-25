@@ -60,8 +60,9 @@ k256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa
 p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "precomputed-tables"] }
 # Named for its `hazmat` signer alone (`algorithm`, which k256's `ecdsa` feature already turns
 # on): `PrivateKey::sign` runs RFC 6979 over the secret scalar, the call `SigningKey::sign_prehash`
-# makes, without building a signing key and its public key (#92). The version is k256's.
-ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
+# makes, without building a signing key and its public key (#92). The version is k256's; the floor is
+# 0.17.1, as 0.17.0 is yanked on the registry.
+ecdsa = { version = "0.17.1", default-features = false, features = ["algorithm"] }
 # Named only for its `std` feature: the curves' `precomputed-tables` (the basepoint table) need
 # `std` or `critical-section` in it, and the curves' own `std` is the one that brings `getrandom`.
 primeorder = { version = "0.14", default-features = false, features = ["std"] }
@@ -92,10 +93,10 @@ subtle = "2.5"
 serde = { version = "1.0", features = ["derive", "rc"] }
 # `float_roundtrip`: a JSON number reads to the correctly rounded double, as
 # `JSON.parse` does; the default reader can land a bit off (bsv-rs#285).
-# 1.0.125: the first to read a lone surrogate escape into a byte string
-# whatever follows it (`\ud800\u0041`, `\ud800\ud800\udc00`), as the
-# identity record's lenient reader needs; 1.0.124 refuses them (#566).
-serde_json = { version = "1.0.125", features = ["float_roundtrip", "raw_value"] }
+# 1.0.157: the version this crate's release runs build and test with. The floor of the identity
+# record's lenient reader is 1.0.125, the first to read a lone surrogate escape into a byte
+# string whatever follows it (`\ud800\u0041`, `\ud800\ud800\udc00`); 1.0.124 refuses them (#566).
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "raw_value"] }
 # ECMAScript number formatting for the certificate-request signature (#426).
 ryu-js = { version = "1.0", optional = true }
 hex = "0.4"

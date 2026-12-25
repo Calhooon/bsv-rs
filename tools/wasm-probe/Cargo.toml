@@ -18,7 +18,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 bsv-rs = { path = "../..", default-features = false }
-serde_json = { version = "1.0.125", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 
 # One feature per library feature a slice of docs/wasm-budgets.json names; each turns on
 # the library's feature and the probe's doors for it. `wallet` alone is the slice of a consumer
