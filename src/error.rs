@@ -117,6 +117,10 @@ pub enum Error {
     #[error("compact size too large: {0}")]
     CompactSizeTooLarge(u64),
 
+    /// A base-128 number of the node's (`Reader::read_var_int_base128`) above `u64::MAX`.
+    #[error("base-128 number exceeds u64::MAX")]
+    VarIntBase128Overflow,
+
     /// Invalid checksum.
     #[error("invalid checksum")]
     InvalidChecksum,

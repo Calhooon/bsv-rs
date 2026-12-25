@@ -330,6 +330,56 @@ impl<'a> Reader<'a> {
             .map_err(|_| Error::CryptoError(format!("varint value {val} exceeds maximum usize")))
     }
 
+    /// Reads a number in the node's base-128 encoding, its `VARINT`: another
+    /// encoding than the compact size [`read_var_int`](Self::read_var_int) reads.
+    ///
+    /// Each byte carries seven bits, the most significant group first, and every
+    /// byte but the last has its high bit set. One is added at each byte that is
+    /// not the last, so each number has exactly one encoding, of 1 to 10 bytes;
+    /// no more than 10 are read. Source: SV Node v1.2.3 `src/serialize.h:397-423`.
+    ///
+    /// The node refuses a number too large for the integer type it reads into:
+    /// for a type narrower than `u64`, convert the number with `try_from`.
+    ///
+    /// # Errors
+    ///
+    /// `Error::ReaderUnderflow` when the bytes end inside the number;
+    /// `Error::VarIntBase128Overflow` for a number above `u64::MAX`. The position
+    /// is not restored on either: it stands past what was read.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use bsv_rs::primitives::encoding::Reader;
+    ///
+    /// let mut reader = Reader::new(&[0x7f, 0x80, 0x00, 0x82, 0xfe, 0x7f]);
+    /// assert_eq!(reader.read_var_int_base128()?, 127);
+    /// assert_eq!(reader.read_var_int_base128()?, 128);
+    /// assert_eq!(u16::try_from(reader.read_var_int_base128()?), Ok(65535));
+    /// # Ok::<(), bsv_rs::Error>(())
+    /// ```
+    pub fn read_var_int_base128(&mut self) -> Result<u64> {
+        let mut value: u64 = 0;
+        loop {
+            // serialize.h:405-411: a number whose next shift would lose bits is
+            // refused before its next byte is read. Ten bytes that each announce
+            // another always reach it, so the node's bound of 10 (:407-408) needs no
+            // counter here.
+            if value > u64::MAX >> 7 {
+                return Err(Error::VarIntBase128Overflow);
+            }
+            // serialize.h:413-417.
+            let byte = self.read_u8()?;
+            value = (value << 7) | u64::from(byte & 0x7F);
+            if byte & 0x80 == 0 {
+                return Ok(value);
+            }
+            // serialize.h:418. Only `u64::MAX` with another byte announced has no
+            // successor, and the number it begins is above `u64::MAX`.
+            value = value.checked_add(1).ok_or(Error::VarIntBase128Overflow)?;
+        }
+    }
+
     // ------------------------------------------------------------------------
     // Byte sequences
     // ------------------------------------------------------------------------

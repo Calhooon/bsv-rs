@@ -53,7 +53,7 @@ impl Error {
                 | InvalidBase64 | CryptoError | InvalidSignature | InvalidPublicKey
                 | InvalidPrivateKey | PointAtInfinity | DecryptionFailed | InvalidNonce
                 | InvalidTag | InvalidUtf8 | ReaderUnderflow | NonCanonicalVarInt
-                | CompactSizeTooLarge | InvalidChecksum;
+                | CompactSizeTooLarge | VarIntBase128Overflow | InvalidChecksum;
             #[cfg(feature = "script")] false: ScriptParseError | ScriptExecutionError
                 | InvalidOpcode | DisabledOpcode | StackUnderflow | StackOverflow | Bip276Error
                 | InvalidAddress | InvalidAddressLength | UnsupportedAddress;

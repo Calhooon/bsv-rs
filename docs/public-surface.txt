@@ -749,6 +749,7 @@ error.rs	enum Error		InvalidUtf8(String)
 error.rs	enum Error		NonCanonicalVarInt { width: u8, value: u64}
 error.rs	enum Error		PointAtInfinity
 error.rs	enum Error		ReaderUnderflow { needed: usize, available: usize}
+error.rs	enum Error		VarIntBase128Overflow
 error.rs	enum Error	#[cfg(feature = "auth")]	AuthError(String)
 error.rs	enum Error	#[cfg(feature = "auth")]	CertificateValidationError(String)
 error.rs	enum Error	#[cfg(feature = "auth")]	PaymentUnresolved(Box<UnresolvedPayment>)
@@ -1873,7 +1874,7 @@ primitives/encoding.rs			pub fn to_base64(data: &[u8]) -> String
 primitives/encoding.rs			pub fn to_hex(data: &[u8]) -> String
 primitives/encoding.rs			pub fn to_utf8_bytes(s: &str) -> Vec<u8>
 primitives/encoding.rs			pub use reader::{bounded_capacity, Reader}
-primitives/encoding.rs			pub use writer::{from_var_int, to_var_int, var_int_len, Writer, MAX_COMPACT_SIZE}
+primitives/encoding.rs			pub use writer::{ from_var_int, to_var_int, to_var_int_base128, var_int_base128_len, var_int_len, Writer, MAX_COMPACT_SIZE}
 primitives/encoding/reader.rs			impl core::fmt::Debug for Reader<'_>
 primitives/encoding/reader.rs			pub fn bounded_capacity(count: usize, remaining: usize, min_elem_bytes: usize) -> usize
 primitives/encoding/reader.rs		#[derive(Clone)]	pub struct Reader<'a>
@@ -1894,14 +1895,17 @@ primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_u64_le(&mut self)
 primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_u8(&mut self) -> Result<u8>
 primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_var_bytes(&mut self) -> Result<&'a [u8]>
 primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_var_int(&mut self) -> Result<u64>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_var_int_base128(&mut self) -> Result<u64>
 primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_var_int_lenient(&mut self) -> Result<u64>
 primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_var_int_num(&mut self) -> Result<usize>
 primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn remaining(&self) -> usize
 primitives/encoding/writer.rs			impl std::fmt::Debug for Writer
 primitives/encoding/writer.rs			pub const MAX_COMPACT_SIZE: u64
+primitives/encoding/writer.rs			pub const fn var_int_base128_len(value: u64) -> usize
 primitives/encoding/writer.rs			pub const fn var_int_len(value: u64) -> usize
 primitives/encoding/writer.rs			pub fn from_var_int(bytes: &[u8]) -> Result<(u64, usize)>
 primitives/encoding/writer.rs			pub fn to_var_int(value: u64) -> Vec<u8>
+primitives/encoding/writer.rs			pub fn to_var_int_base128(value: u64) -> Vec<u8>
 primitives/encoding/writer.rs		#[derive(Clone, Default)]	pub struct Writer
 primitives/encoding/writer.rs	impl Writer		pub fn as_bytes(&self) -> &[u8]
 primitives/encoding/writer.rs	impl Writer		pub fn into_bytes(self) -> Vec<u8>
@@ -1921,6 +1925,7 @@ primitives/encoding/writer.rs	impl Writer		pub fn write_u64_le(&mut self, val: u
 primitives/encoding/writer.rs	impl Writer		pub fn write_u8(&mut self, val: u8) -> &mut Self
 primitives/encoding/writer.rs	impl Writer		pub fn write_var_bytes(&mut self, data: &[u8]) -> &mut Self
 primitives/encoding/writer.rs	impl Writer		pub fn write_var_int(&mut self, val: u64) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_var_int_base128(&mut self, val: u64) -> &mut Self
 primitives/hash.rs			impl std::fmt::Debug for Sha256
 primitives/hash.rs			impl std::fmt::Debug for Sha256d
 primitives/hash.rs			pub const HKDF_SHA256_MAX_OKM: usize
@@ -1972,7 +1977,7 @@ primitives/mod.rs			pub type Hash32 = [u8; 32]
 primitives/mod.rs			pub use bignum::BigNumber
 primitives/mod.rs			pub use drbg::HmacDrbg
 primitives/mod.rs			pub use ec::{PrivateKey, PublicKey, SharedSecret, Signature}
-primitives/mod.rs			pub use encoding::{ bounded_capacity, from_base58, from_base58_check, from_base64, from_hex, from_utf8_bytes, from_var_int, to_base58, to_base58_check, to_base64, to_hex, to_utf8_bytes, to_var_int, var_int_len, Reader, Writer, MAX_COMPACT_SIZE}
+primitives/mod.rs			pub use encoding::{ bounded_capacity, from_base58, from_base58_check, from_base64, from_hex, from_utf8_bytes, from_var_int, to_base58, to_base58_check, to_base64, to_hex, to_utf8_bytes, to_var_int, to_var_int_base128, var_int_base128_len, var_int_len, Reader, Writer, MAX_COMPACT_SIZE}
 primitives/mod.rs			pub use hash::{ hash160, hkdf_sha256, hkdf_sha256_expand, hkdf_sha256_extract, hkdf_sha512, hkdf_sha512_expand, hkdf_sha512_extract, pbkdf2_sha512, ripemd160, sha1, sha1_hmac, sha256, sha256_hmac, sha256d, sha512, sha512_hmac, HKDF_SHA256_MAX_OKM, HKDF_SHA512_MAX_OKM}
 primitives/mod.rs			pub use hash_state::{SeededHashMap, SeededHashSet, SeededHasher, SeededState}
 primitives/mod.rs			pub use symmetric::SymmetricKey
