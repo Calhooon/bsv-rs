@@ -59,7 +59,7 @@ pub use ec::{PrivateKey, PublicKey, SharedSecret, Signature};
 pub use encoding::{
     bounded_capacity, from_base58, from_base58_check, from_base64, from_hex, from_utf8_bytes,
     from_var_int, to_base58, to_base58_check, to_base64, to_hex, to_utf8_bytes, to_var_int,
-    var_int_len, Reader, Writer, MAX_COMPACT_SIZE,
+    to_var_int_base128, var_int_base128_len, var_int_len, Reader, Writer, MAX_COMPACT_SIZE,
 };
 pub use hash::{
     hash160, hkdf_sha256, hkdf_sha256_expand, hkdf_sha256_extract, hkdf_sha512, hkdf_sha512_expand,

@@ -1,4 +1,4 @@
-//! The binary writer: `Writer`, and the varint helpers `var_int_len`, `to_var_int` and `from_var_int`.
+//! The binary writer: `Writer`, and the varint helpers: `var_int_len`, `to_var_int` and `from_var_int` for the compact size, `var_int_base128_len` and `to_var_int_base128` for the node's base-128 encoding.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::Reader;
@@ -216,6 +216,41 @@ impl Writer {
         Ok(self.write_var_int(value))
     }
 
+    /// Writes a number in the node's base-128 encoding, its `VARINT`: another
+    /// encoding than the compact size [`write_var_int`](Self::write_var_int)
+    /// writes.
+    ///
+    /// Seven bits a byte, the most significant group first, the high bit set on
+    /// every byte but the last, and one subtracted at each step, so each number
+    /// has exactly one encoding, of [`var_int_base128_len`] bytes. Source: SV Node
+    /// v1.2.3 `src/serialize.h:379-394`.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use bsv_rs::primitives::encoding::Writer;
+    ///
+    /// let mut writer = Writer::new();
+    /// writer.write_var_int_base128(127).write_var_int_base128(128);
+    /// assert_eq!(writer.as_bytes(), [0x7f, 0x80, 0x00]);
+    /// ```
+    pub fn write_var_int_base128(&mut self, val: u64) -> &mut Self {
+        let start = self.data.len();
+        // serialize.h:383-390: the groups from the least significant up, the high
+        // bit on each but the first, which is the last byte written.
+        let mut rest = val;
+        self.data.push(low_seven_bits(rest));
+        while rest > 0x7F {
+            rest = (rest >> 7) - 1;
+            self.data.push(0x80 | low_seven_bits(rest));
+        }
+        // serialize.h:391-393: written from the most significant down.
+        if let Some(groups) = self.data.get_mut(start..) {
+            groups.reverse();
+        }
+        self
+    }
+
     // ------------------------------------------------------------------------
     // Byte sequences
     // ------------------------------------------------------------------------
@@ -272,6 +307,45 @@ pub const fn var_int_len(value: u64) -> usize {
 pub fn to_var_int(value: u64) -> Vec<u8> {
     let mut writer = Writer::with_capacity(var_int_len(value));
     writer.write_var_int(value);
+    writer.into_bytes()
+}
+
+/// The low seven bits of `value`: one group of the base-128 encoding.
+const fn low_seven_bits(value: u64) -> u8 {
+    let [low, ..] = value.to_le_bytes();
+    low & 0x7F
+}
+
+/// Width in bytes, 1 to 10, of a number in the node's base-128 encoding
+/// (SV Node v1.2.3 `src/serialize.h:365-374`). The compact size's width is
+/// [`var_int_len`].
+/// ```
+/// use bsv_rs::primitives::var_int_base128_len;
+/// assert_eq!(var_int_base128_len(127), 1);
+/// assert_eq!(var_int_base128_len(128), 2);
+/// assert_eq!(var_int_base128_len(u64::MAX), 10);
+/// ```
+#[must_use]
+pub const fn var_int_base128_len(value: u64) -> usize {
+    let mut rest = value;
+    let mut len = 1;
+    while rest > 0x7F {
+        rest = (rest >> 7) - 1;
+        len += 1;
+    }
+    len
+}
+
+/// Encode any u64 in the node's base-128 encoding, as
+/// [`Writer::write_var_int_base128`] writes it. The compact size is
+/// [`to_var_int`].
+/// ```
+/// assert_eq!(bsv_rs::primitives::to_var_int_base128(65535), [0x82, 0xfe, 0x7f]);
+/// ```
+#[must_use]
+pub fn to_var_int_base128(value: u64) -> Vec<u8> {
+    let mut writer = Writer::with_capacity(var_int_base128_len(value));
+    writer.write_var_int_base128(value);
     writer.into_bytes()
 }
 

@@ -69,7 +69,10 @@ mod text_tests;
 #[cfg(any(feature = "block", feature = "compat"))]
 pub(crate) use reader::fixed_bytes;
 pub use reader::{bounded_capacity, Reader};
-pub use writer::{from_var_int, to_var_int, var_int_len, Writer, MAX_COMPACT_SIZE};
+pub use writer::{
+    from_var_int, to_var_int, to_var_int_base128, var_int_base128_len, var_int_len, Writer,
+    MAX_COMPACT_SIZE,
+};
 
 use crate::error::{Error, Result};
 use crate::primitives::hash::sha256d;

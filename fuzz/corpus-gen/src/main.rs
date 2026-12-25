@@ -1390,6 +1390,11 @@ fn parser_corpora(base: &Path) {
     chain.add("genesis-header-hex", genesis.as_bytes());
     chain.add("bits", &0x1d00_ffff_u32.to_le_bytes());
     chain.add("varint", &[0xfd, 0x00, 0x01]);
+    // `u64::MAX` in the node's base-128 encoding, its longest.
+    chain.add(
+        "varint-base128",
+        &[0x80, 0xfe, 0xfe, 0xfe, 0xfe, 0xfe, 0xfe, 0xfe, 0xfe, 0x7f],
+    );
     chain.report("fuzz_chain_primitives");
 }
 

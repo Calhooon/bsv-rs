@@ -1,6 +1,8 @@
 #![no_main]
 use bsv_rs::block::{merkle_root, BlockHeader, ChainWork, CompactTarget};
-use bsv_rs::primitives::{from_var_int, to_var_int, Reader, U256};
+use bsv_rs::primitives::{
+    from_var_int, to_var_int, to_var_int_base128, var_int_base128_len, Reader, U256,
+};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -15,6 +17,14 @@ fuzz_target!(|data: &[u8]| {
     let _ = Reader::new(data).read_var_int_lenient();
     if let Ok((value, used)) = from_var_int(data) {
         assert_eq!(to_var_int(value), data[..used]);
+    }
+    let mut base128 = Reader::new(data);
+    let number = base128.read_var_int_base128();
+    let used = base128.position();
+    assert!(used <= 10);
+    if let Ok(value) = number {
+        assert_eq!(to_var_int_base128(value), data[..used]);
+        assert_eq!(var_int_base128_len(value), used);
     }
     if let Ok(text) = std::str::from_utf8(data) {
         if let Ok(work) = ChainWork::from_hex(text) {
