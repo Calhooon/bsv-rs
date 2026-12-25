@@ -1064,6 +1064,7 @@ jobs:
           - fuzz_http_json_responses
           - fuzz_identity_lookup_output
           - fuzz_identity_token
+          - fuzz_judge_against_coins
           - fuzz_kvstore_global_query
           - fuzz_lookup_answer
           - fuzz_merkle_path

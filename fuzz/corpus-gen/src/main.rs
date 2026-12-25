@@ -43,6 +43,8 @@ mod broadcast_answers;
 mod overlay_admin_token;
 #[path = "../../../tests/transaction/vectors/tx_valid.rs"]
 mod tx_valid;
+// `fuzz_judge_against_coins`'s seeds (#1848).
+mod judge_against_coins;
 // `fuzz_tx_reader`'s seeds (#1842).
 mod tx_reader;
 // `fuzz_uhrp_advertisement`'s seeds (the storage downloader's advertisement reader).
@@ -986,6 +988,7 @@ pub(crate) fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: O
     pushdrop_lock_with_wallet::pushdrop_lock_with_wallet_corpus(base);
     pushdrop_unlock_owned_wallet::pushdrop_unlock_owned_wallet_corpus(base);
     tx_reader::tx_reader_corpus(base);
+    judge_against_coins::judge_against_coins_corpus(base);
 }
 
 /// The DER reader's seeds (#842): every DER of `signature_der_842.json` (the

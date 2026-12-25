@@ -8,23 +8,48 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::reader::{read_input, read_outputs};
-use super::{read_amount, refuse_trailing, Transaction, EF_TRAILING_DATA};
+use super::{refuse_trailing, Transaction, EF_TRAILING_DATA};
 use crate::primitives::{bounded_capacity, Reader};
 use crate::script::LockingScript;
 use crate::transaction::amount::AmountRule;
 use crate::transaction::{TransactionInput, TransactionOutput};
 use crate::Result;
 
+/// The six bytes after the version that mark extended bytes (BRC-30).
+const EF_MARKER: [u8; 6] = [0x00, 0x00, 0x00, 0x00, 0x00, 0xEF];
+
 impl Transaction {
     /// The one EF reader.
     pub(super) fn read_ef(ef: &[u8]) -> Result<Self> {
+        Self::read_ef_under(ef, &mut AmountRule::Reference)
+    }
+
+    /// Plain or extended bytes, exactly one transaction, any 64-bit amount read (#1848): the
+    /// transaction, whether the bytes were extended, and the reference reader's refusal of an
+    /// amount of 2^53 or more. Extended bytes have the six marker bytes after the version; the one
+    /// plain transaction that has them too is 10 bytes long (no input, no output, a lock time that
+    /// ends `0xEF`), shorter than any extended one, and is read as plain.
+    pub(crate) fn from_plain_or_extended_as_node(
+        bytes: &[u8],
+    ) -> Result<(Self, bool, Option<crate::Error>)> {
+        if bytes.get(4..10) != Some(&EF_MARKER) || bytes.len() == 10 {
+            let (tx, refusal) = Self::from_binary_as_node(bytes)?;
+            return Ok((tx, false, refusal));
+        }
+        let mut amounts = AmountRule::node();
+        let tx = Self::read_ef_under(bytes, &mut amounts)?;
+        Ok((tx, true, amounts.reference_refusal()))
+    }
+
+    /// The EF frame, each amount (a spent output's and an output's) read under `amounts`.
+    fn read_ef_under(ef: &[u8], amounts: &mut AmountRule) -> Result<Self> {
         let mut reader = Reader::new(ef);
 
         let version = reader.read_u32_le()?;
 
         // Check for EF marker: 6 bytes of 0x0000000000EF
         let marker = reader.read_bytes(6)?;
-        if marker != [0x00, 0x00, 0x00, 0x00, 0x00, 0xEF] {
+        if marker != EF_MARKER {
             return Err(crate::Error::TransactionError(
                 "Invalid EF marker".to_string(),
             ));
@@ -38,11 +63,11 @@ impl Transaction {
         // script len 1 + sequence 4 + source satoshis 8 + source script len 1).
         let mut inputs = Vec::with_capacity(bounded_capacity(input_count, reader.remaining(), 50));
         for _ in 0..input_count {
-            inputs.push(read_ef_input(&mut reader)?);
+            inputs.push(read_ef_input(&mut reader, amounts)?);
         }
 
-        // Parse outputs, each amount under the reference's rule
-        let outputs = read_outputs(&mut reader, &mut AmountRule::Reference)?;
+        // Parse outputs, each amount under the caller's rule
+        let outputs = read_outputs(&mut reader, amounts)?;
 
         let lock_time = reader.read_u32_le()?;
         // The reference's words for a byte after the EF frame
@@ -54,12 +79,12 @@ impl Transaction {
 }
 
 /// One EF input, its one spent output held aside on the input.
-fn read_ef_input(reader: &mut Reader<'_>) -> Result<TransactionInput> {
+fn read_ef_input(reader: &mut Reader<'_>, amounts: &mut AmountRule) -> Result<TransactionInput> {
     // The outpoint, unlocking script and sequence, as every reader reads them
     let mut input = read_input(reader)?;
 
     // Read source satoshis
-    let source_satoshis = read_amount(reader)?;
+    let source_satoshis = amounts.read(reader)?;
 
     // Read source locking script
     let locking_script_len = reader.read_count()?;

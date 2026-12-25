@@ -6,12 +6,12 @@
 
 use serde_json::Value;
 
-use super::amount::{self, read_amount};
+use super::amount;
 use super::input::{self, TransactionInput};
 use super::merkle_path::MerklePath;
 use super::output::TransactionOutput;
 use super::{source_link, transaction_size};
-use crate::primitives::{sha256d, to_hex, Reader, SeededHashMap, Writer};
+use crate::primitives::{sha256d, to_hex, Reader, SeededHashMap};
 use crate::Result;
 
 mod beef_doors;
@@ -26,6 +26,7 @@ pub(in crate::transaction) use fields::{
     outpoint_txid, outpoint_txid_bytes, outpoint_txid_name, OutpointTxid,
 };
 pub use fields::{TransactionParts, TransactionPartsMut};
+pub(in crate::transaction) use writer::write_plain;
 
 /// Represents a complete Bitcoin transaction.
 ///

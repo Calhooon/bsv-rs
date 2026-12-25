@@ -3908,6 +3908,32 @@ transaction/input.rs	struct Utxo		pub locking_script: LockingScript
 transaction/input.rs	struct Utxo		pub satoshis: u64
 transaction/input.rs	struct Utxo		pub txid: Txid
 transaction/input.rs	struct Utxo		pub vout: u32
+transaction/judge.rs		#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]	pub enum TxFormat
+transaction/judge.rs		#[derive(Clone, Debug, PartialEq, Eq)]	pub struct SpendContext
+transaction/judge.rs		#[derive(Debug, Clone, PartialEq, Eq, Error)] #[non_exhaustive]	pub enum JudgeRefusal
+transaction/judge.rs		#[non_exhaustive] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]	pub struct TransactionJudged
+transaction/judge.rs	enum JudgeRefusal		CarriedCoinDiffers { input: usize}
+transaction/judge.rs	enum JudgeRefusal		CoinAboveSpend { input: usize, height: u32}
+transaction/judge.rs	enum JudgeRefusal		CoinCount { coins: usize, inputs: usize}
+transaction/judge.rs	enum JudgeRefusal		Coins(CoinsRefusal)
+transaction/judge.rs	enum JudgeRefusal		OriginUnknown { input: usize}
+transaction/judge.rs	enum JudgeRefusal		Outputs(TransactionRefusal)
+transaction/judge.rs	enum JudgeRefusal		SameBlockOutsideBlock { input: usize}
+transaction/judge.rs	enum JudgeRefusal		Script { input: usize, refusal: InputRefusal}
+transaction/judge.rs	enum JudgeRefusal		UnminedInBlock { input: usize}
+transaction/judge.rs	enum JudgeRefusal		Word { input: usize, cause: NotJudgedCause}
+transaction/judge.rs	enum TxFormat		Extended
+transaction/judge.rs	enum TxFormat		Plain
+transaction/judge.rs	impl JudgeRefusal		pub const fn not_judged(&self) -> bool
+transaction/judge.rs	impl SpendContext		pub const fn new(params: ChainParams, spend_height: u32, word: Word) -> Self
+transaction/judge.rs	impl SpendContext		pub const fn with_memory_limit(mut self, bytes: usize) -> Self
+transaction/judge.rs	impl SpendContext		pub const fn with_work_limit(mut self, units: u64) -> Self
+transaction/judge.rs	impl SpendingTransaction		pub fn from_plain_or_extended(bytes: &[u8]) -> crate::Result<(Self, TxFormat)>
+transaction/judge.rs	impl SpendingTransaction		pub fn judge_against_coins(&self, coins: &[(CoinFacts, &[u8])], context: &SpendContext) -> Result<TransactionJudged, JudgeRefusal>
+transaction/judge.rs	impl SpendingTransaction		pub fn plain_bytes(&self) -> Vec<u8>
+transaction/judge.rs	impl SpendingTransaction		pub fn txid(&self) -> Txid
+transaction/judge.rs	struct TransactionJudged		pub fee: u64
+transaction/judge.rs	struct TransactionJudged		pub work_spent: u64
 transaction/merkle_node.rs			impl FromStr for MerkleHash
 transaction/merkle_node.rs			impl PartialEq<&str> for MerkleHash
 transaction/merkle_node.rs			impl PartialEq<String> for MerkleHash
@@ -3985,6 +4011,7 @@ transaction/mod.rs			pub use crate::primitives::bsv::sighash::{ SIGHASH_ALL, SIG
 transaction/mod.rs			pub use fee_model::{FeeModel, FixedFee}
 transaction/mod.rs			pub use fee_models::{ LivePolicy, LivePolicyConfig, SatoshisPerKilobyte, DEFAULT_CACHE_TTL_SECS, DEFAULT_FALLBACK_RATE, DEFAULT_POLICY_URL}
 transaction/mod.rs			pub use input::{TransactionInput, Utxo}
+transaction/mod.rs			pub use judge::{JudgeRefusal, SpendContext, TransactionJudged, TxFormat}
 transaction/mod.rs			pub use merkle_path::{MerkleHash, MerkleNode, MerklePath, MerklePathLeaf}
 transaction/mod.rs			pub use output::TransactionOutput
 transaction/mod.rs			pub use size::{transaction_input_size, transaction_output_size, transaction_size, var_uint_size}
