@@ -1,15 +1,19 @@
 //! One path for many transactions of a block, beside `merkle_path.rs` for its
 //! line ceiling: built from the block's list ([`MerklePath::from_leaves`],
 //! #1843), or the proofs of one block folded into one compound path in a
-//! single pass ([`MerklePath::combine_many`], #1165).
+//! single pass (the crate's own `combine_many_verified`, #1165, for a caller
+//! that has checked them), or paths of one block combined to one answer in
+//! every order ([`MerklePath::combine_many`], #1843).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::merkle_node::MerkleNode;
-use super::merkle_path::{MerklePath, MerklePathLeaf};
+use super::merkle_path::{tree_height_error, MerklePath, MerklePathLeaf, MAX_TREE_HEIGHT};
+use super::merkle_path_walk::{PairMemo, RootWalker};
 use super::{MerkleHash, Txid};
 use crate::block::merkle::to_parents;
 use crate::primitives::{to_index, Hash32, SeededHashMap, SeededState};
 use crate::{Error, Result};
+use std::collections::BTreeMap;
 
 impl MerklePath {
     /// Builds the path that proves the transactions at `positions` of a block, from the
@@ -94,6 +98,109 @@ impl MerklePath {
         Ok(Self { block_height, path })
     }
 
+    /// Combines paths of one block into one path that proves every transaction
+    /// they flag, or refuses the group. The answer does not depend on the order
+    /// of `paths`: the verdict is one, and so are the bytes of an `Ok`.
+    ///
+    /// The result holds each node the paths hold, once, a transaction id
+    /// flagged where any path flags it, and is trimmed as
+    /// [`trim`](Self::trim) trims. For paths that agree wherever they meet
+    /// these are the bytes of a fold of [`combine`](Self::combine) over them.
+    ///
+    /// ```
+    /// use bsv_rs::transaction::MerklePath;
+    ///
+    /// let leaves = [[1; 32], [2; 32], [3; 32], [4; 32]];
+    /// let one = |at| MerklePath::from_leaves(100, &leaves, &[at]);
+    /// let both = MerklePath::combine_many(&[one(0)?, one(3)?])?;
+    /// assert_eq!(both.txids().len(), 2);
+    /// assert_eq!(
+    ///     both.to_binary()?,
+    ///     MerklePath::from_leaves(100, &leaves, &[0, 3])?.to_binary()?
+    /// );
+    /// assert_eq!(
+    ///     MerklePath::combine_many(&[one(3)?, one(0)?])?.to_binary()?,
+    ///     both.to_binary()?
+    /// );
+    /// assert!(MerklePath::combine_many(&[]).is_err());
+    /// # Ok::<(), bsv_rs::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// `Error::MerklePathError`, judged in this order, each for the whole group
+    /// before the next: for no path; for a path of more than 64 levels; for
+    /// paths of different block heights; for paths of different level counts
+    /// (all four before any path is hashed); for a path whose root does not
+    /// compute; for paths of different roots; for paths that disagree at an
+    /// offset of one level (unequal 32 bytes, or a duplicate marker against a
+    /// hash; a flag against the same bytes is no disagreement); and for a
+    /// result that would not prove every transaction they flag: one in which
+    /// a level-0 hash does not climb to the paths' root, and one that
+    /// [`compute_root`](Self::compute_root) refuses for a transaction an input
+    /// flags, in that refusal's own words. An `Ok` is a result
+    /// `compute_root(Some(txid))` accepts for every such transaction, by the
+    /// same refusals.
+    pub fn combine_many(paths: &[Self]) -> Result<Self> {
+        let Some(head) = paths.first() else {
+            return Err(refused("Cannot combine an empty list of paths"));
+        };
+        let tallest = paths.iter().map(|p| p.path.len()).max().unwrap_or(0);
+        if tallest > MAX_TREE_HEIGHT {
+            return Err(tree_height_error(tallest));
+        }
+        if paths.iter().any(|p| p.block_height != head.block_height) {
+            return Err(refused("Cannot combine paths with different block heights"));
+        }
+        if paths.iter().any(|p| p.path.len() != tallest) {
+            return Err(refused("Cannot combine paths of different level counts"));
+        }
+        // the paths of one block share the nodes near its root: each is hashed once
+        let mut pairs = PairMemo::default();
+        let mut root = None;
+        let mut one_root = true;
+        for path in paths {
+            let Ok(computed) = path.compute_root_in(None, Some(&mut pairs)) else {
+                return Err(refused("Cannot combine a path whose root does not compute"));
+            };
+            one_root &= *root.get_or_insert(computed) == computed;
+        }
+        if !one_root {
+            return Err(refused("Cannot combine paths with different roots"));
+        }
+        // Each level as a set keyed by offset: what it holds, and so what is
+        // answered, is the same whichever path is read first.
+        let mut levels = vec![BTreeMap::new(); tallest];
+        for path in paths {
+            for (level, leaves) in levels.iter_mut().zip(&path.path) {
+                for leaf in leaves {
+                    let held = level.entry(leaf.offset).or_insert_with(|| leaf.clone());
+                    if held.hash() != leaf.hash() {
+                        return Err(refused("Cannot combine paths that disagree at an offset"));
+                    }
+                    if leaf.is_txid() {
+                        held.node = leaf.node.clone();
+                    }
+                }
+            }
+        }
+        let path = levels.into_iter().map(|l| l.into_values().collect());
+        let mut combined = Self {
+            block_height: head.block_height,
+            path: path.collect(),
+        };
+        combined.trim();
+        // Level 0 keeps every transaction id a path flags, at its offset (the
+        // union holds it and a trim drops no flagged leaf), so the result
+        // proves them all where the climbs below answer the paths' root.
+        if climbed_root(&combined.path)? != root {
+            return Err(refused(
+                "Cannot combine paths into one that does not climb to their root",
+            ));
+        }
+        Ok(combined)
+    }
+
     /// Folds many paths of one block into one compound path in a single pass,
     /// the batch "merge the proofs of one block" step (root rule 11;
     /// `Beef::merge_bump` folds one proof at a time): every
@@ -106,7 +213,8 @@ impl MerklePath {
     ///
     /// The caller passes paths of the same block height and computed root (so
     /// the root is not recomputed here), in the order a fold of `combine` would
-    /// take them. For paths whose leaves at one offset carry one hash and whose
+    /// take them; the public [`combine_many`](Self::combine_many) trusts its
+    /// caller with neither and does not fold through this. For paths whose leaves at one offset carry one hash and whose
     /// every level-0 hash climbs to the one root (what `Beef`'s
     /// `one_pass_is_exact` asks before either door calls this), the result is
     /// byte-for-byte that fold: a node a step would drop as redundant is
@@ -120,10 +228,10 @@ impl MerklePath {
     /// # Panics
     ///
     /// Panics if `paths` is empty.
-    pub(crate) fn combine_many(paths: &[Self]) -> Self {
+    pub(crate) fn combine_many_verified(paths: &[Self]) -> Self {
         debug_assert!(
             !paths.is_empty(),
-            "combine_many needs at least one path (its callers pass a block's proofs, never none)"
+            "combine_many_verified needs at least one path (its callers pass a block's proofs, never none)"
         );
         #[allow(
             clippy::indexing_slicing,
@@ -152,6 +260,43 @@ impl MerklePath {
         compound.trim();
         compound
     }
+}
+
+/// The one root every level-0 hash of `path` climbs to from its own offset, in
+/// one walk that finds or computes each node once; none where a climb lacks a
+/// node, where two climbs differ, and where level 0 holds no hash.
+///
+/// Each climbs as `compute_root(Some(txid))` climbs a transaction, through the
+/// same [`RootWalker::root_from`] with its checks set, so a climb that stops
+/// where it meets an earlier one meets one that was checked. A refusal of such
+/// a climb alone (the plain climb from the same leaf answers) is returned as
+/// it is: it is `compute_root`'s own. An unflagged hash a trim left stands
+/// beside a flagged one and climbs the same steps, or stands with no leaf
+/// beside it, in a path built by hand (a trim drops an unflagged hash only
+/// where the leaf beside it is held and unflagged): that one lacks a node, so
+/// its group is refused, as `combine_many`'s `# Errors` say of a level-0 hash
+/// that does not climb, though `compute_root` accepts the result for every
+/// flag and a fold of `combine` answers it. Where `compute_root` climbs from an
+/// earlier leaf of the same bytes, that leaf has climbed here too.
+fn climbed_root(path: &[Vec<MerklePathLeaf>]) -> Result<Option<MerkleHash>> {
+    let mut walker = RootWalker::shared(path);
+    let mut root = None;
+    for leaf in path.first().map_or(&[][..], Vec::as_slice) {
+        let Some(txid) = leaf.hash().map(MerkleHash::as_txid) else {
+            continue;
+        };
+        let climbed = match walker.root_from(txid, leaf.offset, true) {
+            Ok(climbed) => climbed,
+            Err(refusal) if walker.root_from(txid, leaf.offset, false).is_ok() => {
+                return Err(refusal)
+            }
+            Err(_) => return Ok(None),
+        };
+        if *root.get_or_insert(climbed) != climbed {
+            return Ok(None);
+        }
+    }
+    Ok(root)
 }
 
 /// A refusal of a door above, in words that name no input.

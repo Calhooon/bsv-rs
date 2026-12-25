@@ -51,7 +51,7 @@ pub use super::merkle_node::{MerkleHash, MerkleNode, MerklePathLeaf};
 /// before any shift (bsv-stack-lean #57, P0-5c).
 pub(super) const MAX_TREE_HEIGHT: usize = 64;
 
-fn tree_height_error(height: usize) -> crate::Error {
+pub(super) fn tree_height_error(height: usize) -> crate::Error {
     crate::Error::MerklePathError(format!(
         "Invalid tree height: {height}, over the maximum height {MAX_TREE_HEIGHT}"
     ))
@@ -529,7 +529,7 @@ impl MerklePath {
     /// per non-txid leaf) and the whole walk quadratic in the compound's leaf
     /// count. The nodes kept and dropped, and the sort, are those of the scan it
     /// replaces, so the written bytes do not change (pinned by the recorded
-    /// cells of `merkle_path_603_tests.rs` and the `combine_many` differential).
+    /// cells of `merkle_path_603_tests.rs` and the `combine_many_verified` differential).
     pub fn trim(&mut self) {
         // Sort all levels first
         for level in &mut self.path {

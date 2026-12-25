@@ -667,7 +667,7 @@ fn an_entry_held_as_a_plain_pair_of_an_untrimmed_bump_is_merged_as_the_loop_merg
     b.merge_raw_tx(w.to_binary(), Some(bi)).unwrap();
     let mut forced = Beef::new();
     for g in super::proof_fold::block_groups(&[a.clone(), b.clone()]) {
-        forced.merge_bump(MerklePath::combine_many(&g));
+        forced.merge_bump(MerklePath::combine_many_verified(&g));
     }
     let mut by_loop = Beef::new();
     by_loop

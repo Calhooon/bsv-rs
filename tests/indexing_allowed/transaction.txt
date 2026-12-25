@@ -12,5 +12,5 @@ src/transaction/beef_stream/deferred.rs | input | 2 | the fold asks for position
 src/transaction/beef_stream/deferred.rs | output | 1 | the fold asks for positions below `input_count()` and `output_count()` alone
 src/transaction/beef_writable.rs | entries_in | 1 | an order is a permutation of the entries' positions (`written_order`)
 src/transaction/beef_writable.rs | merge_raw_tx | 1 | `store_raw_entry` answers the position it stored the entry at
-src/transaction/merkle_path_batch.rs | combine_many | 2 | its callers pass a block's proofs, never none, as its `# Panics` says
+src/transaction/merkle_path_batch.rs | combine_many_verified | 2 | its callers pass a block's proofs, never none, as its `# Panics` says
 src/transaction/merkle_path_legal.rs | check | 1 | `height` is below the path's level count, the count `new` was given

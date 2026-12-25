@@ -1,5 +1,5 @@
 #![cfg(test)]
-//! `MerklePath::combine_many` folds many proofs of one block into the SAME
+//! `MerklePath::combine_many_verified` folds many proofs of one block into the SAME
 //! compound the per-path fold of `combine` builds, byte for byte. The batch
 //! folds in one pass where the per-path fold re-trims the whole growing
 //! compound at each proof, so the bytes on the wire do not change.
@@ -9,7 +9,7 @@ use rand::seq::SliceRandom;
 use rand::{RngExt, SeedableRng};
 
 use super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
-use super::merkle_path_walk::hash_pair;
+use super::merkle_path_walk::{hash_pair, pairs_hashed};
 use crate::util::growth_tests::least_time_ratio;
 
 pub(super) fn random_hash(rng: &mut StdRng) -> MerkleHash {
@@ -50,7 +50,7 @@ pub(super) fn single_block_path(levels: &[Vec<MerkleHash>], o: u64) -> MerklePat
 }
 
 /// The compound of folding `combine` over the paths one at a time (the merge
-/// each builder did before `combine_many`).
+/// each builder did before `combine_many_verified`).
 pub(super) fn fold_compound(paths: &[MerklePath]) -> MerklePath {
     let mut compound = paths[0].clone();
     for p in &paths[1..] {
@@ -59,7 +59,7 @@ pub(super) fn fold_compound(paths: &[MerklePath]) -> MerklePath {
     compound
 }
 
-/// `combine_many` writes the bytes the per-path fold of `combine` writes,
+/// `combine_many_verified` writes the bytes the per-path fold of `combine` writes,
 /// whatever the count and whatever the offsets. (A node a step would drop as
 /// redundant stays redundant under any superset of txids, and every path
 /// carries the nodes its own txid needs, so the final leaf set does not depend
@@ -81,16 +81,18 @@ fn the_batch_proof_merge_writes_the_bytes_the_per_path_fold_writes() {
                 .map(|&o| single_block_path(&levels, o))
                 .collect();
             let folded = fold_compound(&paths).to_binary().unwrap();
-            let batched = MerklePath::combine_many(&paths).to_binary().unwrap();
+            let batched = MerklePath::combine_many_verified(&paths)
+                .to_binary()
+                .unwrap();
             assert_eq!(
                 folded, batched,
-                "n={n} k={k}: combine_many must write the per-path fold's bytes"
+                "n={n} k={k}: combine_many_verified must write the per-path fold's bytes"
             );
         }
     }
 }
 
-/// `combine_many` folds correctly when the first path is already a compound
+/// `combine_many_verified` folds correctly when the first path is already a compound
 /// (multi-txid and trimmed), as `Beef::merge_beefs` feeds it parsed compound
 /// BUMPs rather than single-txid paths: the batch writes the per-path fold's
 /// bytes whether the first path is a lone proof or a compound of several.
@@ -101,14 +103,14 @@ fn the_batch_folds_a_compound_first_path_as_the_fold_does() {
         let levels = block_tree(&mut rng, n);
         let mut all: Vec<u64> = (0..n as u64).collect();
         all.shuffle(&mut rng);
-        // A compound of several single-txid proofs, trimmed by combine_many.
+        // A compound of several single-txid proofs, trimmed by combine_many_verified.
         let first: Vec<MerklePath> = all
             .iter()
             .copied()
             .take(n / 2)
             .map(|o| single_block_path(&levels, o))
             .collect();
-        let compound = MerklePath::combine_many(&first);
+        let compound = MerklePath::combine_many_verified(&first);
         // Fold that compound with further single-txid proofs of the same block.
         let mut paths = vec![compound];
         paths.extend(
@@ -119,7 +121,9 @@ fn the_batch_folds_a_compound_first_path_as_the_fold_does() {
                 .map(|o| single_block_path(&levels, o)),
         );
         let folded = fold_compound(&paths).to_binary().unwrap();
-        let batched = MerklePath::combine_many(&paths).to_binary().unwrap();
+        let batched = MerklePath::combine_many_verified(&paths)
+            .to_binary()
+            .unwrap();
         assert_eq!(
             folded, batched,
             "n={n}: a compound first path must fold as the per-path fold does"
@@ -127,11 +131,11 @@ fn the_batch_folds_a_compound_first_path_as_the_fold_does() {
     }
 }
 
-/// `combine_many` extends a first path shorter than a later one to the later
+/// `combine_many_verified` extends a first path shorter than a later one to the later
 /// one's levels, as `combine_verified` extends its receiver: a group whose
 /// first path has fewer levels (built by hand; no two whole paths of one root
 /// differ in height) folds to the bytes of the per-path fold of
-/// `combine_verified`. Red on a `combine_many` that does not add the levels.
+/// `combine_verified`. Red on a `combine_many_verified` that does not add the levels.
 #[test]
 fn combine_many_extends_a_shorter_first_path_as_combine_verified_does() {
     let hash = |b: u8| MerkleHash::from_wire_bytes([b; 32]);
@@ -154,7 +158,7 @@ fn combine_many_extends_a_shorter_first_path_as_combine_verified_does() {
     };
     let mut folded = short.clone();
     folded.combine_verified(&tall);
-    let batched = MerklePath::combine_many(&[short, tall]);
+    let batched = MerklePath::combine_many_verified(&[short, tall]);
     assert_eq!(batched.path.len(), 2, "the later path's levels");
     assert_eq!(batched.to_binary().unwrap(), folded.to_binary().unwrap());
 }
@@ -263,8 +267,8 @@ fn combine_verified_is_linear_in_the_two_paths() {
                 .collect()
         };
         (
-            MerklePath::combine_many(&proofs(0)),
-            MerklePath::combine_many(&proofs(2)),
+            MerklePath::combine_many_verified(&proofs(0)),
+            MerklePath::combine_many_verified(&proofs(2)),
         )
     };
     let two = pair(&mut rng, 8192);
@@ -274,4 +278,64 @@ fn combine_verified_is_linear_in_the_two_paths() {
         COPIES_BOUND,
         |(mut receiver, other): (MerklePath, MerklePath)| receiver.combine_verified(&other),
     );
+}
+
+/// Every proof of one block, one path a transaction.
+fn every_proof(rng: &mut StdRng, n: usize) -> Vec<MerklePath> {
+    let levels = block_tree(rng, n);
+    (0..n as u64)
+        .map(|o| single_block_path(&levels, o))
+        .collect()
+}
+
+/// The pairs `combine_many` hashes for every proof of a block of `n`.
+fn pairs_combine_many_hashes(n: usize) -> u64 {
+    let paths = every_proof(&mut StdRng::seed_from_u64(0x1843), n);
+    let before = pairs_hashed();
+    let combined = MerklePath::combine_many(&paths).unwrap();
+    let hashed = pairs_hashed() - before;
+    assert_eq!(combined.txids().len(), n);
+    hashed
+}
+
+/// The public `combine_many` hashes in proportion to the nodes of the tree its
+/// paths hold, not to their product with the transactions they flag: for every
+/// proof of a block of `n` transactions, the inputs' roots (each pair the
+/// proofs share hashed once) and one walk of the result, under five pairs a
+/// transaction. A walk for each flag is 10,000 times 10,000 pairs at the last
+/// size.
+#[test]
+fn combine_many_hashes_the_tree_once_not_once_a_flag_1843() {
+    for n in [100usize, 1_000, 10_000] {
+        let hashed = pairs_combine_many_hashes(n);
+        println!("combine_many of {n} proofs: {hashed} pairs hashed");
+        assert!(
+            hashed <= 5 * n as u64,
+            "{n} proofs: {hashed} pairs hashed, over five a transaction"
+        );
+    }
+}
+
+/// The empty group, the level bound, the block heights and the level counts
+/// are judged for every path before any path is hashed: a group of one large
+/// valid path and one such path is refused with no pair hashed, in both orders.
+#[test]
+fn combine_many_judges_every_path_before_it_hashes_one_1843() {
+    let mut rng = StdRng::seed_from_u64(0x1843);
+    let large = MerklePath::combine_many_verified(&every_proof(&mut rng, 1_024));
+    let mut tall = large.clone();
+    tall.path.resize(65, Vec::new());
+    let mut other_height = large.clone();
+    other_height.block_height += 1;
+    let mut short = large.clone();
+    short.path.pop();
+    let before = pairs_hashed();
+    assert!(MerklePath::combine_many(&[]).is_err());
+    for bad in [tall, other_height, short] {
+        assert!(MerklePath::combine_many(&[large.clone(), bad.clone()]).is_err());
+        assert!(MerklePath::combine_many(&[bad, large.clone()]).is_err());
+    }
+    assert_eq!(pairs_hashed() - before, 0, "pairs hashed before a guard");
+    assert!(MerklePath::combine_many(&[large.clone(), large]).is_ok());
+    assert!(pairs_hashed() > before, "the count reads this door's pairs");
 }
