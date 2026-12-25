@@ -219,7 +219,11 @@ impl<'a> RootWalker<'a> {
 
     /// The node beside `node` at `height`, found or computed: `None` where it
     /// is a duplicate of the working hash.
-    fn sibling(&mut self, height: usize, node: (usize, u64)) -> Result<Option<MerkleHash>> {
+    pub(super) fn sibling(
+        &mut self,
+        height: usize,
+        node: (usize, u64),
+    ) -> Result<Option<MerkleHash>> {
         self.find_or_compute(height, node.1 ^ 1)
             .map_err(crate::Error::MerklePathError)
     }

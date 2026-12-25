@@ -10,7 +10,8 @@
 //!
 //! The wire files hold inputs alone: their answers are the specification's own column at the same
 //! commit ([`COLUMN`]), matched by `id`. The rules behind the merkle and chain rows are SV Node's
-//! at v1.2.3: `src/consensus/merkle.cpp:247-282` (the root and the mutation),
+//! at v1.2.3: `src/consensus/merkle.cpp:247-282` (the root and the mutation), `:291-310` and
+//! `:210-213` (a transaction's place in its block: the side taken at each level, and the equal pair),
 //! `src/validation.cpp:5769-5781` (the header's root, then the mutation), `src/pow.cpp:22-297`
 //! (the next work and the target), `src/block_index.h:720-737` (the median time past),
 //! `src/validation.cpp:5933-5975` (a header in its context), `:2252-2263` (the subsidy) and
@@ -39,8 +40,8 @@ use bsv_rs::primitives::{from_hex, to_hex, Hash32, U256};
 use bsv_rs::script::{is_unspendable_output, LockingScript, NotJudgedCause, Word};
 use bsv_rs::transaction::{
     check_coinbase_transaction, check_inputs, check_regular_transaction, is_final, Beef, CoinFacts,
-    CoinOrigin, InputRefusal, JudgeRefusal, MerklePath, SpendContext, SpendingTransaction,
-    Transaction, TransactionInput, TransactionOutput, TxFormat, Txid,
+    CoinOrigin, InputRefusal, JudgeRefusal, MerkleHash, MerklePath, SpendContext,
+    SpendingTransaction, Transaction, TransactionInput, TransactionOutput, TxFormat, Txid,
 };
 use serde_json::value::RawValue;
 use serde_json::Value;
@@ -390,6 +391,8 @@ enum Difference {
     AncestryAlone,
     /// The file is read and judged the same, and nothing is written: its subject is missing.
     Unwritten,
+    /// The subject's place in its block is not the index of the column.
+    Place,
 }
 
 /// The wire rows this crate answers differently, each group with its reason.
@@ -484,6 +487,11 @@ const NAMED: &[(Difference, &str, &[&str])] = &[
         Difference::Unwritten,
         "an Atomic BEEF whose subject is missing is not written: the atomic writer refuses it",
         &["atomic-beef-025"],
+    ),
+    (
+        Difference::Place,
+        "the block has one transaction, so its place is 0; the proof file writes 1",
+        &["tsc-001"],
     ),
 ];
 
@@ -623,7 +631,9 @@ impl Run {
             }
             PATHS | BLOCKS => {
                 for row in &rows {
-                    self.judge(file, "", str_of(row, "block_hash"), whole_block(row));
+                    let place = |()| if file == PATHS { place(row) } else { Ok(()) };
+                    let verdict = whole_block(row).and_then(place);
+                    self.judge(file, "", str_of(row, "block_hash"), verdict);
                 }
             }
             HEADERS => self.headers(&rows),
@@ -900,6 +910,25 @@ fn whole_block(row: &Value) -> Result<(), String> {
     )?;
     same("the mutation flag", &ours.mutated, &false)?;
     same("the root built", &built(&txids), &ours)
+}
+
+/// The place `MerklePath::position_of` answers for a row's transaction, from the path its
+/// block's list builds, before and after a write and a read: the row's `index`, against the
+/// row's `merkle_root`.
+fn place(row: &Value) -> Result<(), String> {
+    let txids = leaves(row, "block_txids", display);
+    let index = row["index"].as_u64().ok_or("no index")?;
+    let path = MerklePath::from_leaves(u32_of(row, "height"), &txids, &[index]);
+    let path = path.map_err(|e| e.to_string())?;
+    let txid = Txid::from_hex(str_of(row, "txid")).map_err(|e| e.to_string())?;
+    let root = MerkleHash::from_wire_bytes(display(str_of(row, "merkle_root")));
+    let bytes = path.to_binary().map_err(|e| e.to_string())?;
+    let read = MerklePath::from_binary(&bytes).map_err(|e| e.to_string())?;
+    for path in [path, read] {
+        let ours = path.position_of(txid, root).map_err(|e| e.to_string())?;
+        same("the position", &ours, &index)?;
+    }
+    Ok(())
 }
 
 /// The headers the file holds, by height: three runs of mainnet and the genesis.
@@ -1650,8 +1679,15 @@ fn bump(row: &Value, spec: &Value) -> Result<Option<Difference>, String> {
     written(&bytes, &file)
 }
 
+/// The `shape` of the TSC rows read from mainnet: the rows whose subject's place is judged.
+const MAINNET: &str = "mainnet";
+/// How many they are.
+const TSC_MAINNET_ROWS: usize = 22;
+
 /// The root of the BUMP a TSC row carries, for its subject: the header's, and the column's where
-/// it reads the proof.
+/// it reads the proof. For a row of mainnet, the subject's place in its block too, against the
+/// header's root: the column's `index`, or [`Difference::Place`] where the path is a block of one
+/// transaction, whose place is 0.
 fn tsc(row: &Value, spec: &Value) -> Result<Option<Difference>, String> {
     let bump = MerklePath::from_hex(str_of(row, "bump_hex")).map_err(|e| e.to_string())?;
     let subject = Txid::from_hex(str_of(row, "subject")).map_err(|e| e.to_string())?;
@@ -1671,7 +1707,19 @@ fn tsc(row: &Value, spec: &Value) -> Result<Option<Difference>, String> {
             &str_of(spec, "read_bump_root"),
         )?;
     }
-    Ok(None)
+    if str_of(row, "shape") != MAINNET {
+        return Ok(None);
+    }
+    let place = bump
+        .position_of(subject, MerkleHash::from_wire_bytes(header.merkle_root))
+        .map_err(|e| e.to_string())?;
+    if spec["index"].as_u64() == Some(place) {
+        return Ok(None);
+    }
+    let alone = matches!(bump.path.as_slice(), [level] if level.len() == 1);
+    same("a path of one level and one leaf", &alone, &true)?;
+    same("the position in a block of one transaction", &place, &0)?;
+    Ok(Some(Difference::Place))
 }
 
 /// A BEEF as the column reads it: the version, each BUMP's height and root, and each entry's
@@ -1829,6 +1877,10 @@ fn every_row_is_judged_or_listed_as_waiting() {
         (run.entry_rows, left_out),
         ([ENTRY_DECIDES.len(), ENTRY_BEFORE_GENESIS.len()], 36)
     );
+    let mainnet = |line: &&str| json(line)["shape"] == MAINNET;
+    let places = corpus[TSC].lines().filter(mainnet).count();
+    println!("  the place in its block of {places} TSC rows and every row of {PATHS}");
+    assert_eq!(places, TSC_MAINNET_ROWS);
     let utxo: Vec<Value> = corpus[UTXO].lines().map(json).collect();
     let applied = utxo.iter().filter(|row| row["kind"] == "apply").count();
     assert_eq!(
@@ -2019,6 +2071,36 @@ fn a_fault_in_a_corpus_is_red() {
         });
         assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
     }
+    // the index of a row of mainnet paths, and in the column the index of a TSC row and the
+    // index of the row whose block has one transaction, made the place this crate answers
+    let faults = planted(&corpus, PATHS, |t| other_digit(t, "\"index\":"));
+    assert!(
+        faults.len() == 1 && faults[0].contains("the position"),
+        "{faults:?}"
+    );
+    for (from, to, what) in [
+        (
+            "\"id\": \"tsc-004\", \"impl\": \"spec\", \"index\": 1",
+            "\"id\": \"tsc-004\", \"impl\": \"spec\", \"index\": 0",
+            "tsc-004: a path of one level and one leaf",
+        ),
+        (
+            "\"id\": \"tsc-001\", \"impl\": \"spec\", \"index\": 1",
+            "\"id\": \"tsc-001\", \"impl\": \"spec\", \"index\": 0",
+            "tsc-001: Place is named and no longer occurs",
+        ),
+    ] {
+        let mut corpus = corpus.clone();
+        assert_eq!(
+            run(&corpus, &[EF, BUMP, BEEF, ATOMIC, TSC]).faults,
+            Vec::<String>::new()
+        );
+        let column = corpus[COLUMN].replacen(from, to, 1);
+        assert_ne!(column, corpus[COLUMN], "{from}: nothing planted");
+        corpus.insert(COLUMN, column);
+        let faults = run(&corpus, &[EF, BUMP, BEEF, ATOMIC, TSC]).faults;
+        assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
+    }
     // a row gone, of a judged file and of a waiting kind
     for (file, what) in [(PATHS, "judged"), (BLOCK, "waiting")] {
         let faults = planted(&corpus, file, |t| t.split_once('\n').unwrap().1.to_owned());
@@ -2059,7 +2141,7 @@ fn the_named_differences_are_exactly_those_found() {
             .collect(),
         ..Run::default()
     };
-    assert_eq!(found().differences.len(), 70);
+    assert_eq!(found().differences.len(), 71);
     assert_eq!(found().finish_wire(NAMED).faults, Vec::<String>::new());
 
     let mut gone = found();

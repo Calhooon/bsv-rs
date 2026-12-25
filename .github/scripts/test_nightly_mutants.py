@@ -5278,8 +5278,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # `script/unspendable.rs` joined the script set (61 files to 62): the outputs no
         # script can ever spend (#1847). The set's files listed before and after
         # (cargo-mutants 27.1.0, `--list`): 2,639 and 2,646 lines, 7 more, all in the new file.
+        # `merkle_path_position.rs` joined the Merkle set (7 files to 8): a transaction's
+        # position in its block (#1846). The set's files listed before and after
+        # (cargo-mutants 27.1.0, `--list`): 249 and 259 lines, 10 more, all in the new file.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 62, "beef": 52, "merkle": 7, "wire": 22,
+                         {"script": 62, "beef": 52, "merkle": 8, "wire": 22,
                           "substrates": 25, "identity": 28, "numbers": 18})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
@@ -5300,7 +5303,8 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # and once more when the lent run and its owner joined the script set (46 more).
         # and once more when the index's bound and its door joined the BEEF set (351 more).
         # and once more when the outputs no script can spend joined the script set (7 more).
-        self.assertEqual(nightly.SET_MUTANTS, {"script": 2613, "beef": 1963, "merkle": 222,
+        # and once more when a transaction's position joined the Merkle set (10 more).
+        self.assertEqual(nightly.SET_MUTANTS, {"script": 2613, "beef": 1963, "merkle": 232,
                                                "wire": 746, "substrates": 1153, "identity": 995,
                                                "numbers": 1972})
 
@@ -5625,9 +5629,11 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         # joined it; 97.8 at its 230 before that). The script surface's twenty-five are its
         # listing's 2,613 since the outputs no script can spend joined it (#1847), 2,606
         # since the lent run and its owner did (#91): 105 mutants a shard; twenty-four,
-        # 237.9 minutes, at its 2,560 before.
+        # 237.9 minutes, at its 2,560 before. The Merkle surface's two are its listing's 232
+        # since a transaction's position in its block joined it (#1846): 217.2 minutes;
+        # 211.0 at its 222 before.
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
-                         {"script": (25, 235.2), "beef": (15, 231.6), "merkle": (2, 211.0),
+                         {"script": (25, 235.2), "beef": (15, 231.6), "merkle": (2, 217.2),
                           "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),
                           "numbers": (3, 204.8)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
