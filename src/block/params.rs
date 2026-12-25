@@ -2,7 +2,7 @@
 //!
 //! The node's are bitcoin-sv@6504a3af `src/chainparams.cpp`
 //! (`CMainParams` 1033-1160, `CTestNetParams` 1329-1428, `CRegTestParams`
-//! 1456-1533) and `src/consensus/params.h:41-49`. Checkpoints, the genesis
+//! 1456-1533) and `src/consensus/params.h:19-49`. Checkpoints, the genesis
 //! hash and other unused chain parameters belong to the host. Script activation
 //! heights are the defaults at bitcoin-sv@879fc8b `src/chainparams.cpp:18-26`.
 
@@ -18,10 +18,12 @@ const TWO_WEEKS: i64 = 14 * 24 * 60 * 60;
 /// (src/chainparams.cpp:1051, 1347, 1475).
 const TEN_MINUTES: i64 = 10 * 60;
 
-/// Consensus parameters for difficulty and script activation, per chain.
+/// Consensus parameters for difficulty, header versions, the subsidy and script
+/// activation, per chain.
 ///
 /// The fields are public so a host can describe another chain starting from
-/// one of the constructors; new fields may be added in a minor release.
+/// one of the constructors; the struct is `#[non_exhaustive]`, so a new field
+/// is additive and may arrive in any release, a patch included.
 /// Genesis activation is authoritative here when a `ChainParams` is supplied; with
 /// none, the default paths judge by mainnet's heights (`ChainTip` names no
 /// Genesis height since #843, its deprecated copy removed), so a caller on
@@ -82,6 +84,22 @@ pub struct ChainParams {
     /// option as a signed 32-bit integer (`init.cpp:2478`), a height of 2^31
     /// or more, which this `u32` accepts.
     pub chronicle_height: u32,
+    /// `consensus.BIP34Height`: a header from this height carries a version of
+    /// at least 2 (src/validation.cpp:5965).
+    pub bip34_height: u32,
+    /// `consensus.BIP65Height`: a header from this height carries a version of
+    /// at least 4 (src/validation.cpp:5967).
+    pub bip65_height: u32,
+    /// `consensus.BIP66Height`: a header from this height carries a version of
+    /// at least 3 (src/validation.cpp:5966).
+    pub bip66_height: u32,
+    /// `consensus.CSVHeight`: BIP68, BIP112 and BIP113 are active from this
+    /// height (src/consensus/params.h:27-28). No function of this crate reads
+    /// it.
+    pub csv_height: u32,
+    /// `consensus.nSubsidyHalvingInterval`: the blocks between two halvings of
+    /// [`block_subsidy`](super::block_subsidy).
+    pub subsidy_halving_interval: u32,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(ChainParams, bsv_rs::block::ChainParams);
@@ -145,10 +163,66 @@ impl ChainParams {
         self.chronicle_height = chronicle_height;
         self
     }
+
+    /// These parameters with `consensus.BIP34Height`.
+    /// ```
+    /// let params = bsv_rs::block::ChainParams::main().with_bip34_height(1_000);
+    /// assert_eq!(params.bip34_height, 1_000);
+    /// ```
+    #[must_use]
+    pub fn with_bip34_height(mut self, bip34_height: u32) -> Self {
+        self.bip34_height = bip34_height;
+        self
+    }
+
+    /// These parameters with `consensus.BIP65Height`.
+    /// ```
+    /// let params = bsv_rs::block::ChainParams::main().with_bip65_height(1_000);
+    /// assert_eq!(params.bip65_height, 1_000);
+    /// ```
+    #[must_use]
+    pub fn with_bip65_height(mut self, bip65_height: u32) -> Self {
+        self.bip65_height = bip65_height;
+        self
+    }
+
+    /// These parameters with `consensus.BIP66Height`.
+    /// ```
+    /// let params = bsv_rs::block::ChainParams::main().with_bip66_height(1_000);
+    /// assert_eq!(params.bip66_height, 1_000);
+    /// ```
+    #[must_use]
+    pub fn with_bip66_height(mut self, bip66_height: u32) -> Self {
+        self.bip66_height = bip66_height;
+        self
+    }
+
+    /// These parameters with `consensus.CSVHeight`.
+    /// ```
+    /// let params = bsv_rs::block::ChainParams::main().with_csv_height(1_000);
+    /// assert_eq!(params.csv_height, 1_000);
+    /// ```
+    #[must_use]
+    pub fn with_csv_height(mut self, csv_height: u32) -> Self {
+        self.csv_height = csv_height;
+        self
+    }
+
+    /// These parameters with `consensus.nSubsidyHalvingInterval`.
+    /// ```
+    /// let params = bsv_rs::block::ChainParams::main().with_subsidy_halving_interval(1_000);
+    /// assert_eq!(params.subsidy_halving_interval, 1_000);
+    /// ```
+    #[must_use]
+    pub fn with_subsidy_halving_interval(mut self, subsidy_halving_interval: u32) -> Self {
+        self.subsidy_halving_interval = subsidy_halving_interval;
+        self
+    }
 }
 
 impl ChainParams {
-    /// `CMainParams` (src/chainparams.cpp:1047-1053, `daaHeight` 504031 at 1068).
+    /// `CMainParams` (src/chainparams.cpp:1047-1053, `daaHeight` 504031 at 1068,
+    /// the subsidy's interval and the version heights at 1037-1046).
     /// ```
     /// assert_eq!(bsv_rs::block::ChainParams::main().daa_height, 504_031);
     /// ```
@@ -163,11 +237,17 @@ impl ChainParams {
             daa_height: 504_031,
             genesis_height: 620_538,
             chronicle_height: 943_816,
+            bip34_height: 227_931,
+            bip65_height: 388_381,
+            bip66_height: 363_725,
+            csv_height: 419_328,
+            subsidy_halving_interval: 210_000,
         }
     }
 
     /// `CTestNetParams` (src/chainparams.cpp:1343-1349, the minimum-difficulty
-    /// rule on; `daaHeight` 1188697 at 1364).
+    /// rule on; `daaHeight` 1188697 at 1364; the subsidy's interval and the version
+    /// heights at 1333-1342).
     /// ```
     /// assert!(bsv_rs::block::ChainParams::test().allow_min_difficulty_blocks);
     /// ```
@@ -182,11 +262,17 @@ impl ChainParams {
             daa_height: 1_188_697,
             genesis_height: 1_344_302,
             chronicle_height: 1_713_168,
+            bip34_height: 21_111,
+            bip65_height: 581_885,
+            bip66_height: 330_776,
+            csv_height: 770_112,
+            subsidy_halving_interval: 210_000,
         }
     }
 
     /// `CRegTestParams` (src/chainparams.cpp:1471-1477, no retargeting;
-    /// `daaHeight` 0 at 1490).
+    /// `daaHeight` 0 at 1490; the subsidy's interval and the version heights at
+    /// 1460-1470).
     /// The SV node uses Genesis 10,000 and Chronicle 15,000
     /// (`bitcoin-sv@879fc8b src/chainparams.cpp:21,26`). Teranode's regtest uses
     /// 100 and 200 (`go-chaincfg` v1.6.2 `params.go:475-476`); fixtures against
@@ -207,6 +293,11 @@ impl ChainParams {
             daa_height: 0,
             genesis_height: 10_000,
             chronicle_height: 15_000,
+            bip34_height: 100_000_000,
+            bip65_height: 1_351,
+            bip66_height: 1_251,
+            csv_height: 576,
+            subsidy_halving_interval: 150,
         }
     }
 

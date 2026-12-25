@@ -12,7 +12,8 @@
 //! commit ([`COLUMN`]), matched by `id`. The rules behind the merkle and chain rows are SV Node's
 //! at v1.2.3: `src/consensus/merkle.cpp:247-282` (the root and the mutation),
 //! `src/validation.cpp:5769-5781` (the header's root, then the mutation), `src/pow.cpp:22-297`
-//! (the next work and the target) and `src/block_index.h:720-737` (the median time past).
+//! (the next work and the target), `src/block_index.h:720-737` (the median time past),
+//! `src/validation.cpp:5933-5975` (a header in its context) and `:2252-2263` (the subsidy).
 //!
 //! With `BSV_SPEC_DIR` unset the test says SKIP and judges nothing: no default path is tried,
 //! because a working clone of the specification stands at a commit of its own. The `vectors`
@@ -26,8 +27,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bsv_rs::block::{
-    check_proof_of_work, median_time_past, merkle_root, next_work_required, BlockHeader,
-    ChainParams, CompactTarget, DifficultyError, HeaderAncestry, HeaderLink,
+    block_subsidy, check_header_in_context, check_proof_of_work, median_time_past, merkle_root,
+    next_work_required, BlockHeader, ChainParams, CompactTarget, DifficultyError, HeaderAncestry,
+    HeaderContextRefusal, HeaderLink,
 };
 use bsv_rs::primitives::hash::sha256;
 use bsv_rs::primitives::{from_hex, to_hex, Hash32, U256};
@@ -73,10 +75,13 @@ const JUDGED: &[(&str, &str, usize)] = &[
     (BLOCK, "pow", 6),
     (BLOCK, "compact", 5),
     (BLOCK, "nextwork", 14),
+    (BLOCK, "context-header", 10),
+    (BLOCK, "subsidy", 5),
     (FINALITY, "median", 7),
     (ERAS, "regtest-bits", 1),
+    (ERAS, "version", 11),
 ];
-const JUDGED_ROWS: usize = 4_580;
+const JUDGED_ROWS: usize = 4_606;
 
 /// The rows not judged, by file and kind (`eras.jsonl` names its kind `case`), each kind under
 /// what its rows ask that no public function of this crate answers from the row. A function named
@@ -90,11 +95,6 @@ const WAITING: &[(&str, &str, usize)] = &[
     // the verdict on a block's size, finality and coinbase height; `median_time_past` answers the
     // time its lock times are held to
     (BLOCK, "context-block", 16),
-    // the verdict on a header's time and version; `next_work_required` answers its `nBits` and
-    // `median_time_past` the time it must pass
-    (BLOCK, "context-header", 10),
-    // the subsidy at a height
-    (BLOCK, "subsidy", 5),
     // whether a block's transactions stand after those they spend
     (BLOCK, "ttor", 5),
     // whether a lock time and its sequences are final in a block; `median_time_past` answers the
@@ -142,17 +142,35 @@ const WAITING: &[(&str, &str, usize)] = &[
     (ERAS, "lock-cutoff", 4),
     // the size of a block, the bound it is held to and the fork's flag at a height
     (ERAS, "uahf-size", 4),
-    // whether a header's version is taken at a height
-    (ERAS, "version", 11),
     // which rule the next work follows; `next_work_required` follows it and answers the bits
     (ERAS, "work-path", 3),
 ];
-const WAITING_ROWS: usize = 294;
+const WAITING_ROWS: usize = 268;
 
 /// The mainnet headers whose `nBits` the rule answers, and those it answers
 /// [`DifficultyError::MissingAncestor`] for, the file holding no ancestor it reads.
 const NEXT_BITS_ANSWERED: usize = 3_921;
 const NEXT_BITS_MISSING_ANCESTOR: usize = 312;
+
+/// What [`check_header_in_context`] answers for the mainnet headers, none of them refused: those
+/// it passes; those whose context the file does not hold whole; those that pass the time rules
+/// where their eleven ancestors are in the file; and those that pass the version rule. The genesis
+/// has no parent and is asked the version alone.
+const IN_CONTEXT: InContext = InContext {
+    passed: 3_920,
+    missing_ancestor: 312,
+    time_alone: 4_199,
+    version_alone: 4_233,
+};
+
+/// The counts of [`IN_CONTEXT`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct InContext {
+    passed: usize,
+    missing_ancestor: usize,
+    time_alone: usize,
+    version_alone: usize,
+}
 
 /// How this crate's answer to a wire row differs from the specification's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -365,6 +383,7 @@ struct Run {
     differences: BTreeSet<(Difference, String)>,
     next_bits_answered: usize,
     next_bits_missing: usize,
+    in_context: InContext,
     faults: Vec<String>,
 }
 
@@ -413,8 +432,11 @@ impl Run {
             (BLOCK, "pow") => pow(row),
             (BLOCK, "compact") => compact(row, line),
             (BLOCK, "nextwork") => next_work(row),
+            (BLOCK, "context-header") => context_header(row),
+            (BLOCK, "subsidy") => subsidy(row),
             (FINALITY, "median") if has_median(row) => median(row),
             (ERAS, "regtest-bits") => regtest_bits(row),
+            (ERAS, "version") => version(row),
             _ => {
                 *self.waiting.entry((file, kind.to_owned())).or_default() += 1;
                 return;
@@ -464,6 +486,7 @@ impl Run {
                     self.next_bits_missing += 1;
                 }
             });
+            let verdict = verdict.and_then(|()| in_context(row, &chain, &mut self.in_context));
             self.judge(HEADERS, "", str_of(row, "id"), verdict);
         }
     }
@@ -665,18 +688,98 @@ fn header(row: &Value, chain: &Headers) -> Result<bool, String> {
     }
 }
 
-/// The parameters a row of `block.jsonl` is judged under: regtest's where it names no network.
-fn params(row: &Value) -> ChainParams {
-    let params = match row["network"].as_str() {
+/// A chain whose every header carries the same bits, under parameters that never retarget: the
+/// next work is those bits (`src/pow.cpp:106-109`), so the rules after it are asked alone.
+struct SameBits<'a>(&'a Headers, u32);
+
+impl HeaderAncestry for SameBits<'_> {
+    fn link_at(&self, height: u32) -> Option<HeaderLink> {
+        let link = self.0.link_at(height)?;
+        Some(HeaderLink {
+            bits: self.1,
+            ..link
+        })
+    }
+}
+
+/// A version judged alone at a height over 0: by [`check_header_in_context`] on eleven headers one
+/// second older, with their bits.
+fn version_at(params: ChainParams, height: u32, version: i32) -> Result<(), HeaderContextRefusal> {
+    let parent = height.checked_sub(1).unwrap();
+    let (time, bits) = (1, params.pow_limit_bits());
+    let chain: Vec<HeaderLink> = (parent.saturating_sub(10)..=parent)
+        .map(|height| HeaderLink {
+            height,
+            time: 0,
+            bits,
+        })
+        .collect();
+    let mut header = BlockHeader::from_binary(&[0; 80]).unwrap();
+    (header.version, header.time, header.bits) = (version, time, bits);
+    let params = params.with_no_retargeting(true);
+    check_header_in_context(&header, &params, &chain[..], parent, 0)
+}
+
+/// One mainnet header after its parent, by the whole function, then by its time rules and by its
+/// version rule alone. The clock is the header's own time: the caller's at that hour is not known.
+fn in_context(row: &Value, chain: &Headers, counts: &mut InContext) -> Result<(), String> {
+    let main = ChainParams::main();
+    let height = u32_of(row, "height");
+    let header = BlockHeader::from_hex(str_of(row, "header")).map_err(|e| e.to_string())?;
+    // the genesis at 1, the lowest height there is an answer for: a floor holds from its height
+    // up, so a version taken at 1 is taken at 0
+    version_at(main.clone(), height.max(1), header.version)
+        .map_err(|e| format!("the version alone: {e}"))?;
+    counts.version_alone += 1;
+    let Some(parent) = height.checked_sub(1) else {
+        return Ok(());
+    };
+    let missing = |height: u32| match chain.0.contains_key(&height) {
+        true => Err(format!("the header at {height} is held and was not read")),
+        false => Ok(()),
+    };
+    let clock = i64::from(header.time);
+    match check_header_in_context(&header, &main, chain, parent, clock) {
+        Ok(()) => counts.passed += 1,
+        Err(HeaderContextRefusal::MissingAncestor { height }) => {
+            missing(height)?;
+            counts.missing_ancestor += 1;
+        }
+        Err(refusal) => return Err(refusal.to_string()),
+    }
+    let flat = main.with_no_retargeting(true);
+    match check_header_in_context(&header, &flat, &SameBits(chain, header.bits), parent, clock) {
+        Ok(()) => counts.time_alone += 1,
+        Err(HeaderContextRefusal::MissingAncestor { height }) => missing(height)?,
+        Err(refusal) => return Err(format!("the time alone: {refusal}")),
+    }
+    Ok(())
+}
+
+/// The parameters of the network a row names: regtest's where it names none.
+fn network(row: &Value) -> ChainParams {
+    match row["network"].as_str() {
         Some("mainnet") => ChainParams::main(),
         Some("testnet") => ChainParams::test(),
-        None => ChainParams::regtest(),
+        Some("regtest") | None => ChainParams::regtest(),
         Some(other) => panic!("network {other}"),
-    };
-    match row["params"]["daaHeight"].as_u64() {
-        Some(height) => params.with_daa_height(u32::try_from(height).unwrap()),
-        None => params,
     }
+}
+
+/// The parameters a row of `block.jsonl` is judged under: its network's, with the heights it sets.
+fn params(row: &Value) -> ChainParams {
+    let mut params = network(row);
+    for (name, height) in row["params"].as_object().into_iter().flatten() {
+        let height = u32::try_from(height.as_u64().unwrap()).unwrap();
+        params = match name.as_str() {
+            "daaHeight" => params.with_daa_height(height),
+            "bip34Height" => params.with_bip34_height(height),
+            "bip65Height" => params.with_bip65_height(height),
+            "bip66Height" => params.with_bip66_height(height),
+            other => panic!("parameter {other}"),
+        };
+    }
+    params
 }
 
 fn pow(row: &Value) -> Result<(), String> {
@@ -717,8 +820,23 @@ fn compact(row: &Value, line: &str) -> Result<(), String> {
     )
 }
 
-/// The next work after `previous`, whose `ancestors` run from the parent down. A row with no
-/// expected value holds too few of them.
+/// The headers of a row's `previous`, by ascending height: its `ancestors` run from the parent, at
+/// its `height`, down.
+fn ancestors(previous: &Value) -> Vec<HeaderLink> {
+    let mut chain: Vec<HeaderLink> = (0..=u32_of(previous, "height"))
+        .rev()
+        .zip(list(previous, "ancestors"))
+        .map(|(height, link)| HeaderLink {
+            height,
+            time: u32_of(link, "time"),
+            bits: u32_of(link, "bits"),
+        })
+        .collect();
+    chain.reverse();
+    chain
+}
+
+/// The next work after `previous`. A row with no expected value holds too few ancestors.
 fn next_work(row: &Value) -> Result<(), String> {
     let params = params(row);
     let header = BlockHeader::from_hex(str_of(row, "header")).map_err(|e| e.to_string())?;
@@ -729,16 +847,7 @@ fn next_work(row: &Value) -> Result<(), String> {
         return same("the next work", &Some(ours), &expected);
     }
     let parent = u32_of(previous, "height");
-    let mut chain: Vec<HeaderLink> = (0..=parent)
-        .rev()
-        .zip(list(previous, "ancestors"))
-        .map(|(height, link)| HeaderLink {
-            height,
-            time: u32_of(link, "time"),
-            bits: u32_of(link, "bits"),
-        })
-        .collect();
-    chain.reverse();
+    let chain = ancestors(previous);
     match (
         next_work_required(&params, &chain[..], parent, header.time),
         expected,
@@ -747,6 +856,48 @@ fn next_work(row: &Value) -> Result<(), String> {
         (Err(DifficultyError::MissingAncestor { .. }), None) => Ok(()),
         (ours, expected) => Err(format!("{ours:?}, the row holds {expected:?}")),
     }
+}
+
+/// The status and the reason of a row's `expected`, against the answer for its header. The row's
+/// `code` is the peer protocol's number for the reason, which this crate does not answer.
+fn same_verdict(ours: Result<(), HeaderContextRefusal>, expected: &Value) -> Result<(), String> {
+    let (status, reason) = match ours {
+        Ok(()) => ("ok", None),
+        Err(HeaderContextRefusal::MissingAncestor { .. }) => ("unresolved", None),
+        Err(refusal) => ("rejected", Some(refusal.to_string())),
+    };
+    same("the status", &status, &str_of(expected, "status"))?;
+    same(
+        "the reason",
+        &reason.as_deref(),
+        &expected["reason"].as_str(),
+    )
+}
+
+/// A header after `previous`, by the row's clock.
+fn context_header(row: &Value) -> Result<(), String> {
+    let header = BlockHeader::from_hex(str_of(row, "header")).map_err(|e| e.to_string())?;
+    let previous = &row["previous"];
+    let ours = check_header_in_context(
+        &header,
+        &params(row),
+        &ancestors(previous)[..],
+        u32_of(previous, "height"),
+        row["now"].as_i64().ok_or("no clock")?,
+    );
+    same_verdict(ours, &row["expected"])
+}
+
+/// A header's version at a height of its network, by [`version_at`].
+fn version(row: &Value) -> Result<(), String> {
+    let version = i32::try_from(row["version"].as_i64().unwrap()).unwrap();
+    let ours = version_at(network(row), u32_of(row, "height"), version);
+    same_verdict(ours, &row["expected"])
+}
+
+fn subsidy(row: &Value) -> Result<(), String> {
+    let ours = block_subsidy(u32_of(row, "height"), &network(row));
+    same("the subsidy", &Some(ours), &row["expected"].as_u64())
 }
 
 /// The headers `median_time_past` reads (`nMedianTimeSpan`, `src/block_index.h:720`).
@@ -1085,6 +1236,8 @@ fn every_row_is_judged_or_listed_as_waiting() {
         (run.next_bits_answered, run.next_bits_missing),
         (NEXT_BITS_ANSWERED, NEXT_BITS_MISSING_ANCESTOR)
     );
+    println!("mainnet headers {:?}", run.in_context);
+    assert_eq!(run.in_context, IN_CONTEXT);
 }
 
 /// The faults of the corpora with one file's text changed by `edit`.
@@ -1129,7 +1282,8 @@ fn a_fault_in_a_corpus_is_red() {
         faults.len() == 1 && faults[0].contains("the mutation flag"),
         "{faults:?}"
     );
-    // an expected median, and an expected `nBits` of regtest
+    // an expected median, an expected `nBits` of regtest, a header's reason, a version's and a
+    // subsidy
     let median = "\"id\":\"median/eleven-unsorted\"";
     for (file, row, key, what) in [
         (FINALITY, median, "\"expected\":", "the median"),
@@ -1139,6 +1293,24 @@ fn a_fault_in_a_corpus_is_red() {
             "\"bits\":[\"",
             "the bits",
         ),
+        (
+            BLOCK,
+            "\"id\":\"header/version-bip34\"",
+            "\"reason\":\"bad-version(0x",
+            "the reason",
+        ),
+        (
+            ERAS,
+            "\"id\":\"eras/mainnet-bip34-version-at\"",
+            "\"reason\":\"bad-version(0x",
+            "the reason",
+        ),
+        (
+            BLOCK,
+            "\"id\":\"subsidy/6930000\"",
+            "\"expected\":",
+            "the subsidy",
+        ),
     ] {
         let faults = planted(&corpus, file, |t| {
             let (before, row_on) = t.split_at(t.find(row).unwrap());
@@ -1147,7 +1319,7 @@ fn a_fault_in_a_corpus_is_red() {
         assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
     }
     // a row gone, of a judged file and of a waiting kind
-    for (file, what) in [(PATHS, "judged"), (ERAS, "waiting")] {
+    for (file, what) in [(PATHS, "judged"), (UTXO, "waiting")] {
         let faults = planted(&corpus, file, |t| t.split_once('\n').unwrap().1.to_owned());
         assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
     }

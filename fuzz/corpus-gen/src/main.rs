@@ -1398,6 +1398,20 @@ fn parser_corpora(base: &Path) {
         "varint-base128",
         &[0x80, 0xfe, 0xfe, 0xfe, 0xfe, 0xfe, 0xfe, 0xfe, 0xfe, 0x7f],
     );
+    // A header its context takes: regtest, a parent at 1,350 whose eleven ancestors are ten
+    // minutes apart, the clock at the parent's time and regtest's halving interval.
+    let (parent, bits) = (1_500_000_000_u32, 0x207f_ffff_u32);
+    let mut context = 4_i32.to_le_bytes().to_vec();
+    context.extend([0; 64]);
+    context.extend([parent + 600, bits, 0].map(u32::to_le_bytes).concat());
+    context.push(2);
+    context.extend(1_350_u32.to_le_bytes());
+    context.extend(i64::from(parent).to_le_bytes());
+    context.extend(150_u32.to_le_bytes());
+    for back in 0..11 {
+        context.extend([parent - 600 * back, bits].map(u32::to_le_bytes).concat());
+    }
+    chain.add("header-in-context", &context);
     chain.report("fuzz_chain_primitives");
 }
 

@@ -200,7 +200,8 @@ impl BlockHeader {
     }
 
     /// Check the frame's hash and bits against a network limit.
-    /// The expected difficulty for its chain position is the caller's check.
+    /// The difficulty expected at its place in the chain is
+    /// [`check_header_in_context`](super::check_header_in_context)'s.
     /// ```
     /// use bsv_rs::block::{BlockHeader, POW_LIMIT_MAIN, PowError};
     /// assert_eq!(BlockHeader::from_binary(&[0; 80])?.check_proof_of_work(&POW_LIMIT_MAIN),
