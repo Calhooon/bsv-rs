@@ -142,15 +142,96 @@ impl<'de> Deserialize<'de> for KeyringRevealer {
     }
 }
 
+/// Serde helpers that read a `Byte[]` member as the reference's wallet does
+/// (`normalizeBRC100ByteArray`, `ts-stack@edf6e03` `BRC100ByteEncoding.ts:45-86`;
+/// #1859): the array of byte numbers, or the object `JSON.stringify` writes of a
+/// `Uint8Array`, `{"0":1,"1":2}`; and the bytes themselves from a deserializer
+/// that hands them (`visit_bytes`). The member is written as serde's own array.
+/// Use with `#[serde(deserialize_with = "byte_array::byte_member")]`, or
+/// `#[serde(deserialize_with = "byte_array::optional_byte_member", default)]` on an `Option`.
+pub(crate) mod byte_array {
+    use crate::wallet::substrates::byte_fields::typed_object_bytes;
+    use serde::de::value::SeqAccessDeserializer;
+    use serde::de::{Error, MapAccess, SeqAccess, Unexpected, Visitor};
+    use serde::{Deserialize, Deserializer};
+    use std::fmt;
+
+    /// Reads a member that must be there.
+    pub(crate) fn byte_member<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<u8>, D::Error> {
+        Bytes::deserialize(from).map(|bytes| bytes.0)
+    }
+
+    /// Reads a member that may be absent or null.
+    pub(crate) fn optional_byte_member<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<Option<Vec<u8>>, D::Error> {
+        Ok(Option::<Bytes>::deserialize(from)?.map(|bytes| bytes.0))
+    }
+
+    /// The bytes of the object form, or the refusal of a map in the visitor's
+    /// own words, whatever kept the object from being one.
+    pub(super) fn from_object<'de, A: MapAccess<'de>>(
+        fields: A,
+        expected: &dyn serde::de::Expected,
+    ) -> Result<Vec<u8>, A::Error> {
+        typed_object_bytes(fields)?.ok_or_else(|| Error::invalid_type(Unexpected::Map, expected))
+    }
+
+    struct Bytes(Vec<u8>);
+
+    impl<'de> Deserialize<'de> for Bytes {
+        fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+            // A binary format names no kinds to choose by: it holds serde's
+            // sequence, as this crate writes one.
+            if from.is_human_readable() {
+                from.deserialize_any(BytesVisitor)
+            } else {
+                from.deserialize_seq(BytesVisitor)
+            }
+            .map(Self)
+        }
+    }
+
+    struct BytesVisitor;
+
+    impl<'de> Visitor<'de> for BytesVisitor {
+        type Value = Vec<u8>;
+
+        // The words of serde's own `Vec` reader, which read these members before.
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a sequence")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+            Vec::deserialize(SeqAccessDeserializer::new(seq))
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, fields: A) -> Result<Self::Value, A::Error> {
+            from_object(fields, &self)
+        }
+
+        // A deserializer that is no text hands a byte buffer as bytes; the
+        // reference takes a `Uint8Array` as it stands (`:82`).
+        fn visit_bytes<E: Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
+            Ok(bytes.to_vec())
+        }
+
+        fn visit_byte_buf<E: Error>(self, bytes: Vec<u8>) -> Result<Self::Value, E> {
+            Ok(bytes)
+        }
+    }
+}
+
 /// Serde helper for optional bytes as BRC-100's `BEEF`, an array of byte
 /// numbers (`ts-stack@a970d46b` `Wallet.interfaces.ts:357`, read by
 /// `byteArray` in the toolbox's `WalletErrorFromJson.ts:62-81` and by name
 /// through `walletByteFieldNames`, `BRC100ByteEncoding.ts:5-23`): written as
-/// the array; read from the array or from the hex text this crate wrote
-/// through 0.9.1, so nothing it wrote becomes unreadable by it.
+/// the array; read from the array, from the object form [`byte_array`] reads, or
+/// from the hex text this crate wrote through 0.9.1, so nothing it wrote becomes
+/// unreadable by it.
 /// Use with `#[serde(with = "byte_array_option", skip_serializing_if = "Option::is_none", default)]`.
 pub(crate) mod byte_array_option {
-    use serde::de::{Error, SeqAccess, Visitor};
+    use serde::de::{Error, MapAccess, SeqAccess, Visitor};
     use serde::{Deserializer, Serialize, Serializer};
     use std::fmt;
 
@@ -197,8 +278,9 @@ pub(crate) mod byte_array_option {
         }
     }
 
-    /// Reads the array of byte numbers through `visit_seq` and the hex text
-    /// through `visit_str`, with no intermediate value.
+    /// Reads the array of byte numbers through `visit_seq`, the object form
+    /// through `visit_map`, the hex text through `visit_str` and raw bytes as
+    /// [`byte_array`] reads them, with no intermediate value.
     struct Bytes;
 
     impl<'de> Visitor<'de> for Bytes {
@@ -213,6 +295,18 @@ pub(crate) mod byte_array_option {
             while let Some(byte) = seq.next_element::<u8>()? {
                 bytes.push(byte);
             }
+            Ok(bytes)
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, fields: A) -> Result<Self::Value, A::Error> {
+            super::byte_array::from_object(fields, &self)
+        }
+
+        fn visit_bytes<E: Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
+            Ok(bytes.to_vec())
+        }
+
+        fn visit_byte_buf<E: Error>(self, bytes: Vec<u8>) -> Result<Self::Value, E> {
             Ok(bytes)
         }
 

@@ -2,8 +2,9 @@
 //! reach the visitor's refusal, the none value and, through an untagged reader's buffer, the unit value.
 #![cfg(test)]
 
-use super::byte_array_option;
-use serde::de::value::{Error, U32Deserializer, UnitDeserializer};
+use super::{byte_array, byte_array_option};
+use serde::de::value::{Error, SeqDeserializer, U32Deserializer, UnitDeserializer};
+use serde::de::{Deserializer, Error as _, Visitor};
 
 #[test]
 fn a_value_of_another_type_is_refused_in_the_optional_readers_words() {
@@ -39,4 +40,35 @@ fn a_null_buffered_by_an_untagged_reader_is_none() {
         matches!(read, Ok(Held::Member { beef: None })),
         "a null member reads as none"
     );
+}
+
+/// A binary format's deserializer of a byte list: it answers a sequence asked
+/// for as one, and cannot say what kind of value stands next.
+struct Binary;
+
+impl<'de> Deserializer<'de> for Binary {
+    type Error = Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Error> {
+        Err(Error::custom("no kinds are written here"))
+    }
+
+    fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_seq(SeqDeserializer::new([1u8, 2].into_iter()))
+    }
+
+    fn is_human_readable(&self) -> bool {
+        false
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bytes byte_buf option unit unit_struct newtype_struct tuple
+        tuple_struct map struct enum identifier ignored_any
+    }
+}
+
+#[test]
+fn a_binary_formats_byte_member_is_asked_for_as_a_sequence_1859() {
+    assert_eq!(byte_array::byte_member(Binary), Ok(vec![1, 2]));
 }

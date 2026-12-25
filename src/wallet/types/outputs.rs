@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{hex_bytes_option, Outpoint, OutputInclude, QueryMode, SatoshiValue};
+use super::{byte_array, hex_bytes_option, Outpoint, OutputInclude, QueryMode, SatoshiValue};
 
 // =============================================================================
 // Wallet Output Types
@@ -90,7 +90,12 @@ pub struct ListOutputsResult {
     pub total_outputs: u64,
     /// Optional aggregated BEEF data; `BEEF`, an array of byte numbers, in
     /// JSON (#105).
-    #[serde(rename = "BEEF", skip_serializing_if = "Option::is_none", default)]
+    #[serde(
+        rename = "BEEF",
+        deserialize_with = "byte_array::optional_byte_member",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
     pub beef: Option<Vec<u8>>,
     /// The matching outputs.
     pub outputs: Vec<WalletOutput>,

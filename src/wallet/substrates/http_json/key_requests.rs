@@ -6,6 +6,7 @@
 //! `ts-stack@edf6e03` `Wallet.interfaces.ts:665-667`, `:798`, `:813`; #105).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use crate::wallet::types::byte_array;
 use serde::{Deserialize, Serialize};
 
 /// The permission fields of the seven key-related args, in the reference's
@@ -98,6 +99,7 @@ pub(super) struct JsonEncryptRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct JsonEncryptResponse {
+    #[serde(deserialize_with = "byte_array::byte_member")]
     pub(super) ciphertext: Vec<u8>,
 }
 
@@ -114,6 +116,7 @@ pub(super) struct JsonDecryptRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct JsonDecryptResponse {
+    #[serde(deserialize_with = "byte_array::byte_member")]
     pub(super) plaintext: Vec<u8>,
 }
 
@@ -130,6 +133,7 @@ pub(super) struct JsonCreateHmacRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct JsonCreateHmacResponse {
+    #[serde(deserialize_with = "byte_array::byte_member")]
     pub(super) hmac: Vec<u8>,
 }
 
@@ -166,6 +170,7 @@ pub(super) struct JsonCreateSignatureRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct JsonCreateSignatureResponse {
+    #[serde(deserialize_with = "byte_array::byte_member")]
     pub(super) signature: Vec<u8>,
 }
 
@@ -216,6 +221,10 @@ pub(super) struct JsonRevealSpecificRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) privileged_reason: Option<String>,
 }
+
+#[cfg(test)]
+#[path = "key_requests_1859_tests.rs"]
+mod recorded_1859_tests;
 
 #[cfg(test)]
 mod tests {

@@ -893,6 +893,18 @@ const SEQ_READERS: &[(&str, &str, &str, &str)] = &[
         "a list of byte numbers",
     ),
     (
+        "src/wallet/substrates/byte_fields.rs",
+        "impl",
+        "Element",
+        "a value of any shape in an object of byte numbers: its byte, or none",
+    ),
+    (
+        "src/wallet/substrates/byte_fields.rs",
+        "visit_seq",
+        "ElementVisitor",
+        "a list where a byte stands: passed over, no byte",
+    ),
+    (
         "src/wallet/substrates/result_values/bytes.rs",
         "visit_seq",
         "ByteArray",
@@ -909,6 +921,18 @@ const SEQ_READERS: &[(&str, &str, &str, &str)] = &[
         "impl",
         "InternalizeOutput",
         "an object, through a derived struct",
+    ),
+    (
+        "src/wallet/types/json_forms.rs",
+        "impl",
+        "Bytes",
+        "a list of byte numbers, or an object of them by index; no struct",
+    ),
+    (
+        "src/wallet/types/json_forms.rs",
+        "visit_seq",
+        "BytesVisitor",
+        "a list of byte numbers",
     ),
     (
         "src/wallet/types/json_forms.rs",
@@ -1673,6 +1697,12 @@ const TEXT: &str = "reads a JSON text and decodes it by hand; no struct";
 /// Every `with`, `deserialize_with`, `from` and `try_from` a `#[serde(..)]`
 /// under `src/` names, as (the key, the path named), and how it is held.
 const SERDE_HELPERS: &[(&str, &str, Helper)] = &[
+    ("deserialize_with", "byte_array::optional_byte_member", Helper::Reason(
+        "reads a list of byte numbers, an object of them by index, or null; no struct",
+    )),
+    ("deserialize_with", "byte_array::byte_member", Helper::Reason(
+        "reads a list of byte numbers, or an object of them by index; no struct",
+    )),
     ("deserialize_with", "present", Helper::Reason(
         "reads an optional derived struct through the deserializer it is handed, inside the reader's wrapper: the struct that names it buffers nothing",
     )),

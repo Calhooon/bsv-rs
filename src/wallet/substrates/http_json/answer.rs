@@ -117,9 +117,10 @@ pub(super) async fn success<R: for<'de> Deserialize<'de>>(
 ) -> Result<R, Error> {
     // #408 borrows field slices and checks ordinary bytes without a Value
     // per byte, and the checked snapshot holds a byte array by its length,
-    // not a value per byte. A form the typed reading refuses (the historical
-    // object form; a number past serde Value's range or a depth past its
-    // bound in unrelated data; #365) is read again from that snapshot's
+    // not a value per byte. A form the typed reading refuses (an array's
+    // byte written `1.0`; a number past serde Value's range or a depth past
+    // its bound in unrelated data; #365) is read again from that snapshot's
+    // (the historical object form the typed reading takes itself, #1859)
     // normalized text, which already carries its byte fields and token
     // spellings normalized, so `R` is read straight from the text with no
     // Value tree built for the body here either.

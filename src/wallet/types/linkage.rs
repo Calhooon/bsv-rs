@@ -6,7 +6,7 @@
 //! #105).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::{Protocol, SecurityLevel};
+use super::{byte_array, Protocol, SecurityLevel};
 use crate::primitives::PublicKey;
 use serde::{Deserialize, Serialize};
 
@@ -19,8 +19,10 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct KeyLinkageResult {
     /// Encrypted linkage data.
+    #[serde(deserialize_with = "byte_array::byte_member")]
     pub encrypted_linkage: Vec<u8>,
     /// Proof of encrypted linkage.
+    #[serde(deserialize_with = "byte_array::byte_member")]
     pub encrypted_linkage_proof: Vec<u8>,
     /// The prover's public key.
     pub prover: PublicKey,

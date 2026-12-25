@@ -670,6 +670,16 @@ const ROWS: &[(&str, &str, Class)] = &[
         AllValue(SERDE),
     ),
     (
+        "wallet/substrates/byte_fields.rs",
+        "impl<'de> Deserialize<'de> for Element",
+        AllValue(SERDE),
+    ),
+    (
+        "wallet/types/json_forms.rs",
+        "impl<'de> Deserialize<'de> for Bytes",
+        AllValue(SERDE),
+    ),
+    (
         "wallet/types/json_forms.rs",
         "impl<'de> Deserialize<'de> for KeyringRevealer",
         AllValue(SERDE),
@@ -1160,7 +1170,7 @@ fn the_class_counts_are_pinned_843() {
     assert_eq!(counts[3], PREFIX_DOORS);
 }
 
-const CLASS_COUNTS: [usize; 5] = [83, 3, 51, 6, 24];
+const CLASS_COUNTS: [usize; 5] = [83, 3, 53, 6, 24];
 
 #[cfg(all(feature = "full", feature = "http"))]
 #[path = "support/reader_door_probes_843.rs"]
