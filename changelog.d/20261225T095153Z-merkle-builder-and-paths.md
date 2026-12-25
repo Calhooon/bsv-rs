@@ -1,0 +1,6 @@
+### Added: a merkle root built one leaf at a time, a root of subtrees, a path from a list of leaves (#1843)
+
+- **Roots.** `block::MerkleRootBuilder` takes a block's transaction ids one at a time and gives, at any point, the root and the mutation flag `merkle_root` gives for the same list, holding one hash a level: 512 bytes of heap at 100,000 leaves. `block::merkle_root_of_subtrees` gives the whole list's root and flag from each subtree's own and its number of leaves, a smaller last subtree lifted by hashing it with itself. Every subtree but the last must have the same power-of-two number of leaves and the last no more; anything else is refused as a `SubtreeError`. The rule is SV Node's (v1.2.3 `src/consensus/merkle.cpp:205-282`). A caller accepting a transaction list refuses a result whose `mutated` is set.
+- **Paths.** `MerklePath::from_leaves` builds the path that proves one transaction of a block, or many, from the block's transaction ids and their positions; an empty list, no position, a position past the list and a list whose mutation flag is set are refused. A public `MerklePath::combine_many` comes as a change of its own. The change is additive: no existing function's answer moves.
+
+Migration: none.

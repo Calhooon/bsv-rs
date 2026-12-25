@@ -1885,3 +1885,29 @@ fn tx_reader_allocates_nothing_over_a_million_outputs_1842() {
     println!("#1842 {bytes} bytes, {OUTPUTS} outputs of 25 bytes: {blocks} allocations");
     assert_eq!(blocks, 0, "the reader allocated over the outputs");
 }
+
+/// #1843: the merkle root of 100,000 leaves given one at a time holds one hash a level, 17 hashes
+/// at most, where the list alone is 3,200,000 bytes.
+#[cfg(feature = "block")]
+#[test]
+fn a_merkle_root_builder_holds_one_hash_a_level_1843() {
+    use bsv_rs::block::{merkle_root, MerkleRootBuilder};
+    const LEAVES: u32 = 100_000;
+    const BOUND: u64 = 17 * 32;
+    let _serial = serial();
+    let leaf = |i: u32| hash::sha256(&i.to_le_bytes());
+    let leaves: Vec<_> = (0..LEAVES).map(leaf).collect();
+    let expected = merkle_root(&leaves);
+    let peak = heap_peak::least_within(BOUND, || {
+        let _profiler = dhat::Profiler::builder().testing().build();
+        let mut builder = MerkleRootBuilder::new();
+        leaves.iter().for_each(|leaf| builder.push(*leaf));
+        assert_eq!(builder.root(), expected);
+        dhat::HeapStats::get().max_bytes as u64
+    });
+    println!("#1843 {LEAVES} leaves: peak {peak} bytes; bound {BOUND} bytes");
+    assert!(
+        peak <= BOUND,
+        "#1843 the builder's peak {peak} is past {BOUND}"
+    );
+}

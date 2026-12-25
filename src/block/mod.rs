@@ -36,6 +36,7 @@ pub use header::{BlockHeader, HEADER_SIZE};
 #[cfg(feature = "transaction")]
 pub use merkle::block_merkle_root;
 pub use merkle::{merkle_parent, merkle_root, MerkleRoot};
+pub use merkle::{merkle_root_of_subtrees, MerkleRootBuilder, SubtreeError};
 pub use params::ChainParams;
 pub use subsidy::block_subsidy;
 pub use target::{
