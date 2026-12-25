@@ -97,6 +97,7 @@ mod endpoint_text;
 pub mod fee_model;
 pub mod fee_models;
 pub mod input;
+mod judge;
 mod merkle_node;
 pub mod merkle_path;
 #[cfg(test)]
@@ -172,6 +173,7 @@ pub use fee_models::{
     DEFAULT_FALLBACK_RATE, DEFAULT_POLICY_URL,
 };
 pub use input::{TransactionInput, Utxo};
+pub use judge::{JudgeRefusal, SpendContext, TransactionJudged, TxFormat};
 pub use merkle_path::{MerkleHash, MerkleNode, MerklePath, MerklePathLeaf};
 pub use output::TransactionOutput;
 pub use size::{transaction_input_size, transaction_output_size, transaction_size, var_uint_size};

@@ -560,23 +560,43 @@ pub fn check_inputs(
     spend_height: u32,
     mut coin_of: impl FnMut(&Txid, u32) -> Option<CoinFacts>,
 ) -> Result<u64, CoinsRefusal> {
+    let outpoints = tx.inputs().iter().map(outpoint);
+    let amounts = tx.outputs().iter().map(|pays| pays.satoshis);
+    let coin_of = |_, txid, index| coin_of(&Txid::from_wire_bytes(txid), index);
+    inputs_against_coins(
+        outpoints,
+        amounts,
+        is_confiscation(tx),
+        spend_height,
+        coin_of,
+    )
+}
+
+/// [`check_inputs`] of a transaction in any holding, the one statement of its rules: the
+/// outpoints of its inputs, the amounts of its outputs and whether it is a confiscation
+/// transaction. `coin_of` is asked with the input's index and its outpoint.
+pub(super) fn inputs_against_coins(
+    outpoints: impl Iterator<Item = ([u8; 32], u32)>,
+    amounts: impl Iterator<Item = Option<u64>>,
+    confiscation: bool,
+    spend_height: u32,
+    mut coin_of: impl FnMut(usize, [u8; 32], u32) -> Option<CoinFacts>,
+) -> Result<u64, CoinsRefusal> {
     // every coin is looked for before any is judged (`:2558`), so the first refusal of a coin
     // waits until the last input has its own
     let mut judged = Ok(0);
-    for (input, spends) in tx.inputs().iter().enumerate() {
-        let (txid, index) = outpoint(spends);
-        let coin = coin_of(&Txid::from_wire_bytes(txid), index)
-            .ok_or(CoinsRefusal::MissingCoin { input })?;
+    for (input, (txid, index)) in outpoints.enumerate() {
+        let coin = coin_of(input, txid, index).ok_or(CoinsRefusal::MissingCoin { input })?;
         judged = judged.and_then(|before| add_coin(before, coin, input, spend_height));
     }
-    if is_confiscation(tx) {
+    if confiscation {
         return Err(CoinsRefusal::ConfiscationNotJudged);
     }
     let value_in = judged?;
     // `CTransaction::GetValueOut` (`src/primitives/transaction.cpp:97-107`)
     let mut value_out = 0;
-    for (output, pays) in tx.outputs().iter().enumerate() {
-        let amount = pays.satoshis.ok_or(CoinsRefusal::AmountNotSet { output })?;
+    for (output, amount) in amounts.enumerate() {
+        let amount = amount.ok_or(CoinsRefusal::AmountNotSet { output })?;
         value_out =
             money_sum(value_out, amount).ok_or(CoinsRefusal::OutputsOutOfRange { output })?;
     }
@@ -712,9 +732,13 @@ fn is_coinbase(tx: &Transaction) -> bool {
 fn is_confiscation(tx: &Transaction) -> bool {
     let first = tx.outputs().first();
     first.is_some_and(|output| {
-        let script = output.locking_script.as_script().serialized();
-        script.starts_with(CONFISCATION)
+        is_confiscation_script(output.locking_script.as_script().serialized())
     })
+}
+
+/// Whether a transaction's first locking script is a confiscation transaction's.
+pub(super) fn is_confiscation_script(script: &[u8]) -> bool {
+    script.starts_with(CONFISCATION)
 }
 
 /// The bytes of an input's unlocking script, none when it has no script yet.

@@ -577,6 +577,14 @@ const ROWS: &[(&str, &str, Class)] = &[
         Prefix,
     ),
     (
+        "transaction/judge.rs",
+        "SpendingTransaction::from_plain_or_extended",
+        Tested(
+            "tests/judge_against_coins_1848.rs",
+            "the_extended_marker_is_all_six_bytes_1848",
+        ),
+    ),
+    (
         "transaction/spending.rs",
         "SpendingTransaction::from_bytes",
         Probed,
@@ -1170,7 +1178,7 @@ fn the_class_counts_are_pinned_843() {
     assert_eq!(counts[3], PREFIX_DOORS);
 }
 
-const CLASS_COUNTS: [usize; 5] = [83, 3, 53, 6, 24];
+const CLASS_COUNTS: [usize; 5] = [83, 4, 53, 6, 24];
 
 #[cfg(all(feature = "full", feature = "http"))]
 #[path = "support/reader_door_probes_843.rs"]

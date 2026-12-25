@@ -154,6 +154,7 @@ transaction      transaction/transaction/reader.rs     Transaction::from_hex    
 transaction      transaction/transaction/reader.rs     Transaction::from_reader                       reads
 transaction      transaction/beef/parse_budget.rs      Transaction::from_binary_with_parse_budget     reads
 transaction      transaction/spending.rs               SpendingTransaction::from_bytes                reads
+transaction      transaction/judge.rs                  SpendingTransaction::from_plain_or_extended    reads
 transaction      transaction/transaction/reader.rs     Transaction::parse_script_offsets              doubled:SCRIPT_OFFSETS
 transaction      primitives/bsv/sighash.rs             parse_transaction                              doubled:SIGHASH_PARSE
 transaction      transaction/transaction/writer.rs     Transaction::to_binary                         writes
@@ -229,6 +230,8 @@ transaction/transaction/reader.rs#Transaction::from_whole -> transaction/transac
 transaction/transaction/reader.rs#Transaction::from_reader -> transaction/transaction/reader.rs#Transaction::read_one | Self::read_one(
 transaction/beef/parse_budget.rs#Transaction::from_binary_with_parse_budget -> transaction/transaction/reader.rs#Transaction::from_binary | Self::from_binary(
 transaction/spending.rs#SpendingTransaction::from_bytes -> transaction/transaction/reader.rs#Transaction::from_binary_as_node | Transaction::from_binary_as_node(
+transaction/judge.rs#SpendingTransaction::from_plain_or_extended -> transaction/transaction/ef_reader.rs#Transaction::from_plain_or_extended_as_node | Transaction::from_plain_or_extended_as_node(
+transaction/transaction/ef_reader.rs#Transaction::from_plain_or_extended_as_node -> transaction/transaction/reader.rs#Transaction::from_binary_as_node | Self::from_binary_as_node(
 transaction/transaction/reader.rs#Transaction::from_binary_as_node -> transaction/transaction/reader.rs#Transaction::read_one | Self::read_one(
 transaction/transaction/writer.rs#Transaction::to_binary -> transaction/transaction/fields.rs#Transaction::serialized_bytes | self.serialized_bytes(
 transaction/transaction/writer.rs#Transaction::to_hex -> transaction/transaction/fields.rs#Transaction::serialized_hex | self.serialized_hex(

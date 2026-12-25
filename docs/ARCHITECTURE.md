@@ -93,7 +93,7 @@ variant is additive; a module's new errors arrive as a typed enum carried by
 one variant); `TransportFault` and `WalletRefusalClass` (#137) re-exported at the crate root; the
 `http` feature for reqwest (ARC, WhatsOnChain, the headers service, the HTTP
 substrates, the overlay hosts), `websocket` opt-in and outside `full`, `wasm`
-for the JS RNG and timers; the 52 fuzz targets of `fuzz/Cargo.toml` (their rules at its head).
+for the JS RNG and timers; the 53 fuzz targets of `fuzz/Cargo.toml` (their rules at its head).
 
 ## 3. The invariants
 

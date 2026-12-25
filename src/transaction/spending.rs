@@ -543,10 +543,15 @@ fn same_evaluation(a: &ScriptEvaluationError, b: &ScriptEvaluationError) -> bool
 /// `Send + Sync`: inputs may be judged on several threads at once.
 #[derive(Clone)]
 pub struct SpendingTransaction {
-    transaction: Arc<TxSighashCache>,
+    pub(super) transaction: Arc<TxSighashCache>,
     /// `from_binary`'s refusal of an amount, the default mode's (#874).
-    reference_refusal: Option<crate::Error>,
+    pub(super) reference_refusal: Option<crate::Error>,
+    /// The coin extended bytes carry for each input, the sender's claim (`judge.rs`).
+    pub(super) carried: Option<Arc<[CarriedCoin]>>,
 }
+
+/// A coin extended bytes carry: its amount and its locking script; `None` is no caller's coin.
+pub(super) type CarriedCoin = Option<(u64, Vec<u8>)>;
 
 impl fmt::Debug for SpendingTransaction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -559,14 +564,6 @@ impl fmt::Debug for SpendingTransaction {
             .finish()
     }
 }
-
-const _: () = {
-    const fn shareable<T: Send + Sync>() {}
-    shareable::<SpendingTransaction>();
-    shareable::<InputRules>();
-    shareable::<NodeFigures>();
-    shareable::<InputRefusal>();
-};
 
 impl SpendingTransaction {
     /// Reads one transaction as the node's library does: [`Transaction::from_binary`]'s
@@ -582,6 +579,7 @@ impl SpendingTransaction {
         Ok(Self {
             transaction: sighash_of(&transaction)?,
             reference_refusal,
+            carried: None,
         })
     }
 

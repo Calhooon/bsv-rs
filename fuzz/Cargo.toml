@@ -350,3 +350,9 @@ name = "fuzz_tx_reader"
 path = "fuzz_targets/fuzz_tx_reader.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_judge_against_coins"
+path = "fuzz_targets/fuzz_judge_against_coins.rs"
+test = false
+doc = false

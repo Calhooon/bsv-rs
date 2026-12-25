@@ -7,6 +7,38 @@ use crate::transaction::amount::{unnamed_source_amounts, written_amount};
 use crate::transaction::Txid;
 use crate::Result;
 
+/// A plain transaction's bytes, as a block holds it, from its fields: the one writer of that
+/// layout. An input is its outpoint's txid in wire order, the outpoint's index, its unlocking
+/// script's bytes and its sequence; an output its amount and its locking script's bytes.
+/// [`Transaction`]'s serialization and `SpendingTransaction::plain_bytes` both write through it.
+pub(in crate::transaction) fn write_plain(
+    version: u32,
+    inputs: impl ExactSizeIterator<Item = ([u8; 32], u32, impl AsRef<[u8]>, u32)>,
+    outputs: impl ExactSizeIterator<Item = (u64, impl AsRef<[u8]>)>,
+    lock_time: u32,
+) -> Vec<u8> {
+    let mut writer = Writer::new();
+    writer.write_u32_le(version);
+    writer.write_var_int(inputs.len() as u64);
+    for (txid, index, script, sequence) in inputs {
+        let script = script.as_ref();
+        writer.write_bytes(&txid);
+        writer.write_u32_le(index);
+        writer.write_var_int(script.len() as u64);
+        writer.write_bytes(script);
+        writer.write_u32_le(sequence);
+    }
+    writer.write_var_int(outputs.len() as u64);
+    for (satoshis, script) in outputs {
+        let script = script.as_ref();
+        writer.write_u64_le(satoshis);
+        writer.write_var_int(script.len() as u64);
+        writer.write_bytes(script);
+    }
+    writer.write_u32_le(lock_time);
+    writer.into_bytes()
+}
+
 impl Transaction {
     /// Serializes the transaction to binary format.
     pub fn to_binary(&self) -> Vec<u8> {

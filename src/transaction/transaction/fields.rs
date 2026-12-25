@@ -17,7 +17,8 @@ use crate::primitives::SeededHashMap;
 
 use serde_json::Value;
 
-use super::{sha256d, to_hex, Transaction, Writer, TRAILING_DATA};
+use super::writer::write_plain;
+use super::{sha256d, to_hex, Transaction, TRAILING_DATA};
 use crate::transaction::{MerklePath, TransactionInput, TransactionOutput, Txid};
 use crate::util::debug_redact::names;
 use crate::Result;
@@ -597,30 +598,23 @@ impl Transaction {
     /// Builds the serialized bytes for this transaction.
     fn build_serialized_bytes(&self) -> Vec<u8> {
         self.hash_sources_without_txids();
-        let mut writer = Writer::new();
-        writer.write_u32_le(self.version());
-        writer.write_var_int(self.inputs().len() as u64);
-        for input in self.inputs() {
-            writer.write_bytes(&outpoint_txid_bytes(input));
-            writer.write_u32_le(input.source_output_index);
-            if let Some(ref script) = input.unlocking_script {
-                let script_bytes = script.to_binary();
-                writer.write_var_int(script_bytes.len() as u64);
-                writer.write_bytes(&script_bytes);
-            } else {
-                writer.write_var_int(0);
-            }
-            writer.write_u32_le(input.sequence);
-        }
-        writer.write_var_int(self.outputs().len() as u64);
-        for output in self.outputs() {
-            writer.write_u64_le(output.satoshis.unwrap_or(0));
-            let script = output.locking_script.to_binary();
-            writer.write_var_int(script.len() as u64);
-            writer.write_bytes(&script);
-        }
-        writer.write_u32_le(self.lock_time());
-        writer.into_bytes()
+        let unlocking = |input: &TransactionInput| {
+            let script = input.unlocking_script.as_ref();
+            script.map(|script| script.to_binary()).unwrap_or_default()
+        };
+        let inputs = self.inputs().iter().map(|input| {
+            let txid = outpoint_txid_bytes(input);
+            (
+                txid,
+                input.source_output_index,
+                unlocking(input),
+                input.sequence,
+            )
+        });
+        let outputs = self.outputs().iter();
+        let outputs =
+            outputs.map(|pays| (pays.satoshis.unwrap_or(0), pays.locking_script.to_binary()));
+        write_plain(self.version(), inputs, outputs, self.lock_time())
     }
 
     /// The copy of this transaction a BEEF makes of an ancestor it merges
