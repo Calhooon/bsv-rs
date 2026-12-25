@@ -3787,6 +3787,50 @@ transaction/chain_trackers/whatsonchain.rs	impl WhatsOnChainTracker		pub fn with
 transaction/chain_trackers/whatsonchain.rs	impl WhatsOnChainTracker		pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self
 transaction/chain_trackers/whatsonchain.rs	impl WhatsOnChainTracker	#[cfg(feature = "http")]	pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self, ChainTrackerError>
 transaction/chain_trackers/whatsonchain.rs	impl WocNetwork		pub fn base_url(&self) -> &'static str
+transaction/checks.rs			pub fn check_coinbase_transaction(tx: &Transaction, height: u32, params: &ChainParams) -> Result<(), TransactionRefusal>
+transaction/checks.rs			pub fn check_inputs(tx: &Transaction, spend_height: u32, mut coin_of: impl FnMut(&Txid, u32) -> Option<CoinFacts>) -> Result<u64, CoinsRefusal>
+transaction/checks.rs			pub fn check_regular_transaction(tx: &Transaction, height: u32, params: &ChainParams) -> Result<(), TransactionRefusal>
+transaction/checks.rs			pub fn is_final(tx: &Transaction, height: u32, lock_time_cutoff: i64) -> bool
+transaction/checks.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub enum CoinOrigin
+transaction/checks.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub struct CoinFacts
+transaction/checks.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Error)] #[non_exhaustive]	pub enum CoinsRefusal
+transaction/checks.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Error)] #[non_exhaustive]	pub enum TransactionRefusal
+transaction/checks.rs	enum CoinOrigin		MinedAt(u32)
+transaction/checks.rs	enum CoinOrigin		SameBlock
+transaction/checks.rs	enum CoinOrigin		Unknown
+transaction/checks.rs	enum CoinOrigin		Unmined
+transaction/checks.rs	enum CoinsRefusal		AmountNotSet { output: usize}
+transaction/checks.rs	enum CoinsRefusal		ConfiscationNotJudged
+transaction/checks.rs	enum CoinsRefusal		InputsBelowOutputs { value_in: u64, value_out: u64}
+transaction/checks.rs	enum CoinsRefusal		MaturityNotJudged { input: usize}
+transaction/checks.rs	enum CoinsRefusal		MissingCoin { input: usize}
+transaction/checks.rs	enum CoinsRefusal		OutputsOutOfRange { output: usize}
+transaction/checks.rs	enum CoinsRefusal		PrematureCoinbase { input: usize, depth: i64}
+transaction/checks.rs	enum CoinsRefusal		PrematureConfiscation { input: usize, depth: i64}
+transaction/checks.rs	enum CoinsRefusal		ValueOutOfRange { input: usize}
+transaction/checks.rs	enum TransactionRefusal		AmountNegative { output: usize}
+transaction/checks.rs	enum TransactionRefusal		AmountNotSet { output: usize}
+transaction/checks.rs	enum TransactionRefusal		AmountTooLarge { output: usize}
+transaction/checks.rs	enum TransactionRefusal		CoinbaseScriptLength { length: usize}
+transaction/checks.rs	enum TransactionRefusal		DuplicateOutpoint { input: usize}
+transaction/checks.rs	enum TransactionRefusal		IsCoinbase
+transaction/checks.rs	enum TransactionRefusal		NoInputs
+transaction/checks.rs	enum TransactionRefusal		NoOutputs
+transaction/checks.rs	enum TransactionRefusal		NotCoinbase
+transaction/checks.rs	enum TransactionRefusal		NullOutpoint { input: usize}
+transaction/checks.rs	enum TransactionRefusal		Oversize { size: usize}
+transaction/checks.rs	enum TransactionRefusal		PayToScriptHash { output: usize}
+transaction/checks.rs	enum TransactionRefusal		TooManySigOps { count: u64}
+transaction/checks.rs	enum TransactionRefusal		TotalTooLarge { output: usize}
+transaction/checks.rs	impl CoinFacts		pub const fn new(satoshis: u64, origin: CoinOrigin) -> Self
+transaction/checks.rs	impl CoinFacts		pub const fn with_coinbase(mut self, coinbase: bool) -> Self
+transaction/checks.rs	impl CoinFacts		pub const fn with_confiscation(mut self, confiscation: bool) -> Self
+transaction/checks.rs	impl CoinsRefusal		pub fn reject_reason(&self) -> Option<&'static str>
+transaction/checks.rs	impl TransactionRefusal		pub fn reject_reason(&self) -> Option<&'static str>
+transaction/checks.rs	struct CoinFacts		pub coinbase: bool
+transaction/checks.rs	struct CoinFacts		pub confiscation: bool
+transaction/checks.rs	struct CoinFacts		pub origin: CoinOrigin
+transaction/checks.rs	struct CoinFacts		pub satoshis: u64
 transaction/credential_debug.rs			impl Debug for ArcConfig
 transaction/credential_debug.rs			impl Debug for BlockHeadersServiceConfig
 transaction/credential_debug.rs			impl Debug for Credential<'_>
@@ -3933,6 +3977,7 @@ transaction/mod.rs			pub use broadcaster::{ is_broadcast_failure, is_broadcast_s
 transaction/mod.rs			pub use broadcasters::{ ArcBroadcaster, ArcConfig, TeranodeBroadcaster, TeranodeConfig, WhatsOnChainBroadcaster, WocBroadcastConfig, WocBroadcastNetwork}
 transaction/mod.rs			pub use chain_tracker::{ AlwaysValidChainTracker, ChainTracker, ChainTrackerError, MockChainTracker}
 transaction/mod.rs			pub use chain_trackers::{ BlockHeadersServiceConfig, BlockHeadersServiceTracker, HeaderRefusal, HeaderWindow, WhatsOnChainTracker, WindowedChainTracker, WocNetwork, DEFAULT_HEADERS_URL, DEFAULT_WOC_TIMEOUT_MS}
+transaction/mod.rs			pub use checks::{ check_coinbase_transaction, check_inputs, check_regular_transaction, is_final, CoinFacts, CoinOrigin, CoinsRefusal, TransactionRefusal}
 transaction/mod.rs			pub use crate::error::TransportFault
 transaction/mod.rs			pub use crate::primitives::bsv::sighash::{ SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE}
 transaction/mod.rs			pub use fee_model::{FeeModel, FixedFee}

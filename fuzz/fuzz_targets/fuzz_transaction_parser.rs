@@ -16,6 +16,52 @@ fn assert_safe_amounts(tx: &bsv_rs::transaction::Transaction) {
     }
 }
 
+/// The transaction checks of a block answer every transaction a reader accepts, on both sides of
+/// Genesis, and hold to each other (#1844).
+fn the_checks_answer(tx: &bsv_rs::transaction::Transaction) {
+    use bsv_rs::transaction::{
+        check_coinbase_transaction, check_inputs, check_regular_transaction, is_final, CoinFacts,
+        CoinOrigin,
+    };
+    let params = bsv_rs::block::ChainParams::main();
+    for height in [params.genesis_height - 1, params.genesis_height] {
+        let regular = check_regular_transaction(tx, height, &params);
+        let coinbase = check_coinbase_transaction(tx, height, &params);
+        assert!(
+            regular.is_err() || coinbase.is_err(),
+            "a transaction is a coinbase or it is not"
+        );
+        let _ = is_final(tx, height, i64::from(tx.lock_time()));
+        assert!(is_final(tx, u32::MAX, i64::MAX), "every lock time ends");
+        // the coins are the input's own numbers: any value, origin and kind
+        let mut coins = 0_u128;
+        let fee = check_inputs(tx, height, |txid, index| {
+            let word = txid.as_wire_bytes().first_chunk::<8>()?;
+            let satoshis = u64::from_le_bytes(*word) >> (index % 64);
+            coins += u128::from(satoshis);
+            let origin = match index % 7 {
+                0 => CoinOrigin::SameBlock,
+                1 => CoinOrigin::Unmined,
+                2 => CoinOrigin::Unknown,
+                _ => CoinOrigin::MinedAt(index),
+            };
+            let coin = CoinFacts::new(satoshis, origin);
+            Some(
+                coin.with_coinbase(index % 3 == 0)
+                    .with_confiscation(index % 5 == 0),
+            )
+        });
+        if let Ok(fee) = fee {
+            let paid = tx.outputs().iter().map(|o| u128::from(o.get_satoshis()));
+            assert_eq!(
+                u128::from(fee) + paid.sum::<u128>(),
+                coins,
+                "the fee is the difference"
+            );
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     // The proportional parse budget's law (#1293).
     parse_budget_law::transaction(data);
@@ -56,6 +102,7 @@ fuzz_target!(|data: &[u8]| {
         // No accepted transaction holds an amount the reference cannot
         // hold (#844: 2^53 satoshis or more is refused in its words).
         assert_safe_amounts(&tx);
+        the_checks_answer(&tx);
         // #843's law under edits the input chooses (#869's fold).
         identity_law::edits_keep_the_law(tx, data);
     }
@@ -66,6 +113,7 @@ fuzz_target!(|data: &[u8]| {
     let mut reader = bsv_rs::primitives::Reader::new(data);
     if let Ok(tx) = bsv_rs::transaction::Transaction::from_reader(&mut reader) {
         assert_safe_amounts(&tx);
+        the_checks_answer(&tx);
         let used = data.len() - reader.remaining();
         assert_eq!(
             tx.to_binary(),
@@ -108,6 +156,7 @@ fuzz_target!(|data: &[u8]| {
         // refuse, and its bytes read back to the same txid.
         if let Ok(tx) = bsv_rs::transaction::Transaction::from_json(text) {
             assert_safe_amounts(&tx);
+            the_checks_answer(&tx);
             let back = bsv_rs::transaction::Transaction::from_binary(&tx.to_binary())
                 .expect("a transaction from_json builds reads back from its bytes");
             assert_eq!(back.id(), tx.id(), "from_json: the txid is its bytes' hash");
@@ -129,6 +178,7 @@ fuzz_target!(|data: &[u8]| {
     );
     if let Ok(tx) = by_ef {
         assert_safe_amounts(&tx);
+        the_checks_answer(&tx);
         for input in tx.inputs() {
             assert!(
                 input.source_satoshis().is_none_or(|s| s < 1 << 53),

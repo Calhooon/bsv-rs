@@ -91,6 +91,7 @@ pub mod broadcaster;
 pub mod broadcasters;
 pub mod chain_tracker;
 pub mod chain_trackers;
+mod checks;
 mod credential_debug;
 mod endpoint_text;
 pub mod fee_model;
@@ -159,6 +160,10 @@ pub use chain_trackers::{
     BlockHeadersServiceConfig, BlockHeadersServiceTracker, HeaderRefusal, HeaderWindow,
     WhatsOnChainTracker, WindowedChainTracker, WocNetwork, DEFAULT_HEADERS_URL,
     DEFAULT_WOC_TIMEOUT_MS,
+};
+pub use checks::{
+    check_coinbase_transaction, check_inputs, check_regular_transaction, is_final, CoinFacts,
+    CoinOrigin, CoinsRefusal, TransactionRefusal,
 };
 pub use fee_model::{FeeModel, FixedFee};
 #[allow(deprecated, reason = "re-exported for their callers (#350)")]

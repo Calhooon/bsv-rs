@@ -1604,8 +1604,10 @@ jobs:
     env:
       BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
       # the node's fixtures and flag sources, read in place by tests/conformance_node_words_1059.rs
+      # and tests/transaction_checks.rs
       BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
-      # the specification's wire, merkle and chain corpora, read in place by tests/spec_corpora.rs
+      # the specification's wire, merkle and chain corpora, read in place by tests/spec_corpora.rs,
+      # and its transactions by tests/transaction_checks.rs
       BSV_SPEC_DIR: ${{ github.workspace }}/bsv-script-lean
       # the compiler the combined wasm32 slice's probe is built with, by number (#1354): the
       # number of `rustc -V` in the record of its ceiling in docs/wasm-budgets.json, so a new
@@ -1668,7 +1670,7 @@ jobs:
 
       # the node's script and digest fixtures and the sources of its flag words, at bitcoin-sv
       # v1.2.3, the commit the node census's pins were audited against (#1059): only the nine
-      # files the census reads, never copied into the tree (the Open BSV licence); the census
+      # files the census reads and the two of tests/transaction_checks.rs (#1844), never copied into the tree (the Open BSV licence); the census
       # fails when BSV_NODE_DIR names no checkout, so it cannot skip here
       - name: Check out the node's fixtures and flag sources
         if: steps.plan.outputs.docs_only != 'true'
@@ -1682,6 +1684,8 @@ jobs:
           sparse-checkout: |
             /src/test/data/script_tests.json
             /src/test/data/sighash.json
+            /src/test/data/tx_valid.json
+            /src/test/data/tx_invalid.json
             /src/test/scriptflags.cpp
             /src/script/opcodes.h
             /src/script/opcodes.cpp
@@ -1704,7 +1708,8 @@ jobs:
           echo "pin=$pin" >> "$GITHUB_OUTPUT"
 
       # the public repository the `sibling` job reads, no token: the files tests/spec_corpora.rs
-      # judges or lists (#1840), nothing else; the test refuses a checkout at another commit
+      # judges or lists (#1840) and the one of tests/transaction_checks.rs (#1844), nothing else;
+      # each test refuses a checkout at another commit
       - name: Check out the specification's corpora
         if: steps.plan.outputs.docs_only != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1723,6 +1728,7 @@ jobs:
             /corpus/chain/merkle/2026-10-15-mainnet-blocks.jsonl
             /corpus/chain/utxo/utxo.jsonl
             /corpus/merkle/subtree-vectors.jsonl
+            /corpus/tx/tx.jsonl
             /corpus/wire/atomic-beef.jsonl
             /corpus/wire/beef.jsonl
             /corpus/wire/bump.jsonl
@@ -1776,7 +1782,7 @@ jobs:
           # integration steps. The two `*_two_readers_agree`
           # because they read the corpus only when BSV_CONFORMANCE_DIR is set, which no step of the
           # Test Suite does: without it they pass on fewer inputs
-          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --test script_parse_on_cursor_601 --test beef_two_readers_agree --test merkle_path_two_readers_agree --test spec_corpora --verbose -- --nocapture
+          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --test script_parse_on_cursor_601 --test beef_two_readers_agree --test merkle_path_two_readers_agree --test spec_corpora --test transaction_checks --verbose -- --nocapture
           # the script census and the node's fixtures once more on the shipped feature set:
           # --all-features carries the test doors (`internal-test-doors`); this line judges
           # them on the crate a consumer builds (#601 step 3)
