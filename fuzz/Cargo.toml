@@ -344,3 +344,9 @@ name = "fuzz_identity_lookup_output"
 path = "fuzz_targets/fuzz_identity_lookup_output.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_tx_reader"
+path = "fuzz_targets/fuzz_tx_reader.rs"
+test = false
+doc = false

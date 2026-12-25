@@ -3908,6 +3908,7 @@ transaction/mod.rs			pub use output::TransactionOutput
 transaction/mod.rs			pub use size::{transaction_input_size, transaction_output_size, transaction_size, var_uint_size}
 transaction/mod.rs			pub use spending::{ verify_input, DefaultMode, InputRefusal, InputRules, InputVerified, NodeFigures, SpendingTransaction}
 transaction/mod.rs			pub use transaction::{ ChangeDistribution, ScriptOffset, ScriptOffsets, Transaction, TransactionParts, TransactionPartsMut}
+transaction/mod.rs			pub use tx_reader::{TxEvent, TxReadReason, TxReadRefusal, TxReader, TxStep}
 transaction/mod.rs			pub use txid::Txid
 transaction/mod.rs			pub use work_budget::WorkBudget
 transaction/output.rs			impl Eq for TransactionOutput
@@ -4069,6 +4070,36 @@ transaction/transaction/writer.rs	impl Transaction		pub fn txid(&self) -> Txid
 transaction/tx_json.rs	impl Transaction		pub fn from_json(json: &str) -> Result<Self>
 transaction/tx_json.rs	impl Transaction		pub fn to_json(&self) -> Result<String>
 transaction/tx_json.rs	impl Transaction		pub fn to_json_pretty(&self) -> Result<String>
+transaction/tx_reader.rs			impl Default for TxReader
+transaction/tx_reader.rs			impl fmt::Debug for TxEvent<'_>
+transaction/tx_reader.rs			impl fmt::Debug for TxReader
+transaction/tx_reader.rs			impl fmt::Display for TxReadRefusal
+transaction/tx_reader.rs			impl std::error::Error for TxReadRefusal
+transaction/tx_reader.rs		#[derive(Clone)]	pub struct TxReader
+transaction/tx_reader.rs		#[derive(Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum TxEvent<'b>
+transaction/tx_reader.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum TxStep<'b>
+transaction/tx_reader.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub struct TxReadRefusal
+transaction/tx_reader.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub enum TxReadReason
+transaction/tx_reader.rs	enum TxEvent<'b>		End { txid: Txid, len: u64}
+transaction/tx_reader.rs	enum TxEvent<'b>		Input { previous_txid: Txid, index: u32, script_len: u64}
+transaction/tx_reader.rs	enum TxEvent<'b>		InputCount(u64)
+transaction/tx_reader.rs	enum TxEvent<'b>		LockTime(u32)
+transaction/tx_reader.rs	enum TxEvent<'b>		Output { satoshis: u64, script_len: u64}
+transaction/tx_reader.rs	enum TxEvent<'b>		OutputCount(u64)
+transaction/tx_reader.rs	enum TxEvent<'b>		Script(&'b [u8])
+transaction/tx_reader.rs	enum TxEvent<'b>		Sequence(u32)
+transaction/tx_reader.rs	enum TxEvent<'b>		Version(u32)
+transaction/tx_reader.rs	enum TxReadReason		LengthTooLarge
+transaction/tx_reader.rs	enum TxReadReason		NonCanonicalLength
+transaction/tx_reader.rs	enum TxReadReason		Truncated
+transaction/tx_reader.rs	enum TxStep<'b>		Done
+transaction/tx_reader.rs	enum TxStep<'b>		Event(TxEvent<'b>)
+transaction/tx_reader.rs	enum TxStep<'b>		NeedMore
+transaction/tx_reader.rs	impl TxReader		pub fn finish(&self) -> Result<(), TxReadRefusal>
+transaction/tx_reader.rs	impl TxReader		pub fn new() -> Self
+transaction/tx_reader.rs	impl TxReader		pub fn next<'b>(&mut self, input: &mut &'b [u8]) -> Result<TxStep<'b>, TxReadRefusal>
+transaction/tx_reader.rs	struct TxReadRefusal		pub offset: u64
+transaction/tx_reader.rs	struct TxReadRefusal		pub reason: TxReadReason
 transaction/txid.rs			impl FromStr for Txid
 transaction/txid.rs			impl PartialEq<&str> for Txid
 transaction/txid.rs			impl PartialEq<String> for Txid

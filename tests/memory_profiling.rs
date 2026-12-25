@@ -1813,3 +1813,75 @@ fn the_error_path_reading_of_a_code_5_byte_member_object_costs_a_small_multiple_
         body.len()
     );
 }
+
+/// What a `TxReader` allocates over one transaction handed to it as `pieces`, whose reading must
+/// end at the txid of the same bytes: the blocks the profiler counts from the reader's making to
+/// its end. The pieces are lent from buffers made before the profiler starts.
+#[cfg(feature = "transaction")]
+fn blocks_of_a_tx_reading<'a>(pieces: impl Iterator<Item = &'a [u8]> + Clone) -> (u64, u64) {
+    use bsv_rs::transaction::{TxEvent, TxReader, TxStep, Txid};
+    let mut hasher = hash::Sha256d::new();
+    let mut bytes = 0;
+    for piece in pieces.clone() {
+        hasher.update(piece);
+        bytes += piece.len() as u64;
+    }
+    let expected = Txid::from_wire_bytes(hasher.finalize());
+
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let before = dhat::HeapStats::get().total_blocks;
+    let mut reader = TxReader::new();
+    let mut end = None;
+    for mut piece in pieces {
+        while let TxStep::Event(event) = reader.next(&mut piece).unwrap() {
+            if let TxEvent::End { txid, len } = event {
+                end = Some((txid, len));
+            }
+        }
+    }
+    let finished = reader.finish();
+    let blocks = dhat::HeapStats::get().total_blocks - before;
+    assert_eq!((finished, end), (Ok(()), Some((expected, bytes))));
+    (blocks, bytes)
+}
+
+/// #1842: a script of 100 MB passes through the transaction reader and nothing is allocated.
+#[cfg(feature = "transaction")]
+#[test]
+fn tx_reader_allocates_nothing_over_a_script_of_100_mb_1842() {
+    const SCRIPT: usize = 100_000_000;
+    const CHUNK: usize = 100_000;
+    let _serial = serial();
+    // One output, no input: the version, the counts, the amount and the script's length.
+    let mut front = vec![1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0xFE];
+    front.extend_from_slice(&(SCRIPT as u32).to_le_bytes());
+    let chunk = vec![0x51; CHUNK];
+    let script = std::iter::repeat_n(chunk.as_slice(), SCRIPT / CHUNK);
+    let pieces = std::iter::once(front.as_slice())
+        .chain(script)
+        .chain(std::iter::once([0u8; 4].as_slice()));
+    let (blocks, bytes) = blocks_of_a_tx_reading(pieces);
+    println!("#1842 {bytes} bytes, one script of {SCRIPT}: {blocks} allocations");
+    assert_eq!(blocks, 0, "the reader allocated over a script");
+}
+
+/// #1842: a million outputs pass through the transaction reader, each cut wherever a chunk ends,
+/// and nothing is allocated.
+#[cfg(feature = "transaction")]
+#[test]
+fn tx_reader_allocates_nothing_over_a_million_outputs_1842() {
+    const OUTPUTS: usize = 1_000_000;
+    const HELD: usize = 1_000;
+    let _serial = serial();
+    let mut front = vec![1, 0, 0, 0, 0, 0xFE];
+    front.extend_from_slice(&(OUTPUTS as u32).to_le_bytes());
+    let mut output = vec![1, 0, 0, 0, 0, 0, 0, 0, 25];
+    output.extend_from_slice(&[0x51; 25]);
+    let outputs = output.repeat(HELD);
+    let pieces = std::iter::once(front.as_slice())
+        .chain((0..OUTPUTS / HELD).flat_map(|_| outputs.chunks(4_093)))
+        .chain(std::iter::once([0u8; 4].as_slice()));
+    let (blocks, bytes) = blocks_of_a_tx_reading(pieces);
+    println!("#1842 {bytes} bytes, {OUTPUTS} outputs of 25 bytes: {blocks} allocations");
+    assert_eq!(blocks, 0, "the reader allocated over the outputs");
+}

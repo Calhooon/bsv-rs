@@ -122,6 +122,7 @@ mod spending;
 )]
 pub mod transaction;
 pub mod tx_json;
+mod tx_reader;
 mod txid;
 mod verification_flags;
 mod verify;
@@ -177,6 +178,7 @@ pub use transaction::{
     ChangeDistribution, ScriptOffset, ScriptOffsets, Transaction, TransactionParts,
     TransactionPartsMut,
 };
+pub use tx_reader::{TxEvent, TxReadReason, TxReadRefusal, TxReader, TxStep};
 pub use txid::Txid;
 pub use work_budget::WorkBudget;
 

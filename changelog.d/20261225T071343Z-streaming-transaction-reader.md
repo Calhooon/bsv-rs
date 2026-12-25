@@ -1,0 +1,6 @@
+### Added: a streaming reader for one transaction (#1842)
+
+- **What it does.** `transaction::TxReader` takes a transaction's bytes in chunks of any size and yields its parts as they pass (`TxStep`, `TxEvent`): the version, each input, each output, the lock time, and at the end the txid and the length. A script is lent from the caller's own chunk, so the reader allocates nothing, whatever a count or a length claims: 0 allocations over a script of 100 MB and over 1,000,000 outputs. A caller can take the txid and the outputs of a very large transaction without holding it, and read a run of transactions one after another from one stream: the reader takes no byte past the transaction's last.
+- **What it accepts.** The node's serialization (SV Node v1.2.3 `src/primitives/transaction.h:234-244`, `src/serialize.h:315-340`), as `SpendingTransaction::from_bytes` reads it: an amount is any 64-bit value. A count or a script length written wider than it needs or above 32 bits, and bytes that end early, are refused as a `TxReadRefusal`, which carries the offset and a `TxReadReason` and is terminal. No script, amount or rule of a block is judged. The change is additive: no existing reader's answer moves.
+
+Migration: none.
