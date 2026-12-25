@@ -37,6 +37,7 @@ The CI badge reads `ci.yml` on `main`; a run cancelled because
 a newer push superseded it is never a red.
 `ci.yml` checks out the pinned external conformance corpus for the `checks` job's vectors step;
 a local run without that corpus can skip those tests and is not conformance
-evidence.
+evidence. The same step reads three corpus families of the specification: set `BSV_SPEC_DIR` to
+a checkout of `Calhooon/bsv-script-lean` at the commit in `tests/sibling/PIN` to run them.
 [RELEASING.md](../RELEASING.md) defines the machine gate and trusted publication
 from tags. [CHANGELOG.md](../CHANGELOG.md) holds release and API migration notes.

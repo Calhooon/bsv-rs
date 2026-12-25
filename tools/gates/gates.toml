@@ -189,7 +189,7 @@ job = "checks"
 step = "vectors"
 cargo = true
 source = "ci"
-needs = ["env BSV_CONFORMANCE_DIR", "env BSV_NODE_DIR", "corpus"]
+needs = ["env BSV_CONFORMANCE_DIR", "env BSV_NODE_DIR", "env BSV_SPEC_DIR", "corpus"]
 
 [[gate]]
 name = "fixtures"
@@ -322,6 +322,11 @@ reason = "puts the hosted runner's cached or fetched cargo-nextest on its path; 
 job = "test-integration"
 step = "Install cargo-nextest"
 reason = "puts the hosted runner's cached or fetched cargo-nextest on its path; a contributor's is the one the gates' `needs` names"
+
+[[not-local]]
+job = "checks"
+step = "Read the specification's pin"
+reason = "hands the hosted checkout its commit; `tests/spec_corpora.rs` refuses a checkout at any other"
 
 [[not-local]]
 job = "test"
