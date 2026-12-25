@@ -1092,6 +1092,7 @@ jobs:
           - fuzz_socketio_dispatch
           - fuzz_totp_validate
           - fuzz_transaction_parser
+          - fuzz_tx_reader
           - fuzz_uhrp_advertisement
           - fuzz_uhrp_url
           - fuzz_verify_input
