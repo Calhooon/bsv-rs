@@ -405,6 +405,12 @@ impl Script {
         self.cache.bytes().len()
     }
 
+    /// The bytes [`to_binary`](Self::to_binary) copies, lent (#1844).
+    #[cfg(feature = "transaction")]
+    pub(crate) fn serialized(&self) -> &[u8] {
+        self.cache.bytes()
+    }
+
     /// The script's size as it is held, for a spend's `Debug` (#1336): its
     /// bytes' length when it holds them, else its chunks' count. Constant
     /// work: it serializes, parses and fills nothing. The count and its unit,

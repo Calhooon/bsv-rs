@@ -13,7 +13,8 @@
 //! at v1.2.3: `src/consensus/merkle.cpp:247-282` (the root and the mutation),
 //! `src/validation.cpp:5769-5781` (the header's root, then the mutation), `src/pow.cpp:22-297`
 //! (the next work and the target), `src/block_index.h:720-737` (the median time past),
-//! `src/validation.cpp:5933-5975` (a header in its context) and `:2252-2263` (the subsidy).
+//! `src/validation.cpp:5933-5975` (a header in its context), `:2252-2263` (the subsidy) and
+//! `:227-247,519-639,2552-2664` (the transaction checks).
 //!
 //! With `BSV_SPEC_DIR` unset the test says SKIP and judges nothing: no default path is tried,
 //! because a working clone of the specification stands at a commit of its own. The `vectors`
@@ -34,9 +35,17 @@ use bsv_rs::block::{
 };
 use bsv_rs::primitives::hash::sha256;
 use bsv_rs::primitives::{from_hex, to_hex, Hash32, U256};
-use bsv_rs::transaction::{Beef, MerklePath, Transaction, Txid};
+use bsv_rs::script::LockingScript;
+use bsv_rs::transaction::{
+    check_inputs, check_regular_transaction, is_final, Beef, CoinFacts, CoinOrigin, MerklePath,
+    Transaction, TransactionInput, TransactionOutput, Txid,
+};
 use serde_json::value::RawValue;
 use serde_json::Value;
+
+#[path = "support/parsed_tx.rs"]
+mod parsed_tx;
+use parsed_tx::parsed_tx;
 
 // ============================================================================
 // What is judged, what waits, and the wire differences
@@ -79,10 +88,15 @@ const JUDGED: &[(&str, &str, usize)] = &[
     (BLOCK, "context-header", 10),
     (BLOCK, "subsidy", 5),
     (FINALITY, "median", 7),
+    (FINALITY, "finality", 19),
+    (FINALITY, "tip", 16),
+    (UTXO, "apply", UTXO_REFUSALS),
+    (UTXO, "fee", 7),
+    (UTXO, "inputs", 2),
     (ERAS, "regtest-bits", 1),
     (ERAS, "version", 11),
 ];
-const JUDGED_ROWS: usize = 4_606;
+const JUDGED_ROWS: usize = 4_667;
 
 /// The rows not judged, by file and kind (`eras.jsonl` names its kind `case`), each kind under
 /// what its rows ask that no public function of this crate answers from the row. A function named
@@ -106,9 +120,6 @@ const WAITING: &[(&str, &str, usize)] = &[
     // the fee between two totals, or its refusal; `Transaction::get_fee` answers a transaction's
     // fee, and 0 where the outputs exceed the inputs
     (FINALITY, "fee", 9),
-    // whether a lock time and its sequences are final at a height and a time; the verifiers of
-    // `beef_stream` ask it of a transaction inside a BEEF, never of these alone
-    (FINALITY, "finality", 19),
     // the lock-time flags at a height
     (FINALITY, "flags", 3),
     // `median/configured-span` and `median/zero-span-total-extension`: a median over 3 headers and
@@ -120,17 +131,11 @@ const WAITING: &[(&str, &str, usize)] = &[
     (FINALITY, "mempool", 11),
     // whether the relative locks of the sequences are met
     (FINALITY, "sequence", 27),
-    // whether a transaction is final after the tip; `median_time_past` answers the cutoff where it
-    // is the median
-    (FINALITY, "tip", 16),
-    // the unspent set after a transaction, or its refusal; `verify_input` answers a script and
-    // `Transaction::get_fee` a fee
-    (UTXO, "apply", 69),
-    // the refusal of a fee; `Transaction::get_fee` answers the fee, and 0 where the outputs exceed
-    // the inputs
-    (UTXO, "fee", 9),
-    // the verdict on a transaction's inputs against the unspent set
-    (UTXO, "inputs", 2),
+    // the unspent set after a transaction, whose fee is held to `check_inputs`' all the same
+    // ([`UTXO_FEES`]), and what [`NOT_ASKED`] lists
+    (UTXO, "apply", 52),
+    // [`NOT_ASKED`]'s two: a total no coins reach
+    (UTXO, "fee", 2),
     // whether a block at a height may repeat an unspent transaction
     (ERAS, "bip30", 9),
     // the verdict on a block that repeats one
@@ -146,7 +151,61 @@ const WAITING: &[(&str, &str, usize)] = &[
     // which rule the next work follows; `next_work_required` follows it and answers the bits
     (ERAS, "work-path", 3),
 ];
-const WAITING_ROWS: usize = 268;
+const WAITING_ROWS: usize = 207;
+
+/// The `apply` rows whose refusal the transaction checks give, reason and all.
+const UTXO_REFUSALS: usize = 17;
+/// The `apply` rows that ask for an unspent set too, and whose fee `check_inputs` gives.
+const UTXO_FEES: usize = 32;
+/// The rows of `utxo.jsonl` the transaction checks are not asked, or give no verdict on.
+const NOT_ASKED: &[(&str, &[&str])] = &[
+    (
+        "the verdict is a script's",
+        &[
+            "scripts/false",
+            "scripts/number-unequal",
+            "scripts/return-coin-height-9",
+            "scripts/mempool-tip-before-genesis",
+            "scripts/resource-selector-False",
+            "scripts/explicit-word-128",
+            "scripts/real-p2pkh-bad-signature",
+        ],
+    ),
+    (
+        "the row writes a transaction's coins",
+        &[
+            "coinbase-add/height-9",
+            "coinbase-add/height-10",
+            "coinbase-add/height-20",
+            "coinbase-add/overwrite-undo-loss",
+            "overwrite/regular-precondition",
+        ],
+    ),
+    (
+        "the coin is frozen, on a list the caller holds",
+        &[
+            "frozen/block",
+            "frozen/admission",
+            "order/frozen-before-maturity-value",
+        ],
+    ),
+    (
+        "the row changes a maturity of the node's, and its answer with it",
+        &["coinbase/config-2-depth-2", "confiscation/config-2-depth-2"],
+    ),
+    (
+        "no coins `check_inputs` takes have the total of the row",
+        &["fee-stage/max-plus-one", "fee-stage/negative-input"],
+    ),
+    (
+        "a confiscation transaction, answered `ConfiscationNotJudged`",
+        &[
+            "confiscation-tx/invalid-contents",
+            "confiscation-tx/not-whitelisted",
+            "confiscation-tx/whitelisted-bypass",
+        ],
+    ),
+];
 
 /// The mainnet headers whose `nBits` the rule answers, and those it answers
 /// [`DifficultyError::MissingAncestor`] for, the file holding no ancestor it reads.
@@ -385,6 +444,8 @@ struct Run {
     next_bits_answered: usize,
     next_bits_missing: usize,
     in_context: InContext,
+    /// The `apply` rows still waiting whose fee was held to `check_inputs`'.
+    utxo_fees: usize,
     faults: Vec<String>,
 }
 
@@ -436,6 +497,17 @@ impl Run {
             (BLOCK, "context-header") => context_header(row),
             (BLOCK, "subsidy") => subsidy(row),
             (FINALITY, "median") if has_median(row) => median(row),
+            (FINALITY, "finality") => finality(row),
+            (FINALITY, "tip") => tip(row),
+            (UTXO, _) => match utxo(row) {
+                Ok(Utxo::Judged) => Ok(()),
+                Err(why) => Err(why),
+                Ok(waits) => {
+                    self.utxo_fees += usize::from(waits == Utxo::FeeAlone);
+                    *self.waiting.entry((file, kind.to_owned())).or_default() += 1;
+                    return;
+                }
+            },
             (ERAS, "regtest-bits") => regtest_bits(row),
             (ERAS, "version") => version(row),
             _ => {
@@ -948,8 +1020,13 @@ fn has_median(row: &Value) -> bool {
     u32_of(row, "span") == MEDIAN_SPAN && !list(row, "times").is_empty()
 }
 
-/// The median time past of the newest header, whose `times` run from it down to the genesis.
 fn median(row: &Value) -> Result<(), String> {
+    let ours = times_median(row)?;
+    same("the median", &Some(ours), &row["expected"].as_i64())
+}
+
+/// The median time past of the newest header, whose `times` run from it down to the genesis.
+fn times_median(row: &Value) -> Result<i64, String> {
     let times = list(row, "times").iter().rev();
     let chain: Vec<HeaderLink> = (0..)
         .zip(times)
@@ -960,8 +1037,7 @@ fn median(row: &Value) -> Result<(), String> {
         })
         .collect();
     let tip = chain.last().ok_or("no header")?.height;
-    let ours = median_time_past(&chain[..], tip).map_err(|e| e.to_string())?;
-    same("the median", &Some(ours), &row["expected"].as_i64())
+    median_time_past(&chain[..], tip).map_err(|e| e.to_string())
 }
 
 /// The next work of regtest's first blocks, each from the bits answered for the one before it and
@@ -988,6 +1064,148 @@ fn regtest_bits(row: &Value) -> Result<(), String> {
         &ours.as_slice(),
         &list(&row["expected"], "bits"),
     )
+}
+
+/// The transaction of a finality row: its lock time and its sequences.
+fn locked(row: &Value) -> Transaction {
+    let sequences = list(row, "sequences").iter();
+    let inputs = sequences.map(|sequence| {
+        let mut input = TransactionInput::new(Txid::from_wire_bytes([1; 32]), 0);
+        input.sequence = u32::try_from(sequence.as_u64().unwrap()).unwrap();
+        input
+    });
+    Transaction::with_params(
+        u32_of(row, "version"),
+        inputs.collect(),
+        Vec::new(),
+        u32_of(row, "lockTime"),
+    )
+}
+
+fn finality(row: &Value) -> Result<(), String> {
+    let time = row["time"].as_i64().unwrap();
+    let ours = is_final(&locked(row), u32_of(row, "height"), time);
+    same("final", &Some(ours), &row["expected"].as_bool())
+}
+
+/// Whether a transaction is final after the tip (`src/validation.cpp:5977-6037`): at the next
+/// height, held to the median time past where the flags ask for it (`LOCKTIME_MEDIAN_TIME_PAST`,
+/// a negative word being none) and to the present elsewhere. One that is not is refused before
+/// Genesis and held from it on.
+fn tip(row: &Value) -> Result<(), String> {
+    let height = u32_of(row, "tipHeight") + 1;
+    let flags = row["flags"].as_i64().unwrap();
+    let cutoff = if flags > 0 && flags & 2 != 0 {
+        // the caller after the tip takes the median as an `int` (`:5998-6004`)
+        i64::from(times_median(row)? as i32)
+    } else {
+        row["now"].as_i64().unwrap()
+    };
+    let expected = &row["expected"];
+    let ours = if is_final(&locked(row), height, cutoff) {
+        "final"
+    } else if height >= u32_of(row, "genesisHeight") {
+        "heldNonFinal"
+    } else {
+        same(
+            "the reason",
+            &Some("bad-txns-nonfinal"),
+            &expected["reason"].as_str(),
+        )?;
+        "rejected"
+    };
+    same("the status", &ours, &str_of(expected, "status"))
+}
+
+/// How far a row of `utxo.jsonl` is judged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Utxo {
+    /// The whole answer.
+    Judged,
+    /// The fee; the unspent set after it waits.
+    FeeAlone,
+    /// On the list of [`NOT_ASKED`].
+    NotAsked,
+}
+
+/// A row of `utxo.jsonl`: the reason of its refusal, or its fee.
+fn utxo(row: &Value) -> Result<Utxo, String> {
+    let id = str_of(row, "id");
+    let not_asked = NOT_ASKED.iter().any(|(_, ids)| ids.contains(&id));
+    if not_asked && !id.starts_with("confiscation-tx/") {
+        return Ok(Utxo::NotAsked);
+    }
+    let ours = if row["kind"] == "fee" {
+        fee_between(row)
+    } else {
+        unspent_answer(row)
+    };
+    if not_asked {
+        let not_judged = Err(None);
+        return same("not judged", &ours, &not_judged).map(|()| Utxo::NotAsked);
+    }
+    let expected = &row["expected"];
+    if let Some(fee) = expected["fee"].as_u64() {
+        same("the fee", &ours, &Ok(fee))?;
+        return Ok(if expected.get("state").is_some() {
+            Utxo::FeeAlone
+        } else {
+            Utxo::Judged
+        });
+    }
+    let reason = match str_of(expected, "reason") {
+        // the stage alone gives no reason, the block that holds it this one
+        // (`src/validation.cpp:2558-2560,3326-3331`)
+        "" => "bad-txns-inputs-missingorspent",
+        reason => reason,
+    };
+    same("the reason", &ours, &Err(Some(reason))).map(|()| Utxo::Judged)
+}
+
+/// A fee, or the node's reason for a refusal, `None` where a check gives no verdict.
+type Fee = Result<u64, Option<&'static str>>;
+
+/// A block's checks of the row's transaction by itself, then against the row's coins. A coin of
+/// the value -1 is a spent one.
+fn unspent_answer(row: &Value) -> Fee {
+    let tx = parsed_tx(&from_hex(str_of(row, "tx")).unwrap());
+    let context = &row["context"];
+    let (height, genesis) = (u32_of(context, "height"), u32_of(context, "genesisHeight"));
+    let params = ChainParams::regtest().with_genesis_height(genesis);
+    check_regular_transaction(&tx, height, &params).map_err(|e| e.reject_reason())?;
+    let coins = list(row, "utxo");
+    check_inputs(&tx, height, |txid, index| {
+        let coin = coins.iter().find(|coin| {
+            // the text of its wire bytes, never reversed
+            str_of(coin, "hash") == to_hex(txid.as_wire_bytes()) && u32_of(coin, "index") == index
+        })?;
+        let value = coin["value"].as_i64().unwrap();
+        (value != -1).then(|| {
+            CoinFacts::new(value.cast_unsigned(), origin_of(coin))
+                .with_coinbase(coin["isCoinbase"].as_bool().unwrap())
+                .with_confiscation(coin["isConfiscation"].as_bool().unwrap())
+        })
+    })
+    .map_err(|e| e.reject_reason())
+}
+
+/// Where a row's coin stands: the node writes `MEMPOOL_HEIGHT`, `0x7FFFFFFF`, for a coin that is
+/// in no block (`src/protocol_era.h:14`, `src/txmempool.cpp:54`), and a height for any other.
+fn origin_of(coin: &Value) -> CoinOrigin {
+    match u32_of(coin, "height") {
+        0x7FFF_FFFF => CoinOrigin::Unmined,
+        height => CoinOrigin::MinedAt(height),
+    }
+}
+
+/// The fee between two totals: of one coin and one output.
+fn fee_between(row: &Value) -> Fee {
+    let total = |key: &str| row[key].as_u64().unwrap();
+    let input = TransactionInput::new(Txid::from_wire_bytes([1; 32]), 0);
+    let output = TransactionOutput::new(total("valueOut"), LockingScript::new());
+    let tx = Transaction::with_params(1, vec![input], vec![output], 0);
+    let coin = CoinFacts::new(total("valueIn"), CoinOrigin::MinedAt(1));
+    check_inputs(&tx, 1, |_, _| Some(coin)).map_err(|e| e.reject_reason())
 }
 
 // ============================================================================
@@ -1258,9 +1476,11 @@ fn every_file() -> Vec<&'static str> {
 #[test]
 fn every_row_is_judged_or_listed_as_waiting() {
     let Some(dir) = spec_dir() else { return };
-    let run = run(&load(&dir).unwrap(), &every_file());
+    let corpus = load(&dir).unwrap();
+    let run = run(&corpus, &every_file());
     let (judged, waiting) = (run.judged.values().sum(), run.waiting.values().sum());
     println!("judged {judged} rows, waiting {waiting}");
+    println!("  the fee of {} rows that wait", run.utxo_fees);
     for ((file, kind), rows) in &run.judged {
         println!("  judged {file} {kind} {rows}");
     }
@@ -1272,6 +1492,11 @@ fn every_row_is_judged_or_listed_as_waiting() {
     }
     assert!(run.faults.is_empty(), "{}", run.faults.join("\n"));
     assert_eq!((judged, waiting), (JUDGED_ROWS, WAITING_ROWS));
+    assert_eq!(run.utxo_fees, UTXO_FEES);
+    let utxo: Vec<Value> = corpus[UTXO].lines().map(json).collect();
+    for id in NOT_ASKED.iter().flat_map(|(_, ids)| *ids) {
+        assert!(utxo.iter().any(|row| row["id"] == *id), "{id}: no such row");
+    }
     assert_eq!(
         (run.next_bits_answered, run.next_bits_missing),
         (NEXT_BITS_ANSWERED, NEXT_BITS_MISSING_ANCESTOR)
@@ -1322,6 +1547,46 @@ fn a_fault_in_a_corpus_is_red() {
         faults.len() == 1 && faults[0].contains("the mutation flag"),
         "{faults:?}"
     );
+    // an expected finality, tip status and fee, and an expected refusal: of a judged row, and of a
+    // row that waits for its unspent set
+    for (file, row, from, to, what) in [
+        (
+            FINALITY,
+            "\"id\":\"finality/lock-zero\"",
+            "\"expected\":true",
+            "\"expected\":false",
+            "final",
+        ),
+        (
+            FINALITY,
+            "\"id\":\"tip/mtp-above\"",
+            "\"status\":\"final\"",
+            "\"status\":\"heldNonFinal\"",
+            "the status",
+        ),
+        (
+            UTXO,
+            "\"id\":\"value/below-output\"",
+            "bad-txns-in-belowout",
+            "bad-txns-fee-negative",
+            "the reason",
+        ),
+        (
+            UTXO,
+            "\"id\":\"coinbase/depth-100\"",
+            "\"fee\":1,",
+            "\"fee\":2,",
+            "the fee",
+        ),
+    ] {
+        let faults = planted(&corpus, file, |t| {
+            let line = t.lines().find(|line| line.contains(row)).unwrap();
+            let changed = line.replacen(from, to, 1);
+            assert_ne!(line, changed, "{row}");
+            t.replacen(line, &changed, 1)
+        });
+        assert!(faults.iter().any(|f| f.contains(what)), "{faults:?}");
+    }
     // an expected median, an expected `nBits` of regtest, a header's reason, a version's and a
     // subsidy
     let median = "\"id\":\"median/eleven-unsorted\"";
@@ -1359,7 +1624,7 @@ fn a_fault_in_a_corpus_is_red() {
         assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
     }
     // a row gone, of a judged file and of a waiting kind
-    for (file, what) in [(PATHS, "judged"), (UTXO, "waiting")] {
+    for (file, what) in [(PATHS, "judged"), (BLOCK, "waiting")] {
         let faults = planted(&corpus, file, |t| t.split_once('\n').unwrap().1.to_owned());
         assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
     }
