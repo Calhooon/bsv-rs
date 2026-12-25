@@ -1,0 +1,5 @@
+### Docs: the whole-transaction readers read a count or length above the node's MAX_SIZE, a stated row (#1650)
+
+- `docs/DIVERGENCES.md` gains a row, and `tests/transaction_count_above_node_max_size_1650.rs` a witness, for behaviour this crate has always had: the whole-transaction readers (`Transaction::from_binary`, `from_hex`, `from_reader`, `parse_script_offsets`, `from_ef`, `from_hex_ef`, `SpendingTransaction::from_bytes` and the sighash reader) read a count or a script length above the node's `MAX_SIZE` (`u32::MAX`) and read on to the byte it announces, where the node's `ReadCompactSize` (`bitcoin-sv@6504a3af` `src/serialize.h:34,336-337`) and the streaming `TxReader` refuse it at the count. #1650 keeps the whole readers reading on to the byte read, so every reader of this crate answers a count or a length past a 32-bit index alike on a 64-bit target and a 32-bit one. The witness pins that reading beside the streaming reader's refusal of the same bytes.
+
+Migration: none. No shipped code, public item, wire form, verdict, derivation or error text moves.
