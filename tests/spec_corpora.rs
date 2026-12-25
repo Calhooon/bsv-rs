@@ -1,0 +1,1298 @@
+//! The specification's wire, merkle and chain corpora, judged row by row (#1840).
+//!
+//! `corpus/wire`, `corpus/merkle` and `corpus/chain` of the specification are read at the commit
+//! `tests/sibling/PIN` names, from the checkout `$BSV_SPEC_DIR` names, never copied. The rows of
+//! [`JUDGED`] are judged by this crate's public functions; every other row is counted by file and
+//! kind in [`WAITING`], beside what it asks that no public function answers from the row, and the
+//! change that adds a function moves its rows from the one table to the other. A row that
+//! disappears, a kind neither table holds and a wire difference [`NAMED`] does not hold are red,
+//! and so is a named difference that no longer occurs.
+//!
+//! The wire files hold inputs alone: their answers are the specification's own column at the same
+//! commit ([`COLUMN`]), matched by `id`. The rules behind the merkle and chain rows are SV Node's
+//! at v1.2.3: `src/consensus/merkle.cpp:247-282` (the root and the mutation),
+//! `src/validation.cpp:5769-5781` (the header's root, then the mutation), `src/pow.cpp:22-297`
+//! (the next work and the target) and `src/block_index.h:720-737` (the median time past).
+//!
+//! With `BSV_SPEC_DIR` unset the test says SKIP and judges nothing: no default path is tried,
+//! because a working clone of the specification stands at a commit of its own. The `vectors`
+//! step of `ci.yml` and the gate of that name refuse a run without it, and
+//! `the_vectors_step_reads_the_corpora` holds that wiring.
+#![cfg(all(feature = "block", feature = "transaction"))]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: a failed unwrap is the test failing
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use bsv_rs::block::{
+    check_proof_of_work, median_time_past, merkle_root, next_work_required, BlockHeader,
+    ChainParams, CompactTarget, DifficultyError, HeaderAncestry, HeaderLink,
+};
+use bsv_rs::primitives::hash::sha256;
+use bsv_rs::primitives::{from_hex, to_hex, Hash32, U256};
+use bsv_rs::transaction::{Beef, MerklePath, Transaction, Txid};
+use serde_json::value::RawValue;
+use serde_json::Value;
+
+// ============================================================================
+// What is judged, what waits, and the wire differences
+// ============================================================================
+
+/// The specification's answers for the wire files, one line a row.
+const COLUMN: &str = "docs/records/20261015-110609-s7-86-wire-views-s1-spec.jsonl";
+
+const EF: &str = "corpus/wire/ef.jsonl";
+const BUMP: &str = "corpus/wire/bump.jsonl";
+const BEEF: &str = "corpus/wire/beef.jsonl";
+const ATOMIC: &str = "corpus/wire/atomic-beef.jsonl";
+const TSC: &str = "corpus/wire/tsc.jsonl";
+const SUBTREE: &str = "corpus/merkle/subtree-vectors.jsonl";
+const PATHS: &str = "corpus/chain/merkle/2026-10-13-mainnet-paths.jsonl";
+const BLOCKS: &str = "corpus/chain/merkle/2026-10-15-mainnet-blocks.jsonl";
+const HEADERS: &str = "corpus/chain/headers/mainnet.jsonl";
+const BLOCK: &str = "corpus/chain/block/block.jsonl";
+const FINALITY: &str = "corpus/chain/finality/finality.jsonl";
+const UTXO: &str = "corpus/chain/utxo/utxo.jsonl";
+const ERAS: &str = "corpus/chain/eras/eras.jsonl";
+
+/// A count of rows by file and kind; a file whose rows are of one kind has the kind `""`.
+type Counts = BTreeMap<(&'static str, String), usize>;
+
+/// The rows judged, by file and kind.
+const JUDGED: &[(&str, &str, usize)] = &[
+    (EF, "", 24),
+    (BUMP, "", 35),
+    (BEEF, "", 33),
+    (ATOMIC, "", 30),
+    (TSC, "", 28),
+    (SUBTREE, "", 153),
+    (PATHS, "", 3),
+    (BLOCKS, "", 8),
+    (HEADERS, "", 4_233),
+    (BLOCK, "pow", 6),
+    (BLOCK, "compact", 5),
+    (BLOCK, "nextwork", 14),
+    (FINALITY, "median", 7),
+    (ERAS, "regtest-bits", 1),
+];
+const JUDGED_ROWS: usize = 4_580;
+
+/// The rows not judged, by file and kind (`eras.jsonl` names its kind `case`), each kind under
+/// what its rows ask that no public function of this crate answers from the row. A function named
+/// there answers a part of the row, which waits all the same.
+const WAITING: &[(&str, &str, usize)] = &[
+    // the verdict on a whole block; `check_proof_of_work` and `merkle_root` answer its header's
+    // work and its root
+    (BLOCK, "block", 32),
+    // whether a coinbase takes more than the subsidy and the fees
+    (BLOCK, "coinbase-amount", 2),
+    // the verdict on a block's size, finality and coinbase height; `median_time_past` answers the
+    // time its lock times are held to
+    (BLOCK, "context-block", 16),
+    // the verdict on a header's time and version; `next_work_required` answers its `nBits` and
+    // `median_time_past` the time it must pass
+    (BLOCK, "context-header", 10),
+    // the subsidy at a height
+    (BLOCK, "subsidy", 5),
+    // whether a block's transactions stand after those they spend
+    (BLOCK, "ttor", 5),
+    // whether a lock time and its sequences are final in a block; `median_time_past` answers the
+    // cutoff where it is the median
+    (FINALITY, "block", 13),
+    // whether a held transaction has expired
+    (FINALITY, "expiry", 6),
+    // the fee between two totals, or its refusal; `Transaction::get_fee` answers a transaction's
+    // fee, and 0 where the outputs exceed the inputs
+    (FINALITY, "fee", 9),
+    // whether a lock time and its sequences are final at a height and a time; the verifiers of
+    // `beef_stream` ask it of a transaction inside a BEEF, never of these alone
+    (FINALITY, "finality", 19),
+    // the lock-time flags at a height
+    (FINALITY, "flags", 3),
+    // `median/configured-span` and `median/zero-span-total-extension`: a median over 3 headers and
+    // over none, where `median_time_past` reads the newest 11; `median/empty-total-extension`: the median of
+    // no header, where it needs one
+    (FINALITY, "median", 3),
+    // whether a non-final transaction is held; `median_time_past` answers the cutoff where it is
+    // the median
+    (FINALITY, "mempool", 11),
+    // whether the relative locks of the sequences are met
+    (FINALITY, "sequence", 27),
+    // whether a transaction is final after the tip; `median_time_past` answers the cutoff where it
+    // is the median
+    (FINALITY, "tip", 16),
+    // the unspent set after a transaction, or its refusal; `verify_input` answers a script and
+    // `Transaction::get_fee` a fee
+    (UTXO, "apply", 69),
+    // the refusal of a fee; `Transaction::get_fee` answers the fee, and 0 where the outputs exceed
+    // the inputs
+    (UTXO, "fee", 9),
+    // the verdict on a transaction's inputs against the unspent set
+    (UTXO, "inputs", 2),
+    // whether a block at a height may repeat an unspent transaction
+    (ERAS, "bip30", 9),
+    // the verdict on a block that repeats one
+    (ERAS, "bip30-connect", 2),
+    // whether the block's signature operations are counted (`blockSigOpsCounted`);
+    // `ProtocolEra::mainnet` answers the era
+    (ERAS, "era", 4),
+    // the verdict on a lock time in a block; `median_time_past` answers the cutoff where it is the
+    // median
+    (ERAS, "lock-cutoff", 4),
+    // the size of a block, the bound it is held to and the fork's flag at a height
+    (ERAS, "uahf-size", 4),
+    // whether a header's version is taken at a height
+    (ERAS, "version", 11),
+    // which rule the next work follows; `next_work_required` follows it and answers the bits
+    (ERAS, "work-path", 3),
+];
+const WAITING_ROWS: usize = 294;
+
+/// The mainnet headers whose `nBits` the rule answers, and those it answers
+/// [`DifficultyError::MissingAncestor`] for, the file holding no ancestor it reads.
+const NEXT_BITS_ANSWERED: usize = 3_921;
+const NEXT_BITS_MISSING_ANCESTOR: usize = 312;
+
+/// How this crate's answer to a wire row differs from the specification's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Difference {
+    /// The file is refused at the read.
+    Refused,
+    /// The file is read the same and judged not valid.
+    NotValid,
+    /// The file is read the same and written back as the same bytes in another order.
+    Reordered,
+    /// The file is read and judged the same, and what is written is the subject's ancestry alone.
+    AncestryAlone,
+    /// The file is read and judged the same, and nothing is written: its subject is missing.
+    Unwritten,
+}
+
+/// The wire rows this crate answers differently, each group with its reason.
+const NAMED: &[(Difference, &str, &[&str])] = &[
+    (
+        Difference::Refused,
+        "a BUMP whose height does not fit 32 bits is refused",
+        &["bump-031"],
+    ),
+    (
+        Difference::NotValid,
+        "a txid-only entry that no BUMP proves does not make a valid BEEF",
+        &["beef-025"],
+    ),
+    (
+        Difference::Reordered,
+        "a BUMP level is written by ascending offset and a BEEF's parents before their children",
+        &[
+            "bump-002",
+            "bump-003",
+            "bump-004",
+            "bump-005",
+            "bump-006",
+            "bump-007",
+            "bump-008",
+            "bump-009",
+            "bump-010",
+            "bump-011",
+            "bump-012",
+            "bump-013",
+            "bump-014",
+            "bump-015",
+            "bump-016",
+            "bump-017",
+            "bump-018",
+            "bump-019",
+            "bump-020",
+            "bump-021",
+            "bump-022",
+            "bump-034",
+            "beef-002",
+            "beef-003",
+            "beef-004",
+            "beef-005",
+            "beef-006",
+            "beef-007",
+            "beef-008",
+            "beef-009",
+            "beef-010",
+            "beef-011",
+            "beef-012",
+            "beef-013",
+            "beef-014",
+            "beef-015",
+            "beef-016",
+            "beef-017",
+            "beef-018",
+            "beef-019",
+            "beef-020",
+            "beef-021",
+            "beef-022",
+            "beef-026",
+            "atomic-beef-002",
+            "atomic-beef-003",
+            "atomic-beef-004",
+            "atomic-beef-005",
+            "atomic-beef-006",
+            "atomic-beef-007",
+            "atomic-beef-008",
+            "atomic-beef-009",
+            "atomic-beef-010",
+            "atomic-beef-011",
+            "atomic-beef-012",
+            "atomic-beef-013",
+            "atomic-beef-014",
+            "atomic-beef-015",
+            "atomic-beef-016",
+            "atomic-beef-017",
+            "atomic-beef-018",
+            "atomic-beef-019",
+            "atomic-beef-020",
+            "atomic-beef-021",
+            "atomic-beef-022",
+        ],
+    ),
+    (
+        Difference::AncestryAlone,
+        "an invalid Atomic BEEF is not written back whole: the writer keeps the subject's ancestry",
+        &["atomic-beef-024", "atomic-beef-026"],
+    ),
+    (
+        Difference::Unwritten,
+        "an Atomic BEEF whose subject is missing is not written: the atomic writer refuses it",
+        &["atomic-beef-025"],
+    ),
+];
+
+// ============================================================================
+// The checkout, at the pin
+// ============================================================================
+
+/// The commit of `tests/sibling/PIN`: 40 lower-case hex digits and a newline.
+fn pinned_commit() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sibling/PIN");
+    let text = std::fs::read_to_string(path).expect("tests/sibling/PIN");
+    let pin = text.strip_suffix('\n').expect("one line");
+    let digit = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    assert!(pin.len() == 40 && pin.bytes().all(digit), "PIN: {pin:?}");
+    pin.to_owned()
+}
+
+/// One git command in the checkout, its output trimmed, or the reason there is none.
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+    }
+}
+
+/// Why `dir` is not a checkout of the specification at `pin` with the files read here as that
+/// commit holds them, or `None` when it is.
+fn checkout_refusal(dir: &Path, pin: &str) -> Option<String> {
+    let commit = match git(dir, &["rev-parse", "HEAD"]) {
+        Ok(commit) => commit,
+        Err(why) => return Some(format!("{} is no git checkout: {why}", dir.display())),
+    };
+    if commit != pin {
+        return Some(format!(
+            "{} is at {commit}; tests/sibling/PIN names {pin}",
+            dir.display()
+        ));
+    }
+    let mut args = vec!["status", "--porcelain", "--untracked-files=no", "--"];
+    args.extend(files());
+    match git(dir, &args) {
+        Ok(changed) if changed.is_empty() => None,
+        Ok(changed) => Some(format!("{} is changed in place: {changed}", dir.display())),
+        Err(why) => Some(format!("{}: {why}", dir.display())),
+    }
+}
+
+/// Every file read here, once.
+fn files() -> BTreeSet<&'static str> {
+    let tables = JUDGED.iter().chain(WAITING);
+    tables.map(|row| row.0).chain([COLUMN]).collect()
+}
+
+/// The checkout `BSV_SPEC_DIR` names, refused unless it stands at the pin; `None` (SKIP) when
+/// the variable is unset.
+fn spec_dir() -> Option<PathBuf> {
+    let Some(dir) = std::env::var_os("BSV_SPEC_DIR") else {
+        eprintln!(
+            "SKIP: BSV_SPEC_DIR is unset (a checkout of the specification at tests/sibling/PIN): \
+             its wire, merkle and chain corpora were not read"
+        );
+        return None;
+    };
+    let dir = PathBuf::from(dir);
+    if let Some(why) = checkout_refusal(&dir, &pinned_commit()) {
+        panic!("BSV_SPEC_DIR: {why}");
+    }
+    Some(dir)
+}
+
+/// The texts of the files read, by path; a missing one is a fault of the run.
+type Corpus = BTreeMap<&'static str, String>;
+
+fn load(dir: &Path) -> Result<Corpus, String> {
+    let read = |file: &'static str| match std::fs::read_to_string(dir.join(file)) {
+        Ok(text) => Ok((file, text)),
+        Err(e) => Err(format!("{file}: {e}")),
+    };
+    files().into_iter().map(read).collect()
+}
+
+// ============================================================================
+// The run
+// ============================================================================
+
+/// What a run found: the rows by file and kind, the wire differences by row, the `nBits`
+/// answers, and every fault.
+#[derive(Default)]
+struct Run {
+    judged: Counts,
+    waiting: Counts,
+    differences: BTreeSet<(Difference, String)>,
+    next_bits_answered: usize,
+    next_bits_missing: usize,
+    faults: Vec<String>,
+}
+
+impl Run {
+    /// Counts one judged row and keeps its fault, if any.
+    fn judge(&mut self, file: &'static str, kind: &str, id: &str, verdict: Result<(), String>) {
+        *self.judged.entry((file, kind.to_owned())).or_default() += 1;
+        if let Err(why) = verdict {
+            self.faults.push(format!("{file} {id}: {why}"));
+        }
+    }
+
+    /// Judges the rows of one file of the corpus; a file no arm names is a fault.
+    fn file(&mut self, corpus: &Corpus, file: &'static str) {
+        let Some(text) = corpus.get(file) else {
+            self.faults.push(format!("{file}: missing"));
+            return;
+        };
+        let rows: Vec<Value> = text.lines().map(json).collect();
+        match file {
+            EF | BUMP | BEEF | ATOMIC | TSC => self.wire(file, &rows, corpus),
+            SUBTREE => {
+                for row in &rows {
+                    self.judge(file, "", str_of(row, "id"), subtree(row));
+                }
+            }
+            PATHS | BLOCKS => {
+                for row in &rows {
+                    self.judge(file, "", str_of(row, "block_hash"), whole_block(row));
+                }
+            }
+            HEADERS => self.headers(&rows),
+            BLOCK | FINALITY | UTXO | ERAS => {
+                for (row, line) in rows.iter().zip(text.lines()) {
+                    self.kinds(file, row, line);
+                }
+            }
+            _ => self.faults.push(format!("{file}: read by nothing")),
+        }
+    }
+
+    /// A row of a chain file: judged when a function answers it, counted as waiting when not.
+    fn kinds(&mut self, file: &'static str, row: &Value, line: &str) {
+        let kind = str_of(row, if file == ERAS { "case" } else { "kind" });
+        let verdict = match (file, kind) {
+            (BLOCK, "pow") => pow(row),
+            (BLOCK, "compact") => compact(row, line),
+            (BLOCK, "nextwork") => next_work(row),
+            (FINALITY, "median") if has_median(row) => median(row),
+            (ERAS, "regtest-bits") => regtest_bits(row),
+            _ => {
+                *self.waiting.entry((file, kind.to_owned())).or_default() += 1;
+                return;
+            }
+        };
+        self.judge(file, kind, str_of(row, "id"), verdict);
+    }
+
+    fn wire(&mut self, file: &'static str, rows: &[Value], corpus: &Corpus) {
+        let column: BTreeMap<String, Value> = corpus
+            .get(COLUMN)
+            .map(|text| text.lines().map(json))
+            .into_iter()
+            .flatten()
+            .map(|answer| (str_of(&answer, "id").to_owned(), answer))
+            .collect();
+        for row in rows {
+            let id = str_of(row, "id");
+            let answer = column.get(id).ok_or("no line of the column".to_owned());
+            let verdict = answer.and_then(|spec| match file {
+                EF => ef(row, spec),
+                BUMP => bump(row, spec),
+                TSC => tsc(row, spec),
+                _ => beef(row, spec),
+            });
+            let verdict = verdict.map(|difference| {
+                self.differences
+                    .extend(difference.map(|found| (found, id.to_owned())));
+            });
+            self.judge(file, "", id, verdict);
+        }
+    }
+
+    fn headers(&mut self, rows: &[Value]) {
+        let chain: Headers = rows
+            .iter()
+            .map(|row| {
+                let header = BlockHeader::from_hex(str_of(row, "header")).unwrap();
+                (u32_of(row, "height"), header)
+            })
+            .collect();
+        for row in rows {
+            let verdict = header(row, &chain).map(|answered| {
+                if answered {
+                    self.next_bits_answered += 1;
+                } else {
+                    self.next_bits_missing += 1;
+                }
+            });
+            self.judge(HEADERS, "", str_of(row, "id"), verdict);
+        }
+    }
+
+    /// The faults of the rows, then of the tables: a count that moved, a kind on neither table,
+    /// a difference not named and a named one that did not occur.
+    fn finish(mut self, judged: &[(&str, &str, usize)], waiting: &[(&str, &str, usize)]) -> Self {
+        for (what, table, found) in [
+            ("judged", judged, &self.judged),
+            ("waiting", waiting, &self.waiting),
+        ] {
+            let pinned: BTreeMap<(&str, &str), usize> =
+                table.iter().map(|&(f, k, n)| ((f, k), n)).collect();
+            let found: BTreeMap<(&str, &str), usize> = found
+                .iter()
+                .map(|((f, k), n)| ((*f, k.as_str()), *n))
+                .collect();
+            let keys: BTreeSet<_> = pinned.keys().chain(found.keys()).collect();
+            for key in keys {
+                let (pin, seen) = (pinned.get(key), found.get(key));
+                if pin != seen {
+                    self.faults.push(format!(
+                        "{} {:?}: {seen:?} rows {what}, {pin:?} on the table",
+                        key.0, key.1
+                    ));
+                }
+            }
+        }
+        self
+    }
+
+    /// The faults of the differences: one not named, and a named one that did not occur.
+    fn finish_wire(mut self, named: &[(Difference, &str, &[&str])]) -> Self {
+        let named: BTreeSet<(Difference, String)> = named
+            .iter()
+            .flat_map(|(what, _, ids)| ids.iter().map(|id| (*what, (*id).to_owned())))
+            .collect();
+        for (what, id) in self.differences.difference(&named) {
+            self.faults
+                .push(format!("{id}: {what:?}, a difference not named"));
+        }
+        for (what, id) in named.difference(&self.differences) {
+            self.faults
+                .push(format!("{id}: {what:?} is named and no longer occurs"));
+        }
+        self
+    }
+}
+
+/// Every row of `only` (or of every file), judged against the tables.
+fn run(corpus: &Corpus, only: &[&'static str]) -> Run {
+    let mut run = Run::default();
+    for &file in only {
+        run.file(corpus, file);
+    }
+    let of = |table: &'static [(&'static str, &'static str, usize)]| -> Vec<_> {
+        table
+            .iter()
+            .filter(|r| only.contains(&r.0))
+            .copied()
+            .collect()
+    };
+    let run = run.finish(&of(JUDGED), &of(WAITING));
+    if only.contains(&BUMP) {
+        run.finish_wire(NAMED)
+    } else {
+        run
+    }
+}
+
+// ============================================================================
+// Reading a row
+// ============================================================================
+
+fn json(line: &str) -> Value {
+    serde_json::from_str(line).expect("a JSON row")
+}
+
+fn str_of<'a>(row: &'a Value, key: &str) -> &'a str {
+    row[key].as_str().unwrap_or_else(|| panic!("no text {key}"))
+}
+
+fn u32_of(row: &Value, key: &str) -> u32 {
+    let n = row[key]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no number {key}"));
+    u32::try_from(n).unwrap()
+}
+
+fn list<'a>(row: &'a Value, key: &str) -> &'a [Value] {
+    row[key]
+        .as_array()
+        .unwrap_or_else(|| panic!("no list {key}"))
+}
+
+/// A hash's display text as its 32 wire bytes.
+fn display(text: &str) -> Hash32 {
+    *Txid::from_hex(text).unwrap().as_wire_bytes()
+}
+
+fn same<T: PartialEq + std::fmt::Debug>(what: &str, ours: &T, theirs: &T) -> Result<(), String> {
+    if ours == theirs {
+        Ok(())
+    } else {
+        Err(format!("{what}: {ours:?}, the row holds {theirs:?}"))
+    }
+}
+
+// ============================================================================
+// corpus/merkle and corpus/chain
+// ============================================================================
+
+/// The txids of a row in wire order, `read` from their texts.
+fn leaves(row: &Value, key: &str, read: fn(&str) -> Hash32) -> Vec<Hash32> {
+    let ids = list(row, key).iter();
+    ids.map(|id| read(id.as_str().unwrap())).collect()
+}
+
+/// The hashes of `subtree-vectors.jsonl` are texts of their wire bytes, never reversed.
+fn subtree(row: &Value) -> Result<(), String> {
+    let plain = |text: &str| from_hex(text).unwrap().try_into().unwrap();
+    let ours = merkle_root(&leaves(row, "txids", plain));
+    let root = to_hex(&ours.root);
+    same("the root", &root.as_str(), &str_of(row, "reference_root"))?;
+    if let Some(header) = row["header_root"].as_str() {
+        same("the header's root", &root.as_str(), &header)?;
+    }
+    let mutated = row["reference_mutated"].as_bool().unwrap();
+    same("the mutation flag", &ours.mutated, &mutated)
+}
+
+fn whole_block(row: &Value) -> Result<(), String> {
+    let ours = merkle_root(&leaves(row, "block_txids", display));
+    let header = BlockHeader::from_hex(str_of(row, "header_hex")).map_err(|e| e.to_string())?;
+    same(
+        "the header's id",
+        &header.id().as_str(),
+        &str_of(row, "block_hash"),
+    )?;
+    same("the root", &ours.root, &header.merkle_root)?;
+    same(
+        "the root's text",
+        &ours.root,
+        &display(str_of(row, "merkle_root")),
+    )?;
+    same("the mutation flag", &ours.mutated, &false)
+}
+
+/// The headers the file holds, by height: three runs of mainnet and the genesis.
+struct Headers(BTreeMap<u32, BlockHeader>);
+
+impl FromIterator<(u32, BlockHeader)> for Headers {
+    fn from_iter<I: IntoIterator<Item = (u32, BlockHeader)>>(rows: I) -> Self {
+        Self(rows.into_iter().collect())
+    }
+}
+
+impl HeaderAncestry for Headers {
+    fn link_at(&self, height: u32) -> Option<HeaderLink> {
+        let &BlockHeader { time, bits, .. } = self.0.get(&height)?;
+        Some(HeaderLink { height, time, bits })
+    }
+}
+
+/// One mainnet header: its id, its proof of work and its `nBits`. `false` when the rule needs an
+/// ancestor the file does not hold.
+fn header(row: &Value, chain: &Headers) -> Result<bool, String> {
+    let main = ChainParams::main();
+    let height = u32_of(row, "height");
+    let header = BlockHeader::from_hex(str_of(row, "header")).map_err(|e| e.to_string())?;
+    same(
+        "the bytes",
+        &header.to_hex().as_str(),
+        &str_of(row, "header"),
+    )?;
+    same("the id", &header.id().as_str(), &str_of(row, "hash"))?;
+    let expected = &row["expected"];
+    let proof = header.check_proof_of_work(&main.pow_limit).is_ok();
+    same(
+        "the proof of work",
+        &proof,
+        &expected["proofOfWork"].as_bool().unwrap(),
+    )?;
+    let bits = u32_of(expected, "nextBits");
+    let Some(parent) = height.checked_sub(1) else {
+        // the genesis has no parent (`src/pow.cpp:101-104`)
+        return same("nBits", &main.pow_limit_bits(), &bits).map(|()| true);
+    };
+    if let Some(held) = chain.0.get(&parent) {
+        same("the parent", &header.prev_hash, &held.hash())?;
+    }
+    match next_work_required(&main, chain, parent, header.time) {
+        Ok(ours) => same("nBits", &ours, &bits).map(|()| true),
+        Err(DifficultyError::MissingAncestor { height }) if chain.0.contains_key(&height) => {
+            Err(format!("the header at {height} is held and was not read"))
+        }
+        Err(DifficultyError::MissingAncestor { .. }) => Ok(false),
+        Err(other) => Err(other.to_string()),
+    }
+}
+
+/// The parameters a row of `block.jsonl` is judged under: regtest's where it names no network.
+fn params(row: &Value) -> ChainParams {
+    let params = match row["network"].as_str() {
+        Some("mainnet") => ChainParams::main(),
+        Some("testnet") => ChainParams::test(),
+        None => ChainParams::regtest(),
+        Some(other) => panic!("network {other}"),
+    };
+    match row["params"]["daaHeight"].as_u64() {
+        Some(height) => params.with_daa_height(u32::try_from(height).unwrap()),
+        None => params,
+    }
+}
+
+fn pow(row: &Value) -> Result<(), String> {
+    let hash = U256::from_u64(row["hash"].as_u64().unwrap()).to_le_bytes();
+    let verdict = check_proof_of_work(&hash, u32_of(row, "bits"), &params(row).pow_limit);
+    same(
+        "the proof of work",
+        &verdict.is_ok(),
+        &row["expected"].as_bool().unwrap(),
+    )
+}
+
+/// The target is a 256-bit decimal, which a JSON number of the test's reader would round: its
+/// digits are read from the row's own text.
+fn compact(row: &Value, line: &str) -> Result<(), String> {
+    let field = |text: &str, key: &str| -> Box<RawValue> {
+        let mut fields: BTreeMap<String, Box<RawValue>> = serde_json::from_str(text).unwrap();
+        fields.remove(key).unwrap()
+    };
+    let digits = field(field(line, "expected").get(), "target");
+    let target = digits.get().bytes().fold(U256::ZERO, |sum, digit| {
+        assert!(digit.is_ascii_digit(), "the target {digits}");
+        let digit = U256::from_u64(u64::from(digit - b'0'));
+        sum.wrapping_mul_u64(10).wrapping_add(digit)
+    });
+    let ours = CompactTarget::from_bits(u32_of(row, "bits"));
+    let expected = &row["expected"];
+    same("the target", &ours.target, &target)?;
+    same(
+        "the sign",
+        &ours.negative,
+        &expected["negative"].as_bool().unwrap(),
+    )?;
+    same(
+        "the overflow",
+        &ours.overflow,
+        &expected["overflow"].as_bool().unwrap(),
+    )
+}
+
+/// The next work after `previous`, whose `ancestors` run from the parent down. A row with no
+/// expected value holds too few of them.
+fn next_work(row: &Value) -> Result<(), String> {
+    let params = params(row);
+    let header = BlockHeader::from_hex(str_of(row, "header")).map_err(|e| e.to_string())?;
+    let expected = row["expected"].as_u64();
+    let previous = &row["previous"];
+    if previous.is_null() {
+        let ours = u64::from(params.pow_limit_bits());
+        return same("the next work", &Some(ours), &expected);
+    }
+    let parent = u32_of(previous, "height");
+    let mut chain: Vec<HeaderLink> = (0..=parent)
+        .rev()
+        .zip(list(previous, "ancestors"))
+        .map(|(height, link)| HeaderLink {
+            height,
+            time: u32_of(link, "time"),
+            bits: u32_of(link, "bits"),
+        })
+        .collect();
+    chain.reverse();
+    match (
+        next_work_required(&params, &chain[..], parent, header.time),
+        expected,
+    ) {
+        (Ok(ours), Some(bits)) => same("the next work", &u64::from(ours), &bits),
+        (Err(DifficultyError::MissingAncestor { .. }), None) => Ok(()),
+        (ours, expected) => Err(format!("{ours:?}, the row holds {expected:?}")),
+    }
+}
+
+/// The headers `median_time_past` reads (`nMedianTimeSpan`, `src/block_index.h:720`).
+const MEDIAN_SPAN: u32 = 11;
+
+/// Whether `median_time_past` takes the row's question: its own span, over one header or more.
+fn has_median(row: &Value) -> bool {
+    u32_of(row, "span") == MEDIAN_SPAN && !list(row, "times").is_empty()
+}
+
+/// The median time past of the newest header, whose `times` run from it down to the genesis.
+fn median(row: &Value) -> Result<(), String> {
+    let times = list(row, "times").iter().rev();
+    let chain: Vec<HeaderLink> = (0..)
+        .zip(times)
+        .map(|(height, time)| HeaderLink {
+            height,
+            time: u32::try_from(time.as_u64().unwrap()).unwrap(),
+            bits: 0,
+        })
+        .collect();
+    let tip = chain.last().ok_or("no header")?.height;
+    let ours = median_time_past(&chain[..], tip).map_err(|e| e.to_string())?;
+    same("the median", &Some(ours), &row["expected"].as_i64())
+}
+
+/// The next work of regtest's first blocks, each from the bits answered for the one before it and
+/// the first from the genesis bits.
+fn regtest_bits(row: &Value) -> Result<(), String> {
+    same("the network", &str_of(row, "network"), &"regtest")?;
+    let params = ChainParams::regtest();
+    let link = |height, bits| HeaderLink {
+        height,
+        time: 0,
+        bits,
+    };
+    let mut chain = vec![link(0, params.pow_limit_bits())];
+    for parent in 0..u32_of(row, "blocks") {
+        let bits = next_work_required(&params, &chain[..], parent, 0).map_err(|e| e.to_string())?;
+        chain.push(link(parent + 1, bits));
+    }
+    let ours: Vec<Value> = chain[1..]
+        .iter()
+        .map(|block| format!("{:08x}", block.bits).into())
+        .collect();
+    same(
+        "the bits",
+        &ours.as_slice(),
+        &list(&row["expected"], "bits"),
+    )
+}
+
+// ============================================================================
+// corpus/wire
+// ============================================================================
+
+/// The bytes a column's field holds: hex, or for a long field its length and sha256.
+fn holds(field: &Value, bytes: &[u8]) -> Result<(), String> {
+    if let Some(hex) = field.as_str() {
+        return same("the bytes", &to_hex(bytes).as_str(), &hex);
+    }
+    let elided = &field["elided"];
+    same(
+        "the length",
+        &Some(bytes.len() as u64),
+        &elided["bytes"].as_u64(),
+    )?;
+    let digest = to_hex(&sha256(bytes));
+    same("the sha256", &digest.as_str(), &str_of(elided, "sha256"))
+}
+
+/// The row's file, which every column line that reads one also writes back.
+fn input(row: &Value, spec: &Value) -> Result<Vec<u8>, String> {
+    let bytes = from_hex(str_of(row, "hex")).map_err(|e| e.to_string())?;
+    if spec["codec"] == true {
+        holds(&spec["reencode"], &bytes)?;
+    }
+    Ok(bytes)
+}
+
+/// What was written against the file: the same bytes, or the same bytes in another order.
+fn written(ours: &[u8], file: &[u8]) -> Result<Option<Difference>, String> {
+    if ours == file {
+        return Ok(None);
+    }
+    let sorted = |bytes: &[u8]| {
+        let mut bytes = bytes.to_vec();
+        bytes.sort_unstable();
+        bytes
+    };
+    if sorted(ours) == sorted(file) {
+        Ok(Some(Difference::Reordered))
+    } else {
+        Err("other bytes are written back".to_owned())
+    }
+}
+
+/// A row refused at the read: as the column has it, or a difference where the column reads it,
+/// valid or not.
+fn refused(spec: &Value) -> Option<Difference> {
+    (spec["codec"] == true).then_some(Difference::Refused)
+}
+
+fn ef(row: &Value, spec: &Value) -> Result<Option<Difference>, String> {
+    let file = input(row, spec)?;
+    let Ok(tx) = Transaction::from_ef(&file) else {
+        return Ok(refused(spec));
+    };
+    same("accepted", &true, &(spec["accept"] == true))?;
+    same("the txid", &tx.id().as_str(), &str_of(spec, "txid"))?;
+    holds(&spec["tx"], &tx.to_binary())?;
+    let spent: Vec<Value> = tx
+        .inputs()
+        .iter()
+        .map(|input| {
+            let script = input.source_locking_script().map(|s| s.to_hex());
+            serde_json::json!([input.source_satoshis(), script])
+        })
+        .collect();
+    same("the outputs spent", &spent.as_slice(), &list(spec, "spent"))?;
+    written(&tx.to_ef().map_err(|e| e.to_string())?, &file)
+}
+
+/// A BUMP as the column reads it: the height, the root and each flagged txid by offset, with the
+/// root it leads to.
+type BumpView = (u64, String, BTreeSet<(u64, String, String)>);
+
+fn bump_view(bump: &MerklePath) -> Result<BumpView, String> {
+    let root = |txid| match bump.compute_root(txid) {
+        Ok(root) => Ok(root.to_string()),
+        Err(e) => Err(e.to_string()),
+    };
+    let flagged = bump.path[0]
+        .iter()
+        .filter_map(|leaf| Some((leaf.offset, leaf.txid()?)));
+    let txids = flagged.map(|(offset, txid)| Ok((offset, txid.to_string(), root(Some(txid))?)));
+    let txids = txids.collect::<Result<_, String>>()?;
+    Ok((u64::from(bump.block_height), root(None)?, txids))
+}
+
+fn bump(row: &Value, spec: &Value) -> Result<Option<Difference>, String> {
+    let file = input(row, spec)?;
+    let Ok(bump) = MerklePath::from_binary(&file) else {
+        return Ok(refused(spec));
+    };
+    same("accepted", &true, &(spec["accept"] == true))?;
+    let text = |leaf: &Value, key: &str| str_of(leaf, key).to_owned();
+    let txids = list(spec, "txids").iter();
+    let expected = (
+        spec["height"].as_u64().unwrap(),
+        text(spec, "root"),
+        txids
+            .map(|leaf| {
+                (
+                    leaf["offset"].as_u64().unwrap(),
+                    text(leaf, "txid"),
+                    text(leaf, "root"),
+                )
+            })
+            .collect(),
+    );
+    let ours = bump_view(&bump)?;
+    same("the BUMP", &ours, &expected)?;
+    let bytes = bump.to_binary().map_err(|e| e.to_string())?;
+    let again = MerklePath::from_binary(&bytes).map_err(|e| e.to_string())?;
+    same("the BUMP read again", &bump_view(&again)?, &expected)?;
+    written(&bytes, &file)
+}
+
+/// The root of the BUMP a TSC row carries, for its subject: the header's, and the column's where
+/// it reads the proof.
+fn tsc(row: &Value, spec: &Value) -> Result<Option<Difference>, String> {
+    let bump = MerklePath::from_hex(str_of(row, "bump_hex")).map_err(|e| e.to_string())?;
+    let subject = Txid::from_hex(str_of(row, "subject")).map_err(|e| e.to_string())?;
+    let root = bump
+        .compute_root(Some(subject))
+        .map_err(|e| e.to_string())?;
+    let header = BlockHeader::from_hex(str_of(row, "header_hex")).map_err(|e| e.to_string())?;
+    same(
+        "the header's root",
+        root.as_wire_bytes(),
+        &header.merkle_root,
+    )?;
+    if spec["codec"] == true {
+        same(
+            "the root",
+            &root.to_string().as_str(),
+            &str_of(spec, "read_bump_root"),
+        )?;
+    }
+    Ok(None)
+}
+
+/// A BEEF as the column reads it: the version, each BUMP's height and root, and each entry's
+/// kind, BUMP index, place in the block and txid.
+fn beef_view(beef: &Beef) -> Result<Value, String> {
+    let mut bumps = Vec::new();
+    for bump in beef.bumps() {
+        let (height, root, _) = bump_view(bump)?;
+        bumps.push(serde_json::json!({ "height": height, "root": root }));
+    }
+    let entry = |tx: &bsv_rs::transaction::BeefTx| {
+        let index = tx.bump_index();
+        let place = |at: usize| {
+            let mut leaves = beef.bumps().get(at)?.path[0].iter();
+            let leaf = leaves.find(|leaf| leaf.txid() == Some(tx.txid()))?;
+            let bump = &bumps[at];
+            Some(serde_json::json!({
+                "height": bump["height"], "index": leaf.offset, "root": bump["root"],
+            }))
+        };
+        // an index that leads to no place in a block is the column's "unresolved"
+        let mined = index.map(|at| place(at).unwrap_or_else(|| "unresolved".into()));
+        let kind = match (tx.is_txid_only(), index) {
+            (true, _) => "txid",
+            (false, Some(_)) => "raw+bump",
+            (false, None) => "raw",
+        };
+        serde_json::json!({ "bump": index, "kind": kind, "mined": mined, "txid": tx.id() })
+    };
+    let txs: Vec<Value> = beef.txs().iter().map(entry).collect();
+    Ok(serde_json::json!({ "version": beef.version & 0xffff, "bumps": bumps, "txs": txs }))
+}
+
+/// The entries of a view in one order, for a comparison across a writer's sort.
+fn by_txid(mut view: Value) -> Value {
+    let txs = view["txs"].as_array_mut().unwrap();
+    txs.sort_by_key(|tx| tx["txid"].to_string());
+    view
+}
+
+fn beef(row: &Value, spec: &Value) -> Result<Option<Difference>, String> {
+    let file = input(row, spec)?;
+    let Ok(mut beef) = Beef::from_binary(&file) else {
+        return Ok(refused(spec));
+    };
+    let view = beef_view(&beef)?;
+    for key in ["version", "bumps", "txs"] {
+        same(key, &view[key], &spec[key])?;
+    }
+    let subject = beef.atomic_txid.map(|txid| txid.to_string());
+    same(
+        "the subject",
+        &subject.as_deref(),
+        &spec["subject"].as_str(),
+    )?;
+    let bytes = match beef.atomic_txid {
+        None => beef.clone().to_binary().map_err(|e| e.to_string())?,
+        Some(subject) => match ancestry_written(&mut beef.clone(), subject, spec)? {
+            Ok(bytes) => bytes,
+            Err(difference) => return verdict(&mut beef, spec, Some(difference)),
+        },
+    };
+    let again = Beef::from_binary(&bytes).map_err(|e| e.to_string())?;
+    same(
+        "the BEEF read again",
+        &by_txid(beef_view(&again)?),
+        &by_txid(view),
+    )?;
+    let order = written(&bytes, &file)?;
+    verdict(&mut beef, spec, order)
+}
+
+/// The validity against the column's, over what the writer showed.
+fn verdict(
+    beef: &mut Beef,
+    spec: &Value,
+    written: Option<Difference>,
+) -> Result<Option<Difference>, String> {
+    match (beef.is_valid(true), spec["accept"] == true) {
+        (false, true) if written.is_none() => Ok(Some(Difference::NotValid)),
+        (ours, theirs) => same("valid", &ours, &theirs).map(|()| written),
+    }
+}
+
+/// The Atomic BEEF of `subject`, whose entries are the subject's ancestry as the column lists
+/// it; the difference when that is not every entry of the file, or when the column lists none,
+/// the subject missing, and the writer refuses.
+fn ancestry_written(
+    beef: &mut Beef,
+    subject: Txid,
+    spec: &Value,
+) -> Result<Result<Vec<u8>, Difference>, String> {
+    let expected: BTreeSet<&str> = list(spec, "ancestry")
+        .iter()
+        .map(|id| id.as_str().unwrap())
+        .collect();
+    if expected.is_empty() {
+        let refused = beef.to_binary_atomic(subject).is_err();
+        return same("no subject to write", &refused, &true).map(|()| Err(Difference::Unwritten));
+    }
+    let bytes = beef.to_binary_atomic(subject).map_err(|e| e.to_string())?;
+    let kept = Beef::from_binary(&bytes).map_err(|e| e.to_string())?;
+    let kept: Vec<String> = kept.txs().iter().map(|tx| tx.id()).collect();
+    same(
+        "the ancestry",
+        &kept.iter().map(String::as_str).collect(),
+        &expected,
+    )?;
+    let whole = kept.len() == beef.txs().len();
+    same(
+        "within the subject's ancestry",
+        &whole,
+        &(spec["scoped"] == true),
+    )?;
+    Ok(whole.then_some(bytes).ok_or(Difference::AncestryAlone))
+}
+
+// ============================================================================
+// The tests
+// ============================================================================
+
+/// Every file with a table row.
+fn every_file() -> Vec<&'static str> {
+    files().into_iter().filter(|file| *file != COLUMN).collect()
+}
+
+#[test]
+fn every_row_is_judged_or_listed_as_waiting() {
+    let Some(dir) = spec_dir() else { return };
+    let run = run(&load(&dir).unwrap(), &every_file());
+    let (judged, waiting) = (run.judged.values().sum(), run.waiting.values().sum());
+    println!("judged {judged} rows, waiting {waiting}");
+    for ((file, kind), rows) in &run.judged {
+        println!("  judged {file} {kind} {rows}");
+    }
+    for ((file, kind), rows) in &run.waiting {
+        println!("  waiting {file} {kind} {rows}");
+    }
+    for (difference, id) in &run.differences {
+        println!("  difference {difference:?} {id}");
+    }
+    assert!(run.faults.is_empty(), "{}", run.faults.join("\n"));
+    assert_eq!((judged, waiting), (JUDGED_ROWS, WAITING_ROWS));
+    assert_eq!(
+        (run.next_bits_answered, run.next_bits_missing),
+        (NEXT_BITS_ANSWERED, NEXT_BITS_MISSING_ANCESTOR)
+    );
+}
+
+/// The faults of the corpora with one file's text changed by `edit`.
+fn planted(corpus: &Corpus, file: &'static str, edit: impl FnOnce(&str) -> String) -> Vec<String> {
+    let mut corpus = Corpus::from([(file, corpus[file].clone())]);
+    assert_eq!(run(&corpus, &[file]).faults, Vec::<String>::new(), "{file}");
+    let text = edit(&corpus[file]);
+    assert_ne!(text, corpus[file], "{file}: nothing planted");
+    corpus.insert(file, text);
+    run(&corpus, &[file]).faults
+}
+
+/// `text` with the first digit after `key` changed.
+fn other_digit(text: &str, key: &str) -> String {
+    let at = text.find(key).unwrap() + key.len();
+    let digit = if &text[at..=at] == "0" { "1" } else { "0" };
+    format!("{}{digit}{}", &text[..at], &text[at + 1..])
+}
+
+#[test]
+fn a_fault_in_a_corpus_is_red() {
+    let Some(dir) = spec_dir() else { return };
+    let corpus = load(&dir).unwrap();
+
+    // one hex digit of an expected root
+    let faults = planted(&corpus, SUBTREE, |t| {
+        other_digit(t, "\"reference_root\":\"")
+    });
+    assert!(
+        faults.len() == 1 && faults[0].contains("the root"),
+        "{faults:?}"
+    );
+    // the mutation flag of a list whose last leaves repeat, read as false
+    let faults = planted(&corpus, SUBTREE, |t| {
+        t.replacen(
+            "\"reference_mutated\":true",
+            "\"reference_mutated\":false",
+            1,
+        )
+    });
+    assert!(
+        faults.len() == 1 && faults[0].contains("the mutation flag"),
+        "{faults:?}"
+    );
+    // an expected median, and an expected `nBits` of regtest
+    let median = "\"id\":\"median/eleven-unsorted\"";
+    for (file, row, key, what) in [
+        (FINALITY, median, "\"expected\":", "the median"),
+        (
+            ERAS,
+            "\"case\":\"regtest-bits\"",
+            "\"bits\":[\"",
+            "the bits",
+        ),
+    ] {
+        let faults = planted(&corpus, file, |t| {
+            let (before, row_on) = t.split_at(t.find(row).unwrap());
+            format!("{before}{}", other_digit(row_on, key))
+        });
+        assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
+    }
+    // a row gone, of a judged file and of a waiting kind
+    for (file, what) in [(PATHS, "judged"), (ERAS, "waiting")] {
+        let faults = planted(&corpus, file, |t| t.split_once('\n').unwrap().1.to_owned());
+        assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
+    }
+    // a kind no function judges and the list of the waiting does not hold
+    let faults = planted(&corpus, FINALITY, |t| {
+        format!("{t}{{\"id\":\"planted\",\"kind\":\"planted\"}}\n")
+    });
+    assert!(
+        faults.len() == 1 && faults[0].contains("Some(1) rows waiting, None"),
+        "{faults:?}"
+    );
+    // a file gone
+    let mut short = corpus.clone();
+    short.remove(BLOCKS);
+    let faults = run(&short, &[BLOCKS]).faults;
+    assert!(faults.contains(&format!("{BLOCKS}: missing")), "{faults:?}");
+    let why = load(&dir.join("corpus")).unwrap_err();
+    assert!(why.contains(".jsonl"), "{why}");
+    // a checkout at another commit, and a folder that is no checkout
+    let pin = pinned_commit();
+    assert_eq!(checkout_refusal(&dir, &pin), None);
+    let other = "0".repeat(40);
+    let why = checkout_refusal(&dir, &other).unwrap();
+    assert!(why.contains(&pin) && why.contains(&other), "{why}");
+    let why = checkout_refusal(&dir.join("no-such-folder"), &pin).unwrap();
+    assert!(why.contains("no git checkout"), "{why}");
+}
+
+/// A difference not named, and a named one that no longer occurs, are red.
+#[test]
+fn the_named_differences_are_exactly_those_found() {
+    let found = || Run {
+        differences: NAMED
+            .iter()
+            .flat_map(|(what, _, ids)| ids.iter().map(|id| (*what, (*id).to_owned())))
+            .collect(),
+        ..Run::default()
+    };
+    assert_eq!(found().differences.len(), 70);
+    assert_eq!(found().finish_wire(NAMED).faults, Vec::<String>::new());
+
+    let mut gone = found();
+    gone.differences
+        .remove(&(Difference::Refused, "bump-031".to_owned()));
+    let faults = gone.finish_wire(NAMED).faults;
+    assert_eq!(faults, ["bump-031: Refused is named and no longer occurs"]);
+
+    let mut added = found();
+    added
+        .differences
+        .insert((Difference::Refused, "bump-001".to_owned()));
+    let faults = added.finish_wire(NAMED).faults;
+    assert_eq!(faults, ["bump-001: Refused, a difference not named"]);
+}
+
+/// Why the `vectors` step of `ci.yml`, or the gate of that name, could pass with these corpora
+/// unread: every other run of this file says SKIP without `BSV_SPEC_DIR`.
+fn wiring_faults(ci: &str, gates: &str) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut want = |held: bool, what: &str| {
+        if !held {
+            faults.push(what.to_owned());
+        }
+    };
+    let part = |text: &str, from: &str, to: &str| -> String {
+        let rest = text.split_once(from).map_or("", |(_, rest)| rest);
+        rest.split_once(to)
+            .map_or(rest, |(part, _)| part)
+            .to_owned()
+    };
+    let checks = part(ci, "\n  checks:\n", "\n      - name: fixtures\n");
+    let env = "\n      BSV_SPEC_DIR: ${{ github.workspace }}/bsv-script-lean\n";
+    want(checks.contains(env), "the job names no checkout");
+    let checkout = part(
+        &checks,
+        "- name: Check out the specification's corpora\n",
+        "\n\n",
+    );
+    for line in [
+        "repository: Calhooon/bsv-script-lean",
+        "ref: ${{ steps.spec.outputs.pin }}",
+        "path: bsv-script-lean",
+    ] {
+        want(checkout.contains(line), line);
+    }
+    for file in files() {
+        let listed = checkout
+            .lines()
+            .any(|line| line.trim() == format!("/{file}"));
+        want(listed, file);
+    }
+    let step = part(&checks, "- name: vectors\n", "\n      - name: ");
+    let guard = format!("\n          test -f \"$BSV_SPEC_DIR/{COLUMN}\"\n");
+    want(
+        step.contains(&guard),
+        "the step does not refuse a run without the checkout",
+    );
+    let runs = step.lines().any(|line| {
+        line.starts_with("          cargo test --all-features ")
+            && line.contains(" --test spec_corpora ")
+    });
+    want(runs, "the step does not run this file");
+    for word in ["continue-on-error", "|| true", "exit 0"] {
+        want(!step.contains(word), word);
+    }
+    let gate = part(gates, "\nname = \"vectors\"\n", "\n\n");
+    want(
+        gate.contains("\"env BSV_SPEC_DIR\""),
+        "the gate does not ask for the checkout",
+    );
+    faults
+}
+
+#[test]
+fn the_vectors_step_reads_the_corpora() {
+    let read = |file: &str| {
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap()
+    };
+    let (ci, gates) = (
+        read(".github/workflows/ci.yml"),
+        read("tools/gates/gates.toml"),
+    );
+    assert_eq!(wiring_faults(&ci, &gates), Vec::<String>::new());
+
+    let guard = format!("          test -f \"$BSV_SPEC_DIR/{COLUMN}\"\n");
+    for (from, to) in [
+        ("      BSV_SPEC_DIR: ${{", "      BSV_OTHER_DIR: ${{"),
+        ("ref: ${{ steps.spec.outputs.pin }}", "ref: main"),
+        ("            /corpus/chain/eras/eras.jsonl\n", ""),
+        (guard.as_str(), ""),
+        (" --test spec_corpora ", " "),
+        (guard.as_str(), "          exit 0\n"),
+        (
+            "        id: vectors\n",
+            "        id: vectors\n        continue-on-error: true\n",
+        ),
+    ] {
+        let planted = ci.replacen(from, to, 1);
+        assert_ne!(planted, ci, "{from:?} is not in ci.yml");
+        assert_ne!(
+            wiring_faults(&planted, &gates),
+            Vec::<String>::new(),
+            "{from:?}"
+        );
+    }
+    let planted = gates.replacen("\"env BSV_SPEC_DIR\"", "\"corpus\"", 1);
+    assert_ne!(wiring_faults(&ci, &planted), Vec::<String>::new());
+}

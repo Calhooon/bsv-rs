@@ -1605,6 +1605,8 @@ jobs:
       BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
       # the node's fixtures and flag sources, read in place by tests/conformance_node_words_1059.rs
       BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
+      # the specification's wire, merkle and chain corpora, read in place by tests/spec_corpora.rs
+      BSV_SPEC_DIR: ${{ github.workspace }}/bsv-script-lean
       # the compiler the combined wasm32 slice's probe is built with, by number (#1354): the
       # number of `rustc -V` in the record of its ceiling in docs/wasm-budgets.json, so a new
       # stable compiler leaves an unchanged tree green and the pin moves in the pull request that
@@ -1688,6 +1690,46 @@ jobs:
             /src/policy/policy.h
             /src/verify_script_flags.cpp
 
+      # the specification's commit from its one file (the `sibling` job's step of the same words):
+      # 40 lower-case hex digits and a newline, nothing else
+      - name: Read the specification's pin
+        id: spec
+        if: steps.plan.outputs.docs_only != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin="$(cat tests/sibling/PIN)"
+          printf '%s\n' "$pin" | cmp -s - tests/sibling/PIN
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+
+      # the public repository the `sibling` job reads, no token: the files tests/spec_corpora.rs
+      # judges or lists (#1840), nothing else; the test refuses a checkout at another commit
+      - name: Check out the specification's corpora
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Calhooon/bsv-script-lean
+          ref: ${{ steps.spec.outputs.pin }}
+          path: bsv-script-lean
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /corpus/chain/block/block.jsonl
+            /corpus/chain/eras/eras.jsonl
+            /corpus/chain/finality/finality.jsonl
+            /corpus/chain/headers/mainnet.jsonl
+            /corpus/chain/merkle/2026-10-13-mainnet-paths.jsonl
+            /corpus/chain/merkle/2026-10-15-mainnet-blocks.jsonl
+            /corpus/chain/utxo/utxo.jsonl
+            /corpus/merkle/subtree-vectors.jsonl
+            /corpus/wire/atomic-beef.jsonl
+            /corpus/wire/beef.jsonl
+            /corpus/wire/bump.jsonl
+            /corpus/wire/ef.jsonl
+            /corpus/wire/tsc.jsonl
+            /docs/records/20261015-110609-s7-86-wire-views-s1-spec.jsonl
+
       # the probe's compiler for the wasm32 (combined) step; the stable toolchain is installed
       # after it, so it is the default every other gate runs
       - name: Install the probe's toolchain # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
@@ -1719,7 +1761,7 @@ jobs:
         run: test -f Cargo.lock || cargo generate-lockfile
 
       # the conformance vectors as one named gate: the shared JSON under tests/vectors/, the
-      # ts-stack corpus and the node's own fixtures
+      # ts-stack corpus, the node's own fixtures and the specification's corpora
       - name: vectors
         id: vectors
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -1727,13 +1769,14 @@ jobs:
           trap 'if [ $? -eq 0 ]; then echo "PASS vectors"; else echo "FAIL vectors"; fi' EXIT
           test -f "$BSV_CONFORMANCE_DIR/META.json"
           test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
+          test -f "$BSV_SPEC_DIR/docs/records/20261015-110609-s7-86-wire-views-s1-spec.jsonl"
           cargo test --all-features --test chain_primitives --test chain_difficulty --test chain_encoding --test canonical_varint --test hash_stream --test hkdf_wycheproof --verbose
           # `script_parse_on_cursor_601` here because its arm behind `internal-test-doors` (the
           # cursor's own walk against the chunks) is built under no feature set of the Test Suite's
           # integration steps. The two `*_two_readers_agree`
           # because they read the corpus only when BSV_CONFORMANCE_DIR is set, which no step of the
           # Test Suite does: without it they pass on fewer inputs
-          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --test script_parse_on_cursor_601 --test beef_two_readers_agree --test merkle_path_two_readers_agree --verbose -- --nocapture
+          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --test script_parse_on_cursor_601 --test beef_two_readers_agree --test merkle_path_two_readers_agree --test spec_corpora --verbose -- --nocapture
           # the script census and the node's fixtures once more on the shipped feature set:
           # --all-features carries the test doors (`internal-test-doors`); this line judges
           # them on the crate a consumer builds (#601 step 3)
