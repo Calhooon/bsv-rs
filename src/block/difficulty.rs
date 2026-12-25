@@ -191,8 +191,9 @@ pub fn median_time_past<C: HeaderAncestry + ?Sized>(
 /// minimum-difficulty rule (`GetNextEDAWorkRequired`, :22-93). The genesis
 /// has no parent; its answer is [`ChainParams::pow_limit_bits`] (:101-104).
 ///
-/// A host enforces it as `ContextualCheckBlockHeader` does: bits that differ
-/// are `bad-diffbits` (src/validation.cpp:5943-5948).
+/// [`check_header_in_context`](super::check_header_in_context) enforces it as
+/// `ContextualCheckBlockHeader` does: bits that differ are `bad-diffbits`
+/// (src/validation.cpp:5943-5948).
 /// ```
 /// use bsv_rs::block::{next_work_required, ChainParams, HeaderLink};
 /// let chain = [HeaderLink { height: 7, time: 1000, bits: 0x2000ffff }];

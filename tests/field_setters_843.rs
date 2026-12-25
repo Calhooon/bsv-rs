@@ -1,7 +1,7 @@
 //! #843, the setter rule (a public field's setter is a chainable `self`
 //! method): the seven `#[non_exhaustive]` structs that had a public field no
-//! setter set each have one per field now, 26 setters, and none is
-//! excused. Each setter takes
+//! setter set each have one per field now, 31 setters (26, and the five of
+//! `ChainParams` that #1845 adds), and none is excused. Each setter takes
 //! its field's own type, what converts into it, or (for `AbortAcceptance`'s
 //! `txid`, `status` and `accepting_word`) the value it sets as `Some`, sets
 //! its field and no other, and answers what an assignment to the public field
@@ -24,7 +24,7 @@ use bsv_rs::primitives::{PrivateKey, U256};
 use bsv_rs::transaction::{verify_input, InputRules, Transaction, TransactionInput};
 use bsv_rs::{AbortAcceptance, AbortKind};
 
-/// The count of setters this file has run, held to the change's 26.
+/// The count of setters this file has run, held to 31.
 struct Tally(usize);
 
 impl Tally {
@@ -43,7 +43,7 @@ impl Tally {
     }
 }
 
-fn chain(p: &ChainParams) -> [String; 8] {
+fn chain(p: &ChainParams) -> [String; 13] {
     [
         format!("{:?}", p.pow_limit),
         p.pow_target_spacing.to_string(),
@@ -53,6 +53,11 @@ fn chain(p: &ChainParams) -> [String; 8] {
         p.daa_height.to_string(),
         p.genesis_height.to_string(),
         p.chronicle_height.to_string(),
+        p.bip34_height.to_string(),
+        p.bip65_height.to_string(),
+        p.bip66_height.to_string(),
+        p.csv_height.to_string(),
+        p.subsidy_halving_interval.to_string(),
     ]
 }
 
@@ -113,7 +118,7 @@ fn certificate(c: &Certificate) -> [String; 8] {
 fn every_new_setter_sets_its_field_and_no_other_843() {
     let mut tally = Tally(0);
 
-    // ChainParams: eight, from mainnet's parameters.
+    // ChainParams: thirteen, from mainnet's parameters.
     let base = ChainParams::main();
     let before = chain(&base);
     tally.one(&before, &chain(&base.clone().with_pow_limit(U256::ONE)), 0);
@@ -131,7 +136,13 @@ fn every_new_setter_sets_its_field_and_no_other_843() {
     tally.one(&before, &chain(&base.clone().with_no_retargeting(true)), 4);
     tally.one(&before, &chain(&base.clone().with_daa_height(7)), 5);
     tally.one(&before, &chain(&base.clone().with_genesis_height(8)), 6);
-    tally.one(&before, &chain(&base.with_chronicle_height(9)), 7);
+    tally.one(&before, &chain(&base.clone().with_chronicle_height(9)), 7);
+    tally.one(&before, &chain(&base.clone().with_bip34_height(10)), 8);
+    tally.one(&before, &chain(&base.clone().with_bip65_height(11)), 9);
+    tally.one(&before, &chain(&base.clone().with_bip66_height(12)), 10);
+    tally.one(&before, &chain(&base.clone().with_csv_height(13)), 11);
+    let halved = base.with_subsidy_halving_interval(14);
+    tally.one(&before, &chain(&halved), 12);
     // A setter is the assignment.
     let mut assigned = ChainParams::main();
     assigned.daa_height = 7;
@@ -233,5 +244,5 @@ fn every_new_setter_sets_its_field_and_no_other_843() {
     assert_ne!(restated, verified);
     tally.0 += 1;
 
-    assert_eq!(tally.0, 26, "the setters this change added");
+    assert_eq!(tally.0, 31, "the setters this file holds");
 }

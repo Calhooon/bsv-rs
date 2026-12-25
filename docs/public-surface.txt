@@ -498,6 +498,15 @@ block/activation.rs	enum ActivationHeightsError		ZeroGenesis
 block/activation.rs	impl ChainParams		pub fn mainnet() -> Self
 block/activation.rs	impl ChainParams		pub fn testnet() -> Self
 block/activation.rs	impl ChainParams		pub fn with_activation_heights(mut self, genesis: u32, chronicle: u32) -> Result<Self, ActivationHeightsError>
+block/context.rs			pub fn check_header_in_context<C: HeaderAncestry + ?Sized>(header: &BlockHeader, params: &ChainParams, chain: &C, prev_height: u32, adjusted_time: i64) -> Result<(), HeaderContextRefusal>
+block/context.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)] #[non_exhaustive]	pub enum HeaderContextRefusal
+block/context.rs	enum HeaderContextRefusal		BadDiffBits { required: u32}
+block/context.rs	enum HeaderContextRefusal		BadVersion { version: i32}
+block/context.rs	enum HeaderContextRefusal		MissingAncestor { height: u32}
+block/context.rs	enum HeaderContextRefusal		NoDifficulty(DifficultyError)
+block/context.rs	enum HeaderContextRefusal		TimeTooNew { latest: i64}
+block/context.rs	enum HeaderContextRefusal		TimeTooOld { median_time_past: i64}
+block/context.rs	impl HeaderContextRefusal		pub const fn is_undecided(&self) -> bool
 block/difficulty.rs			impl HeaderAncestry for [HeaderLink]
 block/difficulty.rs			pub fn calculate_next_work_required(params: &ChainParams, prev: HeaderLink, first_block_time: i64) -> u32
 block/difficulty.rs			pub fn chain_work_between<C: HeaderAncestry + ?Sized>(chain: &C, first: u32, last: u32) -> Result<ChainWork, DifficultyError>
@@ -551,10 +560,12 @@ block/mod.rs			pub mod params
 block/mod.rs			pub mod target
 block/mod.rs			pub mod work
 block/mod.rs			pub use activation::ActivationHeightsError
+block/mod.rs			pub use context::{check_header_in_context, HeaderContextRefusal}
 block/mod.rs			pub use difficulty::{ calculate_next_work_required, chain_work_between, median_time_past, next_cash_work_required, next_work_required, DifficultyError, HeaderAncestry, HeaderLink}
 block/mod.rs			pub use header::{BlockHeader, HEADER_SIZE}
 block/mod.rs			pub use merkle::{merkle_parent, merkle_root, MerkleRoot}
 block/mod.rs			pub use params::ChainParams
+block/mod.rs			pub use subsidy::block_subsidy
 block/mod.rs			pub use target::{ check_proof_of_work, CompactTarget, PowError, POW_LIMIT_MAIN, POW_LIMIT_REGTEST, POW_LIMIT_STN, POW_LIMIT_TEST}
 block/mod.rs			pub use work::ChainWork
 block/mod.rs		#[cfg(feature = "transaction")]	pub use merkle::block_merkle_root
@@ -566,21 +577,32 @@ block/params.rs	impl ChainParams		pub fn regtest() -> Self
 block/params.rs	impl ChainParams		pub fn test() -> Self
 block/params.rs	impl ChainParams		pub fn window_depth(&self, prev_height: u32) -> u32
 block/params.rs	impl ChainParams		pub fn with_allow_min_difficulty_blocks(mut self, allow_min_difficulty_blocks: bool) -> Self
+block/params.rs	impl ChainParams		pub fn with_bip34_height(mut self, bip34_height: u32) -> Self
+block/params.rs	impl ChainParams		pub fn with_bip65_height(mut self, bip65_height: u32) -> Self
+block/params.rs	impl ChainParams		pub fn with_bip66_height(mut self, bip66_height: u32) -> Self
 block/params.rs	impl ChainParams		pub fn with_chronicle_height(mut self, chronicle_height: u32) -> Self
+block/params.rs	impl ChainParams		pub fn with_csv_height(mut self, csv_height: u32) -> Self
 block/params.rs	impl ChainParams		pub fn with_daa_height(mut self, daa_height: u32) -> Self
 block/params.rs	impl ChainParams		pub fn with_genesis_height(mut self, genesis_height: u32) -> Self
 block/params.rs	impl ChainParams		pub fn with_no_retargeting(mut self, no_retargeting: bool) -> Self
 block/params.rs	impl ChainParams		pub fn with_pow_limit(mut self, pow_limit: U256) -> Self
 block/params.rs	impl ChainParams		pub fn with_pow_target_spacing(mut self, pow_target_spacing: i64) -> Self
 block/params.rs	impl ChainParams		pub fn with_pow_target_timespan(mut self, pow_target_timespan: i64) -> Self
+block/params.rs	impl ChainParams		pub fn with_subsidy_halving_interval(mut self, subsidy_halving_interval: u32) -> Self
 block/params.rs	struct ChainParams		pub allow_min_difficulty_blocks: bool
+block/params.rs	struct ChainParams		pub bip34_height: u32
+block/params.rs	struct ChainParams		pub bip65_height: u32
+block/params.rs	struct ChainParams		pub bip66_height: u32
 block/params.rs	struct ChainParams		pub chronicle_height: u32
+block/params.rs	struct ChainParams		pub csv_height: u32
 block/params.rs	struct ChainParams		pub daa_height: u32
 block/params.rs	struct ChainParams		pub genesis_height: u32
 block/params.rs	struct ChainParams		pub no_retargeting: bool
 block/params.rs	struct ChainParams		pub pow_limit: U256
 block/params.rs	struct ChainParams		pub pow_target_spacing: i64
 block/params.rs	struct ChainParams		pub pow_target_timespan: i64
+block/params.rs	struct ChainParams		pub subsidy_halving_interval: u32
+block/subsidy.rs			pub fn block_subsidy(height: u32, params: &ChainParams) -> u64
 block/target.rs			pub const POW_LIMIT_MAIN: U256
 block/target.rs			pub const POW_LIMIT_REGTEST: U256
 block/target.rs			pub const POW_LIMIT_STN: U256
