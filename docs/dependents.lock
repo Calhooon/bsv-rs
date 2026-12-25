@@ -1,4 +1,4 @@
-# Remote branch snapshots (each row's `branch`, its default branch for every row but the toolbox's): every row read at its branch tip on 2026-11-28 (twelve rows of
+# Remote branch snapshots (each row's `branch`, its default branch for every row but the toolbox's, bsv-tracker's and bsv-wallet-cli's): every row read at its branch tip on 2026-11-28 (twelve rows of
 # nine repositories moved that day; the chaintracks and template rows were already at their tips),
 # docs/DEPENDENTS.md, "The lock at the dependents' lines of 2026-11-28". Pin-move PRs refresh these records.
 # The toolbox's row moved to the tip of its `beta` line on 2026-12-05, its port to 0.9, and to that
@@ -7,6 +7,10 @@
 # (docs/DEPENDENTS.md, "The toolbox's row at its 0.10 line (2026-12-23)").
 # It moved again on 2026-12-24, to that line's tip, its port to 0.11
 # (docs/DEPENDENTS.md, "The toolbox's row at its 0.11 line (2026-12-24)").
+# Three rows moved on 2026-12-25 (docs/DEPENDENTS.md, "The rows at their lines of 2026-12-25"):
+# the toolbox's to the tip of its `beta` line, and bsv-tracker's and bsv-wallet-cli's each from its
+# `main` to its `beta` line, its port to 0.11 (bsv-tracker's at that line's tip, bsv-wallet-cli's one
+# commit of a document behind it).
 # Four rows (bsv-wallet-infra-cloudflare, chaintracks-cloudflare, bsv-middleware-rs, bsv-middleware-cloudflare)
 # moved on 2026-12-17 to the tips of their `main` lines, each of which asks a 0.9 requirement
 # (docs/DEPENDENTS.md, "The rows at their consumers' 0.9 lines (2026-12-17)").
@@ -30,10 +34,10 @@ schema = 1
 [[consumer]]
 id = "bsv-wallet-cli"
 repository = "Calhooon/bsv-wallet-cli"
-branch = "main"
-rev = "9358665d1aed14147f9aa31e0a9eb001ec4ca372"
+branch = "beta"
+rev = "e237fd158a94912d1e3bc97367b4e39a8a1c30ea"
 private = false
-requirement = "=0.8.13"
+requirement = "0.11.2"
 sdk_features = ["full"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
@@ -46,9 +50,9 @@ test_args = ["--workspace", "--tests"]
 id = "bsv-wallet-toolbox-rs"
 repository = "Calhooon/bsv-wallet-toolbox-rs"
 branch = "beta"
-rev = "97c63968c5acc839d5dbc1343e418577443af8b6"
+rev = "351447e51ad83e7c44398dc5fb93238416e7bc1b"
 private = false
-requirement = "0.11.1"
+requirement = "0.11.3"
 sdk_features = ["full", "http"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
@@ -60,10 +64,10 @@ test_args = ["--workspace", "--lib", "--tests"]
 [[consumer]]
 id = "bsv-tracker"
 repository = "Calhooon/bsv-tracker"
-branch = "main"
-rev = "96a55b5be5af5b2eecc88d3ac2cf36edcb8ddd06"
+branch = "beta"
+rev = "0712ca78ae2b62f8e054dec97b75a6904447a678"
 private = false
-requirement = "0.8.0"
+requirement = "0.11.2"
 sdk_features = ["transaction"]
 sdk_default_features = false
 manifests = ["Cargo.toml"]
