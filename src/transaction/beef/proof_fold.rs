@@ -23,7 +23,7 @@ impl Beef {
     /// the loop leaves them. When this BEEF is empty and
     /// [`one_pass_is_exact`] holds for the sources' proofs, the proofs of each
     /// block across every source are folded into one compound BUMP once
-    /// ([`MerklePath::combine_many`]) and each entry is placed with its BUMP
+    /// (`MerklePath::combine_many_verified`) and each entry is placed with its BUMP
     /// index resolved from one map built over the merged BUMPs, linear in the
     /// leaves and entries, where the loop re-combines each proof into the
     /// growing compound (re-trimming it per proof) and scans a BUMP's level 0
@@ -104,7 +104,7 @@ impl Beef {
         }
         self.mark_mutated();
         for group in &groups {
-            self.merge_bump(MerklePath::combine_many(group));
+            self.merge_bump(MerklePath::combine_many_verified(group));
         }
         let bump_of = self.resolved_bump_leaves();
         for (src, order) in sources.iter().zip(orders) {
@@ -132,7 +132,7 @@ impl Beef {
         if let Some(groups) = groups_by_proven_root(proofs) {
             if one_pass_is_exact(&groups, &SeededHashSet::default()) {
                 for group in &groups {
-                    self.merge_bump(MerklePath::combine_many(group));
+                    self.merge_bump(MerklePath::combine_many_verified(group));
                 }
                 let bump_of = self.resolved_bump_leaves();
                 for ancestor in ancestors {
@@ -239,7 +239,7 @@ fn fold_one_at_a_time(proofs: &[(Txid, MerklePath)]) -> Vec<MerklePath> {
 }
 
 /// Whether folding each group of `groups` in one pass
-/// ([`MerklePath::combine_many`]) and placing every entry by one map gives the
+/// (`MerklePath::combine_many_verified`) and placing every entry by one map gives the
 /// bytes the per-proof fold gives (each proof combined into the growing
 /// compound and trimmed, each entry placed and its leaf flagged as it comes).
 /// It holds when:

@@ -3981,6 +3981,7 @@ transaction/merkle_path.rs	impl MerklePath		pub fn trim(&mut self)
 transaction/merkle_path.rs	impl MerklePath		pub fn txids(&self) -> Vec<Txid>
 transaction/merkle_path.rs	struct MerklePath		pub block_height: u32
 transaction/merkle_path.rs	struct MerklePath		pub path: Vec<Vec<MerklePathLeaf>>
+transaction/merkle_path_batch.rs	impl MerklePath		pub fn combine_many(paths: &[Self]) -> Result<Self>
 transaction/merkle_path_batch.rs	impl MerklePath		pub fn from_leaves(block_height: u32, leaves: &[Hash32], positions: &[u64]) -> Result<Self>
 transaction/merkle_path_tsc.rs	impl MerklePath		pub fn from_tsc_proof<S: AsRef<str>>(txid: Txid, index: u64, nodes: &[S], height: u32) -> Result<Self>
 transaction/merkle_path_verify.rs	impl MerklePath		pub async fn verify(&self, txid: Txid, tracker: &dyn ChainTracker) -> Result<bool>
