@@ -126,6 +126,7 @@ pub mod template;
 mod template_push;
 pub mod templates;
 pub mod unlocking_script;
+mod unspendable;
 
 // Re-exports for convenience
 pub use address::Address;
@@ -148,6 +149,7 @@ pub use template::{
     SigningContext,
 };
 pub use unlocking_script::UnlockingScript;
+pub use unspendable::is_unspendable_output;
 
 /// The interpreter's and the signer's types gained `Sync` with #843d1 (their
 /// `Script`s were `RefCell`s until then); held here, so a `RefCell` added under

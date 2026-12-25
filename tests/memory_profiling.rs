@@ -1964,3 +1964,35 @@ fn a_merkle_root_builder_holds_one_hash_a_level_1843() {
         "#1843 the builder's peak {peak} is past {BOUND}"
     );
 }
+
+/// #1847: `is_unspendable_output` allocates nothing, whatever the script's length: scripts of
+/// 10,001 bytes and of 16 MiB, built before the profiler starts, in both eras.
+#[test]
+fn is_unspendable_output_allocates_nothing_on_a_script_of_any_length_1847() {
+    use bsv_rs::script::is_unspendable_output;
+    /// 16 MiB: 1,677 times the limit of a script before Genesis.
+    const LONG: usize = 16 << 20;
+    let _serial = serial();
+    let over_limit = vec![0x61_u8; 10_001];
+    let long = vec![0x61_u8; LONG];
+    let mut carrier = vec![0x00, 0x6a];
+    carrier.resize(10_001, 0x61);
+
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let before = dhat::HeapStats::get();
+    let answers = [
+        is_unspendable_output(&over_limit, 9, 10),
+        is_unspendable_output(&over_limit, 10, 10),
+        is_unspendable_output(&long, 9, 10),
+        is_unspendable_output(&long, 10, 10),
+        is_unspendable_output(&carrier, 9, 10),
+        is_unspendable_output(&carrier, 10, 10),
+        is_unspendable_output(&[], 9, 10),
+    ];
+    let after = dhat::HeapStats::get();
+    let blocks = after.total_blocks - before.total_blocks;
+    let bytes = after.total_bytes - before.total_bytes;
+    println!("#1847 scripts of 10,001 and {LONG} bytes: {blocks} allocations, {bytes} bytes");
+    assert_eq!(answers, [true, false, true, false, true, true, false]);
+    assert_eq!((blocks, bytes), (0, 0), "the predicate allocated");
+}

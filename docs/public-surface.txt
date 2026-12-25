@@ -2477,6 +2477,7 @@ script/mod.rs			pub use script_num::ScriptNum
 script/mod.rs			pub use spend::{Spend, SpendParams, TxSpendParams, LEGACY_DEFAULT_MEMORY_LIMIT}
 script/mod.rs			pub use template::{ chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext}
 script/mod.rs			pub use unlocking_script::UnlockingScript
+script/mod.rs			pub use unspendable::is_unspendable_output
 script/mod.rs		#![cfg_attr(not(test), deny(clippy::cast_sign_loss, clippy::cast_possible_wrap, clippy::cast_precision_loss))]	pub mod address
 script/mod.rs		#[cfg(feature = "block")]	pub use input_flags::{input_script_flags, Word}
 script/mod.rs		#[cfg(feature = "block")]	pub use not_judged::NotJudgedCause
@@ -2981,6 +2982,7 @@ script/unlocking_script.rs	impl UnlockingScript		pub fn new() -> Self
 script/unlocking_script.rs	impl UnlockingScript		pub fn to_asm(&self) -> String
 script/unlocking_script.rs	impl UnlockingScript		pub fn to_binary(&self) -> Vec<u8>
 script/unlocking_script.rs	impl UnlockingScript		pub fn to_hex(&self) -> String
+script/unspendable.rs			pub fn is_unspendable_output(locking_script: &[u8], made_at: u32, genesis_height: u32) -> bool
 send_rule/transaction.rs			impl AsyncByteSource for SendSource
 storage/advertisement.rs			impl std::fmt::Debug for Advertisement
 storage/downloader.rs			impl Default for StorageDownloader
