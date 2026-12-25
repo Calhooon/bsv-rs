@@ -3202,7 +3202,10 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # cursor's reads (`held_cursor.rs`): 351 more (1,929 listed to 2,280, 48 files to 52).
 # The script set's again when the outputs no script can spend (`unspendable.rs`, #1847)
 # joined it: 7 more, all in the new file (2,639 listed to 2,646, 61 files to 62).
-SET_MUTANTS = {"script": 2613, "beef": 1963, "merkle": 222, "wire": 746,
+# The Merkle set's again when a transaction's position in its block
+# (`merkle_path_position.rs`, #1846) joined it: 10 more, all in the new file (249 listed to
+# 259, 7 files to 8; the 27 above the figure until then are older than the file).
+SET_MUTANTS = {"script": 2613, "beef": 1963, "merkle": 232, "wire": 746,
                "substrates": 1153, "identity": 995, "numbers": 1972}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
