@@ -878,8 +878,23 @@ fn test_beef_stream_memory_on_a_reversed_chain() {
 /// the reading's alone and the same on every run. Crate-contract pin, stated:
 /// no `Value` tree is built for a body, on the typed reading or on its
 /// fallback. A `Value` tree, about 32
-/// bytes a byte, is more than four times the text; the object form, which the
-/// typed reading refuses, is #365's fallback's to read.
+/// bytes a byte, is more than four times the text. The object form
+/// (`{"0":b0,..}`) the typed reading takes too (#1859), to the same bytes and
+/// with no value per byte either. Its keys in order, as `JSON.stringify`
+/// writes them, stream straight to the bytes: 262,150 B at the peak for
+/// 1,539,192 B of text, pinned under a third of the text (513,064 B). Its
+/// keys sorted as text (`"0"`, `"1"`, `"10"`, the fixture's order) are held
+/// by index until the last is read, then gathered into a vector sized once
+/// from the entries: 7,995,626 B for the same text, 5.19 times it, pinned at
+/// 8,008,000 B, a tenth of what the sized gathering saves above the
+/// measurement (gathered into a vector that doubles the same reading peaked
+/// at 8,126,480 B). That multiple is this fixture's alone: the table of
+/// indices doubles, and just past a doubling an object costs up to 8.3 times
+/// its text, measured and pinned at its worst size in
+/// `tests/wallet_json_byte_object_heap_1859.rs` (a `Value` tree of this
+/// object was 20.6 times, #339's measurement at the fixture's head). The
+/// array form peaks at 262,240 B for 468,692 B of text and is pinned under
+/// the text.
 #[cfg(feature = "wallet")]
 #[test]
 fn the_typed_reading_of_a_create_action_answer_costs_under_four_times_its_text_apart_from_the_transport_697(
@@ -896,26 +911,51 @@ fn the_typed_reading_of_a_create_action_answer_costs_under_four_times_its_text_a
     let (tx, array_peak) = read(&answer.array);
     assert_eq!(tx.unwrap().as_deref(), Some(&answer.tx[..]));
     let (object, object_peak) = read(&answer.object);
+    assert_eq!(
+        object.unwrap().as_deref(),
+        Some(&answer.tx[..]),
+        "the typed reading of the object form"
+    );
     println!(
         "\n=== the typed reading of a createAction answer's {} B tx (#697) ===\n  \
          array form ({} B of text): peak {array_peak} B\n  \
-         object form ({} B of text): peak {object_peak} B, refused",
+         object form, keys sorted as text ({} B of text): peak {object_peak} B",
         http_json_answer_697::TX_PUSH,
         answer.array.len(),
         answer.object.len()
     );
     assert!(
-        array_peak < 4 * answer.array.len() as u64,
+        array_peak < answer.array.len() as u64,
         "array form: the typed reading peaks at {array_peak} B for {} B of text",
         answer.array.len()
     );
-    assert!(object.is_err(), "the typed reading took the object form");
+    assert!(
+        object_peak <= 8_008_000,
+        "object form, keys sorted as text: the typed reading peaks at {object_peak} B for {} B \
+         of text",
+        answer.object.len()
+    );
+    let txid = serde_json::from_slice::<serde_json::Value>(&answer.array).unwrap()["txid"].take();
+    let in_order = format!(r#"{{"txid":{txid},"tx":{}}}"#, object_form(&answer.tx));
+    let (object, in_order_peak) = read(in_order.as_bytes());
+    assert_eq!(object.unwrap().as_deref(), Some(&answer.tx[..]));
+    println!(
+        "  object form, keys in order ({} B of text): peak {in_order_peak} B",
+        in_order.len()
+    );
+    assert!(
+        in_order_peak < in_order.len() as u64 / 3,
+        "object form, keys in order: the typed reading peaks at {in_order_peak} B for {} B of \
+         text",
+        in_order.len()
+    );
 }
 
 /// `HttpWalletJson` reads a createAction answer's `tx` in the array form at
 /// the cost of the typed reading (#339), end to end through a wiremock server.
-/// The array form is read straight into `R` by the typed reading; a form the
-/// typed reading refuses (the historical object form, a byte written `1.0`) is
+/// The array form is read straight into `R` by the typed reading, and since
+/// #1859 the historical object form too; a form the typed reading refuses (an
+/// array's byte written `1.0`) is
 /// read again from the checked snapshot's normalized text, with no `Value` tree
 /// for the body. The peak counts the mock's copy of the body and the client's
 /// beside the reading's, so it is the transport's too: the typed reading's own
@@ -983,14 +1023,26 @@ fn test_http_json_success_tx_in_the_array_form_costs_the_typed_reading() {
         "array form: peak {array_peak} B for {} B of text",
         answer.array.len()
     );
+    // The object form, its keys sorted as text, read by the typed reading
+    // itself (#1859): 24,291,295 to 25,781,597 B over six runs as the
+    // scheduling fell (15.8 to 16.8 times its 1,539,192 B of text; the
+    // parent, which read it from the snapshot, 24,291,295 to 25,192,709 B
+    // over three), pinned under thirty times the text, 46,175,760 B: no more
+    // than twice the least of them.
+    assert!(
+        object_peak < 30 * answer.object.len() as u64,
+        "object form: peak {object_peak} B for {} B of text",
+        answer.object.len()
+    );
 }
 
 /// A createAction answer carrying a form the typed reading refuses (a byte
-/// member in the historical object form) is read end to end through a
+/// member whose byte is written `1.0`) is read end to end through a
 /// wiremock server from the checked snapshot's normalized text (#1305). The
-/// body keeps `tx` in the array form and adds a `beef` member in the object
-/// form, so the typed reading refuses it and the answer is read again from
-/// the snapshot's normalized text; both members decode to their bytes.
+/// body keeps `tx` in the array form and adds a `beef` member `[1.0]`, so the
+/// typed reading refuses it and the answer is read again from the snapshot's
+/// normalized text; both members decode to their bytes. (Until #1859 the
+/// member was the object form `{"0":1}`, which the typed reading now takes.)
 #[cfg(all(feature = "wallet", feature = "http"))]
 #[test]
 fn the_fallback_reads_a_create_action_answer_through_the_snapshot_1305() {
@@ -1005,12 +1057,12 @@ fn the_fallback_reads_a_create_action_answer_through_the_snapshot_1305() {
         .build()
         .unwrap();
     let answer = http_json_answer_697::answer();
-    // `{ "txid": .., "tx": [..], "beef": { "0": 1 } }`: the object-form `beef`
-    // is a form the typed reading refuses, so the answer is read again from
-    // the snapshot, with `tx` still a byte array.
+    // `{ "txid": .., "tx": [..], "beef": [1.0] }`: a byte written `1.0` is a
+    // form the typed reading refuses, so the answer is read again from the
+    // snapshot, with `tx` still a byte array.
     let mut body = answer.array.clone();
     assert_eq!(body.pop(), Some(b'}'));
-    body.extend_from_slice(br#","beef":{"0":1}}"#);
+    body.extend_from_slice(br#","beef":[1.0]}"#);
 
     let peak = runtime.block_on(async {
         let server = MockServer::start().await;
@@ -1681,8 +1733,8 @@ fn a_lookup_answers_object_form_beef_reads_at_the_cost_of_its_bytes_1457() {
 }
 
 /// The historical object form of a byte member `{"0":b0,..}` written back as
-/// `{"i":b}` text, its bytes read by the substrate's streaming reader.
-#[cfg(all(feature = "wallet", feature = "http"))]
+/// `{"i":b}` text, its keys in order, as `JSON.stringify` writes a `Uint8Array`.
+#[cfg(feature = "wallet")]
 fn object_form(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len() * 9 + 2);
     text.push('{');
@@ -1698,10 +1750,11 @@ fn object_form(bytes: &[u8]) -> String {
 
 /// A createAction success answer whose `beef` is a large historical object
 /// form is read through the substrate at a small multiple of its text (#1457,
-/// the object-form twin of the array-form fallback above): the typed reading
-/// refuses the object form, so the answer is read again from the checked
-/// snapshot's normalized text, where the snapshot holds the member by its
-/// bytes, not a value per byte. Judge with `cargo test --test memory_profiling
+/// the object-form twin of the array-form fallback above): the checked
+/// snapshot holds the member by its bytes, not a value per byte, and the typed
+/// reading takes the object form straight to its bytes (#1859; until then it
+/// refused the form and the answer was read again from the snapshot's
+/// normalized text). Judge with `cargo test --test memory_profiling
 /// --all-features -- --test-threads=1`.
 #[cfg(all(feature = "wallet", feature = "http"))]
 #[test]
@@ -1719,8 +1772,8 @@ fn the_success_path_reading_of_an_object_form_byte_member_costs_a_small_multiple
         .unwrap();
     let answer = http_json_answer_697::answer();
     // `{ "txid": .., "tx": [..], "beef": {"0":b0,..} }`: a large object-form
-    // `beef` beside the array-form `tx`, so the typed reading refuses the body
-    // and it is read from the snapshot's normalized text.
+    // `beef` beside the array-form `tx`: the typed reading takes the body
+    // as it stands.
     let mut body = answer.array.clone();
     assert_eq!(body.pop(), Some(b'}'));
     body.extend_from_slice(br#","beef":"#);

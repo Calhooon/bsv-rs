@@ -20,7 +20,8 @@ pub(crate) struct Answer {
     pub tx: Vec<u8>,
     /// `{"txid", "tx": [b, ...]}`, the form the typed reading takes.
     pub array: Vec<u8>,
-    /// `{"txid", "tx": {"0": b, ...}}`, the form only #365's fallback takes.
+    /// `{"txid", "tx": {"0": b, ...}}`, its keys sorted as text (`"0"`, `"1"`,
+    /// `"10"`), which the typed reading takes too since #1859.
     pub object: Vec<u8>,
 }
 

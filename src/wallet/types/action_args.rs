@@ -5,8 +5,9 @@ use crate::transaction::Txid;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    hex_bytes, hex_txid_option, hex_txid_vec_option, CreateActionInput, CreateActionOptions,
-    CreateActionOutput, QueryMode, SendWithResult, SpendsByInput, WalletAction,
+    byte_array, hex_bytes, hex_txid_option, hex_txid_vec_option, CreateActionInput,
+    CreateActionOptions, CreateActionOutput, QueryMode, SendWithResult, SpendsByInput,
+    WalletAction,
 };
 
 // =============================================================================
@@ -20,7 +21,12 @@ pub struct CreateActionArgs {
     /// A human-readable description of the action (5-50 characters).
     pub description: String,
     /// Optional BEEF data for input transactions; `inputBEEF`, an array of byte numbers, in JSON (#105).
-    #[serde(rename = "inputBEEF", skip_serializing_if = "Option::is_none", default)]
+    #[serde(
+        rename = "inputBEEF",
+        deserialize_with = "byte_array::optional_byte_member",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
     pub input_beef: Option<Vec<u8>>,
     /// Optional array of inputs for the transaction.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -105,7 +111,11 @@ pub struct SignActionResult {
     )]
     pub txid: Option<Txid>,
     /// The transaction in atomic BEEF format (if available; an array of byte numbers in JSON, #105).
-    #[serde(skip_serializing_if = "Option::is_none", default)]
+    #[serde(
+        deserialize_with = "byte_array::optional_byte_member",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
     pub tx: Option<Vec<u8>>,
     /// Results of transactions sent with this action.
     #[serde(skip_serializing_if = "Option::is_none")]

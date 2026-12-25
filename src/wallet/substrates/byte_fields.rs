@@ -3,8 +3,8 @@
 //! `ts-stack@edf6e03` `normalizeBRC100ByteArray`, `BRC100ByteEncoding.ts:5-23`,
 //! `:81-86`): an array of integers 0 to 255, or the historical object form
 //! `JSON.stringify(new Uint8Array(..))` writes. A success answer's byte
-//! members are checked and read by `result_values` (`bytes.rs`, `raw_tree.rs`)
-//! and the typed shapes, each carrying its own reference citation.
+//! members are checked by `result_values` (`bytes.rs`, `raw_tree.rs`), and the
+//! typed shapes read theirs by `types/json_forms.rs` ([`typed_object_bytes`]).
 //!
 //! [`byte_array`] reads a byte member off a materialized [`Value`], one value
 //! per element; [`read_byte_member`] reads the same member straight from its
@@ -16,7 +16,7 @@
 
 use crate::primitives::SeededIndexMap;
 use crate::util::json;
-use serde::de::{MapAccess, SeqAccess, Visitor};
+use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 #[cfg(feature = "http")]
 use serde_json::Value;
@@ -173,58 +173,128 @@ impl<'de> Visitor<'de> for ByteMember {
         Ok(Some(bytes))
     }
 
-    /// The historical object form: the distinct indices read as exactly `0` to
-    /// `n-1`, a repeated index its last value, each value a byte
-    /// (`historical_bytes`). The common form `JSON.stringify(new Uint8Array(..))`
-    /// writes, `"0"` to `"n-1"` in order, streams straight to its bytes; only a
-    /// reorder, a gap, a repeat or a non-byte spills to a sparse map keyed by
-    /// index (never grown to the index, so a lone large index holds no table of
-    /// its own). An empty object is the empty byte array for the lookup
-    /// facilitator, else `None` (`byte_array`).
-    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self::Value, A::Error> {
-        let mut inorder: Vec<u8> = Vec::new();
-        let mut spill: Option<SeededIndexMap<u64, Option<u8>>> = None;
-        let mut canonical = true;
-        let mut count = 0usize;
-        while let Some(key) = fields.next_key::<Cow<'de, str>>()? {
-            let byte = byte_from_raw(fields.next_value::<&RawValue>()?);
-            let Some(index) = canonical_index(&key, self.max) else {
-                canonical = false;
-                continue;
-            };
-            count += 1;
-            match (&mut spill, byte) {
-                (None, Some(b)) if index == inorder.len() as u64 => inorder.push(b),
-                (None, _) => {
-                    let mut filled: SeededIndexMap<u64, Option<u8>> = SeededIndexMap::default();
-                    for (i, &b) in inorder.iter().enumerate() {
-                        filled.insert(i as u64, Some(b));
-                    }
-                    filled.insert(index, byte);
-                    spill = Some(filled);
-                }
-                (Some(map), _) => {
-                    map.insert(index, byte);
-                }
-            }
-        }
-        if count == 0 {
-            return Ok((canonical && self.empty_object_bytes).then(Vec::new));
-        }
-        if !canonical {
+    /// The historical object form ([`object_form`]). An empty object is the
+    /// empty byte array for the lookup facilitator, else `None` (`byte_array`).
+    fn visit_map<A: MapAccess<'de>>(self, fields: A) -> Result<Self::Value, A::Error> {
+        let read = object_form(fields, self.max, |fields| {
+            fields.next_value::<&RawValue>().map(byte_from_raw)
+        })?;
+        Ok(read.filter(|bytes| self.empty_object_bytes || !bytes.is_empty()))
+    }
+}
+
+/// The historical object form off `fields`, each value read by `read_byte`:
+/// the distinct indices exactly `0` to `n-1`, a repeated index its last value,
+/// each value a byte (`historical_bytes`), or `None`; no key at all is no bytes,
+/// which the caller judges. The common form `JSON.stringify(new Uint8Array(..))`
+/// writes, `"0"` to `"n-1"` in order, streams straight to its bytes; only a
+/// reorder, a gap, a repeat or a non-byte spills to a sparse map keyed by
+/// index (never grown to the index, so a lone large index holds no table of
+/// its own).
+fn object_form<'de, A: MapAccess<'de>>(
+    mut fields: A,
+    max: usize,
+    read_byte: impl Fn(&mut A) -> Result<Option<u8>, A::Error>,
+) -> Result<Option<Vec<u8>>, A::Error> {
+    let mut inorder: Vec<u8> = Vec::new();
+    let mut spill: Option<SeededIndexMap<u64, Option<u8>>> = None;
+    while let Some(key) = fields.next_key::<Cow<'de, str>>()? {
+        let Some(index) = canonical_index(&key, max) else {
             return Ok(None);
-        }
-        let Some(entries) = spill else {
-            return Ok(Some(inorder));
         };
-        let mut bytes = Vec::with_capacity(entries.len());
-        for index in 0..entries.len() as u64 {
-            match entries.get(&index) {
-                Some(&Some(b)) => bytes.push(b),
-                _ => return Ok(None),
+        let byte = read_byte(&mut fields)?;
+        match (&mut spill, byte) {
+            (None, Some(b)) if index == inorder.len() as u64 => inorder.push(b),
+            (None, _) => {
+                let mut filled: SeededIndexMap<u64, Option<u8>> = SeededIndexMap::default();
+                for (i, &b) in inorder.iter().enumerate() {
+                    filled.insert(i as u64, Some(b));
+                }
+                filled.insert(index, byte);
+                spill = Some(filled);
+            }
+            (Some(map), _) => {
+                map.insert(index, byte);
             }
         }
-        Ok(Some(bytes))
+    }
+    let Some(entries) = spill else {
+        return Ok(Some(inorder));
+    };
+    let mut bytes = Vec::with_capacity(entries.len());
+    for index in 0..entries.len() as u64 {
+        match entries.get(&index) {
+            Some(&Some(b)) => bytes.push(b),
+            _ => return Ok(None),
+        }
+    }
+    Ok(Some(bytes))
+}
+
+/// The historical object form off any deserializer's map, for the typed
+/// members (`types/json_forms.rs`): at least one key, as
+/// `normalizeHistoricalByteObject` requires (`BRC100ByteEncoding.ts:52-71`).
+pub(crate) fn typed_object_bytes<'de, A: MapAccess<'de>>(
+    fields: A,
+) -> Result<Option<Vec<u8>>, A::Error> {
+    let read = object_form(fields, MAX_BYTES, |fields| {
+        fields.next_value::<Element>().map(|element| element.0)
+    })?;
+    Ok(read.filter(|bytes| !bytes.is_empty()))
+}
+
+/// An object form's value off any deserializer: its byte, or `None` for a value
+/// of any other kind, which is passed over with nothing held. It is no error
+/// here, since a later entry of the same key replaces it.
+struct Element(Option<u8>);
+
+impl<'de> Deserialize<'de> for Element {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        from.deserialize_any(ElementVisitor).map(Self)
+    }
+}
+
+struct ElementVisitor;
+
+impl<'de> Visitor<'de> for ElementVisitor {
+    type Value = Option<u8>;
+
+    fn expecting(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("a JSON value")
+    }
+
+    fn visit_u64<E>(self, n: u64) -> Result<Self::Value, E> {
+        Ok(u8::try_from(n).ok())
+    }
+
+    fn visit_i64<E>(self, n: i64) -> Result<Self::Value, E> {
+        Ok(u8::try_from(n).ok())
+    }
+
+    fn visit_f64<E>(self, n: f64) -> Result<Self::Value, E> {
+        Ok(byte_from_f64(n))
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Self::Value, A::Error> {
+        while items.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self::Value, A::Error> {
+        while fields.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
     }
 }
 

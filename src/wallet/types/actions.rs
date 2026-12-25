@@ -2,8 +2,8 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{
-    base64_bytes, byte_array_option, hex_bytes, hex_bytes_option, hex_txid, hex_txid_option,
-    hex_txid_vec_option, review_txid, Outpoint, SatoshiValue,
+    base64_bytes, byte_array, byte_array_option, hex_bytes, hex_bytes_option, hex_txid,
+    hex_txid_option, hex_txid_vec_option, review_txid, Outpoint, SatoshiValue,
 };
 
 use crate::transaction::Txid;
@@ -295,6 +295,7 @@ pub struct ReviewActionResult {
 #[serde(rename_all = "camelCase")]
 pub struct SignableTransaction {
     /// The transaction in atomic BEEF format (an array of byte numbers in JSON, #105).
+    #[serde(deserialize_with = "byte_array::byte_member")]
     pub tx: Vec<u8>,
     /// Reference for signing (base64 in JSON, BRC-100's `Base64String`, #105).
     #[serde(with = "base64_bytes")]
@@ -313,7 +314,11 @@ pub struct CreateActionResult {
     )]
     pub txid: Option<Txid>,
     /// The transaction in atomic BEEF format (if available; an array of byte numbers in JSON, #105).
-    #[serde(skip_serializing_if = "Option::is_none", default)]
+    #[serde(
+        deserialize_with = "byte_array::optional_byte_member",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
     pub tx: Option<Vec<u8>>,
     /// Change outpoints for noSend transactions.
     #[serde(skip_serializing_if = "Option::is_none")]

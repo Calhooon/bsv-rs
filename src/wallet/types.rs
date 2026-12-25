@@ -318,6 +318,7 @@ pub use certificates::{
 // =============================================================================
 
 mod json_forms;
+pub(crate) use json_forms::byte_array;
 use json_forms::{base64_bytes, byte_array_option, hex_txid_option, review_txid};
 mod linkage;
 pub use linkage::{
@@ -378,6 +379,7 @@ pub use internalize_output::InternalizeOutput;
 #[serde(rename_all = "camelCase")]
 pub struct InternalizeActionArgs {
     /// Transaction in atomic BEEF format (an array of byte numbers in JSON, #105).
+    #[serde(deserialize_with = "byte_array::byte_member")]
     pub tx: Vec<u8>,
     /// Metadata about outputs to internalize.
     pub outputs: Vec<InternalizeOutput>,

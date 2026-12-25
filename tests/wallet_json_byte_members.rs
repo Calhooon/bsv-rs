@@ -16,6 +16,9 @@
 //! and was written as hex too. Both are written as arrays now, and both are
 //! still read from the hex text this crate wrote before.
 //!
+//! What each member reads of the two JSON forms of a byte sequence is
+//! `wallet_json_byte_object_1859.rs`.
+//!
 //! The last test holds the class: every field of a serde struct under
 //! `src/wallet` that holds bytes is a row of `MEMBERS`, with the helper that
 //! writes it and the reference's form beside it, so a member added or changed
@@ -225,7 +228,7 @@ fn both_members_refuse_a_value_of_another_json_type_in_the_helpers_words() {
 
 /// A field of a serde struct under `src/wallet` that holds bytes: its file,
 /// struct, field and type as the source writes them, the serde helper that
-/// writes it (`default` for serde's own, an array of byte numbers), and the
+/// writes or reads it (`default` for serde's own, an array of byte numbers), and the
 /// reference's form of the member at `ts-stack@a970d46b` (the line of
 /// `Wallet.interfaces.ts`, or the reason there is none).
 struct Member {
@@ -267,6 +270,11 @@ const V: &str = "Vec<u8>";
 const HEX: &str = "HexString, hex text";
 const BYTES: &str = "Byte[], array of byte numbers";
 
+/// The one reader of a `Byte[]` member, which takes the array and the object
+/// `JSON.stringify` writes of a `Uint8Array` (#1859).
+const REQUIRED: &str = "byte_array::byte_member";
+const OPTIONAL: &str = "byte_array::optional_byte_member";
+
 /// Every row is equal to the reference's form: a script as hex text, the
 /// signable reference as base64, every other member an array of byte numbers.
 const MEMBERS: &[Member] = &[
@@ -299,7 +307,7 @@ const MEMBERS: &[Member] = &[
         "SignableTransaction",
         "tx",
         V,
-        "default",
+        REQUIRED,
         "AtomicBEEF :370",
     ),
     m(
@@ -315,7 +323,7 @@ const MEMBERS: &[Member] = &[
         "CreateActionResult",
         "tx",
         OV,
-        "default",
+        OPTIONAL,
         "AtomicBEEF :393",
     ),
     m(
@@ -363,7 +371,7 @@ const MEMBERS: &[Member] = &[
         "CreateActionArgs",
         "input_beef",
         OV,
-        "default",
+        OPTIONAL,
         "BEEF :411",
     ),
     m(
@@ -374,29 +382,22 @@ const MEMBERS: &[Member] = &[
         "hex_bytes",
         HEX,
     ),
-    m(
-        G,
-        "SignActionResult",
-        "tx",
-        OV,
-        "default",
-        "AtomicBEEF :460",
-    ),
+    m(G, "SignActionResult", "tx", OV, OPTIONAL, "AtomicBEEF :460"),
     m(
         T,
         "InternalizeActionArgs",
         "tx",
         V,
-        "default",
+        REQUIRED,
         "AtomicBEEF :622",
     ),
-    m(O, "ListOutputsResult", "beef", OV, "default", "BEEF :671"),
+    m(O, "ListOutputsResult", "beef", OV, OPTIONAL, "BEEF :671"),
     m(
         L,
         "KeyLinkageResult",
         "encrypted_linkage",
         V,
-        "default",
+        REQUIRED,
         BYTES,
     ),
     m(
@@ -404,15 +405,15 @@ const MEMBERS: &[Member] = &[
         "KeyLinkageResult",
         "encrypted_linkage_proof",
         V,
-        "default",
+        REQUIRED,
         BYTES,
     ),
     m(K, "JsonEncryptRequest", "plaintext", V, "default", BYTES),
-    m(K, "JsonEncryptResponse", "ciphertext", V, "default", BYTES),
+    m(K, "JsonEncryptResponse", "ciphertext", V, REQUIRED, BYTES),
     m(K, "JsonDecryptRequest", "ciphertext", V, "default", BYTES),
-    m(K, "JsonDecryptResponse", "plaintext", V, "default", BYTES),
+    m(K, "JsonDecryptResponse", "plaintext", V, REQUIRED, BYTES),
     m(K, "JsonCreateHmacRequest", "data", V, "default", BYTES),
-    m(K, "JsonCreateHmacResponse", "hmac", V, "default", BYTES),
+    m(K, "JsonCreateHmacResponse", "hmac", V, REQUIRED, BYTES),
     m(K, "JsonVerifyHmacRequest", "data", V, "default", BYTES),
     m(K, "JsonVerifyHmacRequest", "hmac", V, "default", BYTES),
     m(
@@ -436,7 +437,7 @@ const MEMBERS: &[Member] = &[
         "JsonCreateSignatureResponse",
         "signature",
         V,
-        "default",
+        REQUIRED,
         BYTES,
     ),
     m(
@@ -589,6 +590,26 @@ fn every_byte_member_of_the_wallet_json_forms_is_a_row_with_the_references_form(
          reference's form at its head): {unlisted:#?}\nrows naming no member: {gone:#?}"
     );
     assert_eq!(MEMBERS.len(), 35);
+    // Of the reference's `Byte[]` members, the fourteen this crate reads go
+    // through the one reader of both JSON forms (#1859): twelve by its own
+    // helper, two by the one that also takes the older hex text. Serde's own
+    // reader is left the requests, which are written alone, and the presences.
+    let read = |helpers: &[&str]| {
+        MEMBERS
+            .iter()
+            .filter(|r| helpers.contains(&r.helper))
+            .count()
+    };
+    assert_eq!(read(&[REQUIRED, OPTIONAL]), 12);
+    assert_eq!(read(&["byte_array_option"]), 2);
+    for row in MEMBERS.iter().filter(|r| r.helper == "default") {
+        assert!(
+            row.holder.ends_with("Request") || row.ty.contains("[u8; 0]"),
+            "{} {} is read by serde's own reader, which refuses the object form",
+            row.holder,
+            row.field
+        );
+    }
     for row in MEMBERS {
         assert!(
             !row.reference.is_empty(),
