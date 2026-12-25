@@ -549,8 +549,19 @@ block/header.rs	struct BlockHeader		pub time: u32
 block/header.rs	struct BlockHeader		pub version: i32
 block/merkle.rs			pub fn merkle_parent(left: &Hash32, right: &Hash32) -> Hash32
 block/merkle.rs			pub fn merkle_root(leaves: &[Hash32]) -> MerkleRoot
+block/merkle.rs			pub fn merkle_root_of_subtrees(subtrees: &[(MerkleRoot, u64)]) -> Result<MerkleRoot, SubtreeError>
 block/merkle.rs		#[cfg(feature = "transaction")]	pub fn block_merkle_root(txs: &[crate::transaction::Transaction]) -> MerkleRoot
 block/merkle.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub struct MerkleRoot
+block/merkle.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)] #[non_exhaustive]	pub enum SubtreeError
+block/merkle.rs		#[derive(Debug, Clone, Default)]	pub struct MerkleRootBuilder
+block/merkle.rs	enum SubtreeError		Empty { index: usize}
+block/merkle.rs	enum SubtreeError		NotPowerOfTwo { leaves: u64}
+block/merkle.rs	enum SubtreeError		UnlikeTheFirst { index: usize, leaves: u64, first: u64}
+block/merkle.rs	impl MerkleRootBuilder		pub fn is_empty(&self) -> bool
+block/merkle.rs	impl MerkleRootBuilder		pub fn len(&self) -> u64
+block/merkle.rs	impl MerkleRootBuilder		pub fn new() -> Self
+block/merkle.rs	impl MerkleRootBuilder		pub fn push(&mut self, leaf: Hash32)
+block/merkle.rs	impl MerkleRootBuilder		pub fn root(&self) -> MerkleRoot
 block/merkle.rs	struct MerkleRoot		pub mutated: bool
 block/merkle.rs	struct MerkleRoot		pub root: Hash32
 block/mod.rs			pub mod difficulty
@@ -564,6 +575,7 @@ block/mod.rs			pub use context::{check_header_in_context, HeaderContextRefusal}
 block/mod.rs			pub use difficulty::{ calculate_next_work_required, chain_work_between, median_time_past, next_cash_work_required, next_work_required, DifficultyError, HeaderAncestry, HeaderLink}
 block/mod.rs			pub use header::{BlockHeader, HEADER_SIZE}
 block/mod.rs			pub use merkle::{merkle_parent, merkle_root, MerkleRoot}
+block/mod.rs			pub use merkle::{merkle_root_of_subtrees, MerkleRootBuilder, SubtreeError}
 block/mod.rs			pub use params::ChainParams
 block/mod.rs			pub use subsidy::block_subsidy
 block/mod.rs			pub use target::{ check_proof_of_work, CompactTarget, PowError, POW_LIMIT_MAIN, POW_LIMIT_REGTEST, POW_LIMIT_STN, POW_LIMIT_TEST}
@@ -3897,6 +3909,7 @@ transaction/merkle_path.rs	impl MerklePath		pub fn trim(&mut self)
 transaction/merkle_path.rs	impl MerklePath		pub fn txids(&self) -> Vec<Txid>
 transaction/merkle_path.rs	struct MerklePath		pub block_height: u32
 transaction/merkle_path.rs	struct MerklePath		pub path: Vec<Vec<MerklePathLeaf>>
+transaction/merkle_path_batch.rs	impl MerklePath		pub fn from_leaves(block_height: u32, leaves: &[Hash32], positions: &[u64]) -> Result<Self>
 transaction/merkle_path_tsc.rs	impl MerklePath		pub fn from_tsc_proof<S: AsRef<str>>(txid: Txid, index: u64, nodes: &[S], height: u32) -> Result<Self>
 transaction/merkle_path_verify.rs	impl MerklePath		pub async fn verify(&self, txid: Txid, tracker: &dyn ChainTracker) -> Result<bool>
 transaction/mod.rs			pub mod beef

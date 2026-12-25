@@ -28,8 +28,9 @@ use std::process::Command;
 
 use bsv_rs::block::{
     block_subsidy, check_header_in_context, check_proof_of_work, median_time_past, merkle_root,
-    next_work_required, BlockHeader, ChainParams, CompactTarget, DifficultyError, HeaderAncestry,
-    HeaderContextRefusal, HeaderLink,
+    merkle_root_of_subtrees, next_work_required, BlockHeader, ChainParams, CompactTarget,
+    DifficultyError, HeaderAncestry, HeaderContextRefusal, HeaderLink, MerkleRoot,
+    MerkleRootBuilder, SubtreeError,
 };
 use bsv_rs::primitives::hash::sha256;
 use bsv_rs::primitives::{from_hex, to_hex, Hash32, U256};
@@ -605,21 +606,59 @@ fn leaves(row: &Value, key: &str, read: fn(&str) -> Hash32) -> Vec<Hash32> {
     ids.map(|id| read(id.as_str().unwrap())).collect()
 }
 
+/// The root and flag of the leaves given one at a time.
+fn built(leaves: &[Hash32]) -> MerkleRoot {
+    let mut builder = MerkleRootBuilder::new();
+    leaves.iter().for_each(|leaf| builder.push(*leaf));
+    builder.root()
+}
+
+/// The one row of `subtree-vectors.jsonl` whose subtrees are not those of a list cut at one power
+/// of two: subtrees of 3 leaves and 2.
+const UNEVEN: &str = "leading-subtree-three";
+
+/// The root of the row's list through its subtrees, or the refusal of [`UNEVEN`]'s.
+fn of_subtrees(row: &Value, leaves: &[Hash32], whole: MerkleRoot) -> Result<(), String> {
+    let mut rest = leaves;
+    let mut subtrees = Vec::new();
+    for length in list(row, "subtree_lengths") {
+        let length = length.as_u64().unwrap();
+        let (subtree, after) = rest.split_at(usize::try_from(length).unwrap());
+        subtrees.push((merkle_root(subtree), length));
+        rest = after;
+    }
+    same("the leaves in no subtree", &rest.len(), &0)?;
+    let expected = if str_of(row, "id") == UNEVEN {
+        Err(SubtreeError::NotPowerOfTwo { leaves: 3 })
+    } else {
+        Ok(whole)
+    };
+    same(
+        "the root of the subtrees",
+        &merkle_root_of_subtrees(&subtrees),
+        &expected,
+    )
+}
+
 /// The hashes of `subtree-vectors.jsonl` are texts of their wire bytes, never reversed.
 fn subtree(row: &Value) -> Result<(), String> {
     let plain = |text: &str| from_hex(text).unwrap().try_into().unwrap();
-    let ours = merkle_root(&leaves(row, "txids", plain));
+    let txids = leaves(row, "txids", plain);
+    let ours = merkle_root(&txids);
     let root = to_hex(&ours.root);
     same("the root", &root.as_str(), &str_of(row, "reference_root"))?;
     if let Some(header) = row["header_root"].as_str() {
         same("the header's root", &root.as_str(), &header)?;
     }
     let mutated = row["reference_mutated"].as_bool().unwrap();
-    same("the mutation flag", &ours.mutated, &mutated)
+    same("the mutation flag", &ours.mutated, &mutated)?;
+    same("the root built", &built(&txids), &ours)?;
+    of_subtrees(row, &txids, ours)
 }
 
 fn whole_block(row: &Value) -> Result<(), String> {
-    let ours = merkle_root(&leaves(row, "block_txids", display));
+    let txids = leaves(row, "block_txids", display);
+    let ours = merkle_root(&txids);
     let header = BlockHeader::from_hex(str_of(row, "header_hex")).map_err(|e| e.to_string())?;
     same(
         "the header's id",
@@ -632,7 +671,8 @@ fn whole_block(row: &Value) -> Result<(), String> {
         &ours.root,
         &display(str_of(row, "merkle_root")),
     )?;
-    same("the mutation flag", &ours.mutated, &false)
+    same("the mutation flag", &ours.mutated, &false)?;
+    same("the root built", &built(&txids), &ours)
 }
 
 /// The headers the file holds, by height: three runs of mainnet and the genesis.
