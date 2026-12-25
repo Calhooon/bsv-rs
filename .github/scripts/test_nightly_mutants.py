@@ -5275,8 +5275,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # `--list`): 1,929 and 2,280 lines, 351 more: 196 in `door.rs`, 50 in
         # `door_ordered.rs`, 56 in `held_cursor.rs` and 4 in `index_bound.rs`
         # (`door_tests.rs` is a test module, no measured file).
+        # `script/unspendable.rs` joined the script set (61 files to 62): the outputs no
+        # script can ever spend (#1847). The set's files listed before and after
+        # (cargo-mutants 27.1.0, `--list`): 2,639 and 2,646 lines, 7 more, all in the new file.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 61, "beef": 52, "merkle": 7, "wire": 22,
+                         {"script": 62, "beef": 52, "merkle": 7, "wire": 22,
                           "substrates": 25, "identity": 28, "numbers": 18})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
@@ -5296,7 +5299,8 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # and once more when the readers' element memory bound joined the BEEF set (69 more),
         # and once more when the lent run and its owner joined the script set (46 more).
         # and once more when the index's bound and its door joined the BEEF set (351 more).
-        self.assertEqual(nightly.SET_MUTANTS, {"script": 2606, "beef": 1963, "merkle": 222,
+        # and once more when the outputs no script can spend joined the script set (7 more).
+        self.assertEqual(nightly.SET_MUTANTS, {"script": 2613, "beef": 1963, "merkle": 222,
                                                "wire": 746, "substrates": 1153, "identity": 995,
                                                "numbers": 1972})
 
@@ -5619,8 +5623,9 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
         # since the engine's own representation and its parts under `number/large/` joined
         # it; 118.5 at its 313 before that, since `BigNumber`'s engine on the number type
         # joined it; 97.8 at its 230 before that). The script surface's twenty-five are its
-        # listing's 2,606 since the lent run and its owner joined it (#91): 105 mutants a
-        # shard; twenty-four, 237.9 minutes, at its 2,560 before.
+        # listing's 2,613 since the outputs no script can spend joined it (#1847), 2,606
+        # since the lent run and its owner did (#91): 105 mutants a shard; twenty-four,
+        # 237.9 minutes, at its 2,560 before.
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
                          {"script": (25, 235.2), "beef": (15, 231.6), "merkle": (2, 211.0),
                           "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4),

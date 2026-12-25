@@ -14,7 +14,8 @@
 //! `src/validation.cpp:5769-5781` (the header's root, then the mutation), `src/pow.cpp:22-297`
 //! (the next work and the target), `src/block_index.h:720-737` (the median time past),
 //! `src/validation.cpp:5933-5975` (a header in its context), `:2252-2263` (the subsidy) and
-//! `:227-247,519-639,2552-2664` (the transaction checks).
+//! `:227-247,519-639,2552-2664` (the transaction checks), and `src/coins.cpp:50-65` with
+//! `src/script/script.h:260-277` (the outputs a transaction adds to the unspent set).
 //!
 //! With `BSV_SPEC_DIR` unset the test says SKIP and judges nothing: no default path is tried,
 //! because a working clone of the specification stands at a commit of its own. The `vectors`
@@ -35,10 +36,10 @@ use bsv_rs::block::{
 };
 use bsv_rs::primitives::hash::sha256;
 use bsv_rs::primitives::{from_hex, to_hex, Hash32, U256};
-use bsv_rs::script::LockingScript;
+use bsv_rs::script::{is_unspendable_output, LockingScript};
 use bsv_rs::transaction::{
-    check_inputs, check_regular_transaction, is_final, Beef, CoinFacts, CoinOrigin, MerklePath,
-    Transaction, TransactionInput, TransactionOutput, Txid,
+    check_coinbase_transaction, check_inputs, check_regular_transaction, is_final, Beef, CoinFacts,
+    CoinOrigin, MerklePath, Transaction, TransactionInput, TransactionOutput, Txid,
 };
 use serde_json::value::RawValue;
 use serde_json::Value;
@@ -90,13 +91,13 @@ const JUDGED: &[(&str, &str, usize)] = &[
     (FINALITY, "median", 7),
     (FINALITY, "finality", 19),
     (FINALITY, "tip", 16),
-    (UTXO, "apply", UTXO_REFUSALS),
+    (UTXO, "apply", UTXO_REFUSALS + UTXO_SETS_JUDGED),
     (UTXO, "fee", 7),
     (UTXO, "inputs", 2),
     (ERAS, "regtest-bits", 1),
     (ERAS, "version", 11),
 ];
-const JUDGED_ROWS: usize = 4_667;
+const JUDGED_ROWS: usize = 4_703;
 
 /// The rows not judged, by file and kind (`eras.jsonl` names its kind `case`), each kind under
 /// what its rows ask that no public function of this crate answers from the row. A function named
@@ -131,9 +132,9 @@ const WAITING: &[(&str, &str, usize)] = &[
     (FINALITY, "mempool", 11),
     // whether the relative locks of the sequences are met
     (FINALITY, "sequence", 27),
-    // the unspent set after a transaction, whose fee is held to `check_inputs`' all the same
-    // ([`UTXO_FEES`]), and what [`NOT_ASKED`] lists
-    (UTXO, "apply", 52),
+    // what [`NOT_ASKED`] lists; the unspent set after three of them is held to
+    // `is_unspendable_output` all the same ([`UTXO_SETS`])
+    (UTXO, "apply", 16),
     // [`NOT_ASKED`]'s two: a total no coins reach
     (UTXO, "fee", 2),
     // whether a block at a height may repeat an unspent transaction
@@ -151,12 +152,16 @@ const WAITING: &[(&str, &str, usize)] = &[
     // which rule the next work follows; `next_work_required` follows it and answers the bits
     (ERAS, "work-path", 3),
 ];
-const WAITING_ROWS: usize = 207;
+const WAITING_ROWS: usize = 171;
 
 /// The `apply` rows whose refusal the transaction checks give, reason and all.
 const UTXO_REFUSALS: usize = 17;
-/// The `apply` rows that ask for an unspent set too, and whose fee `check_inputs` gives.
-const UTXO_FEES: usize = 32;
+/// The `apply` rows that carry the unspent set after their transaction: every one is held to
+/// `is_unspendable_output`, which says the outputs the set leaves out.
+const UTXO_SETS: usize = 39;
+/// Those of them judged whole, the fee by the transaction checks: 32 regular transactions and
+/// the 4 coinbases of `coinbase-add`. The other 3 are on the list of [`NOT_ASKED`].
+const UTXO_SETS_JUDGED: usize = 36;
 /// The rows of `utxo.jsonl` the transaction checks are not asked, or give no verdict on.
 const NOT_ASKED: &[(&str, &[&str])] = &[
     (
@@ -172,14 +177,8 @@ const NOT_ASKED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "the row writes a transaction's coins",
-        &[
-            "coinbase-add/height-9",
-            "coinbase-add/height-10",
-            "coinbase-add/height-20",
-            "coinbase-add/overwrite-undo-loss",
-            "overwrite/regular-precondition",
-        ],
+        "the row refuses a coin written over an unspent one",
+        &["overwrite/regular-precondition"],
     ),
     (
         "the coin is frozen, on a list the caller holds",
@@ -444,8 +443,8 @@ struct Run {
     next_bits_answered: usize,
     next_bits_missing: usize,
     in_context: InContext,
-    /// The `apply` rows still waiting whose fee was held to `check_inputs`'.
-    utxo_fees: usize,
+    /// The rows whose unspent set was held to `is_unspendable_output`, judged or waiting.
+    utxo_sets: usize,
     faults: Vec<String>,
 }
 
@@ -499,11 +498,10 @@ impl Run {
             (FINALITY, "median") if has_median(row) => median(row),
             (FINALITY, "finality") => finality(row),
             (FINALITY, "tip") => tip(row),
-            (UTXO, _) => match utxo(row) {
+            (UTXO, _) => match utxo(row, &mut self.utxo_sets) {
                 Ok(Utxo::Judged) => Ok(()),
                 Err(why) => Err(why),
-                Ok(waits) => {
-                    self.utxo_fees += usize::from(waits == Utxo::FeeAlone);
+                Ok(Utxo::NotAsked) => {
                     *self.waiting.entry((file, kind.to_owned())).or_default() += 1;
                     return;
                 }
@@ -1122,15 +1120,18 @@ fn tip(row: &Value) -> Result<(), String> {
 enum Utxo {
     /// The whole answer.
     Judged,
-    /// The fee; the unspent set after it waits.
-    FeeAlone,
     /// On the list of [`NOT_ASKED`].
     NotAsked,
 }
 
-/// A row of `utxo.jsonl`: the reason of its refusal, or its fee.
-fn utxo(row: &Value) -> Result<Utxo, String> {
+/// A row of `utxo.jsonl`: the reason of its refusal, or its fee and the unspent set after it.
+/// The set is held wherever the row carries one, and counted in `sets`.
+fn utxo(row: &Value, sets: &mut usize) -> Result<Utxo, String> {
     let id = str_of(row, "id");
+    if row["expected"].get("state").is_some() {
+        unspent_after(row)?;
+        *sets += 1;
+    }
     let not_asked = NOT_ASKED.iter().any(|(_, ids)| ids.contains(&id));
     if not_asked && !id.starts_with("confiscation-tx/") {
         return Ok(Utxo::NotAsked);
@@ -1146,12 +1147,7 @@ fn utxo(row: &Value) -> Result<Utxo, String> {
     }
     let expected = &row["expected"];
     if let Some(fee) = expected["fee"].as_u64() {
-        same("the fee", &ours, &Ok(fee))?;
-        return Ok(if expected.get("state").is_some() {
-            Utxo::FeeAlone
-        } else {
-            Utxo::Judged
-        });
+        return same("the fee", &ours, &Ok(fee)).map(|()| Utxo::Judged);
     }
     let reason = match str_of(expected, "reason") {
         // the stage alone gives no reason, the block that holds it this one
@@ -1166,12 +1162,16 @@ fn utxo(row: &Value) -> Result<Utxo, String> {
 type Fee = Result<u64, Option<&'static str>>;
 
 /// A block's checks of the row's transaction by itself, then against the row's coins. A coin of
-/// the value -1 is a spent one.
+/// the value -1 is a spent one. A coinbase spends no coin and pays no fee.
 fn unspent_answer(row: &Value) -> Fee {
     let tx = parsed_tx(&from_hex(str_of(row, "tx")).unwrap());
     let context = &row["context"];
     let (height, genesis) = (u32_of(context, "height"), u32_of(context, "genesisHeight"));
     let params = ChainParams::regtest().with_genesis_height(genesis);
+    if tx.is_coinbase() {
+        let checked = check_coinbase_transaction(&tx, height, &params);
+        return checked.map(|()| 0).map_err(|e| e.reject_reason());
+    }
     check_regular_transaction(&tx, height, &params).map_err(|e| e.reject_reason())?;
     let coins = list(row, "utxo");
     check_inputs(&tx, height, |txid, index| {
@@ -1187,6 +1187,44 @@ fn unspent_answer(row: &Value) -> Fee {
         })
     })
     .map_err(|e| e.reject_reason())
+}
+
+/// The unspent set after the row's transaction: the row's coins less those it spends, and each
+/// output `is_unspendable_output` does not leave out, made at the row's height
+/// (`src/coins.cpp:50-65,548-565`). A coin of the transaction's is compared without
+/// `isConfiscation`, a fact of the transaction no function here is asked.
+fn unspent_after(row: &Value) -> Result<(), String> {
+    type Set = BTreeMap<(String, u32), Value>;
+    let keyed = |coins: &[Value]| -> Set {
+        let key = |coin: &Value| (str_of(coin, "hash").to_owned(), u32_of(coin, "index"));
+        coins.iter().map(|coin| (key(coin), coin.clone())).collect()
+    };
+    let tx = parsed_tx(&from_hex(str_of(row, "tx")).unwrap());
+    let context = &row["context"];
+    let (height, genesis) = (u32_of(context, "height"), u32_of(context, "genesisHeight"));
+    let mut ours = keyed(list(row, "utxo"));
+    let coinbase = tx.is_coinbase();
+    for input in tx.inputs().iter().filter(|_| !coinbase) {
+        let spent = to_hex(input.source_txid.as_ref().unwrap().as_wire_bytes());
+        ours.remove(&(spent, input.source_output_index));
+    }
+    let made_by = to_hex(tx.txid().as_wire_bytes());
+    for (index, output) in (0_u32..).zip(tx.outputs()) {
+        let script = output.locking_script.to_binary();
+        if is_unspendable_output(&script, height, genesis) {
+            continue;
+        }
+        let coin = serde_json::json!({
+            "hash": made_by, "height": height, "index": index, "isCoinbase": coinbase,
+            "script": to_hex(&script), "value": output.get_satoshis(),
+        });
+        ours.insert((made_by.clone(), index), coin);
+    }
+    let mut theirs = keyed(list(&row["expected"], "state"));
+    for (_, coin) in theirs.iter_mut().filter(|(key, _)| key.0 == made_by) {
+        coin.as_object_mut().unwrap().remove("isConfiscation");
+    }
+    same("the unspent set", &ours, &theirs)
 }
 
 /// Where a row's coin stands: the node writes `MEMPOOL_HEIGHT`, `0x7FFFFFFF`, for a coin that is
@@ -1480,7 +1518,7 @@ fn every_row_is_judged_or_listed_as_waiting() {
     let run = run(&corpus, &every_file());
     let (judged, waiting) = (run.judged.values().sum(), run.waiting.values().sum());
     println!("judged {judged} rows, waiting {waiting}");
-    println!("  the fee of {} rows that wait", run.utxo_fees);
+    println!("  the unspent set of {} rows", run.utxo_sets);
     for ((file, kind), rows) in &run.judged {
         println!("  judged {file} {kind} {rows}");
     }
@@ -1492,7 +1530,7 @@ fn every_row_is_judged_or_listed_as_waiting() {
     }
     assert!(run.faults.is_empty(), "{}", run.faults.join("\n"));
     assert_eq!((judged, waiting), (JUDGED_ROWS, WAITING_ROWS));
-    assert_eq!(run.utxo_fees, UTXO_FEES);
+    assert_eq!(run.utxo_sets, UTXO_SETS);
     let utxo: Vec<Value> = corpus[UTXO].lines().map(json).collect();
     for id in NOT_ASKED.iter().flat_map(|(_, ids)| *ids) {
         assert!(utxo.iter().any(|row| row["id"] == *id), "{id}: no such row");
@@ -1547,8 +1585,9 @@ fn a_fault_in_a_corpus_is_red() {
         faults.len() == 1 && faults[0].contains("the mutation flag"),
         "{faults:?}"
     );
-    // an expected finality, tip status and fee, and an expected refusal: of a judged row, and of a
-    // row that waits for its unspent set
+    // an expected finality, tip status and fee, an expected refusal, and an unspent set: one that
+    // holds an output the node leaves out, one that lacks an output it stores on each side of the
+    // Genesis height, and one of a row that waits
     for (file, row, from, to, what) in [
         (
             FINALITY,
@@ -1577,6 +1616,34 @@ fn a_fault_in_a_corpus_is_red() {
             "\"fee\":1,",
             "\"fee\":2,",
             "the fee",
+        ),
+        (
+            UTXO,
+            "\"id\":\"outputs/return-height-9\"",
+            "\"state\":[]",
+            "\"state\":[{\"hash\":\"44ae70094f8077c716bb005fad10672c042fc345212c3644ac715de34ccd5197\",\"height\":9,\"index\":0,\"isCoinbase\":false,\"isConfiscation\":false,\"script\":\"6a\",\"value\":9}]",
+            "the unspent set",
+        ),
+        (
+            UTXO,
+            "\"id\":\"outputs/return-height-10\"",
+            "\"script\":\"6a\",\"value\":9}],",
+            "\"script\":\"6a\",\"value\":8}],",
+            "the unspent set",
+        ),
+        (
+            UTXO,
+            "\"id\":\"outputs/true-height-9\"",
+            "\"height\":9,\"index\":0",
+            "\"height\":8,\"index\":0",
+            "the unspent set",
+        ),
+        (
+            UTXO,
+            "\"id\":\"confiscation-tx/whitelisted-bypass\"",
+            "\"height\":1200,\"index\":1",
+            "\"height\":1200,\"index\":0",
+            "the unspent set",
         ),
     ] {
         let faults = planted(&corpus, file, |t| {
