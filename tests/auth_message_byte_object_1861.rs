@@ -284,7 +284,9 @@ fn the_writer_writes_an_array_whichever_form_was_read() {
     );
 }
 
-/// A message with both members in the object form, and the bytes of each.
+/// A message with both members in the object form, and the bytes of each: what the tests of the
+/// three transports send, so built where one of them is.
+#[cfg(any(feature = "http", feature = "websocket", feature = "socketio"))]
 fn object_message() -> (String, Vec<u8>, Vec<u8>) {
     let payload: Vec<u8> = (0..=255).collect();
     let signature: Vec<u8> = (0..72).map(|i| 255 - i).collect();
