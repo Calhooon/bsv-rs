@@ -1801,6 +1801,20 @@ async fn get_entry_returns_the_key_asked_for_1671() {
     assert!(out.contains("value: <17 bytes>"), "{out}");
 }
 
+/// `get_entry` asked for the token answers the one `set` wrote: the outpoint
+/// it returned, read back in its two parts (#1874).
+#[tokio::test]
+async fn get_entry_answers_the_token_of_the_outpoint_set_returned_1874() {
+    let wallet = MockWallet::new();
+    let store = LocalKVStore::new(wallet, KVStoreConfig::default()).unwrap();
+    let outpoint = store.set("k", "v", None).await.unwrap();
+
+    let options = KVStoreGetOptions::new().with_include_token(true);
+    let entry = store.get_entry("k", Some(options)).await.unwrap().unwrap();
+    let token = entry.token.unwrap();
+    assert_eq!(format!("{}.{}", token.txid, token.output_index), outpoint);
+}
+
 /// A value whose TTL has passed reads as absent at both single-key doors,
 /// `get` answering the default and `get_entry` `None`, and one whose TTL has
 /// not passed reads as written: the one rule both doors read through (#1328).

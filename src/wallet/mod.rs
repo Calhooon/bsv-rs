@@ -176,6 +176,8 @@ mod hmac_tag;
 pub mod interface;
 mod key_args;
 mod key_deriver;
+#[cfg(test)]
+mod outpoint_old_readers_tests;
 mod output_debug;
 mod proto_wallet;
 pub(crate) mod pushdrop;

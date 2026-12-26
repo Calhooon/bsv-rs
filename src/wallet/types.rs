@@ -259,8 +259,8 @@ impl Outpoint {
     /// bytes that are not all hex digits. A refusal names the length of the
     /// text it refused in characters, never the text.
     pub fn from_string(s: &str) -> crate::Result<Self> {
-        let parts: Vec<&str> = s.split('.').collect();
-        let [txid_hex, vout] = parts[..] else {
+        let parts = s.split_once('.').filter(|(_, vout)| !vout.contains('.'));
+        let Some((txid_hex, vout)) = parts else {
             return Err(crate::Error::WalletError(format!(
                 "Invalid outpoint format: expected 'txid.vout', got an outpoint text of {} characters",
                 s.chars().count()
