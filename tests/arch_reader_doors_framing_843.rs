@@ -684,7 +684,7 @@ const ROWS: &[(&str, &str, Class)] = &[
     ),
     (
         "wallet/types/json_forms.rs",
-        "impl<'de> Deserialize<'de> for Bytes",
+        "impl<'de, const FIELD: bool> Deserialize<'de> for Bytes<FIELD>",
         AllValue(SERDE),
     ),
     (

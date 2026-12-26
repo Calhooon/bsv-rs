@@ -14,13 +14,16 @@
 //! a seeded property test with [`byte_array`] as the oracle.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::primitives::SeededIndexMap;
+use crate::primitives::to_index;
 use crate::util::json;
-use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{
+    Deserialize, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Unexpected,
+    Visitor,
+};
 use serde_json::value::RawValue;
 #[cfg(feature = "http")]
 use serde_json::Value;
-use std::borrow::Cow;
+use std::cell::Cell;
 use std::fmt;
 
 /// The wallet substrates' one byte bound (#526): the reference's
@@ -187,65 +190,256 @@ impl<'de> Visitor<'de> for ByteMember {
 /// the distinct indices exactly `0` to `n-1`, a repeated index its last value,
 /// each value a byte (`historical_bytes`), or `None`; no key at all is no bytes,
 /// which the caller judges. The common form `JSON.stringify(new Uint8Array(..))`
-/// writes, `"0"` to `"n-1"` in order, streams straight to its bytes; only a
-/// reorder, a gap, a repeat or a non-byte spills to a sparse map keyed by
-/// index (never grown to the index, so a lone large index holds no table of
-/// its own).
+/// writes, `"0"` to `"n-1"` in order, streams straight to its bytes; from the
+/// first reorder, gap, repeat or non-byte on, each entry is noted as it came
+/// ([`Entries`]) and placed by its index once the last is read ([`placed`]).
+/// Nothing is sized from an index: a lone large index holds its own note alone.
 fn object_form<'de, A: MapAccess<'de>>(
     mut fields: A,
     max: usize,
     read_byte: impl Fn(&mut A) -> Result<Option<u8>, A::Error>,
 ) -> Result<Option<Vec<u8>>, A::Error> {
     let mut inorder: Vec<u8> = Vec::new();
-    let mut spill: Option<SeededIndexMap<u64, Option<u8>>> = None;
-    while let Some(key) = fields.next_key::<Cow<'de, str>>()? {
-        let Some(index) = canonical_index(&key, max) else {
+    let mut noted: Option<Entries> = None;
+    while let Some(key) = fields.next_key_seed(Index { max })? {
+        let Some(index) = key else {
             return Ok(None);
         };
-        let byte = read_byte(&mut fields)?;
-        match (&mut spill, byte) {
+        match (&mut noted, read_byte(&mut fields)?) {
             (None, Some(b)) if index == inorder.len() as u64 => inorder.push(b),
-            (None, _) => {
-                let mut filled: SeededIndexMap<u64, Option<u8>> = SeededIndexMap::default();
-                for (i, &b) in inorder.iter().enumerate() {
-                    filled.insert(i as u64, Some(b));
+            (None, byte) => noted.insert(Entries::default()).note(index, byte),
+            (Some(entries), byte) => entries.note(index, byte),
+        }
+    }
+    Ok(match noted {
+        None => Some(inorder),
+        Some(entries) => placed(inorder, entries),
+    })
+}
+
+/// An object form's key as its index below `max`, or `None` for a key that is
+/// none ([`canonical_index`]). It is judged in the text the deserializer
+/// lends, so nothing of a key is kept, however long it is.
+struct Index {
+    max: usize,
+}
+
+impl<'de> DeserializeSeed<'de> for Index {
+    type Value = Option<u64>;
+
+    fn deserialize<D: Deserializer<'de>>(self, from: D) -> Result<Self::Value, D::Error> {
+        from.deserialize_str(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Index {
+    type Value = Option<u64>;
+
+    // The words of serde's own `String` reader, as is `visit_bytes`.
+    fn expecting(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("a string")
+    }
+
+    fn visit_str<E>(self, key: &str) -> Result<Self::Value, E> {
+        Ok(canonical_index(key, self.max))
+    }
+
+    fn visit_bytes<E: serde::de::Error>(self, key: &[u8]) -> Result<Self::Value, E> {
+        match std::str::from_utf8(key) {
+            Ok(key) => self.visit_str(key),
+            Err(_) => Err(E::invalid_value(Unexpected::Bytes(key), &self)),
+        }
+    }
+}
+
+/// The most bytes one block of [`Entries`] holds.
+const NOTE_BLOCK: usize = 1 << 13;
+
+/// The entries of an object form from its first out of order on, in the order
+/// they came: each a note of its index, seven bits a byte after the first six,
+/// and its byte, so an entry is held in less than half its own text (two bytes
+/// for an index below 64, five for one of seven digits, where its text is six
+/// and twelve). The notes stand in blocks of [`NOTE_BLOCK`]; the one being
+/// written grows by a sixteenth of all the notes, eight bytes at least, so what
+/// is asked for and not yet written is never more than that, and a full one is
+/// never copied to grow.
+#[derive(Default)]
+struct Entries {
+    /// The blocks that are full, oldest first.
+    full: Vec<Vec<u8>>,
+    /// The block being written.
+    last: Vec<u8>,
+    /// The bytes of every note.
+    bytes: usize,
+    /// How many entries are noted.
+    count: u64,
+    /// The highest index noted.
+    highest: u64,
+}
+
+impl Entries {
+    /// Notes `index` with its byte, or as holding a value that is no byte.
+    ///
+    /// The first byte is the index's low six bits above two flags (`1`: more of
+    /// the index follows; `2`: no byte); each byte after it seven bits more,
+    /// its top bit set while more follow; then the entry's byte, if it has one.
+    fn note(&mut self, index: u64, byte: Option<u8>) {
+        let mut rest = index >> 6;
+        let groups = (u64::BITS - rest.leading_zeros()).div_ceil(7) as usize;
+        let length = 1 + groups + usize::from(byte.is_some());
+        if self.last.capacity() - self.last.len() < length {
+            if self.last.len() + length > NOTE_BLOCK {
+                self.full.push(std::mem::take(&mut self.last));
+            }
+            let room = NOTE_BLOCK - self.last.len();
+            let more = (self.bytes / 16).clamp(8, NOTE_BLOCK).min(room);
+            self.last.reserve_exact(more.max(length));
+        }
+        let [low, ..] = index.to_le_bytes();
+        let flags = u8::from(rest != 0) | (u8::from(byte.is_none()) << 1);
+        self.last.push(((low & 0x3f) << 2) | flags);
+        while rest != 0 {
+            let [low, ..] = rest.to_le_bytes();
+            rest >>= 7;
+            self.last.push((low & 0x7f) | (u8::from(rest != 0) << 7));
+        }
+        self.last.extend(byte);
+        self.bytes += length;
+        self.count += 1;
+        self.highest = self.highest.max(index);
+    }
+
+    /// Hands `keep` every note in the order it was made and holds on to those
+    /// it answers true for, each moved down over the ones let go in its own
+    /// block and the block cut to what is left, so no note is held twice.
+    fn retain(&mut self, mut keep: impl FnMut(u64, Option<u8>) -> bool) {
+        for block in self.full.iter_mut().chain([&mut self.last]) {
+            let mut kept = 0;
+            {
+                let cells = Cell::from_mut(block.as_mut_slice()).as_slice_of_cells();
+                let (mut notes, mut into) = (cells.iter(), cells.iter());
+                loop {
+                    let start = notes.clone();
+                    let Some(first) = notes.next().map(Cell::get) else {
+                        break;
+                    };
+                    let mut index = u64::from(first >> 2);
+                    let mut more = first & 1 != 0;
+                    let mut shift = 6;
+                    while more {
+                        let next = notes.next().map_or(0, Cell::get);
+                        index |= u64::from(next & 0x7f).checked_shl(shift).unwrap_or(0);
+                        more = next & 0x80 != 0;
+                        shift += 7;
+                    }
+                    let byte = if first & 2 == 0 {
+                        notes.next().map(Cell::get)
+                    } else {
+                        None
+                    };
+                    if keep(index, byte) {
+                        let length = start.len() - notes.len();
+                        for (from, to) in start.take(length).zip(&mut into) {
+                            to.set(from.get());
+                        }
+                        kept += length;
+                    }
                 }
-                filled.insert(index, byte);
-                spill = Some(filled);
             }
-            (Some(map), _) => {
-                map.insert(index, byte);
-            }
+            block.truncate(kept);
+            block.shrink_to_fit();
         }
     }
-    let Some(entries) = spill else {
-        return Ok(Some(inorder));
-    };
-    let mut bytes = Vec::with_capacity(entries.len());
-    for index in 0..entries.len() as u64 {
-        match entries.get(&index) {
-            Some(&Some(b)) => bytes.push(b),
-            _ => return Ok(None),
-        }
+}
+
+/// The bytes of an object form whose first `bytes.len()` entries came in order
+/// and whose later ones are `entries`: each note placed at its index, a later
+/// one over an earlier, and the object a byte member when every index below
+/// the highest holds a byte at the end. An index at or past the entries
+/// present leaves a gap below it, so it is refused before anything is sized,
+/// and what is sized is by the entries present.
+///
+/// The notes are read a quarter of the indices at a time, each reading placing
+/// its own indices and letting their notes go ([`Entries::retain`]), so the
+/// bytes and the notes are never both whole at once.
+fn placed(mut bytes: Vec<u8>, mut entries: Entries) -> Option<Vec<u8>> {
+    let held = bytes.len();
+    if entries.highest >= (held as u64).saturating_add(entries.count) {
+        return None;
     }
-    Ok(Some(bytes))
+    entries.last.shrink_to_fit();
+    let length = to_index(entries.highest).ok()?.checked_add(1)?.max(held);
+    let at_once = (length - held).div_ceil(4);
+    let mut from = 0;
+    loop {
+        let upto = from.max(held).saturating_add(at_once).min(length);
+        bytes.reserve_exact(upto - bytes.len());
+        bytes.resize(upto, 0);
+        // A bit an index of this reading: set while the index holds a byte.
+        let mut marks = vec![0u8; (upto - from).div_ceil(8)];
+        let already = held.saturating_sub(from);
+        for index in 0..already {
+            if let Some(mark) = marks.get_mut(index / 8) {
+                *mark |= 1 << (index % 8);
+            }
+        }
+        let mut missing = upto - from - already;
+        entries.retain(|index, byte| {
+            let here = to_index(index)
+                .ok()
+                .filter(|&index| index < upto)
+                .and_then(|index| Some((bytes.get_mut(index)?, index.checked_sub(from)?)));
+            let Some((slot, offset)) = here else {
+                return true;
+            };
+            if let Some(mark) = marks.get_mut(offset / 8) {
+                let bit = 1 << (offset % 8);
+                let marked = *mark & bit != 0;
+                match byte {
+                    Some(byte) => {
+                        *slot = byte;
+                        *mark |= bit;
+                        missing -= usize::from(!marked);
+                    }
+                    None => {
+                        *mark &= !bit;
+                        missing += usize::from(marked);
+                    }
+                }
+            }
+            false
+        });
+        if missing != 0 {
+            return None;
+        }
+        if upto == length {
+            return Some(bytes);
+        }
+        from = upto;
+    }
 }
 
 /// The historical object form off any deserializer's map, for the typed
-/// members (`types/json_forms.rs`): at least one key, as
-/// `normalizeHistoricalByteObject` requires (`BRC100ByteEncoding.ts:52-71`).
+/// members (`types/json_forms.rs`). An object of no key is `None`, as
+/// `normalizeHistoricalByteObject` requires a key (`BRC100ByteEncoding.ts:52-71`),
+/// or with `empty_object_bytes` the empty byte array, as the reference's reader
+/// of a named byte field takes it (`normalizeBRC100ByteFields`, `:126-144`),
+/// which the authentication message's `payload` and `signature` are read by
+/// (#1861).
 pub(crate) fn typed_object_bytes<'de, A: MapAccess<'de>>(
     fields: A,
+    empty_object_bytes: bool,
 ) -> Result<Option<Vec<u8>>, A::Error> {
     let read = object_form(fields, MAX_BYTES, |fields| {
         fields.next_value::<Element>().map(|element| element.0)
     })?;
-    Ok(read.filter(|bytes| !bytes.is_empty()))
+    Ok(read.filter(|bytes| empty_object_bytes || !bytes.is_empty()))
 }
 
 /// An object form's value off any deserializer: its byte, or `None` for a value
-/// of any other kind, which is passed over with nothing held. It is no error
-/// here, since a later entry of the same key replaces it.
+/// of any other kind, which is passed over with nothing kept of it (the JSON
+/// reader holds a text written with an escape while it unescapes it). It is no
+/// error here, since a later entry of the same key replaces it.
 struct Element(Option<u8>);
 
 impl<'de> Deserialize<'de> for Element {
@@ -318,6 +512,10 @@ fn canonical_index(key: &str, max: usize) -> Option<u64> {
     let index = key.parse::<u64>().ok()?;
     (index < max as u64).then_some(index)
 }
+
+#[cfg(test)]
+#[path = "byte_fields_old_table_tests.rs"]
+mod old_table_tests;
 
 #[cfg(all(test, feature = "http"))]
 mod tests {

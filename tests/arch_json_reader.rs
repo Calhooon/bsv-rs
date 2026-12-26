@@ -1700,6 +1700,9 @@ const SERDE_HELPERS: &[(&str, &str, Helper)] = &[
     ("deserialize_with", "byte_array::optional_byte_member", Helper::Reason(
         "reads a list of byte numbers, an object of them by index, or null; no struct",
     )),
+    ("deserialize_with", "byte_array::optional_byte_field", Helper::Reason(
+        "reads a list of byte numbers, an object of them by index or of no key, or null; no struct",
+    )),
     ("deserialize_with", "byte_array::byte_member", Helper::Reason(
         "reads a list of byte numbers, or an object of them by index; no struct",
     )),
