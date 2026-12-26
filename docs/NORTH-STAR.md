@@ -4,9 +4,9 @@ Build and verify the BSV application stack with one measured Rust implementation
 on native and wasm32: a reference-parity port of the TypeScript SDK, cross-checked
 against the Go SDK and the node, every public behaviour pinned by a test
 ([CLAUDE.md](../CLAUDE.md), [README.md](../README.md)). This page says what the
-project measures, how a change is made, and where the work that is left is
-listed. It holds no measured figure of its own: each cell below names the
-producer that writes the figure and the artifact or file it is read from.
+project measures, how a change is made, when it is 1.0, and where the work that
+is left is listed. It holds no measured figure of its own: each cell below names
+the producer that writes the figure and the artifact or file it is read from.
 
 ## The scoreboard
 
@@ -128,6 +128,29 @@ for a consumer or a restatement of machine rules:
 Judge each proposal against T1 to T6 at those pointers. The scoreboard's source
 records reduce trusted claims (T5); fixture, conformance and mutation runs make
 them replayable (T6).
+
+## The road to 1.0
+
+1.0.0 is a promise that a caller's code keeps building and keeps its answers
+until a 2.0. It is tagged when all three of these hold, each a check and none a
+date (the owner's word of 2026-12-26; GitHub's milestone "1.0.0"):
+
+1. **A node runs on it.** A block-validating node built on this crate validates
+   mainnet blocks on a published release, with no patch of this crate and no
+   second copy of a consensus rule this crate holds.
+2. **Every consumer is on the line.** Every consumer listed in
+   [DEPENDENTS.md](DEPENDENTS.md) runs in production on that release's minor,
+   none pinned back.
+3. **Thirty quiet days.** For thirty days no release changes an answer or breaks
+   a caller: the `semver` job's verdict on each release, and no changelog entry
+   whose `Migration:` paragraph says anything but `none`. An additive patch does
+   not restart the count.
+
+Before the count starts, one last release that breaks callers clears what is
+already known to be owed: each legacy accept window and each stated divergence
+the project means to close, removed or kept by a written decision. Until 1.0.0
+a 0.x minor may break a caller, and says so in its changelog entry with the
+one-line migration.
 
 ## What is left
 
