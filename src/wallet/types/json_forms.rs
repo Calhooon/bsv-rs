@@ -299,7 +299,7 @@ pub(crate) mod byte_array_option {
 
     /// Reads the array of byte numbers through `visit_seq`, the object form
     /// through `visit_map`, the hex text through `visit_str` and raw bytes as
-    /// [`byte_array`] reads them, with no intermediate value.
+    /// [`byte_array`](super::byte_array) reads them, with no intermediate value.
     struct Bytes;
 
     impl<'de> Visitor<'de> for Bytes {
