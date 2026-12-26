@@ -4530,10 +4530,14 @@ wallet/review_actions.rs	struct ReviewActionsRefusal		pub send_with_results: Vec
 wallet/review_actions.rs	struct ReviewActionsRefusal		pub tx: Option<Vec<u8>>
 wallet/review_actions.rs	struct ReviewActionsRefusal		pub txid: Option<Txid>
 wallet/substrates/byte_fields.rs			impl<'de> Deserialize<'de> for Element
+wallet/substrates/byte_fields.rs			impl<'de> DeserializeSeed<'de> for Index
 wallet/substrates/byte_fields.rs			impl<'de> Visitor<'de> for ByteMember
 wallet/substrates/byte_fields.rs			impl<'de> Visitor<'de> for ElementVisitor
+wallet/substrates/byte_fields.rs			impl<'de> Visitor<'de> for Index
+wallet/substrates/byte_fields.rs	impl<'de> DeserializeSeed<'de> for Index		type Value = Option<u64>
 wallet/substrates/byte_fields.rs	impl<'de> Visitor<'de> for ByteMember		type Value = Option<Vec<u8>>
 wallet/substrates/byte_fields.rs	impl<'de> Visitor<'de> for ElementVisitor		type Value = Option<u8>
+wallet/substrates/byte_fields.rs	impl<'de> Visitor<'de> for Index		type Value = Option<u64>
 wallet/substrates/http_json.rs			impl fmt::Debug for HttpWalletJson
 wallet/substrates/http_json.rs		#[derive(Clone)]	pub struct HttpWalletJson
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn base_url(&self) -> &str
@@ -4906,9 +4910,9 @@ wallet/types/internalize_output.rs	struct InternalizeOutput		pub payment_remitta
 wallet/types/internalize_output.rs	struct InternalizeOutput		pub protocol: String
 wallet/types/json_forms.rs			impl Serialize for KeyringRevealer
 wallet/types/json_forms.rs			impl<'de> Deserialize<'de> for KeyringRevealer
-wallet/types/json_forms.rs	mod byte_array		impl<'de> Deserialize<'de> for Bytes
-wallet/types/json_forms.rs	mod byte_array		impl<'de> Visitor<'de> for BytesVisitor
-wallet/types/json_forms.rs	mod byte_array :: impl<'de> Visitor<'de> for BytesVisitor		type Value = Vec<u8>
+wallet/types/json_forms.rs	mod byte_array		impl<'de, const FIELD: bool> Deserialize<'de> for Bytes<FIELD>
+wallet/types/json_forms.rs	mod byte_array		impl<'de, const FIELD: bool> Visitor<'de> for BytesVisitor<FIELD>
+wallet/types/json_forms.rs	mod byte_array :: impl<'de, const FIELD: bool> Visitor<'de> for BytesVisitor<FIELD>		type Value = Vec<u8>
 wallet/types/json_forms.rs	mod byte_array_option		impl<'de> Visitor<'de> for Bytes
 wallet/types/json_forms.rs	mod byte_array_option		impl<'de> Visitor<'de> for OptionalBytes
 wallet/types/json_forms.rs	mod byte_array_option :: impl<'de> Visitor<'de> for Bytes		type Value = Vec<u8>

@@ -158,43 +158,62 @@ pub(crate) mod byte_array {
 
     /// Reads a member that must be there.
     pub(crate) fn byte_member<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<u8>, D::Error> {
-        Bytes::deserialize(from).map(|bytes| bytes.0)
+        Bytes::<false>::deserialize(from).map(|bytes| bytes.0)
     }
 
     /// Reads a member that may be absent or null.
     pub(crate) fn optional_byte_member<'de, D: Deserializer<'de>>(
         from: D,
     ) -> Result<Option<Vec<u8>>, D::Error> {
-        Ok(Option::<Bytes>::deserialize(from)?.map(|bytes| bytes.0))
+        Ok(Option::<Bytes<false>>::deserialize(from)?.map(|bytes| bytes.0))
+    }
+
+    /// Reads a named byte field of a protocol message that may be absent or
+    /// null: as [`optional_byte_member`], and an object of no key is the empty
+    /// byte array, as the reference's field reader takes it
+    /// (`normalizeBRC100ByteFields`, `BRC100ByteEncoding.ts:126-144`; #1861).
+    /// The authentication message's two byte members are its callers, so it is
+    /// read under `auth` (and in this file's tests).
+    #[cfg(any(feature = "auth", test))]
+    pub(crate) fn optional_byte_field<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<Option<Vec<u8>>, D::Error> {
+        Ok(Option::<Bytes<true>>::deserialize(from)?.map(|bytes| bytes.0))
     }
 
     /// The bytes of the object form, or the refusal of a map in the visitor's
-    /// own words, whatever kept the object from being one.
+    /// own words, whatever kept the object from being one; `empty_object_bytes`
+    /// reads an object of no key as no bytes.
     pub(super) fn from_object<'de, A: MapAccess<'de>>(
         fields: A,
+        empty_object_bytes: bool,
         expected: &dyn serde::de::Expected,
     ) -> Result<Vec<u8>, A::Error> {
-        typed_object_bytes(fields)?.ok_or_else(|| Error::invalid_type(Unexpected::Map, expected))
+        typed_object_bytes(fields, empty_object_bytes)?
+            .ok_or_else(|| Error::invalid_type(Unexpected::Map, expected))
     }
 
-    struct Bytes(Vec<u8>);
+    /// `FIELD`: a named field of a protocol message, where an object of no key
+    /// is the empty byte array.
+    struct Bytes<const FIELD: bool>(Vec<u8>);
 
-    impl<'de> Deserialize<'de> for Bytes {
+    impl<'de, const FIELD: bool> Deserialize<'de> for Bytes<FIELD> {
+        /// A binary format names no kinds to choose by: it holds serde's
+        /// sequence, as this crate writes one.
         fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-            // A binary format names no kinds to choose by: it holds serde's
-            // sequence, as this crate writes one.
             if from.is_human_readable() {
-                from.deserialize_any(BytesVisitor)
+                from.deserialize_any(BytesVisitor::<FIELD>)
             } else {
-                from.deserialize_seq(BytesVisitor)
+                from.deserialize_seq(BytesVisitor::<FIELD>)
             }
             .map(Self)
         }
     }
 
-    struct BytesVisitor;
+    /// Reads the one value of [`Bytes`].
+    struct BytesVisitor<const FIELD: bool>;
 
-    impl<'de> Visitor<'de> for BytesVisitor {
+    impl<'de, const FIELD: bool> Visitor<'de> for BytesVisitor<FIELD> {
         type Value = Vec<u8>;
 
         // The words of serde's own `Vec` reader, which read these members before.
@@ -207,7 +226,7 @@ pub(crate) mod byte_array {
         }
 
         fn visit_map<A: MapAccess<'de>>(self, fields: A) -> Result<Self::Value, A::Error> {
-            from_object(fields, &self)
+            from_object(fields, FIELD, &self)
         }
 
         // A deserializer that is no text hands a byte buffer as bytes; the
@@ -299,7 +318,7 @@ pub(crate) mod byte_array_option {
         }
 
         fn visit_map<A: MapAccess<'de>>(self, fields: A) -> Result<Self::Value, A::Error> {
-            super::byte_array::from_object(fields, &self)
+            super::byte_array::from_object(fields, false, &self)
         }
 
         fn visit_bytes<E: Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
