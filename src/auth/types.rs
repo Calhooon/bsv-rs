@@ -8,6 +8,7 @@
 
 use crate::primitives::PublicKey;
 use crate::util::json;
+use crate::wallet::types::byte_array;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 
@@ -510,9 +511,9 @@ struct AuthMessageIn {
     certificates: Option<Box<RawValue>>,
     #[serde(default)]
     requested_certificates: Option<Box<RawValue>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "byte_array::optional_byte_field")]
     payload: Option<Vec<u8>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "byte_array::optional_byte_field")]
     signature: Option<Vec<u8>>,
 }
 
