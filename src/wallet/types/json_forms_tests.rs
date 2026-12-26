@@ -61,9 +61,13 @@ impl<'de> Deserializer<'de> for Binary {
         false
     }
 
+    fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_some(self)
+    }
+
     serde::forward_to_deserialize_any! {
         bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
-        bytes byte_buf option unit unit_struct newtype_struct tuple
+        bytes byte_buf unit unit_struct newtype_struct tuple
         tuple_struct map struct enum identifier ignored_any
     }
 }
@@ -71,4 +75,33 @@ impl<'de> Deserializer<'de> for Binary {
 #[test]
 fn a_binary_formats_byte_member_is_asked_for_as_a_sequence_1859() {
     assert_eq!(byte_array::byte_member(Binary), Ok(vec![1, 2]));
+}
+
+#[test]
+fn a_binary_formats_byte_field_is_asked_for_as_a_sequence_1861() {
+    assert_eq!(
+        byte_array::optional_byte_field(Binary),
+        Ok(Some(vec![1, 2]))
+    );
+    assert_eq!(
+        byte_array::optional_byte_member(Binary),
+        Ok(Some(vec![1, 2]))
+    );
+}
+
+#[test]
+fn a_byte_field_reads_none_and_refuses_another_type_in_serdes_words_1861() {
+    let unit = UnitDeserializer::<Error>::new();
+    assert_eq!(byte_array::optional_byte_field(unit), Ok(None));
+    let read = byte_array::optional_byte_field(U32Deserializer::<Error>::new(7));
+    assert_eq!(
+        read.unwrap_err().to_string(),
+        "invalid type: integer `7`, expected option"
+    );
+    let before =
+        <Option<Vec<u8>> as serde::Deserialize>::deserialize(U32Deserializer::<Error>::new(7));
+    assert_eq!(
+        before.unwrap_err().to_string(),
+        "invalid type: integer `7`, expected option"
+    );
 }

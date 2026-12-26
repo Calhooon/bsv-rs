@@ -881,18 +881,16 @@ fn test_beef_stream_memory_on_a_reversed_chain() {
 /// bytes a byte, is more than four times the text. The object form
 /// (`{"0":b0,..}`) the typed reading takes too (#1859), to the same bytes and
 /// with no value per byte either. Its keys in order, as `JSON.stringify`
-/// writes them, stream straight to the bytes: 262,150 B at the peak for
+/// writes them, stream straight to the bytes: 262,144 B at the peak for
 /// 1,539,192 B of text, pinned under a third of the text (513,064 B). Its
-/// keys sorted as text (`"0"`, `"1"`, `"10"`, the fixture's order) are held
-/// by index until the last is read, then gathered into a vector sized once
-/// from the entries: 7,995,626 B for the same text, 5.19 times it, pinned at
-/// 8,008,000 B, a tenth of what the sized gathering saves above the
-/// measurement (gathered into a vector that doubles the same reading peaked
-/// at 8,126,480 B). That multiple is this fixture's alone: the table of
-/// indices doubles, and just past a doubling an object costs up to 8.3 times
-/// its text, measured and pinned at its worst size in
-/// `tests/wallet_json_byte_object_heap_1859.rs` (a `Value` tree of this
-/// object was 20.6 times, #339's measurement at the fixture's head). The
+/// keys sorted as text (`"0"`, `"1"`, `"10"`, the fixture's order) are noted
+/// entry by entry, each index and its byte in under half the entry's text,
+/// and placed by index once the last is read (#1861): 555,429 B for the same
+/// text, 0.36 times it, pinned at 700,000 B (a map keyed by index, as #1859
+/// first held them, was 7,995,626 B, 5.19 times the text; a `Value` tree of
+/// this object 20.6 times, #339's measurement at the fixture's head). What an
+/// object out of order costs at every size is pinned in
+/// `tests/wallet_json_byte_object_heap_1859.rs`. The
 /// array form peaks at 262,240 B for 468,692 B of text and is pinned under
 /// the text.
 #[cfg(feature = "wallet")]
@@ -930,7 +928,7 @@ fn the_typed_reading_of_a_create_action_answer_costs_under_four_times_its_text_a
         answer.array.len()
     );
     assert!(
-        object_peak <= 8_008_000,
+        object_peak <= 700_000,
         "object form, keys sorted as text: the typed reading peaks at {object_peak} B for {} B \
          of text",
         answer.object.len()
@@ -1024,13 +1022,13 @@ fn test_http_json_success_tx_in_the_array_form_costs_the_typed_reading() {
         answer.array.len()
     );
     // The object form, its keys sorted as text, read by the typed reading
-    // itself (#1859): 24,291,295 to 25,781,597 B over six runs as the
-    // scheduling fell (15.8 to 16.8 times its 1,539,192 B of text; the
-    // parent, which read it from the snapshot, 24,291,295 to 25,192,709 B
-    // over three), pinned under thirty times the text, 46,175,760 B: no more
-    // than twice the least of them.
+    // itself (#1859), its entries noted and placed (#1861): 22,742,122 to
+    // 22,872,778 B over three runs as the scheduling fell (14.8 to 14.9
+    // times its 1,539,192 B of text; 24,291,295 to 25,781,597 B while the
+    // typed reading held them in a map keyed by index), pinned at
+    // 45,000,000 B: no more than twice the least of them.
     assert!(
-        object_peak < 30 * answer.object.len() as u64,
+        object_peak < 45_000_000,
         "object form: peak {object_peak} B for {} B of text",
         answer.object.len()
     );
