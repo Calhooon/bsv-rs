@@ -175,11 +175,14 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         // Include token if requested
         if options.include_token && !result.outpoints.is_empty() {
             if let Some(output) = result.outputs.first() {
-                let parts: Vec<&str> = output.outpoint.split('.').collect();
+                let parts = output
+                    .outpoint
+                    .split_once('.')
+                    .filter(|(_, vout)| !vout.contains('.'));
                 // The text is a wallet `Outpoint`'s own (`local_lookup.rs`), so its
                 // txid always parses; the guard keeps the parse total, no branch
                 // a wallet's listing can reach.
-                if let [txid, vout] = parts.as_slice() {
+                if let Some((txid, vout)) = parts {
                     if let Ok(txid) = Txid::from_hex(txid) {
                         let token =
                             KVStoreToken::new(txid, vout.parse().unwrap_or(0), output.satoshis)
