@@ -158,8 +158,9 @@ jobs:
 
   # The feature sets, the wasm32 slices and the 32-bit tests, on every version tag, a
   # prerelease's included. docs.yml, msrv.yml, machete.yml and bench.yml are not called: ci.yml
-  # runs the first two's commands on a tag (`weekly checks`, `checks`), and the last two never
-  # held the publish. Each is dispatched on the line's tip before a tag (RELEASING.md step 4).
+  # runs the first's commands on a tag (`weekly checks`), and the other three never hold the
+  # publish (msrv.yml's fresh lock reads the registry's day, #1853). Each is dispatched on the
+  # line's tip before a tag (RELEASING.md step 4).
   features:
     name: Features
     needs: version

@@ -229,7 +229,7 @@ impl LookupByteBudget {
             parent.consume(bytes)?;
         }
         // A compare-exchange loop, not `fetch_update`: stable rustc 1.99
-        // deprecates that name for `try_update`, which the MSRV (1.88) lacks.
+        // deprecates that name for `try_update`, which the MSRV (1.89) lacks.
         let mut received = self.received.load(Ordering::SeqCst);
         loop {
             if bytes > self.max.saturating_sub(received) {

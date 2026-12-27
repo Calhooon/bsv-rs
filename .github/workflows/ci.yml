@@ -1920,10 +1920,11 @@ jobs:
       # The library on the minimum compiler, on every event: the number is `rust-version` of
       # Cargo.toml, read here when the step runs, so a change of the minimum is that one line.
       # The compiler is installed by its number beside the job's (stable stays every other
-      # step's default) and builds what msrv.yml checks before a tag, with every feature, native
-      # and wasm32. Its dependencies are resolved as msrv.yml resolves them (to versions that
-      # name a `rust-version` this compiler meets; the job's lock is resolved for stable), and
-      # the job's lock is put back after, pass or fail; a lock the tree commits is used unchanged.
+      # step's default) and checks the library with every feature, native and wasm32. Its
+      # dependencies are resolved to versions that name a `rust-version` this compiler meets (the
+      # job's lock is resolved for stable; a consumer's fresh lock, which moves with the registry,
+      # is msrv.yml's, weekly and before a tag, #1853), and the job's lock is put back after, pass
+      # or fail; a lock the tree commits is used unchanged.
       - name: msrv
         id: msrv
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

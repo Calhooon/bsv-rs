@@ -2,7 +2,7 @@
 name = "bench-compare"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 publish = false
 
 # Deliberately independent of the SDK's package and feature graph.

@@ -68,7 +68,7 @@ The crate reads and writes the bytes the TypeScript and Go SDKs read and write: 
 | `tracing` | warn events at the wallet wire processor (not in `full`) |
 | `dhat-profiling` | heap profiling for tests |
 
-The crate starts no async runtime. [docs/FEATURES.md](docs/FEATURES.md) says each feature in full; the minimum Rust is `Cargo.toml`'s `rust-version`.
+The crate starts no async runtime. [docs/FEATURES.md](docs/FEATURES.md) says each feature in full; the minimum Rust is `Cargo.toml`'s `rust-version`: before each release and weekly, CI checks that a new crate depending on this one builds on it from a fresh lock with no resolver setting.
 
 ## Limits
 

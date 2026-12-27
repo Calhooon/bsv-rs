@@ -27,3 +27,8 @@ message (#152). `WalletClient` and its `WalletInterface` implementation need
 only `wallet`: `WalletClient::with_substrate` wraps an in-process wallet,
 including another client. The named HTTP substrates and automatic discovery
 require `http`. The declared minimum Rust is `Cargo.toml`'s `rust-version`.
+Before each release and weekly, `msrv.yml` checks on that compiler a new
+edition 2021 crate that depends on this one, from a fresh lock with no resolver
+setting: the default features and `full,http,websocket` natively, the combined
+Worker slice and `full,wasm` on wasm32. A pull request checks the library alone,
+on dependency versions that compiler meets.
