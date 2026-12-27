@@ -308,6 +308,10 @@ auth/transports/socketio/app_event.rs	struct AppEvent		pub event_name: String
 auth/transports/socketio/app_event.rs	struct AppEvent		pub sender: PublicKey
 auth/transports/socketio/codec.rs			impl std::error::Error for CodecError
 auth/transports/socketio/codec.rs			impl std::fmt::Display for CodecError
+auth/transports/socketio/codec.rs			impl<'de> serde::Deserialize<'de> for DispatchHead
+auth/transports/socketio/codec.rs			impl<'de> serde::Deserialize<'de> for Strict
+auth/transports/socketio/codec.rs			impl<'de> serde::de::Visitor<'de> for DispatchHeadVisitor
+auth/transports/socketio/codec.rs			impl<'de> serde::de::Visitor<'de> for StrictVisitor
 auth/transports/socketio/codec.rs			pub const RECORD_SEP: char
 auth/transports/socketio/codec.rs			pub fn decode_event_args_text(raw: &str) -> Result<Vec<Box<RawValue>>, CodecError>
 auth/transports/socketio/codec.rs			pub fn decode_polling_batch(raw: &str) -> Result<Vec<EngineIoPacket>, CodecError>
@@ -336,6 +340,8 @@ auth/transports/socketio/codec.rs	impl SocketIoPacket		pub fn ack_id(&self) -> O
 auth/transports/socketio/codec.rs	impl SocketIoPacket		pub fn decode(raw: &str) -> Result<Self, CodecError>
 auth/transports/socketio/codec.rs	impl SocketIoPacket		pub fn encode(&self) -> String
 auth/transports/socketio/codec.rs	impl SocketIoPacket		pub fn nsp(&self) -> &str
+auth/transports/socketio/codec.rs	impl<'de> serde::de::Visitor<'de> for DispatchHeadVisitor		type Value = DispatchHead
+auth/transports/socketio/codec.rs	impl<'de> serde::de::Visitor<'de> for StrictVisitor		type Value = Strict
 auth/transports/socketio/mod.rs			impl<S: SocketIoSink + std::fmt::Debug> std::fmt::Debug for SocketIoTransport<S>
 auth/transports/socketio/mod.rs			pub async fn install_app_event_listener<W, T>(peer: &crate::auth::Peer<W, T>) -> (AppEventReceiver, u32) where W: crate::wallet::WalletInterface + 'static, T: Transport + 'static,
 auth/transports/socketio/mod.rs			pub async fn run_dispatch<F, S>(frames: F, sink: S, callback: Arc<StdMutex<Option<Box<TransportCallback>>>>) where F: SocketIoFrameSource, S: SocketIoSink,

@@ -391,37 +391,26 @@ pub async fn run_dispatch_with_idle_timeout_secs<F, S>(
                 drop(sink.send_engineio(&EngineIoPacket::Pong(payload)));
             }
             EngineIoPacket::Message(payload) => {
-                let Ok(sio) = SocketIoPacket::decode(&payload) else {
-                    continue; // ignore malformed Socket.IO frames
+                // The argument's text is kept as transmitted, so the signed
+                // certificate texts pass through unchanged (#280).
+                let Some(arg1) = codec::authmessage_event_arg(&payload) else {
+                    continue; // not an authMessage EVENT, or refused
                 };
-                if let SocketIoPacket::Event { data, .. } = sio {
-                    if data.len() >= 2
-                        && data.first().and_then(Value::as_str) == Some("authMessage")
-                    {
-                        // From the argument's text, which keeps the signed
-                        // certificate texts as transmitted (#280)
-                        let auth_msg: AuthMessage = match codec::decode_event_args_text(&payload)
-                            .ok()
-                            .and_then(|args| json::from_str(args.get(1)?.get()).ok())
-                        {
-                            Some(m) => m,
-                            None => continue,
-                        };
+                let Ok(auth_msg) = json::from_str::<AuthMessage>(arg1.get()) else {
+                    continue;
+                };
 
-                        // Synchronously invoke the callback under the lock
-                        // to produce the future; drop the lock before
-                        // awaiting. Same pattern as
-                        // `SimplifiedFetchTransport::invoke_callback`.
-                        let fut_opt = {
-                            match callback.lock() {
-                                Ok(guard) => guard.as_ref().map(|cb| cb(auth_msg)),
-                                Err(_) => None, // poisoned — drop the message
-                            }
-                        };
-                        if let Some(fut) = fut_opt {
-                            drop(fut.await);
-                        }
+                // Synchronously invoke the callback under the lock to produce
+                // the future; drop the lock before awaiting. Same pattern as
+                // `SimplifiedFetchTransport::invoke_callback`.
+                let fut_opt = {
+                    match callback.lock() {
+                        Ok(guard) => guard.as_ref().map(|cb| cb(auth_msg)),
+                        Err(_) => None, // poisoned — drop the message
                     }
+                };
+                if let Some(fut) = fut_opt {
+                    drop(fut.await);
                 }
             }
             _ => { /* Open/Close/Pong/Upgrade/Noop — ignore */ }

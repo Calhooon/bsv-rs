@@ -516,14 +516,19 @@ fn general_message_argument_1335() -> Value {
 // How many times the dispatch hands the auth callback a message when its
 // source gives one EVENT of these members on the default namespace and closes.
 async fn callback_calls_for_event_1335(data: Vec<Value>) -> usize {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     let event = SocketIoPacket::Event {
         nsp: "/".into(),
         ack_id: None,
         data,
     };
-    let frames = FramesThenClosed([EngineIoPacket::Message(event.encode())].into());
+    callback_calls_for_frame(event.encode()).await
+}
+
+// The same count for one Socket.IO frame given as its text.
+async fn callback_calls_for_frame(frame: String) -> usize {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let frames = FramesThenClosed([EngineIoPacket::Message(frame)].into());
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&calls);
     let on_message: Box<TransportCallback> = Box::new(move |_message| {
@@ -607,5 +612,186 @@ async fn the_message_is_the_member_after_the_name_1335() {
         callback_calls_for_event_1335(vec![json!("authMessage"), message, json!("x")]).await,
         1,
         "an authMessage with a member after its message was passed over"
+    );
+}
+
+// ---------- the frames the decoder reads and the dispatch refuses (#1879) ----------
+
+// An object whose first member name is the JSON reader's private member name
+// for a raw value, its member the text `json`.
+fn raw_value_object(json: &str) -> String {
+    format!(
+        r#"{{"$serde_json::private::RawValue":{}}}"#,
+        Value::from(json)
+    )
+}
+
+// The decoder takes an object keyed by the JSON reader's private member name
+// for the value inside it, so it reads these frames as an `authMessage` that
+// carries a message; the dispatch refuses each of them, wherever the object
+// stands. The same frame with the value in the object's place is handed on.
+#[tokio::test]
+async fn a_frame_keyed_by_the_private_raw_value_name_is_refused_though_the_decoder_reads_it_1879() {
+    let message = general_message_argument_1335();
+    let text = message.to_string();
+    let object = raw_value_object(&text);
+    let escaped = object.replace("$serde", "\\u0024serde");
+    let name = raw_value_object(r#""authMessage""#);
+    let one = raw_value_object("1");
+
+    for (frame, plain) in [
+        // the event's name, the argument, the argument with its key escaped
+        (
+            format!("2[{name},{text}]"),
+            format!(r#"2["authMessage",{text}]"#),
+        ),
+        (
+            format!(r#"2["authMessage",{object}]"#),
+            format!(r#"2["authMessage",{text}]"#),
+        ),
+        (
+            format!(r#"2["authMessage",{escaped}]"#),
+            format!(r#"2["authMessage",{text}]"#),
+        ),
+        // an argument after the message, and one inside a list there
+        (
+            format!(r#"2["authMessage",{text},{one}]"#),
+            format!(r#"2["authMessage",{text},1]"#),
+        ),
+        (
+            format!(r#"2["authMessage",{text},[{one}]]"#),
+            format!(r#"2["authMessage",{text},[1]]"#),
+        ),
+    ] {
+        assert_eq!(
+            decoder_routes_authmessage(&frame).as_ref(),
+            Some(&message),
+            "{frame}: the decoder reads the message"
+        );
+        assert_eq!(callback_calls_for_frame(frame.clone()).await, 0, "{frame}");
+        assert_eq!(decoder_routes_authmessage(&plain).as_ref(), Some(&message));
+        assert_eq!(callback_calls_for_frame(plain.clone()).await, 1, "{plain}");
+    }
+}
+
+// ---------- the dispatch reads the one argument, not a value of the frame ----------
+
+// The dispatch finds the `authMessage` argument from the frame's text. No frame
+// of this battery holds the JSON reader's private member name for a raw value
+// (the section above has those), and on each the dispatch hands on the argument
+// the decoder reads, or nothing where the decoder routes nothing.
+
+// What the decoder routes to the dispatch callback for a Socket.IO frame: the
+// second argument of an EVENT whose first argument is the `authMessage` string,
+// or nothing (a non-authMessage EVENT, another packet type, or a refused frame).
+fn decoder_routes_authmessage(frame: &str) -> Option<Value> {
+    match SocketIoPacket::decode(frame) {
+        Ok(SocketIoPacket::Event { data, .. })
+            if data.len() >= 2 && data[0] == Value::String("authMessage".to_string()) =>
+        {
+            Some(data[1].clone())
+        }
+        _ => None,
+    }
+}
+
+// One frame of the battery through both.
+fn assert_dispatch_reads_what_the_decoder_routes(frame: &str) {
+    let routed = decoder_routes_authmessage(frame);
+    let read = codec::authmessage_event_arg(frame);
+    match (&routed, &read) {
+        (None, None) => {}
+        (Some(argument), Some(raw)) => {
+            let read_argument: Value =
+                json::from_str(raw.get()).expect("the read argument re-reads as the decoder's value");
+            assert_eq!(
+                *argument, read_argument,
+                "frame {frame:?}: the read argument is not the one the decoder routes"
+            );
+        }
+        _ => panic!(
+            "frame {frame:?}: the dispatch disagreed with the decoder (decoder routes {}, dispatch reads {})",
+            routed.is_some(),
+            read.is_some()
+        ),
+    }
+}
+
+#[test]
+fn the_dispatch_reads_the_argument_the_decoder_routes() {
+    // A well-formed authMessage EVENT built by this crate's own writer.
+    let key = PrivateKey::random().public_key();
+    let message = serde_json::to_value(AuthMessage::new(MessageType::General, key)).unwrap();
+    let well_formed = SocketIoPacket::Event {
+        nsp: "/".into(),
+        ack_id: None,
+        data: vec![json!("authMessage"), message],
+    }
+    .encode();
+
+    let mut frames: Vec<String> = vec![
+        well_formed,
+        // Routed: an authMessage carrying each shape of second argument.
+        r#"2["authMessage",null]"#.to_string(),
+        r#"2["authMessage",123]"#.to_string(),
+        r#"2["authMessage",-0]"#.to_string(),
+        r#"2["authMessage","text"]"#.to_string(),
+        r#"2["authMessage",{"a":1,"b":[2,3]}]"#.to_string(),
+        r#"2["authMessage",[0,0,0,0]]"#.to_string(),
+        // Routed with arguments after the message, which the decoder validates.
+        r#"2["authMessage",{"x":1},99,"tail"]"#.to_string(),
+        // Routed across a namespace and an ack id, as the decoder frames them.
+        r#"2/room,["authMessage",5]"#.to_string(),
+        r#"2017["authMessage",7]"#.to_string(),
+        // Not routed: an authMessage with no second argument.
+        r#"2["authMessage"]"#.to_string(),
+        // Not routed: the head is not the authMessage string.
+        r#"2["notAuthMessage",5]"#.to_string(),
+        r#"2["authMessage ",5]"#.to_string(),
+        r#"2[123,"authMessage",5]"#.to_string(),
+        // Not routed: a reserved event name (the decoder refuses the frame).
+        r#"2["connect",5]"#.to_string(),
+        // Not routed: another Socket.IO packet type carrying the same bytes.
+        r#"3["authMessage",5]"#.to_string(),
+        r#"0["authMessage",5]"#.to_string(),
+        // Refused by the decoder: a payload that is not an argument array.
+        r#"2"authMessage""#.to_string(),
+        r#"2{"authMessage":1}"#.to_string(),
+        r#"2"#.to_string(),
+        r#"2[]"#.to_string(),
+        // Refused by the decoder: a number no double holds, in any argument
+        // position.
+        r#"2["authMessage",1e400]"#.to_string(),
+        r#"2["authMessage",{"n":1e400}]"#.to_string(),
+        r#"2["authMessage",1,1e400]"#.to_string(),
+        // Refused by the decoder: a lone surrogate escape, in any position.
+        r#"2["authMessage","\ud834"]"#.to_string(),
+        r#"2["authMessage",1,"\ud834"]"#.to_string(),
+        // Refused by the decoder: a truncated or non-JSON payload.
+        r#"2["authMessage",]"#.to_string(),
+        r#"2["authMessage",{]"#.to_string(),
+    ];
+
+    // Nesting around the recursion limit, built by this crate's writer, in
+    // every argument position: the extractor must refuse a frame the decoder
+    // refuses for depth and read one it reads, at the same boundary.
+    for depth in [1usize, 50, 120, 125, 126, 127, 128, 129, 130, 200] {
+        let nest = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        frames.push(format!(r#"2["authMessage",{nest}]"#));
+        frames.push(format!(r#"2["authMessage",1,{nest}]"#));
+        frames.push(format!(r#"2[{nest},"authMessage",1]"#));
+    }
+
+    for frame in &frames {
+        assert_dispatch_reads_what_the_decoder_routes(frame);
+    }
+
+    // At least one frame of the battery is actually routed, so the agreement is
+    // not the empty one of two paths that both always refuse.
+    assert!(
+        frames
+            .iter()
+            .any(|f| decoder_routes_authmessage(f).is_some()),
+        "the battery exercises at least one routed authMessage"
     );
 }
