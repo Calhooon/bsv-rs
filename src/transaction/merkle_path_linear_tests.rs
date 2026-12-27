@@ -443,12 +443,21 @@ pub(in crate::transaction) mod linear_root_equivalence_tests {
         })
     }
 
+    /// Whether a level of `path` holds an offset its tree does not, counted in
+    /// 128 bits, apart from the constructors' own shift.
+    fn holds_an_offset_outside(path: &[Vec<MerklePathLeaf>]) -> bool {
+        let widths = (0..path.len()).map(|h| 1u128 << (path.len() - h));
+        path.iter()
+            .zip(widths)
+            .any(|(level, width)| level.iter().any(|leaf| u128::from(leaf.offset) >= width))
+    }
+
     // ---- the differentials ----
 
     #[test]
     fn the_root_check_matches_the_rescan_except_the_ruled_lone_leaf() {
         let mut rng = StdRng::seed_from_u64(0x5c);
-        let (mut accepted, mut refused) = (0, 0);
+        let (mut accepted, mut refused, mut outside, mut moved) = (0, 0, 0, 0);
         for round in 0..1500 {
             let path = random_path(&mut rng);
             for legal_offsets_only in [false, true] {
@@ -457,6 +466,17 @@ pub(in crate::transaction) mod linear_root_equivalence_tests {
                     &path,
                     legacy_new_internal(800_000, path.clone(), legal_offsets_only),
                 );
+                if holds_an_offset_outside(&path) {
+                    outside += 1;
+                    // #1863: a path the rescan takes is refused for its offset
+                    // now; one it refuses keeps its words, compared below.
+                    if old.is_ok() {
+                        let words = new.expect_err("an offset outside the tree").to_string();
+                        assert!(words.contains("outside a tree of "), "{round}: {words}");
+                        moved += 1;
+                        continue;
+                    }
+                }
                 assert_eq!(
                     outcome(&new),
                     outcome(&old),
@@ -469,8 +489,12 @@ pub(in crate::transaction) mod linear_root_equivalence_tests {
                 }
             }
         }
-        println!("accepted {accepted}, refused {refused}");
+        println!("accepted {accepted}, refused {refused}, outside {outside}, moved {moved}");
         assert!(accepted > 500 && refused > 500, "both sides are exercised");
+        assert!(
+            moved > 10 && outside > moved + 100,
+            "outside the tree {outside}, of them taken until #1863 {moved}"
+        );
     }
 
     #[test]

@@ -186,8 +186,8 @@ thread_local! {
 ///
 /// `Error::ReaderUnderflow` when the bytes end inside the transaction;
 /// `Error::NonCanonicalVarInt` for a count or script length written wider than
-/// it needs; `Error::CryptoError` for bytes after the transaction, and for a
-/// count or a script length that does not fit a `usize` (on a 32-bit target).
+/// it needs; `Error::CompactSizeTooLarge` for one above `u32::MAX`;
+/// `Error::CryptoError` for bytes after the transaction.
 pub fn parse_transaction(raw: &[u8]) -> Result<RawTransaction> {
     #[cfg(test)]
     PARSES.with(|count| count.set(count.get() + 1));

@@ -426,15 +426,16 @@ impl<'a> Reader<'a> {
         self.read_bytes(len)
     }
 
-    /// A count or a length of outside bytes: the varint at its own 64-bit
-    /// width, narrowed by `saturating_usize` (through `to_index`, the one
-    /// conversion of a wire integer to an index). A value past the target's index
-    /// reads as the largest index, so the read or the bound that follows
-    /// refuses it in the class it refuses it on a 64-bit target. Every reader
-    /// of this crate reads its counts and lengths here, never through
-    /// [`read_var_int_num`](Self::read_var_int_num).
+    /// A count or a length of outside bytes, read by
+    /// [`read_compact_size`](Self::read_compact_size): a value above
+    /// `MAX_COMPACT_SIZE` (`u32::MAX`, the node's `MAX_SIZE`) is refused at the
+    /// count, on every target, and one at it reads on (#1863). Every index of a
+    /// supported target holds what is left, so `saturating_usize` narrows
+    /// nothing. Every reader of this crate reads its counts and lengths here,
+    /// never through [`read_var_int_num`](Self::read_var_int_num).
     pub(crate) fn read_count(&mut self) -> Result<usize> {
-        self.read_var_int().map(crate::primitives::saturating_usize)
+        self.read_compact_size()
+            .map(crate::primitives::saturating_usize)
     }
 
     /// A length read by [`read_count`](Self::read_count), then that many bytes:

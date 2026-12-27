@@ -150,40 +150,25 @@ fn the_transaction_readers_answer_as_before_their_steps_were_shared_1328() {
 
 /// The count and digest of the transaction readers' answers: one pin on
 /// every target, since each reader answers a count or a length past a 32-bit
-/// index alike at every pointer width.
+/// index alike at every pointer width. Taken again at #1863: of the 2,988 lines
+/// four moved, each an input whose cut or flipped byte announces an output count
+/// above `u32::MAX`, refused at the count since (`CompactSizeTooLarge`).
 const TRANSACTION_READERS_PIN: (usize, &str) = (
     2_988,
-    "e3fc83fbf69a04cd8aade1025ce767553bec073eef3b5afaefbecffd49c6e8c5",
+    "fa5f1b2ba2a3357a0c6d2cdc94274538b496930cc8efaebd42338bf91e7ca082",
 );
 // Proved by `cargo check --tests --target <t>`: the count and a digest of 64
 // hex digits.
 const _: () = assert!(TRANSACTION_READERS_PIN.0 == 2_988);
 const _: () = assert!(TRANSACTION_READERS_PIN.1.len() == 64);
 
-/// One line for a refusal, with an underflow's `needed` at or past
-/// `u32::MAX` written as that and not as its figure: the largest figure a
-/// 32-bit index holds is `u32::MAX`, so a 32-bit target names every such
-/// length by it, where a 64-bit target names the length itself.
-fn width_free(error: &bsv_rs::Error) -> String {
-    match error {
-        bsv_rs::Error::ReaderUnderflow { needed, available }
-            if u64::try_from(*needed).unwrap() >= u64::from(u32::MAX) =>
-        {
-            format!("ReaderUnderflow {{ needed: past a 32-bit index, available: {available} }}")
-        }
-        other => format!("{other:?}"),
-    }
-}
-
 /// Every count and every script length of the three readers' inputs at
 /// 2^32 (#1650): each byte of each input is replaced in turn by the nine
 /// bytes of the varint 2^32, so a count, an unlocking script's length and a
 /// locking script's length each carry a value past a 32-bit index. The one
-/// digest holds on every target: each reader reads its counts and lengths at
-/// the varint's 64-bit width and narrows them by saturating, so a 32-bit
-/// target refuses each in the class a 64-bit one does, and the one figure a
-/// 32-bit index cannot hold, an underflow's `needed` past `u32::MAX`, is
-/// written as that (`width_free`).
+/// digest holds on every target: each reader refuses a count or a length above
+/// `u32::MAX` at the count, by its value (#1863; until then each went on to the
+/// bytes it announces).
 #[test]
 fn the_transaction_readers_answer_a_count_or_length_past_a_32_bit_index_alike_1650() {
     let (parent, child) = family();
@@ -198,7 +183,7 @@ fn the_transaction_readers_answer_a_count_or_length_past_a_32_bit_index_alike_16
             let input = [&bytes[..at], &past_32, &bytes[at + 1..]].concat();
             let line = |result: Result<String>| match result {
                 Ok(line) => format!("{name} {at} {line}"),
-                Err(error) => format!("{name} {at} err {}", width_free(&error)),
+                Err(error) => format!("{name} {at} err {error:?}"),
             };
             out.push(line(
                 Transaction::from_binary(&input).map(|tx| line_of(&tx)),
@@ -215,15 +200,18 @@ fn the_transaction_readers_answer_a_count_or_length_past_a_32_bit_index_alike_16
     }
     let past = out
         .iter()
-        .filter(|line| line.contains("past a 32-bit index"))
+        .filter(|line| line.contains("CompactSizeTooLarge(4294967296)"))
         .count();
-    assert!(past > 0, "no script length past a 32-bit index was read");
+    assert!(
+        past > 0,
+        "no count or length past a 32-bit index was refused"
+    );
     assert_eq!(
         (out.len(), past, digest(&out).as_str()),
         (
             1_320,
-            27,
-            "dacd4045ee2ff2fa51fe13f0e0fb2ead28799ad48ce177a7b6a6b3396caaa2e8"
+            47,
+            "d4b280bc32f65b0cafb24a049d983ae10cd69770636c6e72d3b8025e29abb896"
         ),
         "a transaction reader's answer to a value past a 32-bit index moved"
     );

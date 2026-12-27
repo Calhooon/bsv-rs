@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::primitives::{saturating_usize, Reader};
 use crate::transaction::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
+use crate::transaction::merkle_path::outside_tree;
 
 use super::ambiguous_length::element_through_rule;
 use super::{
@@ -601,9 +602,8 @@ impl Parts<'_> {
             BumpVarint::LeafOffset => {
                 let at = *self.field_at;
                 let level = u8::try_from(bump.levels.len()).unwrap_or(u8::MAX);
-                // The level's width is 2 ^ (tree height - level); at 64 no u64 is outside it.
-                let (shift, offset) = (bump.tree_height - level, value);
-                if shift < 64 && offset >> shift != 0 {
+                let offset = value;
+                if outside_tree(offset, level.into(), bump.tree_height.into()) {
                     let reason = Reason::OffsetOutsideTree { level, offset };
                     return Err(Refusal::new(at, reason));
                 }

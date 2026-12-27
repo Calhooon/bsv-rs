@@ -8,80 +8,16 @@
 use super::*;
 use crate::primitives::at_both_widths;
 
-/// A count above `u32::MAX` answers the same refusal on every target
-/// (#1650): the reader takes it at the varint's 64-bit width and goes on
-/// to read the first element, which the bytes do not hold. A length above
-/// `u32::MAX` is the same variant on every target, its `needed` the widest
-/// figure the target holds.
-#[test]
-fn a_count_past_a_32_bit_index_is_refused_alike_on_every_target_1650() {
-    let past_32 = [0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00];
-    let version = [0x01, 0x00, 0x00, 0x00];
-    let underflow = |needed: usize| crate::Error::ReaderUnderflow {
-        needed,
-        available: 0,
-    };
-
-    let inputs = [&version[..], &past_32].concat();
-    assert_eq!(
-        Transaction::from_binary(&inputs).unwrap_err(),
-        underflow(32)
-    );
-    let mut reader = Reader::new(&inputs);
-    assert_eq!(
-        Transaction::from_reader(&mut reader).unwrap_err(),
-        underflow(32)
-    );
-    assert_eq!(
-        Transaction::parse_script_offsets(&inputs).unwrap_err(),
-        underflow(36)
-    );
-
-    let outputs = [&version[..], &[0x00], &past_32].concat();
-    assert_eq!(
-        Transaction::from_binary(&outputs).unwrap_err(),
-        underflow(8)
-    );
-
-    let ef_marker = [0x00, 0x00, 0x00, 0x00, 0x00, 0xef];
-    let ef = [&version[..], &ef_marker, &past_32].concat();
-    assert_eq!(Transaction::from_ef(&ef).unwrap_err(), underflow(32));
-
-    // An unlocking script's length of 2^32: the bytes end at once.
-    let script = [&version[..], &[0x01], &[0x11; 36], &past_32].concat();
-    assert_eq!(
-        Transaction::from_binary(&script).unwrap_err(),
-        underflow(crate::primitives::saturating_usize(1 << 32))
-    );
-}
-
 /// Two answers of one reader to one value past a 32-bit index alike: the
-/// same verdict, the same value kept when both read it, the same refusal
-/// class, and the same refusal wherever
-/// both widths can hold its figures (an underflow's `needed` above
-/// `u32::MAX` is the largest figure a 32-bit index holds).
+/// same verdict, the same value kept when both read it, the same refusal.
 fn assert_alike<T: std::fmt::Debug>(site: &str, [wide, narrow]: [Result<T>; 2]) {
-    use crate::Error::ReaderUnderflow;
     match (&wide, &narrow) {
         (Ok(w), Ok(n)) => assert_eq!(
             format!("{w:?}"),
             format!("{n:?}"),
             "{site}: the value kept moved with the width"
         ),
-        (Err(w), Err(n)) => {
-            assert_eq!(
-                std::mem::discriminant(w),
-                std::mem::discriminant(n),
-                "{site}: the refusal's class moved with the width: {w:?} against {n:?}"
-            );
-            let held = |e: &crate::Error| match e {
-                ReaderUnderflow { needed, .. } => u32::try_from(*needed).is_ok(),
-                _ => true,
-            };
-            if held(w) && held(n) {
-                assert_eq!(w, n, "{site}: the refusal moved with the width");
-            }
-        }
+        (Err(w), Err(n)) => assert_eq!(w, n, "{site}: the refusal moved with the width"),
         _ => panic!("{site}: the verdict moved with the width: {wide:?} against {narrow:?}"),
     }
 }
@@ -89,8 +25,7 @@ fn assert_alike<T: std::fmt::Debug>(site: &str, [wide, narrow]: [Result<T>; 2]) 
 /// Every reader of the crate that reads a count or a length from outside
 /// bytes answers a value past a 32-bit index alike at a 64-bit width and
 /// at a 32-bit one (#1650): one site of each reader at a time carries
-/// 2^32, the reader runs at both widths, and the two answers agree in
-/// verdict and class, and in figure wherever both widths hold it.
+/// 2^32, the reader runs at both widths, and the two answers are equal.
 #[test]
 fn every_reader_answers_a_count_past_a_32_bit_index_alike_at_both_widths_1650() {
     use crate::primitives::bsv::sighash::parse_transaction;
@@ -237,85 +172,74 @@ fn a_bump_index_keeps_its_bytes_or_is_refused_alike_1650() {
     }
 }
 
-/// A script length above `u32::MAX`, read by every transaction reader at
-/// both widths (#1650): the answers are equal but for one figure, an
-/// underflow's `needed`, which is the length itself on a 64-bit target and
-/// `u32::MAX`, the largest figure a 32-bit index holds, on a 32-bit one
-/// (`Error::ReaderUnderflow`'s doc). The variant and `available` are equal.
-/// The narrow leg's figure is asserted on every target; the two legs differ
-/// only where the host's index is wider than the switch's 32 bits (on a
-/// 32-bit target both legs are narrow and equal).
+/// A script length on either side of `u32::MAX`, read by every transaction
+/// reader at both widths: one answer (#1650). Up to `u32::MAX` it is a length,
+/// and the bytes end inside the script; above it the reader refuses it at the
+/// length, by its value (#1863).
 #[test]
-fn a_script_length_past_a_32_bit_index_differs_only_in_the_needed_figure_1650() {
+fn a_script_length_past_a_32_bit_index_is_refused_at_the_length_at_both_widths_1650() {
     use crate::primitives::bsv::sighash::parse_transaction;
     use crate::primitives::to_var_int;
-    use crate::Error::ReaderUnderflow;
+    use crate::Error::{CompactSizeTooLarge, ReaderUnderflow};
 
     let version = [0x01, 0x00, 0x00, 0x00];
     let outpoint = [0x11; 36];
     let one_input = [&[0x01][..], &outpoint, &[0x00], &[0xff; 4]].concat();
     let ef_marker = [0x00, 0x00, 0x00, 0x00, 0x00, 0xef];
     let max = u64::from(u32::MAX);
-    let mut narrowed = 0;
-    for length in [max + 1, max + 2, (1 << 53) - 1, 1 << 53, u64::MAX] {
+    let (mut read, mut refused) = (0, 0);
+    for length in [
+        max - 1,
+        max,
+        max + 1,
+        max + 2,
+        (1 << 53) - 1,
+        1 << 53,
+        u64::MAX,
+    ] {
         let big = to_var_int(length);
-        let sites = [
+        let raw_sites = [
             [&version[..], &[0x01], &outpoint, &big, &[0xab; 3]].concat(),
             [&version[..], &one_input, &[0x01], &[0x00; 8], &big, &[0xab]].concat(),
-            [
-                &version[..],
-                &ef_marker,
-                &[0x01],
-                &outpoint,
-                &[0x00],
-                &[0xff; 4],
-                &[0x00; 8],
-                &big,
-            ]
-            .concat(),
         ];
-        for (at, bytes) in sites.iter().enumerate() {
-            let pairs: [[Result<()>; 2]; 5] = [
+        let ef_site = [
+            &version[..],
+            &ef_marker,
+            &[0x01],
+            &outpoint,
+            &[0x00],
+            &[0xff; 4],
+            &[0x00; 8],
+            &big,
+        ]
+        .concat();
+        let mut answers: Vec<[Result<()>; 2]> = Vec::new();
+        for bytes in &raw_sites {
+            answers.extend([
                 at_both_widths(|| Transaction::parse_script_offsets(bytes).map(|_| ())),
                 at_both_widths(|| Transaction::from_binary(bytes).map(|_| ())),
                 at_both_widths(|| Transaction::from_reader(&mut Reader::new(bytes)).map(|_| ())),
-                at_both_widths(|| Transaction::from_ef(bytes).map(|_| ())),
                 at_both_widths(|| parse_transaction(bytes).map(|_| ())),
-            ];
-            for [wide, narrow] in &pairs {
-                let Err(ReaderUnderflow {
-                    needed: n,
-                    available: an,
-                }) = narrow
-                else {
-                    assert_eq!(wide, narrow, "length {length}, site {at}");
-                    continue;
-                };
-                narrowed += 1;
-                assert_eq!(
-                    *n,
-                    usize::try_from(max).unwrap(),
-                    "length {length}, site {at}"
-                );
-                if usize::BITS == 32 {
-                    assert_eq!(wide, narrow, "length {length}, site {at}");
-                    continue;
+            ]);
+        }
+        answers.push(at_both_widths(|| {
+            Transaction::from_ef(&ef_site).map(|_| ())
+        }));
+        for (at, [wide, narrow]) in answers.iter().enumerate() {
+            assert_eq!(wide, narrow, "length {length}, answer {at}");
+            match wide {
+                Err(CompactSizeTooLarge(value)) => {
+                    assert!(length > max && *value == length, "length {length}: {value}");
+                    refused += 1;
                 }
-                match wide {
-                    Err(ReaderUnderflow {
-                        needed: w,
-                        available: aw,
-                    }) => {
-                        assert_eq!(aw, an, "length {length}, site {at}");
-                        assert_eq!(*w, crate::primitives::saturating_usize(length));
-                    }
-                    _ => panic!("length {length}, site {at}: {wide:?} against {narrow:?}"),
+                Err(ReaderUnderflow { needed, .. }) => {
+                    assert!(length <= max, "length {length} was read as a length");
+                    assert_eq!(u64::try_from(*needed).unwrap(), length);
+                    read += 1;
                 }
+                other => panic!("length {length}, answer {at}: {other:?}"),
             }
         }
     }
-    assert!(
-        narrowed > 0,
-        "no reader met a script length past a 32-bit index"
-    );
+    assert_eq!((read, refused), (2 * 9, 5 * 9));
 }
