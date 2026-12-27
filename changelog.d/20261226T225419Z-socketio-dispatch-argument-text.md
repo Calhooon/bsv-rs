@@ -1,5 +1,0 @@
-### Changed: the inbound Socket.IO dispatch reads the `authMessage` argument from the frame's text (#1879)
-
-- The loop that reads inbound Socket.IO frames takes the `authMessage` event's second argument from the frame's text. It still reads the whole argument array, its numbers parsed, its strings unescaped and its nesting held under the recursion limit, so no frame is answered otherwise than before, and the signed certificate texts a message carries pass through as transmitted. The argument it hands on is the one `SocketIoPacket::decode` reads, save for a frame that holds an object whose first member name is the JSON reader's private member name for a raw value: the dispatch refuses that frame, as it did before, where the decoder can read it. In a build where the JSON reader gives its private member name for a number a meaning, the dispatch answers a frame that holds that name as it did before. `SocketIoPacket::decode` and the public `Vec<serde_json::Value>` it returns are unchanged.
-
-Migration: none.
