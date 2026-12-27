@@ -327,6 +327,12 @@ jobs:
       # the warnings of a test build are the lint job's; this job judges the tests' verdicts
       RUSTFLAGS: ""
       TARGET_32: i686-unknown-linux-gnu
+      # ci.yml's 32-bit shards' settings: no debuginfo, no incremental state, and the
+      # dependencies at opt-level 1 in the test profile; the library stays at opt-level 0, as there
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -375,6 +381,16 @@ jobs:
         with:
           toolchain: stable
           targets: i686-unknown-linux-gnu
+
+      # ci.yml's two steps: cargo reads a package's profile from a configuration file alone, so
+      # the cargo home's is written from the job's CARGO_DEPENDENCIES_TEST_OPT_LEVEL
+      - name: Make the cargo home
+        shell: bash
+        run: mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+
+      - name: Optimize the dependencies in the test profile
+        shell: bash
+        run: printf '[profile.test.package."*"]\nopt-level = %s\n' "$CARGO_DEPENDENCIES_TEST_OPT_LEVEL" >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
 
       # The dependencies' build, as the `features` job's: its own key, saved from `main` alone
       - name: Resolve dependencies when no lock is committed

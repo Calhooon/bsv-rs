@@ -203,8 +203,11 @@ fn steps(ci: &str, table: &[(String, Vec<String>)]) -> Vec<Step> {
         }
         let (mut named, mut asked) = (Vec::new(), Vec::new());
         let (mut all, mut default, mut tests, mut selector) = (false, true, false, false);
-        let (mut lib, mut doc, mut glob) = (false, false, false);
-        let reached = words.iter().any(|w| w.starts_with('$'));
+        let (mut lib, mut doc) = (false, false);
+        // the four shards' shares together are every integration binary, as the glob is
+        // (`arch_ci_integration_shards.rs` holds the step that shares them out)
+        let mut glob = words.contains(&"$SHARD_TESTS");
+        let reached = !glob && words.iter().any(|w| w.starts_with('$'));
         let mut i = 0;
         while i < words.len() {
             let (flag, inline) = match words[i].split_once('=') {
@@ -493,7 +496,11 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             }
             continue;
         }
+        // a step of a part of the matrix names it after the flag; the parts are held, each step
+        // with its own, by `arch_ci_unit_parts.rs`
         let flag = condition
+            .split_once(" && (matrix.part == '")
+            .map_or(condition.as_str(), |(flag, _)| flag)
             .strip_prefix("steps.plan.outputs.")
             .and_then(|rest| rest.strip_suffix(" == 'true'"))
             .filter(|flag| flag.chars().all(|c| c.is_ascii_lowercase()));
@@ -650,7 +657,7 @@ const SUITE_PART_RUNS: [(&str, &[&str]); 2] = [
     (
         "test-integration",
         &[
-            "cargo nextest run --features \"full,http,websocket\" --test '*' --no-fail-fast --cargo-verbose",
+            "cargo nextest run --features \"full,http,websocket\" $SHARD_TESTS --no-fail-fast --cargo-verbose",
             "cargo nextest run --features \"full,http,websocket\" $REACHED_TESTS --no-fail-fast --cargo-verbose",
         ],
     ),
@@ -780,11 +787,11 @@ fn the_test_suite_runs_in_two_parts_behind_one_pinned_verdict() {
     let two = SUITE_PART_RUNS[1].1;
     let unit =
         "        run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose\n";
-    let whole = "        run: cargo nextest run --features \"full,http,websocket\" --test '*' --no-fail-fast --cargo-verbose\n";
+    let whole = "          cargo nextest run --features \"full,http,websocket\" $SHARD_TESTS --no-fail-fast --cargo-verbose\n";
     let unit_step = format!(
-        "      - name: Run unit tests\n        if: steps.plan.outputs.lib == 'true'\n{unit}\n"
+        "      - name: Run unit tests\n        if: steps.plan.outputs.lib == 'true' && (matrix.part == 'unit tests' || matrix.os == 'macos-15-intel')\n        env:\n          CARGO_PROFILE_TEST_OPT_LEVEL: \"1\"\n{unit}\n"
     );
-    let whole_step = format!("      - name: Run every integration test\n        if: steps.plan.outputs.whole == 'true'\n{whole}\n");
+    let whole_step = format!("      - name: Run every integration test\n        if: steps.plan.outputs.whole == 'true'\n        env:\n          SHARD_TESTS: ${{{{ steps.shard.outputs.tests }}}}\n        shell: bash\n        run: |\n          # shellcheck disable=SC2086 # the `--test <name>` words split on purpose\n{whole}\n");
     let plants: Vec<(&str, &str, String, String, String)> = vec![
         (
             "continue-on-error on the unit and doc tests' part",
@@ -866,7 +873,7 @@ fn the_test_suite_runs_in_two_parts_behind_one_pinned_verdict() {
             runs(
                 "test-integration",
                 &[
-                    "cargo nextest run --features \"full\" --test '*' --no-fail-fast --cargo-verbose",
+                    "cargo nextest run --features \"full\" $SHARD_TESTS --no-fail-fast --cargo-verbose",
                     two[1],
                 ],
             ),
@@ -1123,7 +1130,7 @@ fn the_scripts_tests_are_run_by_the_weekly_job() {
     );
 }
 
-/// `checks`' step that builds the library on the minimum compiler, whole: the version read from
+/// `checks-gates`' step that builds the library on the minimum compiler, whole: the version read from
 /// `Cargo.toml`, the native and the wasm32 build, and a red one's status the step's own.
 const MSRV_STEP: &str = r#"      - name: msrv
         id: msrv
@@ -1148,14 +1155,14 @@ const MSRV_STEP: &str = r#"      - name: msrv
 
 "#;
 
-/// The row of `checks`' last step that fails the job when [`MSRV_STEP`] did not run.
+/// The row of `checks-gates`' last step that fails the job when [`MSRV_STEP`] did not run.
 const MSRV_ROW: &str = "${{ steps.msrv.outcome }} msrv";
 
-/// A tag's publish waits for `ci.yml` and for no `msrv.yml`, so `checks` holds the two builds on
+/// A tag's publish waits for `ci.yml` and for no `msrv.yml`, so `checks-gates`, which the context `checks` needs, holds the two builds on
 /// the minimum compiler: [`MSRV_STEP`] and [`MSRV_ROW`] stand in it, and the job has no key
 /// (`if:`, `continue-on-error:`, `defaults:`) that skips or absorbs them.
 fn msrv_refusals(ci: &str) -> Vec<String> {
-    let job = job_text(ci, "checks").unwrap_or_default();
+    let job = job_text(ci, "checks-gates").unwrap_or_default();
     let keys: Vec<&str> = job
         .lines()
         .filter_map(|l| l.strip_prefix("    "))
@@ -1164,10 +1171,11 @@ fn msrv_refusals(ci: &str) -> Vec<String> {
         .collect();
     let mut errors = Vec::new();
     if keys != ["name", "runs-on", "permissions", "env", "steps"] {
-        errors.push(format!("ci.yml: the keys of `checks` are {keys:?}"));
+        errors.push(format!("ci.yml: the keys of `checks-gates` are {keys:?}"));
     }
     if !job.contains(MSRV_STEP) || !command_lines(job).contains(&MSRV_ROW) {
-        errors.push("ci.yml: `checks` does not hold the minimum compiler's builds".to_owned());
+        errors
+            .push("ci.yml: `checks-gates` does not hold the minimum compiler's builds".to_owned());
     }
     errors
 }
@@ -1178,7 +1186,7 @@ fn the_minimum_compilers_builds_are_held_by_checks_at_a_tag() {
     assert_eq!(msrv_refusals(&ci), Vec::<String>::new());
     let runs = "        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n";
     let not_a_tag = "if: ${{ !startsWith(github.ref, 'refs/tags/') }}\n";
-    let (head, id) = ("    name: checks\n", "        id: msrv\n");
+    let (head, id) = ("    name: checks (gates)\n", "        id: msrv\n");
     for (from, to) in [
         (MSRV_STEP, String::new()),
         (
@@ -1192,7 +1200,7 @@ fn the_minimum_compilers_builds_are_held_by_checks_at_a_tag() {
         (&format!("{id}{runs}"), format!("{id}        {not_a_tag}")),
         (id, format!("{id}        continue-on-error: true\n")),
     ] {
-        let faulty = in_part(&ci, "checks", from, &to);
+        let faulty = in_part(&ci, "checks-gates", from, &to);
         assert_eq!(msrv_refusals(&faulty).len(), 1, "{from} -> {to}");
     }
 }

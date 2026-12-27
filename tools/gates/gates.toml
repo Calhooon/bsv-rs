@@ -1,8 +1,9 @@
 # The gates `tools/gates/run` runs on a contributor's machine: every `run:` step of the jobs of
 # `.github/workflows/ci.yml` named by `jobs` below (`test-verdict`, which reports the Test
 # Suite's Linux stable cell, and the two parts it needs, `test` and `test-integration`;
-# `lint`; `checks`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
-# with its reason. Every other required check of the line is a `[[left-to-ci]]` row with its
+# `lint` and `lint-verdict`, which reports its two parts; `checks-verdict`, which reports
+# `checks`, and the two jobs it needs, `checks` and `checks-gates`; `semver`) is either named by a
+# `[[gate]]` or listed as a `[[not-local]]` row with its reason. Every other required check of the line is a `[[left-to-ci]]` row with its
 # reason: `dependents` builds other repositories against the tree on hosted runners, and
 # `sibling-judge` is another workflow's. The scripts' tests, the workflows' lint, the documentation's
 # build and the package's size are the job `weekly-checks`, no part of a change's path, so no
@@ -33,7 +34,7 @@ line = "main"
 
 # The jobs of `ci.yml` that report a required check of the line, or that such a job needs, and
 # whose `run:` steps this table covers, each step a gate or a not-local row.
-jobs = ["test", "test-integration", "test-verdict", "lint", "checks", "semver"]
+jobs = ["test", "test-integration", "test-verdict", "lint", "lint-verdict", "checks", "checks-gates", "checks-verdict", "semver"]
 
 # The number of the toolchain CI installs as `stable` (read from the newest run of `ci.yml` on
 # the line: the `Install Rust` step's log). A gate of a job whose toolchain is `stable` runs
@@ -50,6 +51,7 @@ also = [
   "test-integration/Plan the targets the change reaches",
   "lint/Plan whether the change is docs only",
   "checks/Plan whether the change is docs only",
+  "checks-gates/Plan whether the change is docs only",
   "semver/Plan whether the change is docs only",
 ]
 cargo = false
@@ -122,6 +124,8 @@ job = "test-integration"
 step = "Run every integration test"
 cargo = true
 source = "ci"
+# every shard in one run
+env = ["SHARD_TESTS=--test=*"]
 needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version", "corpus"]
 
 [[gate]]
@@ -172,6 +176,8 @@ job = "lint"
 step = "Clippy"
 cargo = true
 source = "ci"
+# both parts of the hosted job's matrix in one run
+env = ["PART=all"]
 
 [[gate]]
 name = "deny"
@@ -200,7 +206,7 @@ source = "ci"
 
 [[gate]]
 name = "secrets"
-job = "checks"
+job = "checks-gates"
 step = "Scan the commits the event brings"
 cargo = false
 source = "ci"
@@ -210,7 +216,7 @@ env = ["PR_BASE_SHA={base}", "GROUP_BASE_SHA="]
 
 [[gate]]
 name = "wasm32"
-job = "checks"
+job = "checks-gates"
 step = "wasm32 (combined)"
 cargo = true
 source = "ci"
@@ -218,7 +224,7 @@ needs = ["target wasm32-unknown-unknown"]
 
 [[gate]]
 name = "msrv"
-job = "checks"
+job = "checks-gates"
 step = "msrv"
 cargo = true
 source = "ci"
@@ -277,6 +283,11 @@ check = "sibling-judge"
 reason = "another workflow's check, the node oracle judge's; its file-class rule runs here as the gate judge-class"
 
 # -- the steps no machine but a hosted runner can run ------------------------------------------
+
+[[not-local]]
+job = "test-integration"
+step = "Choose this shard's binaries"
+reason = "gives each of the hosted job's cells its share of the binaries; the gates `integration` and `integration-reached` run every share"
 
 [[not-local]]
 job = "test-verdict"
@@ -339,7 +350,22 @@ step = "Nothing to build"
 reason = "prints one line when the plan reaches nothing; it judges nothing"
 
 [[not-local]]
+job = "lint-verdict"
+step = "Both parts of lint passed"
+reason = "reads the result of `lint`'s two parts, which a hosted run alone has; the clippy gate runs both"
+
+[[not-local]]
 job = "lint"
+step = "Every gate passed"
+reason = "reads the outcomes of the job's steps on the hosted runner; the tool prints its own line a gate"
+
+[[not-local]]
+job = "checks-verdict"
+step = "Both parts of checks passed"
+reason = "reads the results of `checks` and `checks-gates`, which a hosted run alone has; each one's steps are gates here"
+
+[[not-local]]
+job = "checks-gates"
 step = "Every gate passed"
 reason = "reads the outcomes of the job's steps on the hosted runner; the tool prints its own line a gate"
 

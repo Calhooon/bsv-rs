@@ -635,12 +635,11 @@ def measured(source, tag, run_id):
         parts += [f"{summaries} nextest summary line(s)"] if summaries else []
         return f"{passed:,} passed, {failed:,} failed, {ignored:,} ignored or skipped (the sum of {' and '.join(parts)})"
 
-    # the suite runs in two parts behind the context `Test Suite (ubuntu-latest, stable)`, whose
-    # own job runs no test: the figure is the sum of the parts' logs; a run before the split ran
-    # every test in the job of that name
-    parts = [by_name.get(f"CI / Test Suite (ubuntu-latest, stable; {part})")
-             for part in ("unit and doc tests", "integration tests")]
-    if all(parts):
+    # the suite runs in parts behind the context `Test Suite (ubuntu-latest, stable)`, whose own
+    # job runs no test: the figure is the sum of the parts' logs; a run before the split ran every
+    # test in the job of that name
+    parts = suite_parts(by_name)
+    if parts:
         label = "The test suite, Linux stable"
         logs = [log_of(job) for job in parts]
         why = next((why for log, why in logs if log is None), None)
@@ -649,7 +648,7 @@ def measured(source, tag, run_id):
         else:
             found = tests("\n".join(log for log, _ in logs))
             out.append(f"- {label}: {found}." if found else
-                       f"- {label}: not recorded (no such line in the two parts' logs).")
+                       f"- {label}: not recorded (no such line in the parts' logs).")
     else:
         out.append(from_job(
             ["CI / Test Suite (ubuntu-latest, stable)"], tests,
@@ -709,6 +708,28 @@ def measured(source, tag, run_id):
 def advisory_label(advisory):
     score = f", CVSS {advisory['score']}" if advisory.get("score") is not None else ""
     return f"[{advisory['ghsa_id']}]({advisory['html_url']}) ({advisory.get('severity') or 'unrated'}{score})"
+
+
+# The parts the Test Suite's unit and doc tests, and its integration tests, run in: each job's name
+# is the context's with the part's after it. The first form a run holds whole is read: the parts
+# of ci.yml today, then those of a run made before they were split further
+UNIT_PARTS = (("unit tests", "unit tests of the shipped features", "memory, tracing and doc tests"),
+              ("unit and doc tests",))
+INTEGRATION_PARTS = (tuple(f"integration tests {shard} of 4" for shard in range(1, 5)),
+                     ("integration tests",))
+
+
+def suite_parts(by_name):
+    """The jobs of the Linux stable cell's parts, or None when a part is in no form whole."""
+    found = []
+    for forms in (UNIT_PARTS, INTEGRATION_PARTS):
+        names = ([f"CI / Test Suite (ubuntu-latest, stable; {part})" for part in form]
+                 for form in forms)
+        whole = next((form for form in names if all(name in by_name for name in form)), None)
+        if whole is None:
+            return None
+        found += [by_name[name] for name in whole]
+    return found
 
 
 def ours(advisory):

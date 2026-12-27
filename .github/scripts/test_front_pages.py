@@ -184,6 +184,35 @@ class Notes(World):
         text = "\n".join(fp.measured(Two(), "v0.8.7", "9"))
         self.assertIn("- The test suite, Linux stable: not recorded (no such line in `CI / Test Suite (ubuntu-latest, stable)`'s log).", text)
 
+    def test_the_suite_in_every_part_is_the_sum_of_every_log(self):
+        class Parts:
+            def __init__(self, parts):
+                self.names = [f"CI / Test Suite (ubuntu-latest, stable; {part})" for part in parts]
+                self.names.append("CI / Test Suite (ubuntu-latest, stable)")
+
+            def run(self, run_id):
+                return {"head_branch": "v0.8.7", "html_url": "https://example.invalid/run"}
+
+            def jobs(self, run_id):
+                return [{"id": i, "name": n, "status": "completed"} for i, n in enumerate(self.names)]
+
+            def job_log(self, job_id):
+                if job_id == len(self.names) - 1:
+                    return "every part: success"
+                return f"Summary [ 1.0s] {10 ** job_id} tests run: {10 ** job_id} passed, 1 skipped"
+
+        for unit in fp.UNIT_PARTS:
+            for integration in fp.INTEGRATION_PARTS:
+                parts = unit + integration
+                with self.subTest(parts=parts):
+                    text = "\n".join(fp.measured(Parts(parts), "v0.8.7", "9"))
+                    self.assertIn(f"- The test suite, Linux stable: {int('1' * len(parts)):,} passed, 0 failed, "
+                                  f"{len(parts)} ignored or skipped", text)
+                    # any one part missing: the rest is never given as the suite's figure
+                    for at in range(len(parts)):
+                        text = "\n".join(fp.measured(Parts(parts[:at] + parts[at + 1:]), "v0.8.7", "9"))
+                        self.assertIn("- The test suite, Linux stable: not recorded", text)
+
     def test_a_run_without_the_oracle_says_not_run_on_this_line(self):
         self.assertIn("interpreter): not run on this line (no `CI / sibling` job in this run).", self.notes("v0.8.7", "7"))
 
@@ -416,14 +445,29 @@ class Producers(unittest.TestCase):
         self.assertIn('"ubuntu-latest"', matrix)
         self.assertIn('"stable"', matrix)
 
-    def test_the_suites_two_parts_have_their_producers(self):
-        self.assertIn('f"CI / Test Suite (ubuntu-latest, stable; {part})"', self.source())
-        self.assertIn('("unit and doc tests", "integration tests")', self.source())
+    def test_the_suites_parts_have_their_producers(self):
+        # the names ci.yml gives the parts, a matrix's `part` and `shard` written out, are a form
+        # the reader sums, whole
         ci = self.jobs(".github/workflows/ci.yml")
-        for part in ("unit and doc tests", "integration tests"):
-            name = f"Test Suite (${{{{ matrix.os }}}}, ${{{{ matrix.rust }}}}; {part})"
-            self.assertIn(name, ci, f"ci.yml has no job named `{name}`")
-            self.assertIn("cargo nextest run", ci[name])
+        head = "Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; "
+        found = {}
+        for name, body in ci.items():
+            if not name.startswith(head):
+                continue
+            self.assertIn("cargo nextest run", body)
+            # macOS's one cell has another form of the name; this is the Linux cells'
+            names = [re.sub(r"\$\{\{ matrix\.os == 'macos-15-intel' && (?:'[^']*'|1) \|\| (\S+) \}\}",
+                            lambda m: m[1] if m[1].isdigit() else f"${{{{ {m[1]} }}}}",
+                            name.removeprefix(head).removesuffix(")"))]
+            for key in ("part", "shard"):
+                values = re.search(rf"^        {key}: \[(.*)\]$", body, re.M)
+                if values:
+                    cells = [a or b for a, b in re.findall(r'"([^"]*)"|([^,"\s][^,"]*)', values.group(1))]
+                    names = [n.replace(f"${{{{ matrix.{key} }}}}", cell) for n in names for cell in cells]
+            found[name] = tuple(names)
+        self.assertEqual(len(found), 2, found)
+        for forms in (fp.UNIT_PARTS, fp.INTEGRATION_PARTS):
+            self.assertEqual(sum(names in forms for names in found.values()), 1, found)
 
     def test_the_oracle_line_has_its_producer_where_the_line_runs_one(self):
         self.assertIn('["CI / sibling"]', self.source())
