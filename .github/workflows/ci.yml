@@ -457,8 +457,13 @@ jobs:
   # unless both passed. Nothing in one part reads the other's steps. Each part runs the plan
   # step itself, the same text: about 9 s of a runner each, against a job of its own that both
   # would wait on. Both restore the one dependencies' cache key; `test` alone saves it.
+  # The unit and doc tests of the Test Suite, in three parts side by side: the unit tests on every
+  # feature, the unit tests on the shipped features, and the memory, tracing and doc tests, which
+  # share one build of the library. Each test step names its part beside the plan's flag;
+  # `test-verdict` needs the job, whose result is every cell's, so a red or skipped part of any
+  # platform fails the context
   test:
-    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; unit and doc tests)
+    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; ${{ matrix.os == 'macos-15-intel' && 'unit and doc tests' || matrix.part }})
     runs-on: ${{ matrix.os }}
     # pull-requests: read for the label read below (cut 4, docs/lanes/ci-speed-4.md); release.yml's
     # call grants the same, a nested job asking more than its caller grants never starts
@@ -478,15 +483,21 @@ jobs:
       CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
     strategy:
       fail-fast: false
-      # six of the account's twenty runners at most, so other runs are not starved
-      max-parallel: 6
+      # fourteen of the account's sixty runners at most, so other runs are not starved: a pull
+      # request takes three, a dispatch and a tag's call the fourteen
+      max-parallel: 14
       # a pull request, a push to a line and the scheduled run on main run the required cell
       # alone, Test Suite
       # (ubuntu-latest, stable); a dispatch and a tag's call (whose event is the tag's push) the
-      # six. GitHub names a cell by its values in the keys' order, so no name moves
+      # six, Linux's and Windows' in three parts; macOS runs five jobs at once for the account, so
+      # its two cells stay whole and run every part's steps. GitHub names a cell by its values in the keys' order, so no name moves
       matrix:
         os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["ubuntu-latest", "macos-15-intel", "windows-latest"]' || '["ubuntu-latest"]') }}
         rust: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["stable", "beta"]' || '["stable"]') }}
+        part: [unit tests, unit tests of the shipped features, "memory, tracing and doc tests"]
+        exclude:
+          - { os: macos-15-intel, part: unit tests of the shipped features }
+          - { os: macos-15-intel, part: "memory, tracing and doc tests" }
     steps:
       # two commits deep: a pull request's merge ref and HEAD^1, the base it is tested on
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -585,24 +596,26 @@ jobs:
       # The dependencies' build, keyed by the runner's OS, rustc's version, host and commit hash,
       # the CARGO*/RUST* environment (RUSTFLAGS and the profile above), Cargo.toml and the
       # lockfile generated in the step above (no lockfile is tracked); the workspace crate is
-      # rebuilt every run. One shared key for the job's feature sets. A pull request restores
+      # rebuilt every run. One shared key a feature set, each saved by one part: `test-suite`, the
+      # shipped features, by the part that tests them (`test-integration` restores it), and
+      # `test-suite-all-features` by the unit tests (the memory, tracing and doc tests, on the
+      # same features, restore it and never save). A pull request restores
       # its base line's cache by the action's restore keys and saves one of its own only on a
       # miss; a push to a line and the scheduled run on main save on a miss in the line's scope,
       # which every pull request into it reads; a dispatch or a tag's call restores and never saves (the repository's 10 GB budget
       # stays with the required cell). A pull request saves only when its plan is the whole
-      # suite (cut 4; the #680 fold): a plan that builds no library, or a subset that leaves the
-      # memory, tracing or integration build unrun, would save a partial target under the shared
-      # key, every later run's exact hit; the landing run carries `full-suite`, so a complete
+      # suite (cut 4; the #680 fold): a plan that builds no library would save a partial target
+      # under the shared key, every later run's exact hit; the landing run carries `full-suite`, so a complete
       # cache is still saved once per landing.
       - name: Cache the dependencies' build
         if: steps.plan.outputs.build == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           prefix-key: v1-rust
-          shared-key: test-suite
+          shared-key: ${{ matrix.part == 'unit tests of the shipped features' && 'test-suite' || 'test-suite-all-features' }}
           cache-bin: "false"
           cache-on-failure: "true"
-          save-if: ${{ (github.event_name == 'pull_request' && steps.plan.outputs.whole == 'true') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') }}
+          save-if: ${{ matrix.part != 'memory, tracing and doc tests' && ((github.event_name == 'pull_request' && steps.plan.outputs.whole == 'true') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')) }}
 
       # cargo-nextest 0.9.150 kept in the cache under its version, the runner's OS and arch: a hit
       # fetches nothing from the release host (whose 403 took this job red on run 50445003047);
@@ -638,14 +651,19 @@ jobs:
           echo "$tools" >> "$GITHUB_PATH"
           "$tools/cargo-nextest" nextest --version | grep -F 'cargo-nextest 0.9.150'
 
+      # The library itself at opt-level 1 here, its debug assertions and overflow checks on: the
+      # tests run in 59 s for 144 on one host and build in 76 for 42. The part below runs the
+      # library's unit tests at opt-level 0, as every integration test runs
       - name: Run unit tests
-        if: steps.plan.outputs.lib == 'true'
+        if: steps.plan.outputs.lib == 'true' && (matrix.part == 'unit tests' || matrix.os == 'macos-15-intel')
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: "1"
         run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose
 
       # The unit tests once more on the shipped feature set: --all-features carries the
       # test doors (`internal-test-doors`), which no consumer builds (#601 step 3).
       - name: Run unit tests on the shipped feature set
-        if: steps.plan.outputs.lib == 'true'
+        if: steps.plan.outputs.lib == 'true' && (matrix.part == 'unit tests of the shipped features' || matrix.os == 'macos-15-intel')
         run: cargo nextest run --lib --features "full,http,websocket" --no-fail-fast --cargo-verbose
 
       # nextest runs each test in a process of its own, so each has dhat's
@@ -656,7 +674,7 @@ jobs:
       # path, without the 60-second warning that allocates in the profile
       # (#372; nextest passes `--exact <name>` and no thread count).
       - name: Run the memory profiling tests
-        if: steps.plan.outputs.memory == 'true'
+        if: steps.plan.outputs.memory == 'true' && (matrix.part == 'memory, tracing and doc tests' || matrix.os == 'macos-15-intel')
         env:
           RUST_TEST_THREADS: "1"
         run: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features --no-fail-fast --cargo-verbose
@@ -668,12 +686,12 @@ jobs:
       # differential of #601 step 3 (the interpreter's Bytes program against its Chunks
       # program), gated on `internal-test-doors`
       - name: Run the tracing sink tests
-        if: steps.plan.outputs.tracing == 'true'
+        if: steps.plan.outputs.tracing == 'true' && (matrix.part == 'memory, tracing and doc tests' || matrix.os == 'macos-15-intel')
         run: cargo nextest run --all-features --test wire_tracing_sink --test wire_error_frames --test fixtures_replay --test script_read_in_place_differential_601 --no-fail-fast --cargo-verbose
 
       # nextest runs no doc tests
       - name: Run doc tests
-        if: steps.plan.outputs.doc == 'true'
+        if: steps.plan.outputs.doc == 'true' && (matrix.part == 'memory, tracing and doc tests' || matrix.os == 'macos-15-intel')
         run: cargo test --doc --all-features
 
       # #668: the plan reached nothing; the required context reports green
@@ -831,8 +849,8 @@ jobs:
           shared-key: test-suite
           cache-bin: "false"
           cache-on-failure: "true"
-          # restored, never saved: the unit and doc tests' part saves this key, its builds
-          # holding every dependency this part builds (the two feature sets of its steps)
+          # restored, never saved: the unit tests of the shipped features save this key, their
+          # build holding every dependency this part builds
           save-if: "false"
 
       # cargo-nextest 0.9.150 kept in the cache under its version, the runner's OS and arch: a hit
