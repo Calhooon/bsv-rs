@@ -705,7 +705,7 @@ jobs:
   # profile, lockfile, caches and nextest, then the reached set's check and the integration
   # steps (the comments of the shared steps are the job above's).
   test-integration:
-    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; integration tests)
+    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; integration tests ${{ matrix.shard }} of ${{ matrix.os == 'macos-15-intel' && 1 || 4 }})
     runs-on: ${{ matrix.os }}
     # pull-requests: read for the label read below (cut 4, docs/lanes/ci-speed-4.md); release.yml's
     # call grants the same, a nested job asking more than its caller grants never starts
@@ -725,15 +725,22 @@ jobs:
       CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
     strategy:
       fail-fast: false
-      # six of the account's twenty runners at most, so other runs are not starved
-      max-parallel: 6
+      # eighteen of the account's sixty runners at most, so other runs are not starved: a pull
+      # request takes four, a dispatch and a tag's call the eighteen
+      max-parallel: 18
       # a pull request, a push to a line and the scheduled run on main run the required cell
       # alone, Test Suite
       # (ubuntu-latest, stable); a dispatch and a tag's call (whose event is the tag's push) the
-      # six. GitHub names a cell by its values in the keys' order, so no name moves
+      # six, Linux's and Windows' in four shards; macOS runs five jobs at once for the account, so
+      # its two cells stay whole: one shard of one
       matrix:
         os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["ubuntu-latest", "macos-15-intel", "windows-latest"]' || '["ubuntu-latest"]') }}
         rust: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["stable", "beta"]' || '["stable"]') }}
+        shard: [1, 2, 3, 4]
+        exclude:
+          - { os: macos-15-intel, shard: 2 }
+          - { os: macos-15-intel, shard: 3 }
+          - { os: macos-15-intel, shard: 4 }
     steps:
       # two commits deep: a pull request's merge ref and HEAD^1, the base it is tested on
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -899,26 +906,51 @@ jobs:
           cargo metadata --no-deps --format-version 1 > "$RUNNER_TEMP/metadata.json"
           python3 -B .github/scripts/affected_tests.py check --plan "$PLAN_FILE" --metadata "$RUNNER_TEMP/metadata.json"
 
-      # Every integration binary, on the feature set the local gates and
+      # This cell's quarter of the integration binaries: each binary belongs to one shard by its
+      # name and the tree's list of them alone (affected_tests.py, `shard`), whatever the plan
+      # reached, so the four cells run every binary once and each reached one is run by its own.
+      # A cell builds its own binaries and no other's
+      - name: Choose this shard's binaries
+        id: shard
+        if: steps.plan.outputs.build == 'true'
+        shell: bash
+        env:
+          WHOLE: ${{ steps.plan.outputs.whole }}
+          PLAN_FILE: ${{ steps.plan.outputs.file }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.os == 'macos-15-intel' && 1 || 4 }}
+        run: |
+          set -euo pipefail
+          cargo metadata --no-deps --format-version 1 > "$RUNNER_TEMP/metadata.json"
+          reached=()
+          if [ "$WHOLE" != true ]; then reached=(--plan "$PLAN_FILE"); fi
+          python3 -B .github/scripts/affected_tests.py shard "$SHARD" "$SHARDS" --metadata "$RUNNER_TEMP/metadata.json" ${reached[@]+"${reached[@]}"}
+
+      # Every integration binary, the four shards together, on the feature set the local gates and
       # CLAUDE.md's numbers use (dhat-profiling stays out: its global
       # allocator is why memory_profiling runs alone below). An enumerated
       # list of binaries drifted to 34 of 73 files (#146). nextest runs the
       # binaries' tests side by side, each test in a process of its own.
-      # `--test '*'`, cargo's glob over every `tests/*.rs`, not `--tests`, which adds the lib's
+      # `--test <name>` for each `tests/*.rs`, not `--tests`, which adds the lib's
       # unit target: the unit step above runs those 1,725 tests on --all-features, and a
       # second run here cost 24 to 37 s of the step and a 20-second build (speed loop three,
       # #672, docs/lanes/ci-speed-3.md)
       - name: Run every integration test
         if: steps.plan.outputs.whole == 'true'
-        run: cargo nextest run --features "full,http,websocket" --test '*' --no-fail-fast --cargo-verbose
+        env:
+          SHARD_TESTS: ${{ steps.shard.outputs.tests }}
+        shell: bash
+        run: |
+          # shellcheck disable=SC2086 # the `--test <name>` words split on purpose
+          cargo nextest run --features "full,http,websocket" $SHARD_TESTS --no-fail-fast --cargo-verbose
 
       # The plan's binaries as `--test` names: cargo builds those alone (an `-E 'binary(..)'`
       # filter after `--tests` would build every binary and run some); nextest keeps
       # `--no-fail-fast` and each test's timing either way.
       - name: Run the integration tests the change reaches
-        if: steps.plan.outputs.whole != 'true' && steps.plan.outputs.reached != '0'
+        if: steps.plan.outputs.whole != 'true' && steps.shard.outputs.count != '0'
         env:
-          REACHED_TESTS: ${{ steps.plan.outputs.tests }}
+          REACHED_TESTS: ${{ steps.shard.outputs.tests }}
         run: |
           # shellcheck disable=SC2086 # the `--test <name>` words split on purpose
           cargo nextest run --features "full,http,websocket" $REACHED_TESTS --no-fail-fast --cargo-verbose

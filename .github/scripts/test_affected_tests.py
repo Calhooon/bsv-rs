@@ -1139,6 +1139,62 @@ class WorkflowKeyTests(unittest.TestCase):
                                  set())
 
 
+class ShardTests(unittest.TestCase):
+    """The integration binaries shared among a matrix's cells: every one in one shard, whichever
+    names there are, and of a plan's subset each in the shard it has in the whole."""
+
+    def shard(self, names, shard, of, plan=None):
+        temp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, temp)
+        targets = [{"name": name, "kind": ["test"]} for name in names] + [{"name": "bsv", "kind": ["lib"]}]
+        (temp / "metadata.json").write_text(json.dumps({"packages": [{"targets": targets}]}))
+        command = [sys.executable, "-B", affected.__file__, "shard", str(shard), str(of),
+                   "--metadata", str(temp / "metadata.json")]
+        if plan is not None:
+            (temp / "plan.json").write_text(json.dumps({"integration": plan}))
+            command += ["--plan", str(temp / "plan.json")]
+        (temp / "output").write_text("")
+        done = subprocess.run(command, env={**os.environ, "GITHUB_OUTPUT": str(temp / "output")},
+                              capture_output=True, text=True, check=False)
+        written = dict(line.split("=", 1) for line in (temp / "output").read_text().splitlines())
+        words = written.get("tests", "").split()
+        self.assertEqual(words[::2], ["--test"] * (len(words) // 2))
+        self.assertEqual(written.get("count", "0"), str(len(words) // 2))
+        return done.returncode, words[1::2]
+
+    def test_the_four_shards_of_this_tree_are_its_binaries_each_once(self):
+        names = affected.binaries(CI_YML.parents[2])
+        names = sorted(getattr(name, "stem", name) for name in names)
+        self.assertGreater(len(names), 600)
+        lists = affected.shards(names, 4)
+        self.assertEqual(sorted(sum(lists, [])), names)
+        self.assertLessEqual(set(affected.SHARD_SECONDS), set(names))
+        weights = [sum(affected.SHARD_SECONDS.get(name, 1) for name in part) for part in lists]
+        self.assertLessEqual(max(weights) - min(weights), 1)
+
+    def test_every_binary_of_any_list_is_in_one_shard(self):
+        for names in (["a"], ["a", "b", "c"], [f"t{n}" for n in range(50)],
+                      ["shamir_interpolation_880", "beef_deep_chain", "x", "y", "z"]):
+            for of in (1, 3, 4):
+                found = [self.shard(names, shard, of) for shard in range(1, of + 1)]
+                self.assertEqual([code for code, _ in found], [0] * of)
+                self.assertEqual(sorted(sum((part for _, part in found), [])), sorted(names))
+
+    def test_a_reached_binary_keeps_the_shard_it_has_in_the_whole(self):
+        names = [f"t{n}" for n in range(30)]
+        reached = ["t3", "t17", "t29", "t4"]
+        for shard in range(1, 5):
+            _, whole = self.shard(names, shard, 4)
+            code, part = self.shard(names, shard, 4, reached)
+            self.assertEqual((code, part), (0, [name for name in whole if name in reached]))
+
+    def test_a_shard_that_is_no_share_is_refused(self):
+        self.assertEqual(self.shard(["a", "b"], 5, 4), (1, []))
+        self.assertEqual(self.shard(["a", "b"], 0, 4), (1, []))
+        self.assertEqual(self.shard([], 1, 4), (1, []))
+        self.assertEqual(self.shard(["a", "b"], 1, 4, ["a", "gone"]), (1, []))
+
+
 STUB_PYTHON = """#!/bin/sh
 printf '%s\\n' "python3 $*" >> "$STUB_LOG"
 if [ "$1" = -m ] && [ "$2" = venv ]; then
@@ -1225,14 +1281,22 @@ class PlanStepRoutingTests(unittest.TestCase):
                      if s.startswith("name: Run every integration test\n")), None)
         if step is None:
             return errors + ["no step `Run every integration test` in the part"]
+        shard = next((s for s in re.split(r"^      - ", part, flags=re.MULTILINE)
+                      if s.startswith("name: Choose this shard's binaries\n")), "")
+        if ("        shard: [1, 2, 3, 4]\n" not in part or "          SHARD: ${{ matrix.shard }}\n" not in shard
+                or "          SHARDS: ${{ matrix.os == 'macos-15-intel' && 1 || 4 }}\n" not in shard
+                or 'affected_tests.py shard "$SHARD" "$SHARDS" --metadata' not in shard
+                or 'if [ "$WHOLE" != true ]; then reached=(--plan' not in shard):
+            errors.append("the four shards do not share out every binary")
         condition = re.search(r"^        if: steps\.plan\.outputs\.([a-z_]+) == 'true'$", step,
                               re.MULTILINE)
         if condition is None or written.get(condition.group(1)) != "true":
             errors.append(f"a group's plan writes {written} and the step is not taken on it")
         if "continue-on-error" in step or "|| true" in step:
             errors.append("the integration step lets a failure through")
-        if ("        run: cargo nextest run --features \"full,http,websocket\" --test '*' "
-                "--no-fail-fast --cargo-verbose\n") not in step:
+        if ("          SHARD_TESTS: ${{ steps.shard.outputs.tests }}\n" not in step
+                or "          cargo nextest run --features \"full,http,websocket\" $SHARD_TESTS "
+                   "--no-fail-fast --cargo-verbose\n" not in step):
             errors.append("the integration step does not run every binary")
         verdict = jobs(text).get("test-verdict", "")
         if ("    needs: [test, test-integration]\n" not in verdict
@@ -1247,19 +1311,23 @@ class PlanStepRoutingTests(unittest.TestCase):
         part = jobs(text)["test-integration"]
         branch = '          if [ "$EVENT" = merge_group ]; then\n'
         door = '--runs "$runs" --output "$plan"\n'
-        whole = "        run: cargo nextest run --features \"full,http,websocket\" --test '*' "
+        whole = "          cargo nextest run --features \"full,http,websocket\" $SHARD_TESTS "
         for what, job_id, before, after in (
                 ("an exit 0 on the group's branch", "test-integration", branch,
                  branch + "            exit 0\n"),
                 ("the group's plan overwritten", "test-integration", door,
                  door + '            echo whole=false >> "$GITHUB_OUTPUT"\n'),
                 ("the step taken on another flag", "test-integration",
-                 "        if: steps.plan.outputs.whole == 'true'\n        run: cargo nextest run",
-                 "        if: steps.plan.outputs.docs_only == 'true'\n        run: cargo nextest run"),
+                 "        if: steps.plan.outputs.whole == 'true'\n",
+                 "        if: steps.plan.outputs.docs_only == 'true'\n"),
+                ("a shard no cell runs", "test-integration", "        shard: [1, 2, 3, 4]\n",
+                 "        shard: [1, 2, 3]\n"),
+                ("a group's shards cut to a plan", "test-integration", 'if [ "$WHOLE" != true ]; then',
+                 'if [ "$WHOLE" != false ]; then'),
                 ("the step running the reached set", "test-integration", whole,
-                 "        run: cargo nextest run --features \"full,http,websocket\" --test x "),
-                ("a failure let through", "test-integration", "--test '*' --no-fail-fast --cargo-verbose\n",
-                 "--test '*' --no-fail-fast --cargo-verbose || true\n"),
+                 "          cargo nextest run --features \"full,http,websocket\" --test x "),
+                ("a failure let through", "test-integration", "$SHARD_TESTS --no-fail-fast --cargo-verbose\n",
+                 "$SHARD_TESTS --no-fail-fast --cargo-verbose || true\n"),
                 ("the part kept off a group", "test-integration", "    runs-on: ${{ matrix.os }}\n",
                  "    runs-on: ${{ matrix.os }}\n    if: github.event_name != 'merge_group'\n"),
                 ("a verdict that needs one part alone", "test-verdict",

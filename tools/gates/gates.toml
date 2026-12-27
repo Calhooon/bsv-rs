@@ -122,6 +122,8 @@ job = "test-integration"
 step = "Run every integration test"
 cargo = true
 source = "ci"
+# every shard in one run
+env = ["SHARD_TESTS=--test=*"]
 needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version", "corpus"]
 
 [[gate]]
@@ -277,6 +279,11 @@ check = "sibling-judge"
 reason = "another workflow's check, the node oracle judge's; its file-class rule runs here as the gate judge-class"
 
 # -- the steps no machine but a hosted runner can run ------------------------------------------
+
+[[not-local]]
+job = "test-integration"
+step = "Choose this shard's binaries"
+reason = "gives each of the hosted job's cells its share of the binaries; the gates `integration` and `integration-reached` run every share"
 
 [[not-local]]
 job = "test-verdict"
