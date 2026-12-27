@@ -94,8 +94,8 @@ pub struct ChainParams {
     /// at least 3 (src/validation.cpp:5966).
     pub bip66_height: u32,
     /// `consensus.CSVHeight`: BIP68, BIP112 and BIP113 are active from this
-    /// height (src/consensus/params.h:27-28). No function of this crate reads
-    /// it.
+    /// height (src/consensus/params.h:27-28). `check_block_in_context` reads it
+    /// for BIP113.
     pub csv_height: u32,
     /// `consensus.nSubsidyHalvingInterval`: the blocks between two halvings of
     /// [`block_subsidy`](super::block_subsidy).

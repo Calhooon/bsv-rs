@@ -504,6 +504,24 @@ block/activation.rs	enum ActivationHeightsError		ZeroGenesis
 block/activation.rs	impl ChainParams		pub fn mainnet() -> Self
 block/activation.rs	impl ChainParams		pub fn testnet() -> Self
 block/activation.rs	impl ChainParams		pub fn with_activation_heights(mut self, genesis: u32, chronicle: u32) -> Result<Self, ActivationHeightsError>
+block/body.rs			pub fn check_block(header: &BlockHeader, txs: &[Transaction], height: u32, params: &ChainParams, max_block_size: Option<u64>) -> Result<(), BlockRefusal>
+block/body.rs			pub fn check_block_in_context<C: HeaderAncestry + ?Sized>(header: &BlockHeader, txs: &[Transaction], params: &ChainParams, chain: &C, prev_height: u32) -> Result<(), BlockRefusal>
+block/body.rs			pub fn check_coinbase_value(coinbase: &Transaction, height: u32, fees: u64, params: &ChainParams) -> Result<(), BlockRefusal>
+block/body.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)] #[non_exhaustive]	pub enum BlockRefusal
+block/body.rs	enum BlockRefusal		CoinbaseHeight { height: u32}
+block/body.rs	enum BlockRefusal		CoinbaseValue { paid: u64, allowed: u64}
+block/body.rs	enum BlockRefusal		MerkleRoot { computed: Hash32}
+block/body.rs	enum BlockRefusal		MissingAncestor { height: u32}
+block/body.rs	enum BlockRefusal		NoTransactions
+block/body.rs	enum BlockRefusal		NotFinal { index: usize}
+block/body.rs	enum BlockRefusal		Oversize { size: u64, limit: u64}
+block/body.rs	enum BlockRefusal		RepeatedTransactions
+block/body.rs	enum BlockRefusal		TooManySigOps { index: usize, count: u64, limit: u64}
+block/body.rs	enum BlockRefusal		Transaction { index: usize, refusal: TransactionRefusal}
+block/body.rs	impl BlockRefusal		pub const fn corruption_possible(&self) -> bool
+block/body.rs	impl BlockRefusal		pub const fn is_undecided(&self) -> bool
+block/body.rs	impl BlockRefusal		pub const fn transaction_index(&self) -> Option<usize>
+block/body.rs	impl BlockRefusal		pub fn reject_reason(&self) -> Option<&'static str>
 block/context.rs			pub fn check_header_in_context<C: HeaderAncestry + ?Sized>(header: &BlockHeader, params: &ChainParams, chain: &C, prev_height: u32, adjusted_time: i64) -> Result<(), HeaderContextRefusal>
 block/context.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)] #[non_exhaustive]	pub enum HeaderContextRefusal
 block/context.rs	enum HeaderContextRefusal		BadDiffBits { required: u32}
@@ -586,6 +604,7 @@ block/mod.rs			pub use params::ChainParams
 block/mod.rs			pub use subsidy::block_subsidy
 block/mod.rs			pub use target::{ check_proof_of_work, CompactTarget, PowError, POW_LIMIT_MAIN, POW_LIMIT_REGTEST, POW_LIMIT_STN, POW_LIMIT_TEST}
 block/mod.rs			pub use work::ChainWork
+block/mod.rs		#[cfg(feature = "transaction")]	pub use body::{check_block, check_block_in_context, check_coinbase_value, BlockRefusal}
 block/mod.rs		#[cfg(feature = "transaction")]	pub use merkle::block_merkle_root
 block/params.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct ChainParams
 block/params.rs	impl ChainParams		pub fn difficulty_adjustment_interval(&self) -> i64

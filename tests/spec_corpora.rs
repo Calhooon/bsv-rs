@@ -14,7 +14,9 @@
 //! `:210-213` (a transaction's place in its block: the side taken at each level, and the equal pair),
 //! `src/validation.cpp:5769-5781` (the header's root, then the mutation), `src/pow.cpp:22-297`
 //! (the next work and the target), `src/block_index.h:720-737` (the median time past),
-//! `src/validation.cpp:5933-5975` (a header in its context), `:2252-2263` (the subsidy) and
+//! `src/validation.cpp:5933-5975` (a header in its context), `:2252-2263` (the subsidy),
+//! `:5749-5901` (a block by itself), `:6039-6104` (in its context), `:3655-3667` (what its
+//! coinbase pays) and
 //! `:227-247,519-639,2552-2664` (the transaction checks), and `src/coins.cpp:50-65` with
 //! `src/script/script.h:260-277` (the outputs a transaction adds to the unspent set).
 //!
@@ -30,14 +32,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bsv_rs::block::{
-    block_subsidy, check_header_in_context, check_proof_of_work, median_time_past, merkle_root,
-    merkle_root_of_subtrees, next_work_required, BlockHeader, ChainParams, CompactTarget,
-    DifficultyError, HeaderAncestry, HeaderContextRefusal, HeaderLink, MerkleRoot,
+    block_merkle_root, block_subsidy, check_block, check_block_in_context, check_coinbase_value,
+    check_header_in_context, check_proof_of_work, median_time_past, merkle_root,
+    merkle_root_of_subtrees, next_work_required, BlockHeader, BlockRefusal, ChainParams,
+    CompactTarget, DifficultyError, HeaderAncestry, HeaderContextRefusal, HeaderLink, MerkleRoot,
     MerkleRootBuilder, SubtreeError,
 };
 use bsv_rs::primitives::hash::sha256;
-use bsv_rs::primitives::{from_hex, to_hex, Hash32, U256};
-use bsv_rs::script::{is_unspendable_output, LockingScript, NotJudgedCause, Word};
+use bsv_rs::primitives::{from_hex, to_hex, Hash32, Reader, U256};
+use bsv_rs::script::{
+    is_unspendable_output, LockingScript, NotJudgedCause, ProtocolEra, UnlockingScript, Word,
+};
 use bsv_rs::transaction::{
     check_coinbase_transaction, check_inputs, check_regular_transaction, is_final, Beef, CoinFacts,
     CoinOrigin, InputRefusal, JudgeRefusal, MerkleHash, MerklePath, SpendContext,
@@ -90,9 +95,13 @@ const JUDGED: &[(&str, &str, usize)] = &[
     (BLOCK, "nextwork", 14),
     (BLOCK, "context-header", 10),
     (BLOCK, "subsidy", 5),
+    (BLOCK, "block", 29),
+    (BLOCK, "context-block", 16),
+    (BLOCK, "coinbase-amount", 2),
     (FINALITY, "median", 7),
     (FINALITY, "finality", 19),
     (FINALITY, "tip", 16),
+    (FINALITY, "block", 11),
     (
         UTXO,
         "apply",
@@ -102,26 +111,21 @@ const JUDGED: &[(&str, &str, usize)] = &[
     (UTXO, "inputs", 2),
     (ERAS, "regtest-bits", 1),
     (ERAS, "version", 11),
+    (ERAS, "lock-cutoff", 4),
+    (ERAS, "era", 4),
 ];
-const JUDGED_ROWS: usize = 4_705;
+const JUDGED_ROWS: usize = 4_771;
 
 /// The rows not judged, by file and kind (`eras.jsonl` names its kind `case`), each kind under
 /// what its rows ask that no public function of this crate answers from the row. A function named
 /// there answers a part of the row, which waits all the same.
 const WAITING: &[(&str, &str, usize)] = &[
-    // the verdict on a whole block; `check_proof_of_work` and `merkle_root` answer its header's
-    // work and its root
-    (BLOCK, "block", 32),
-    // whether a coinbase takes more than the subsidy and the fees
-    (BLOCK, "coinbase-amount", 2),
-    // the verdict on a block's size, finality and coinbase height; `median_time_past` answers the
-    // time its lock times are held to
-    (BLOCK, "context-block", 16),
+    // [`BLOCKS_NOT_ASKED`]'s three
+    (BLOCK, "block", 3),
     // whether a block's transactions stand after those they spend
     (BLOCK, "ttor", 5),
-    // whether a lock time and its sequences are final in a block; `median_time_past` answers the
-    // cutoff where it is the median
-    (FINALITY, "block", 13),
+    // [`BLOCKS_NOT_ASKED`]'s two
+    (FINALITY, "block", 2),
     // whether a held transaction has expired
     (FINALITY, "expiry", 6),
     // the fee between two totals, or its refusal; `Transaction::get_fee` answers a transaction's
@@ -147,18 +151,36 @@ const WAITING: &[(&str, &str, usize)] = &[
     (ERAS, "bip30", 9),
     // the verdict on a block that repeats one
     (ERAS, "bip30-connect", 2),
-    // whether the block's signature operations are counted (`blockSigOpsCounted`);
-    // `ProtocolEra::mainnet` answers the era
-    (ERAS, "era", 4),
-    // the verdict on a lock time in a block; `median_time_past` answers the cutoff where it is the
-    // median
-    (ERAS, "lock-cutoff", 4),
     // the size of a block, the bound it is held to and the fork's flag at a height
     (ERAS, "uahf-size", 4),
     // which rule the next work follows; `next_work_required` follows it and answers the bits
     (ERAS, "work-path", 3),
 ];
-const WAITING_ROWS: usize = 169;
+const WAITING_ROWS: usize = 103;
+
+/// The blocks not asked: each row changes what SV Node fixes, and its answer with it.
+const BLOCKS_NOT_ASKED: &[(&str, &[&str])] = &[
+    (
+        "the row turns the check of the merkle root off",
+        &["block/merkle-disabled"],
+    ),
+    (
+        "the row lowers the 20,000 signature operations of a megabyte, and its answer asks for \
+         that; `tests/block_checks_1849.rs` holds the node's own number",
+        &[
+            "block/sigops-above-cap",
+            "block/sigops-before-next-structure",
+        ],
+    ),
+    (
+        "the row gives no height CSV is active at",
+        &["block/absent-csv-unresolved"],
+    ),
+    (
+        "the row's median is over 3 headers, where the node's is over 11",
+        &["block/configured-span"],
+    ),
+];
 
 /// The `apply` rows whose refusal the transaction checks give, reason and all.
 const UTXO_REFUSALS: usize = 17;
@@ -655,6 +677,16 @@ impl Run {
             (BLOCK, "nextwork") => next_work(row),
             (BLOCK, "context-header") => context_header(row),
             (BLOCK, "subsidy") => subsidy(row),
+            (BLOCK | FINALITY, "block") if not_asked_block(row) => {
+                *self.waiting.entry((file, kind.to_owned())).or_default() += 1;
+                return;
+            }
+            (BLOCK, "block") => block_alone(row),
+            (BLOCK, "context-block") => context_block(row),
+            (BLOCK, "coinbase-amount") => coinbase_amount(row),
+            (FINALITY, "block") => finality_in_block(row),
+            (ERAS, "lock-cutoff") => lock_cutoff(row),
+            (ERAS, "era") => era(row),
             (FINALITY, "median") if has_median(row) => median(row),
             (FINALITY, "finality") => finality(row),
             (FINALITY, "tip") => tip(row),
@@ -1069,6 +1101,7 @@ fn params(row: &Value) -> ChainParams {
         let height = u32::try_from(height.as_u64().unwrap()).unwrap();
         params = match name.as_str() {
             "daaHeight" => params.with_daa_height(height),
+            "csvHeight" => params.with_csv_height(height),
             "bip34Height" => params.with_bip34_height(height),
             "bip65Height" => params.with_bip65_height(height),
             "bip66Height" => params.with_bip66_height(height),
@@ -1194,6 +1227,240 @@ fn version(row: &Value) -> Result<(), String> {
 fn subsidy(row: &Value) -> Result<(), String> {
     let ours = block_subsidy(u32_of(row, "height"), &network(row));
     same("the subsidy", &Some(ours), &row["expected"].as_u64())
+}
+
+/// Whether [`BLOCKS_NOT_ASKED`] holds the row.
+fn not_asked_block(row: &Value) -> bool {
+    let mut ids = BLOCKS_NOT_ASKED.iter().flat_map(|(_, ids)| *ids);
+    ids.any(|id| *id == row["id"])
+}
+
+/// A block's header and transactions, whatever their amounts, from its bytes.
+fn whole(row: &Value) -> (BlockHeader, Vec<Transaction>) {
+    let bytes = from_hex(str_of(row, "block")).unwrap();
+    let header = BlockHeader::from_binary(&bytes[..80]).unwrap();
+    // every count of the corpus's blocks is one byte
+    let (count, mut rest) = (bytes[80], &bytes[81..]);
+    assert!(count < 0xfd);
+    let txs = (0..count).map(|_| {
+        let (tx, after) = rest.split_at(tx_length(rest));
+        rest = after;
+        parsed_tx(tx)
+    });
+    let txs = txs.collect();
+    assert!(rest.is_empty(), "bytes after the block");
+    (header, txs)
+}
+
+/// The length of the transaction at the front of `bytes`.
+fn tx_length(bytes: &[u8]) -> usize {
+    let mut reader = Reader::new(bytes);
+    reader.read_bytes(4).unwrap();
+    for _ in 0..reader.read_var_int_num().unwrap() {
+        reader.read_bytes(36).unwrap();
+        reader.read_var_bytes().unwrap();
+        reader.read_bytes(4).unwrap();
+    }
+    for _ in 0..reader.read_var_int_num().unwrap() {
+        reader.read_bytes(8).unwrap();
+        reader.read_var_bytes().unwrap();
+    }
+    reader.read_bytes(4).unwrap();
+    reader.position()
+}
+
+/// The status, the reason and whether the copy may be damaged, of a row's `expected`.
+fn same_block_verdict(ours: Result<(), BlockRefusal>, expected: &Value) -> Result<(), String> {
+    let (status, reason, corruption) = match ours {
+        Ok(()) => ("ok", None, None),
+        Err(refusal) => (
+            "rejected",
+            refusal.reject_reason(),
+            Some(refusal.corruption_possible()),
+        ),
+    };
+    same("the status", &status, &str_of(expected, "status"))?;
+    same("the reason", &reason, &expected["reason"].as_str())?;
+    let theirs = expected["corruptionPossible"].as_bool();
+    same("a damaged copy", &corruption, &theirs)
+}
+
+/// The block-size limit of a row, `None` where it turns the check off or sets none.
+fn size_limit(row: &Value) -> Option<u64> {
+    let limit = row["config"]["excessiveBlockSize"].as_u64();
+    limit.filter(|_| row["options"]["maxBlockSize"] != false)
+}
+
+/// A block by itself: its proof of work first where the row asks it, as a caller does. The three
+/// rows that lower the limit on signature operations and pass, or are refused for another rule,
+/// have that answer under the node's own limit.
+fn block_alone(row: &Value) -> Result<(), String> {
+    let (header, txs) = whole(row);
+    let params = params(row);
+    if row["options"]["proofOfWork"] != false {
+        if let Err(refusal) = header.check_proof_of_work(&params.pow_limit) {
+            // `src/validation.cpp:5741-5743`
+            let expected = &row["expected"];
+            return same(
+                "the reason",
+                &expected["reason"].as_str(),
+                &Some("high-hash"),
+            )
+            .map_err(|why| format!("{why}: {refusal}"));
+        }
+    }
+    let ours = check_block(
+        &header,
+        &txs,
+        u32_of(row, "height"),
+        &params,
+        size_limit(row),
+    );
+    same_block_verdict(ours, &row["expected"])
+}
+
+/// A block after its parent. The size, which the node asks a second time here, is
+/// `check_block`'s, under the row's limit.
+fn context_block(row: &Value) -> Result<(), String> {
+    let (header, txs) = whole(row);
+    let (params, previous) = (params(row), &row["previous"]);
+    let parent = u32_of(previous, "height");
+    let ours = match check_block(&header, &txs, parent + 1, &params, size_limit(row)) {
+        Err(refusal @ BlockRefusal::Oversize { .. }) => Err(refusal),
+        // the row asks nothing of what a block is by itself
+        _ => check_block_in_context(&header, &txs, &params, &ancestors(previous)[..], parent),
+    };
+    same_block_verdict(ours, &row["expected"])
+}
+
+fn coinbase_amount(row: &Value) -> Result<(), String> {
+    let coinbase = parsed_tx(&from_hex(str_of(row, "tx")).unwrap());
+    let fees = row["fees"].as_u64().unwrap();
+    let ours = check_coinbase_value(&coinbase, u32_of(row, "height"), fees, &network(row));
+    same_block_verdict(ours, &row["expected"])
+}
+
+/// The answer for a block of `tx` alone at `height`, of the time `time`, after a parent whose
+/// `times` run from it down. Where a row lists the parent's alone, every header has it, which
+/// leaves the median what it is.
+fn locked_at(
+    tx: &Transaction,
+    height: u32,
+    time: u32,
+    times: &[Value],
+    params: &ChainParams,
+) -> Result<(), BlockRefusal> {
+    let read = height.min(MEDIAN_SPAN) as usize;
+    let times: Vec<u32> = times
+        .iter()
+        .map(|time| time.as_u64().unwrap().try_into().unwrap())
+        .collect();
+    let times = if times.len() == 1 {
+        vec![times[0]; read]
+    } else {
+        times
+    };
+    assert_eq!(times.len(), read, "the times the median reads");
+    let mut chain: Vec<HeaderLink> = (0..height)
+        .rev()
+        .zip(times)
+        .map(|(height, time)| HeaderLink {
+            height,
+            time,
+            bits: 0,
+        })
+        .collect();
+    chain.reverse();
+    // the transaction is no coinbase, so none begins with the height
+    let params = params.clone().with_bip34_height(u32::MAX);
+    let mut header = BlockHeader::from_binary(&[0; 80]).unwrap();
+    header.time = time;
+    check_block_in_context(
+        &header,
+        std::slice::from_ref(tx),
+        &params,
+        &chain[..],
+        height - 1,
+    )
+}
+
+/// A lock time in a block. The genesis has no parent, so no context: its transactions are asked
+/// by `is_final`, at the height 0 against a median of 0 (`src/validation.cpp:6042,6055-6056`).
+fn finality_in_block(row: &Value) -> Result<(), String> {
+    let height = u32_of(row, "height");
+    let params = ChainParams::regtest().with_csv_height(u32_of(row, "csvHeight"));
+    let ours = if height == 0 {
+        assert!(list(row, "times").is_empty());
+        is_final(&locked(row), 0, 0)
+            .then_some(())
+            .ok_or(BlockRefusal::NotFinal { index: 0 })
+    } else {
+        locked_at(
+            &locked(row),
+            height,
+            u32_of(row, "blockTime"),
+            list(row, "times"),
+            &params,
+        )
+    };
+    let expected = &row["expected"];
+    let status = if ours.is_ok() { "final" } else { "rejected" };
+    same("the status", &status, &str_of(expected, "status"))?;
+    let reason = ours.err().and_then(|refusal| refusal.reject_reason());
+    same("the reason", &reason, &expected["reason"].as_str())
+}
+
+/// A lock time on either side of the height CSV is active at, and the cutoff itself: the lowest
+/// time that is not final.
+fn lock_cutoff(row: &Value) -> Result<(), String> {
+    let (height, time) = (u32_of(row, "height"), u32_of(row, "blockTime"));
+    let ours = |lock_time| {
+        let mut input = TransactionInput::new(Txid::from_wire_bytes([1; 32]), 0);
+        input.sequence = u32_of(row, "sequence");
+        let tx = Transaction::with_params(2, vec![input], Vec::new(), lock_time);
+        locked_at(&tx, height, time, list(row, "previousTimes"), &network(row))
+    };
+    let expected = &row["expected"];
+    let answer = ours(u32_of(row, "lockTime"));
+    let status = if answer.is_ok() { "ok" } else { "rejected" };
+    same("the status", &status, &str_of(expected, "status"))?;
+    let reason = answer.err().and_then(|refusal| refusal.reject_reason());
+    same("the reason", &reason, &expected["reason"].as_str())?;
+    let cutoff = u32_of(expected, "cutoff");
+    same("below the cutoff", &ours(cutoff - 1), &Ok(()))?;
+    let refused = Err(BlockRefusal::NotFinal { index: 0 });
+    same("at the cutoff", &ours(cutoff), &refused)
+}
+
+/// The era at a height of mainnet, and whether a block's signature operations are counted there:
+/// one of 20,001 of them is refused where they are.
+fn era(row: &Value) -> Result<(), String> {
+    let (height, expected) = (u32_of(row, "height"), &row["expected"]);
+    same("the network", &str_of(row, "network"), &"mainnet")?;
+    let era = match ProtocolEra::mainnet(height) {
+        None => "preGenesis",
+        Some(era) if era.is_chronicle() => "chronicle",
+        Some(_) => "genesis",
+    };
+    same("the era", &era, &str_of(expected, "era"))?;
+    let tx = |txid: [u8; 32], index, signatures: usize| {
+        let mut input = TransactionInput::new(Txid::from_wire_bytes(txid), index);
+        input.set_unlocking_script(UnlockingScript::from_binary(&[0x51, 0x51]).unwrap());
+        let script = LockingScript::from_binary(&vec![0xac; signatures]).unwrap();
+        Transaction::with_params(1, vec![input], vec![TransactionOutput::new(1, script)], 0)
+    };
+    let txs = [tx([0; 32], u32::MAX, 1), tx([1; 32], 0, 20_000)];
+    let mut header = BlockHeader::from_binary(&[0; 80]).unwrap();
+    header.merkle_root = block_merkle_root(&txs).root;
+    let ours = check_block(&header, &txs, height, &ChainParams::main(), None);
+    let (index, count, limit) = (1, 20_001, 20_000);
+    let refused = Err(BlockRefusal::TooManySigOps {
+        index,
+        count,
+        limit,
+    });
+    let counted = expected["blockSigOpsCounted"].as_bool().unwrap();
+    same("counted", &ours, if counted { &refused } else { &Ok(()) })
 }
 
 /// The headers `median_time_past` reads (`nMedianTimeSpan`, `src/block_index.h:720`).
@@ -1891,6 +2158,14 @@ fn every_row_is_judged_or_listed_as_waiting() {
     for id in entry_ids.chain(ENTRY_LEFT_OUT.iter().flat_map(|(_, ids)| *ids)) {
         assert!(utxo.iter().any(|row| row["id"] == *id), "{id}: no such row");
     }
+    for id in BLOCKS_NOT_ASKED.iter().flat_map(|(_, ids)| *ids) {
+        let row = format!("\"id\":\"{id}\"");
+        let held = [BLOCK, FINALITY]
+            .iter()
+            .any(|file| corpus[file].contains(&row));
+        assert!(held, "{id}: no such row");
+        println!("  a block not asked {id}");
+    }
     for id in NOT_ASKED.iter().flat_map(|(_, ids)| *ids) {
         assert!(utxo.iter().any(|row| row["id"] == *id), "{id}: no such row");
     }
@@ -1905,7 +2180,6 @@ fn every_row_is_judged_or_listed_as_waiting() {
 /// The faults of the corpora with one file's text changed by `edit`.
 fn planted(corpus: &Corpus, file: &'static str, edit: impl FnOnce(&str) -> String) -> Vec<String> {
     let mut corpus = Corpus::from([(file, corpus[file].clone())]);
-    assert_eq!(run(&corpus, &[file]).faults, Vec::<String>::new(), "{file}");
     let text = edit(&corpus[file]);
     assert_ne!(text, corpus[file], "{file}: nothing planted");
     corpus.insert(file, text);
@@ -1923,6 +2197,9 @@ fn other_digit(text: &str, key: &str) -> String {
 fn a_fault_in_a_corpus_is_red() {
     let Some(dir) = spec_dir() else { return };
     let corpus = load(&dir).unwrap();
+    // what is planted in has no fault of its own
+    let planted_in = [SUBTREE, FINALITY, UTXO, ERAS, BLOCK, PATHS];
+    assert_eq!(run(&corpus, &planted_in).faults, Vec::<String>::new());
 
     // one hex digit of an expected root
     let faults = planted(&corpus, SUBTREE, |t| {
@@ -2004,6 +2281,57 @@ fn a_fault_in_a_corpus_is_red() {
             "\"height\":1200,\"index\":0",
             "the unspent set",
         ),
+        // a block's reason, and whether a damaged copy may earn it; a coinbase's fees; a block's
+        // finality; and whether signature operations are counted (#1849)
+        (
+            BLOCK,
+            "\"id\":\"block/root-before-duplicate\"",
+            "\"reason\":\"bad-txnmrklroot",
+            "\"reason\":\"bad-txns-duplicate",
+            "the reason",
+        ),
+        (
+            BLOCK,
+            "\"id\":\"block/duplicate-suffix\"",
+            "\"corruptionPossible\":true",
+            "\"corruptionPossible\":false",
+            "a damaged copy",
+        ),
+        (
+            BLOCK,
+            "\"id\":\"context/finality-before-height\"",
+            "\"reason\":\"bad-txns-nonfinal",
+            "\"reason\":\"bad-cb-height",
+            "the reason",
+        ),
+        (
+            BLOCK,
+            "\"id\":\"reward/limit-plus-0\"",
+            "\"fees\":7",
+            "\"fees\":6",
+            "the status",
+        ),
+        (
+            FINALITY,
+            "\"id\":\"block/csv-mtp-equal\"",
+            "\"csvHeight\":5",
+            "\"csvHeight\":6",
+            "the status",
+        ),
+        (
+            ERAS,
+            "\"id\":\"eras/regtest-csv-cutoff-at\"",
+            "\"cutoff\":1700000300",
+            "\"cutoff\":1700000301",
+            "below the cutoff",
+        ),
+        (
+            ERAS,
+            "\"id\":\"eras/mainnet-genesis-era-at\"",
+            "\"blockSigOpsCounted\":false",
+            "\"blockSigOpsCounted\":true",
+            "counted",
+        ),
         // the entry (#1848): a fee and a script it decides, and a coin it does not judge
         (
             UTXO,
@@ -2033,7 +2361,7 @@ fn a_fault_in_a_corpus_is_red() {
             assert_ne!(line, changed, "{row}");
             t.replacen(line, &changed, 1)
         });
-        assert!(faults.iter().any(|f| f.contains(what)), "{faults:?}");
+        assert!(faults.iter().any(|f| f.contains(what)), "{row}: {faults:?}");
     }
     // an expected median, an expected `nBits` of regtest, a header's reason, a version's and a
     // subsidy
@@ -2102,8 +2430,14 @@ fn a_fault_in_a_corpus_is_red() {
         assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
     }
     // a row gone, of a judged file and of a waiting kind
-    for (file, what) in [(PATHS, "judged"), (BLOCK, "waiting")] {
-        let faults = planted(&corpus, file, |t| t.split_once('\n').unwrap().1.to_owned());
+    for (file, row, what) in [
+        (PATHS, "\"index\":", "judged"),
+        (BLOCK, "\"kind\":\"ttor\"", "waiting"),
+    ] {
+        let faults = planted(&corpus, file, |t| {
+            let gone = t.lines().find(|line| line.contains(row)).unwrap();
+            t.replacen(&format!("{gone}\n"), "", 1)
+        });
         assert!(faults.len() == 1 && faults[0].contains(what), "{faults:?}");
     }
     // a kind no function judges and the list of the waiting does not hold

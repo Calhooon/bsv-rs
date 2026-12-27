@@ -169,16 +169,21 @@ pub fn median_time_past<C: HeaderAncestry + ?Sized>(
     chain: &C,
     height: u32,
 ) -> Result<i64, DifficultyError> {
+    median_or_missing(chain, height).map_err(|height| DifficultyError::MissingAncestor { height })
+}
+
+/// [`median_time_past`], or the height of the header `chain` does not hold.
+pub(super) fn median_or_missing<C: HeaderAncestry + ?Sized>(
+    chain: &C,
+    height: u32,
+) -> Result<i64, u32> {
     let mut times = Vec::with_capacity(11);
     for h in height.saturating_sub(10)..=height {
-        times.push(i64::from(get(chain, h)?.time));
+        times.push(i64::from(chain.link_at(h).ok_or(h)?.time));
     }
     times.sort_unstable();
     // Never empty: the walk read `height` itself or returned its refusal.
-    times
-        .get(times.len() / 2)
-        .copied()
-        .ok_or(DifficultyError::MissingAncestor { height })
+    times.get(times.len() / 2).copied().ok_or(height)
 }
 
 /// `GetNextWorkRequired(pindexPrev, pblock)` (src/pow.cpp:95-117): the bits a
