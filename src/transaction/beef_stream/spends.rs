@@ -369,7 +369,10 @@ fn shared_sighash(body: &impl TxFields) -> Arc<TxSighashCache> {
 }
 
 /// The P2SH output rule of an unproven transaction: an output of the P2SH
-/// form is refused from the Genesis height on.
+/// form is refused from the Genesis height on. The rule reads the next block's
+/// height even when every proven ancestor of the transaction lies below the
+/// Genesis height. A transaction mined below that height is presented with its
+/// proof.
 pub(super) fn refuse_p2sh_output<T: TxFields>(
     txid: &Hash32,
     body: &T,

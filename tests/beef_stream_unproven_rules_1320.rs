@@ -12,17 +12,22 @@
 //! below it.
 //!
 //! Every BEEF here is written by this crate's own writers (`Transaction`,
-//! `MerklePath`, `Beef`): one proven parent and one unproven child spending it.
+//! `MerklePath`, `Beef`): one proven parent and one unproven child spending it;
+//! #1834's hold an unproven link between them too, or the child's own proof.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use std::collections::HashMap;
 
-use bsv_rs::script::LockingScript;
-use bsv_rs::transaction::beef_stream::{ChainTip, Hash32, Headers, MiningCheck, SpendRefusal};
+use bsv_rs::block::ChainParams;
+use bsv_rs::script::{LockingScript, NotJudgedCause, UnlockingScript};
+use bsv_rs::transaction::beef_stream::{
+    display_hex, ChainTip, Hash32, Headers, MiningCheck, SpendRefusal,
+};
 use bsv_rs::transaction::{
-    verify_stream, Beef, MerklePath, Transaction, TransactionInput, TransactionOutput, Txid,
-    Verdict, BEEF_V1,
+    verify_stream, verify_stream_two_pass, verify_stream_two_pass_with_chain_params,
+    AsyncByteSource, AsyncStreamVerifier, Beef, BeefStream, Element, MerklePath, MockChainTracker,
+    StreamVerifier, Transaction, TransactionInput, TransactionOutput, Txid, Verdict, BEEF_V1,
 };
 
 const OP_TRUE: u8 = 0x51;
@@ -326,6 +331,156 @@ fn the_p2sh_output_rule_holds_from_the_block_that_reaches_the_genesis_height_132
     // With no tip the rule holds: the reader cannot place the transaction
     // below the Genesis height.
     assert_eq!(read(&exact, None), refused);
+}
+
+/// An unproven transaction spending output 0 of `source`, with one output of
+/// `satoshis` under `script`. The BEEF writers take `source` from its input.
+fn spending(source: Transaction, satoshis: u64, script: &[u8]) -> Transaction {
+    let mut input = TransactionInput::with_source_transaction(source, 0);
+    input.set_unlocking_script(UnlockingScript::new());
+    let output = TransactionOutput::new(satoshis, locking(script));
+    Transaction::with_params(1, vec![input], vec![output], 0)
+}
+
+/// `tx` with a proof that it stands alone in its block at `height`.
+fn proven_at(mut tx: Transaction, height: u32) -> Transaction {
+    tx.merkle_path = Some(MerklePath::from_coinbase_txid(tx.txid(), height));
+    tx
+}
+
+/// The one offset at which `part` stands in `bytes`.
+fn offset_of(bytes: &[u8], part: &[u8]) -> u64 {
+    let mut at = (0..bytes.len()).filter(|at| bytes[*at..].starts_with(part));
+    let found = at.next().expect("the bytes hold the part");
+    assert_eq!(at.next(), None, "the part stands once");
+    found as u64
+}
+
+/// The whole BEEF as one chunk.
+struct Whole(Option<Vec<u8>>);
+
+impl AsyncByteSource for Whole {
+    async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+        Ok(self.0.take())
+    }
+}
+
+/// The verdicts of the one-pass, the two-pass and the async verifier on
+/// `bytes`, every root carried, with mainnet's chain parameters or without.
+async fn three_verifiers(
+    bytes: &[u8],
+    subject: Option<Hash32>,
+    tip: Option<ChainTip>,
+    with_params: bool,
+) -> [(&'static str, Verdict); 3] {
+    let mut roots = HashMap::new();
+    let mut tracker = MockChainTracker::new(900_000).with_mining_tip(tip);
+    for element in BeefStream::new(bytes) {
+        if let Element::Bump(bump) = element.unwrap() {
+            roots.insert(bump.block_height, bump.root);
+            let height = u32::try_from(bump.block_height).unwrap();
+            tracker.add_root(height, display_hex(&bump.root));
+        }
+    }
+    let chain = Chain { roots: &roots, tip };
+    let params = ChainParams::mainnet();
+    let seekable = std::io::Cursor::new(bytes);
+    let mut one_pass = StreamVerifier::new(bytes, &chain, subject);
+    let mut asynchronous = AsyncStreamVerifier::new(subject);
+    let two_pass = if with_params {
+        one_pass = one_pass.with_chain_params(params.clone());
+        asynchronous = asynchronous.with_chain_params(params.clone());
+        verify_stream_two_pass_with_chain_params(seekable, &chain, subject, &params)
+    } else {
+        verify_stream_two_pass(seekable, &chain, subject)
+    };
+    let mut source = Whole(Some(bytes.to_vec()));
+    [
+        ("one-pass", one_pass.run().unwrap()),
+        ("two-pass", two_pass.unwrap()),
+        (
+            "async",
+            asynchronous.run(&mut source, &tracker).await.unwrap(),
+        ),
+    ]
+}
+
+/// The P2SH output rule judges the block an unproven transaction would be
+/// mined in: the next one, whatever the heights of its proven ancestors, as
+/// SV Node judges a transaction that arrives alone (v1.2.3
+/// `src/validation.cpp:1031-1035`, the rule `:609-622`). A transaction mined
+/// below the Genesis height is presented with its proof, and is then valid.
+#[tokio::test]
+async fn an_unproven_p2sh_output_is_judged_at_the_next_block_when_every_proven_ancestor_is_below_genesis_1834(
+) {
+    const PROVEN: u32 = 600_000;
+    let genesis_height = ChainParams::mainnet().genesis_height;
+    assert!(PROVEN + 1 < genesis_height);
+
+    let funding = TransactionInput::new(Txid::from_wire_bytes([0xAA; 32]), 0);
+    let coins = vec![
+        TransactionOutput::new(1_000, locking(&[OP_TRUE])),
+        TransactionOutput::new(1_000, locking(&[OP_TRUE])),
+    ];
+    let parent = proven_at(Transaction::with_params(1, vec![funding], coins, 0), PROVEN);
+    let link = spending(parent.clone(), 950, &[OP_TRUE]);
+    let link_id = *link.txid().as_wire_bytes();
+    let link_input = [parent.txid().as_wire_bytes().as_slice(), &[0; 4]].concat();
+    let direct = spending(parent, 900, &p2sh());
+    let linked = spending(link, 900, &p2sh());
+    let mined = proven_at(direct.clone(), PROVEN + 1);
+    // The refused output as it stands in the BEEF, once: its amount, its
+    // script's length and its script.
+    let output = [900u64.to_le_bytes().as_slice(), &[23], &p2sh()].concat();
+
+    let mut answers = 0;
+    for (row, tx) in [("A", &direct), ("B", &linked), ("H", &mined)] {
+        let id = *tx.txid().as_wire_bytes();
+        for (bytes, subject) in [
+            (tx.to_atomic_beef(true).unwrap(), Some(id)),
+            (tx.to_beef(true).unwrap(), None),
+        ] {
+            for tip in [None, Some(tip_at(900_000))] {
+                for with_params in [false, true] {
+                    for (door, verdict) in three_verifiers(&bytes, subject, tip, with_params).await
+                    {
+                        let expected = match (row, with_params) {
+                            ("H", _) => {
+                                assert!(verdict.is_valid(), "H, {door}: {verdict:?}");
+                                answers += 1;
+                                continue;
+                            }
+                            // The chain parameters stop at the link, which
+                            // spends a coin from below the Genesis height.
+                            ("B", true) => Verdict::NotJudged {
+                                offset: offset_of(&bytes, &link_input),
+                                txid: link_id,
+                                input: 0,
+                                cause: NotJudgedCause::PreGenesisCoin {
+                                    height: PROVEN,
+                                    genesis_height,
+                                },
+                            },
+                            _ => Verdict::SpendRefused {
+                                offset: offset_of(&bytes, &output),
+                                txid: id,
+                                input: None,
+                                why: SpendRefusal::P2shOutput { vout: 0 },
+                            },
+                        };
+                        assert_eq!(
+                            verdict, expected,
+                            "{row}, {door}, subject {subject:?}, tip {tip:?}, chain parameters {with_params}"
+                        );
+                        answers += 1;
+                    }
+                }
+            }
+        }
+    }
+    // Three rows, two forms of BEEF, two tips, with and without chain
+    // parameters, three verifiers.
+    assert_eq!(answers, 72);
 }
 
 // ---------------------------------------------------------------------------
