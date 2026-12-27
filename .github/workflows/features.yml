@@ -327,6 +327,12 @@ jobs:
       # the warnings of a test build are the lint job's; this job judges the tests' verdicts
       RUSTFLAGS: ""
       TARGET_32: i686-unknown-linux-gnu
+      # ci.yml's 32-bit shards' settings: no debuginfo, no incremental state, and the
+      # dependencies at opt-level 1 in the test profile; the library stays at opt-level 0, as there
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -376,16 +382,28 @@ jobs:
           toolchain: stable
           targets: i686-unknown-linux-gnu
 
-      # The dependencies' build, as the `features` job's: its own key, saved from `main` alone
+      # ci.yml's two steps: cargo reads a package's profile from a configuration file alone, so
+      # the cargo home's is written from the job's CARGO_DEPENDENCIES_TEST_OPT_LEVEL
+      - name: Make the cargo home
+        shell: bash
+        run: mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+
+      - name: Optimize the dependencies in the test profile
+        shell: bash
+        run: printf '[profile.test.package."*"]\nopt-level = %s\n' "$CARGO_DEPENDENCIES_TEST_OPT_LEVEL" >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+
+      # The dependencies' build: the one ci.yml's 32-bit shards save from `main`, made under the
+      # settings above, name for name (they enter its key); restored here and never saved
       - name: Resolve dependencies when no lock is committed
         run: test -f Cargo.lock || cargo generate-lockfile
 
-      - name: Cache the dependencies' build
+      - name: Restore the dependencies' build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: features-tests-32-bit
+          prefix-key: v1-rust
+          shared-key: tests-32-bit
           cache-bin: "false"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: "false"
 
       - name: The target's pointers are 32 bits wide
         run: rustc --print cfg --target "$TARGET_32" | grep -Fx 'target_pointer_width="32"'
