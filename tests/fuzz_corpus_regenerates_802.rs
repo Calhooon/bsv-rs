@@ -170,6 +170,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_bignumber_readers", 78, 1),
     ("fuzz_bip32", 26, 0),
     ("fuzz_bip39", 276, 0),
+    ("fuzz_block_checks", 17, 0),
     ("fuzz_broadcast_answers", 104, 0),
     ("fuzz_bsm", 18, 0),
     ("fuzz_chain_primitives", 6, 0),

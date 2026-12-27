@@ -1054,6 +1054,7 @@ jobs:
           - fuzz_bignumber_readers
           - fuzz_bip32
           - fuzz_bip39
+          - fuzz_block_checks
           - fuzz_broadcast_answers
           - fuzz_bsm
           - fuzz_chain_primitives

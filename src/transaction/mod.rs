@@ -169,6 +169,7 @@ pub use checks::{
     check_coinbase_transaction, check_inputs, check_regular_transaction, is_final, CoinFacts,
     CoinOrigin, CoinsRefusal, TransactionRefusal,
 };
+pub(crate) use checks::{sig_ops, unlocking, value_out};
 pub use fee_model::{FeeModel, FixedFee};
 #[allow(deprecated, reason = "re-exported for their callers (#350)")]
 pub use fee_models::{

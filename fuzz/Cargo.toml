@@ -356,3 +356,9 @@ name = "fuzz_judge_against_coins"
 path = "fuzz_targets/fuzz_judge_against_coins.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_block_checks"
+path = "fuzz_targets/fuzz_block_checks.rs"
+test = false
+doc = false

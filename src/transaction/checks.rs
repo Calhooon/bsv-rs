@@ -657,6 +657,18 @@ fn check_common(tx: &Transaction, genesis: bool) -> Result<(), TransactionRefusa
         return Err(TransactionRefusal::NoOutputs);
     }
     check_size(tx.wire_len(), genesis)?;
+    value_out(tx)?;
+    if !genesis {
+        let count = sig_ops(tx);
+        if count > MAX_SIG_OPS {
+            return Err(TransactionRefusal::TooManySigOps { count });
+        }
+    }
+    Ok(())
+}
+
+/// The sum of the outputs, each of them and the sum money (`src/validation.cpp:540-557`).
+pub(crate) fn value_out(tx: &Transaction) -> Result<u64, TransactionRefusal> {
     let mut total = 0;
     for (output, pays) in tx.outputs().iter().enumerate() {
         let amount = pays
@@ -670,16 +682,16 @@ fn check_common(tx: &Transaction, genesis: bool) -> Result<(), TransactionRefusa
         }
         total = money_sum(total, amount).ok_or(TransactionRefusal::TotalTooLarge { output })?;
     }
-    if !genesis {
-        let inputs = tx.inputs().iter().map(unlocking);
-        let outputs = tx.outputs().iter();
-        let outputs = outputs.map(|output| output.locking_script.as_script().serialized());
-        let count = inputs.chain(outputs).map(sig_ops_before_genesis).sum();
-        if count > MAX_SIG_OPS {
-            return Err(TransactionRefusal::TooManySigOps { count });
-        }
-    }
-    Ok(())
+    Ok(total)
+}
+
+/// The signature operations of a transaction before Genesis, in its own scripts alone
+/// (`GetSigOpCountWithoutP2SH`, `src/validation.cpp:437-463`).
+pub(crate) fn sig_ops(tx: &Transaction) -> u64 {
+    let inputs = tx.inputs().iter().map(unlocking);
+    let outputs = tx.outputs().iter();
+    let outputs = outputs.map(|output| output.locking_script.as_script().serialized());
+    inputs.chain(outputs).map(sig_ops_before_genesis).sum()
 }
 
 /// The size a transaction may have (`src/validation.cpp:534-537`).
@@ -742,7 +754,7 @@ pub(super) fn is_confiscation_script(script: &[u8]) -> bool {
 }
 
 /// The bytes of an input's unlocking script, none when it has no script yet.
-fn unlocking(input: &TransactionInput) -> &[u8] {
+pub(crate) fn unlocking(input: &TransactionInput) -> &[u8] {
     let script = input.unlocking_script.as_ref();
     script.map_or(&[], |script| Script::serialized(script.as_script()))
 }

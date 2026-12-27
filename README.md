@@ -9,7 +9,7 @@ A zero-`unsafe` Rust SDK for BSV whose Script interpreter is checked against a L
 ## Why bsv-rs
 
 - **Script verdicts checked against the node's specification.** Before every tag, CI compares the verdicts under the node's words, `ScriptFlags::block` and `ScriptFlags::standard`, with bsv-script-lean, a Lean specification of bitcoin-sv's interpreter: they agree on 13,692 of 13,765 entries; the other 73 are pre-Genesis, outside those words ([tests/sibling](tests/sibling/CLAUDE.md)). <!-- F2 -->
-- **No `unsafe`, three panic lints denied, readers fuzzed.** The crate forbids `unsafe` code and sets the Clippy lints `unwrap_used`, `expect_used` and `panic` to deny; readers bound each allocation by the bytes remaining, answer `Err` on malformed input, and 53 fuzz targets run them ([fuzz](fuzz/Cargo.toml)). <!-- F3 -->
+- **No `unsafe`, three panic lints denied, readers fuzzed.** The crate forbids `unsafe` code and sets the Clippy lints `unwrap_used`, `expect_used` and `panic` to deny; readers bound each allocation by the bytes remaining, answer `Err` on malformed input, and 54 fuzz targets run them ([fuzz](fuzz/Cargo.toml)). <!-- F3 -->
 - **Values that stay consistent.** `Transaction` and `Beef` keep their fields private and repair what is derived at each edit, so an id is the hash of the current fields; a `Txid` is 32 bytes, and a whole-buffer reader refuses a trailing byte ([invariants](docs/ARCHITECTURE.md#3-the-invariants)). <!-- F4 -->
 - **Streaming and one-input verification under budgets.** `StreamVerifier` verifies a BEEF element by element and `verify_input` judges one input from bytes, under a caller's memory and work budgets, a decline apart from an invalid verdict; CI builds `auth`, `wallet`, `transaction`, `overlay` and `socketio` for `wasm32`. <!-- F5 -->
 - **The whole stack, on the same wire.** Past the default `primitives` and `script`, each module is an opt-in feature on the TypeScript and Go SDKs' wire; all 5,122 reference script vectors are run or counted under a named reason, and each difference is stated ([interoperability](#interoperability)). <!-- F6 -->
@@ -51,7 +51,7 @@ The crate reads and writes the bytes the TypeScript and Go SDKs read and write: 
 |---|---|
 | `primitives` | hashes, keys, signatures, encodings, the symmetric cipher |
 | `script` | scripts, the interpreter and the templates |
-| `block` | block headers, proof of work, merkle roots |
+| `block` | block headers, proof of work, merkle roots; with `transaction`, the checks of a block by itself and in its context, and of its coinbase's value |
 | `transaction` | transactions, BEEF, merkle paths, fees, broadcasters, chain trackers (enables `block`) |
 | `wallet` | key derivation, the wallet interface, its wire and its substrates |
 | `messages` | signed and encrypted messages |
