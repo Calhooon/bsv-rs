@@ -653,6 +653,56 @@ def check_command(args):
     return 1 if errors else 0
 
 
+# The seconds of a hosted runner's processor each of the longest integration binaries takes
+# (two whole runs of 2026-12-27, the longer read); every other counts as one. They decide how even
+# the shards are and never what runs: a name no longer here, or not yet, moves nothing but time.
+SHARD_SECONDS = {
+    "shamir_interpolation_880": 135, "beef_deep_chain": 88, "beef_stream_index_sweep_91": 85,
+    "arch_json_reader": 65, "number_mul_peak_ntt_514": 65, "overlay_ship_discovery_804": 59,
+    "beef_last_entry_spend_property_1296": 57, "transaction_identity_843": 46,
+    "beef_two_readers_agree": 46, "beef_stream_door_shapes_91": 43, "number_div_peak_514": 42,
+    "merkle_builder_1843": 42, "merkle_offset_and_flag_reconciliation": 42,
+    "auth_message_byte_object_heap_1861": 30, "auth_peer_nonces_362_364": 30,
+    "tx_reader_1842": 28, "beef_stream_deep": 25, "beef_stream_index_heap_91": 24,
+}
+
+
+def shards(names, count):
+    """Every name in one of `count` lists: the heaviest first, each to the lightest list yet, a tie
+    to the first. A function of the names alone, so cells that each work it out agree."""
+    lists = [[] for _ in range(count)]
+    weights = [0] * count
+    for name in sorted(names, key=lambda name: (-SHARD_SECONDS.get(name, 1), name)):
+        at = weights.index(min(weights))
+        lists[at].append(name)
+        weights[at] += SHARD_SECONDS.get(name, 1)
+    return lists
+
+
+def shard_command(args):
+    """The binaries of one shard, every integration target of the metadata shared out, and of
+    those the ones the plan reaches when one is given: the shard of a binary is never moved by
+    what a change reached, so cells whose plans differ still leave no reached binary unrun."""
+    metadata = json.loads(args.metadata.read_text())
+    whole = {t["name"] for p in metadata["packages"] for t in p["targets"] if "test" in t["kind"]}
+    lists = shards(whole, args.of)
+    if not whole or not 1 <= args.shard <= args.of or sorted(sum(lists, [])) != sorted(whole):
+        print(f"::error::shard {args.shard} of {args.of}: not a share of the {len(whole)} integration binaries")
+        return 1
+    mine = sorted(lists[args.shard - 1])
+    if args.plan is not None:
+        reached = set(json.loads(args.plan.read_text())["integration"])
+        if not reached <= whole:
+            print(f"::error::reached, but no integration target: {' '.join(sorted(reached - whole))}")
+            return 1
+        mine = [name for name in mine if name in reached]
+    print(f"shard {args.shard} of {args.of}: {len(mine)} of the {len(whole)} integration binaries: {' '.join(mine) or 'none'}")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(f"count={len(mine)}\ntests={' '.join(f'--test {name}' for name in mine)}\n")
+    return 0
+
+
 RECORD_HEADER = """\
 # The documents a compilation reads, one path a line: every tracked file that is a document by
 # the plan's rule (`is_documentation`, .github/scripts/affected_tests.py) that the dep-info of
@@ -929,6 +979,12 @@ def main():
     checker.add_argument("--plan", type=Path, required=True)
     checker.add_argument("--metadata", type=Path, required=True,
                          help="`cargo metadata --no-deps --format-version 1`'s output")
+    sharder = subs.add_parser("shard", help="the integration binaries of one shard")
+    sharder.add_argument("shard", type=int, help="this shard, from 1")
+    sharder.add_argument("of", type=int, help="how many shards")
+    sharder.add_argument("--metadata", type=Path, required=True,
+                         help="`cargo metadata --no-deps --format-version 1`'s output")
+    sharder.add_argument("--plan", type=Path, help="run of the shard the binaries this plan reaches")
     recorder = subs.add_parser("documents", help="the record of the documents a compilation "
                                                  "reads, against the dep-info of a build")
     recorder.add_argument("--dep-info", type=Path, required=True,
@@ -936,7 +992,7 @@ def main():
     recorder.add_argument("--repo", type=Path, default=Path("."), help="the tree the record is of")
     recorder.add_argument("--write", action="store_true", help="write the record")
     args = parser.parse_args()
-    return {"plan": plan_command, "check": check_command,
+    return {"plan": plan_command, "check": check_command, "shard": shard_command,
             "documents": documents_command}[args.operation](args)
 
 

@@ -316,6 +316,8 @@ def evaluate(condition: str, outputs: Dict[str, str]) -> bool:
     def ref(name: str) -> Optional[str]:
         if name.startswith("steps.plan.outputs."):
             return outputs.get(name[len("steps.plan.outputs."):])
+        if name == "steps.shard.outputs.count":  # every shard of the reached set in one run
+            return outputs.get("reached")
         if name == "steps.ready.outcome":
             return "skipped" if outputs.get("docs_only") == "true" else "success"
         if name == "github.event_name":
@@ -443,9 +445,10 @@ class Runner:
 
     def known(self) -> Dict[str, str]:
         """The `${{ }}` expressions the tool answers: the runner's scratch folder, the
-        checkout and the plan's outputs."""
+        checkout, the plan's outputs and, the reached set in one shard, the shard's binaries."""
         known = {"runner.temp": str(self.runner_temp), "github.workspace": str(self.root)}
         known.update({f"steps.plan.outputs.{k}": v for k, v in self.outputs.items()})
+        known["steps.shard.outputs.tests"] = self.outputs.get("tests", "")
         return known
 
     def environment(self, gate: Dict[str, Any], step: Dict[str, Any]) -> Dict[str, str]:

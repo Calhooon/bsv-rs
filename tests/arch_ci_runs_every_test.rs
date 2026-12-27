@@ -203,8 +203,11 @@ fn steps(ci: &str, table: &[(String, Vec<String>)]) -> Vec<Step> {
         }
         let (mut named, mut asked) = (Vec::new(), Vec::new());
         let (mut all, mut default, mut tests, mut selector) = (false, true, false, false);
-        let (mut lib, mut doc, mut glob) = (false, false, false);
-        let reached = words.iter().any(|w| w.starts_with('$'));
+        let (mut lib, mut doc) = (false, false);
+        // the four shards' shares together are every integration binary, as the glob is
+        // (`arch_ci_integration_shards.rs` holds the step that shares them out)
+        let mut glob = words.contains(&"$SHARD_TESTS");
+        let reached = !glob && words.iter().any(|w| w.starts_with('$'));
         let mut i = 0;
         while i < words.len() {
             let (flag, inline) = match words[i].split_once('=') {
@@ -650,7 +653,7 @@ const SUITE_PART_RUNS: [(&str, &[&str]); 2] = [
     (
         "test-integration",
         &[
-            "cargo nextest run --features \"full,http,websocket\" --test '*' --no-fail-fast --cargo-verbose",
+            "cargo nextest run --features \"full,http,websocket\" $SHARD_TESTS --no-fail-fast --cargo-verbose",
             "cargo nextest run --features \"full,http,websocket\" $REACHED_TESTS --no-fail-fast --cargo-verbose",
         ],
     ),
@@ -780,11 +783,11 @@ fn the_test_suite_runs_in_two_parts_behind_one_pinned_verdict() {
     let two = SUITE_PART_RUNS[1].1;
     let unit =
         "        run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose\n";
-    let whole = "        run: cargo nextest run --features \"full,http,websocket\" --test '*' --no-fail-fast --cargo-verbose\n";
+    let whole = "          cargo nextest run --features \"full,http,websocket\" $SHARD_TESTS --no-fail-fast --cargo-verbose\n";
     let unit_step = format!(
         "      - name: Run unit tests\n        if: steps.plan.outputs.lib == 'true'\n{unit}\n"
     );
-    let whole_step = format!("      - name: Run every integration test\n        if: steps.plan.outputs.whole == 'true'\n{whole}\n");
+    let whole_step = format!("      - name: Run every integration test\n        if: steps.plan.outputs.whole == 'true'\n        env:\n          SHARD_TESTS: ${{{{ steps.shard.outputs.tests }}}}\n        shell: bash\n        run: |\n          # shellcheck disable=SC2086 # the `--test <name>` words split on purpose\n{whole}\n");
     let plants: Vec<(&str, &str, String, String, String)> = vec![
         (
             "continue-on-error on the unit and doc tests' part",
@@ -866,7 +869,7 @@ fn the_test_suite_runs_in_two_parts_behind_one_pinned_verdict() {
             runs(
                 "test-integration",
                 &[
-                    "cargo nextest run --features \"full\" --test '*' --no-fail-fast --cargo-verbose",
+                    "cargo nextest run --features \"full\" $SHARD_TESTS --no-fail-fast --cargo-verbose",
                     two[1],
                 ],
             ),
