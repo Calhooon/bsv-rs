@@ -11,7 +11,7 @@
 //! right-hand node of two equal nodes, at any level. The place is answered under that rule.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::merkle_path::{offset_at_height, MerkleHash, MerklePath};
+use super::merkle_path::{offset_at_height, outside_tree, MerkleHash, MerklePath};
 use super::merkle_path_walk::{hash_pair, RootWalker};
 use super::Txid;
 use crate::{Error, Result};
@@ -70,10 +70,9 @@ impl MerklePath {
             )));
         };
 
-        // Rule 3, before a hash: `offset >> levels` is 0 for an offset inside the tree, and for
-        // every offset where the levels are 64 or more.
+        // Rule 3, before a hash.
         let levels = self.path.len();
-        if offset_at_height(offset, levels) != 0 {
+        if outside_tree(offset, 0, levels) {
             return Err(refused(format!(
                 "Offset {offset} lies outside a tree of {levels} levels"
             )));

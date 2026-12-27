@@ -329,8 +329,8 @@ fn offset_6_in_a_path_of_two_levels_is_refused() {
         );
         by.push(door);
     }
-    // both constructors build it and the fields hold it
-    assert_eq!(by, ["new", "new_unchecked", "the fields"]);
+    // the fields hold it; the constructors and the reader refuse it (#1863)
+    assert_eq!(by, ["the fields"]);
 }
 
 #[test]
@@ -414,9 +414,11 @@ fn an_offset_outside_the_tree_is_never_answered_on_a_path_from_any_door() {
             let (own, path, root) = climb(levels, offset);
             let seen = doors(&path);
             for door in ["new", "new_unchecked", "the fields"] {
-                assert!(
+                // a path outside its tree is held by hand alone (#1863)
+                assert_eq!(
                     seen.iter().any(|(name, _)| *name == door),
-                    "{door} builds offset {offset} of {levels} levels"
+                    within || door == "the fields",
+                    "{door}: offset {offset} of {levels} levels"
                 );
             }
             for (door, path) in seen {
@@ -443,12 +445,10 @@ fn an_offset_outside_the_tree_is_never_answered_on_a_path_from_any_door() {
     println!("inside {inside}, outside {outside} {by_door:?}, answered outside {answered_outside}");
     assert_eq!(answered_outside, 0);
     assert!(
-        inside >= 64 * 3 * 3 && outside >= 63 * 3 * 3,
+        inside >= 64 * 3 * 3 && outside >= 63 * 3,
         "{inside} {outside}"
     );
-    for door in ["new", "new_unchecked", "the fields"] {
-        assert!(by_door[door] >= 63 * 3, "{door}: {by_door:?}");
-    }
+    assert_eq!(by_door.keys().collect::<Vec<_>>(), [&"the fields"]);
 }
 
 /// `from_leaves` builds no path for a position past the last leaf, so none to ask.

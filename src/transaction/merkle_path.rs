@@ -65,6 +65,15 @@ pub(super) fn offset_at_height(offset: u64, height: usize) -> u64 {
         .unwrap_or(0)
 }
 
+/// Whether `offset` on `level` lies outside the tree of a path of `levels`
+/// levels, whose level `h` holds the offsets below 2 to the power
+/// `levels - h`: the one bound of the constructors, of the BUMP decoder at the
+/// read and of [`MerklePath::position_of`]. At a width of 64 bits no offset is
+/// outside.
+pub(super) fn outside_tree(offset: u64, level: usize, levels: usize) -> bool {
+    offset_at_height(offset, levels.saturating_sub(level)) != 0
+}
+
 /// Represents a Merkle Path (BRC-74 BUMP format) for SPV verification.
 ///
 /// A `MerklePath` provides a compact proof that a transaction is included in a block.
@@ -86,6 +95,9 @@ impl MerklePath {
     /// - No duplicate offsets at the same level
     /// - All non-level-0 offsets are legal (derivable from level 0 txids)
     /// - All txids compute to the same root
+    /// - Every offset lies inside the tree the level count describes, below 2
+    ///   to the power of the levels from its own to the root, as
+    ///   [`from_binary`](Self::from_binary) reads it (#1863)
     ///
     /// # Arguments
     ///
@@ -108,7 +120,8 @@ impl MerklePath {
     ///
     /// `Error::MerklePathError` for a path with no level or more than 64, for
     /// an empty level 0 or one of duplicates alone, for an offset held twice in
-    /// a level, and for leaves that do not climb to one root.
+    /// a level, for leaves that do not climb to one root, and, judged last, for
+    /// an offset outside the tree of the path's level count (#1863).
     pub fn new_unchecked(block_height: u32, path: Vec<Vec<MerklePathLeaf>>) -> Result<Self> {
         Self::new_internal(block_height, path, false)
     }
@@ -159,7 +172,26 @@ impl MerklePath {
 
         let merkle_path = Self { block_height, path };
 
-        Self::with_one_root(merkle_path)
+        Self::with_one_root(merkle_path)?.inside_its_tree()
+    }
+
+    /// The constructors' last check (#1863): every offset inside the tree.
+    /// Judged last, so a path refused for anything else is refused in the
+    /// words it was refused in before the bound was drawn here.
+    fn inside_its_tree(self) -> Result<Self> {
+        let levels = self.path.len();
+        for (height, leaves) in self.path.iter().enumerate() {
+            if let Some(leaf) = leaves
+                .iter()
+                .find(|leaf| outside_tree(leaf.offset, height, levels))
+            {
+                return Err(crate::Error::MerklePathError(format!(
+                    "Invalid offset: {}, at height: {height}, outside a tree of {levels} levels",
+                    leaf.offset
+                )));
+            }
+        }
+        Ok(self)
     }
 
     /// The constructors' root check: every hashed level-0 leaf of

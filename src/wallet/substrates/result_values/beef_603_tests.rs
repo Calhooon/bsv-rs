@@ -71,10 +71,18 @@ fn a_level_count_equal_to_half_the_bytes_left_is_read_603() {
     assert_reference_verdict("level_count_half_remaining");
 }
 
-/// K4 (`126:23`): a level-1 leaf at `floor(0xffffffff / 2)` (`:257`).
+/// K4 (`126:23`): a level-1 leaf at `floor(0xffffffff / 2)` (`:257`), on a path
+/// of fewer than 32 levels. Read until #1863 and recorded so; refused since, as
+/// `MerklePath::from_binary` refuses it: the offset lies outside the tree of
+/// the path's level count, a stated row of `docs/DIVERGENCES.md`. Migration: a
+/// result BEEF carries each leaf at an offset below 2 to the power of the
+/// levels from its own to the root.
 #[test]
-fn a_leaf_at_its_levels_maximum_offset_is_read_603() {
-    assert_reference_verdict("offset_at_level_max");
+fn a_leaf_at_its_levels_maximum_offset_is_refused_603() {
+    let (bytes, case) = case("offset_at_level_max");
+    assert_eq!(case["parse"], "ok", "the reference's recording reads it");
+    let refusal = parse(&bytes).err().expect("refused").to_string();
+    assert!(refusal.contains("outside a tree of"), "{refusal}");
 }
 
 /// K5 (`126:46`, `126:56`): one past it refused (`:259`).

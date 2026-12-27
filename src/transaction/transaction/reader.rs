@@ -33,8 +33,10 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// `Error::ReaderUnderflow` when the bytes end inside a field, and the
-    /// other refusals of the [`Reader`]; `Error::TransactionError` for a byte
+    /// `Error::ReaderUnderflow` when the bytes end inside a field,
+    /// `Error::CompactSizeTooLarge` for a count or a script length above
+    /// `u32::MAX`, and the other refusals of the [`Reader`];
+    /// `Error::TransactionError` for a byte
     /// after the lock time or an output amount of 2^53 or more, as above.
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
         Self::read_exact(bin.to_vec(), None)
@@ -112,8 +114,10 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// `Error::ReaderUnderflow` when the bytes end inside a field, and the
-    /// other refusals of the [`Reader`]; `Error::TransactionError` for a
+    /// `Error::ReaderUnderflow` when the bytes end inside a field,
+    /// `Error::CompactSizeTooLarge` for a count or a script length above
+    /// `u32::MAX`, and the other refusals of the [`Reader`];
+    /// `Error::TransactionError` for a
     /// version not followed by the EF marker, a source or output amount of 2^53
     /// or more, or a byte after the lock time.
     pub fn from_ef(ef: &[u8]) -> Result<Self> {
@@ -165,8 +169,10 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// `Error::ReaderUnderflow` when the bytes end inside a field, and the
-    /// other refusals of the [`Reader`]; `Error::TransactionError` for an
+    /// `Error::ReaderUnderflow` when the bytes end inside a field,
+    /// `Error::CompactSizeTooLarge` for a count or a script length above
+    /// `u32::MAX`, and the other refusals of the [`Reader`];
+    /// `Error::TransactionError` for an
     /// output amount of 2^53 or more.
     pub fn from_reader(reader: &mut Reader<'_>) -> Result<Self> {
         Self::read_one(reader, &mut AmountRule::Reference)
@@ -211,8 +217,10 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// `Error::ReaderUnderflow` when the bytes end inside a field, and the
-    /// other refusals of the [`Reader`]; `Error::TransactionError` for a byte
+    /// `Error::ReaderUnderflow` when the bytes end inside a field,
+    /// `Error::CompactSizeTooLarge` for a count or a script length above
+    /// `u32::MAX`, and the other refusals of the [`Reader`];
+    /// `Error::TransactionError` for a byte
     /// after the lock time.
     pub fn parse_script_offsets(bin: &[u8]) -> Result<ScriptOffsets> {
         let mut reader = Reader::new(bin);
