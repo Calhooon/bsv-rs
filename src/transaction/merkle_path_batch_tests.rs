@@ -9,6 +9,7 @@ use rand::seq::SliceRandom;
 use rand::{RngExt, SeedableRng};
 
 use super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
+use super::merkle_path_batch::united;
 use super::merkle_path_walk::{hash_pair, pairs_hashed};
 use crate::util::growth_tests::least_time_ratio;
 
@@ -132,12 +133,11 @@ fn the_batch_folds_a_compound_first_path_as_the_fold_does() {
 }
 
 /// `combine_many_verified` extends a first path shorter than a later one to the later
-/// one's levels, as `combine_verified` extends its receiver: a group whose
-/// first path has fewer levels (built by hand; no two whole paths of one root
-/// differ in height) folds to the bytes of the per-path fold of
-/// `combine_verified`. Red on a `combine_many_verified` that does not add the levels.
+/// one's levels, and holds each node of both (built by hand; no two whole paths
+/// of one root differ in height). Red on a `combine_many_verified` that does not add the
+/// levels. `combine_verified` refuses the pair: a leaf of the shorter path climbs past its root.
 #[test]
-fn combine_many_extends_a_shorter_first_path_as_combine_verified_does() {
+fn combine_many_verified_extends_a_shorter_first_path_and_combine_verified_refuses_it() {
     let hash = |b: u8| MerkleHash::from_wire_bytes([b; 32]);
     let short = MerklePath {
         block_height: 900_000,
@@ -156,11 +156,17 @@ fn combine_many_extends_a_shorter_first_path_as_combine_verified_does() {
             vec![MerklePathLeaf::new(0, hash(0xb0))],
         ],
     };
-    let mut folded = short.clone();
-    folded.combine_verified(&tall);
+    let level0 = [short.path[0].clone(), tall.path[0].clone()].concat();
+    let mut receiver = short.clone();
+    let root = short.compute_root(None).unwrap();
+    assert!(receiver.combine_verified(&tall, root).is_err());
+    assert_eq!(receiver.path, short.path, "refused, as it was");
     let batched = MerklePath::combine_many_verified(&[short, tall]);
-    assert_eq!(batched.path.len(), 2, "the later path's levels");
-    assert_eq!(batched.to_binary().unwrap(), folded.to_binary().unwrap());
+    assert_eq!(
+        batched.path,
+        [level0, Vec::new()],
+        "the later path's levels"
+    );
 }
 
 /// `trim` judges a level-0 leaf's peer by the first leaf at the peer's offset,
@@ -253,9 +259,11 @@ fn trim_is_linear_in_the_compound() {
 }
 
 /// `combine_verified` is linear in the leaves of the two paths it merges: on
-/// two compounds of 8,192 txids each it costs a few dozen copies of them,
-/// where the `find` over the receiver's level per leaf of the other it
-/// replaced cost about fifteen hundred. Red on the `find`.
+/// two compounds of 8,192 txids each their union costs a few dozen copies of
+/// them, where the `find` over the receiver's level per leaf of the other it
+/// replaced cost about fifteen hundred, and the climb of the result hashes each
+/// node above level 0 at most three times, by the count. Red on the `find`, and on a
+/// climb that walks each leaf to the root alone.
 #[test]
 fn combine_verified_is_linear_in_the_two_paths() {
     let mut rng = StdRng::seed_from_u64(0xC0B1);
@@ -272,11 +280,51 @@ fn combine_verified_is_linear_in_the_two_paths() {
         )
     };
     let two = pair(&mut rng, 8192);
+    let root = two.0.compute_root(None).unwrap();
+    let before = pairs_hashed();
+    two.0.clone().combine_verified(&two.1, root).unwrap();
+    let hashed = pairs_hashed() - before;
+    // a node's two children each climb through it, and a climb beside it computes it once more
+    assert!(hashed <= 3 * 32_768, "{hashed} pairs of 32,768 leaves");
+    assert_cheap_beside_a_copy("a union", &two, COPIES_BOUND, |(one, other)| {
+        drop(united(&[&one, &other]).unwrap());
+    });
+}
+
+/// The union is linear where every node is written in two forms: 16,384 pairs
+/// of one node on one level (so every pair climbs to one root), each right one
+/// a marker in one path and its flagged bytes in the other. Each marker asks for its left node once and each
+/// flag moves by one search of its level. Red on a scan of the level for either.
+#[test]
+fn a_union_of_markers_and_their_bytes_is_linear_in_the_two_paths_1863() {
+    let mut rng = StdRng::seed_from_u64(0x1863);
+    let (mut marked, mut copied) = (Vec::new(), Vec::new());
+    let node = random_hash(&mut rng);
+    for left in (0..32_768u64).step_by(2) {
+        marked.extend([
+            MerklePathLeaf::new(left, node),
+            MerklePathLeaf::new_duplicate(left + 1),
+        ]);
+        copied.extend([
+            MerklePathLeaf::new(left, node),
+            MerklePathLeaf::new_txid(left + 1, node.as_txid()),
+        ]);
+    }
+    let path = |level: Vec<MerklePathLeaf>| MerklePath {
+        block_height: 900_003,
+        path: vec![level],
+    };
+    let two = (path(marked), path(copied));
+    let root = two.0.compute_root(None).unwrap();
+    let mut whole = two.0.clone();
+    whole.combine_verified(&two.1, root).unwrap();
+    assert_eq!(whole.txids().len(), 16_384);
+    assert_eq!(whole.path[0].len(), 32_768);
     assert_cheap_beside_a_copy(
-        "combine_verified",
+        "a union of two forms",
         &two,
         COPIES_BOUND,
-        |(mut receiver, other): (MerklePath, MerklePath)| receiver.combine_verified(&other),
+        |(one, other)| drop(united(&[&one, &other]).unwrap()),
     );
 }
 

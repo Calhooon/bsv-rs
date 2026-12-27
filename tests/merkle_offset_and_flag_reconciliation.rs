@@ -1,9 +1,9 @@
 //! The public `MerklePath::combine_many` (#1843): paths of one block combined
 //! into one path, or the group refused, with one answer for every order of the
 //! group, an `Ok` only for a result that `compute_root(Some(txid))` accepts for
-//! every transaction an input flags; and the per-offset merge under `MerklePath::combine` and
-//! `Beef::merge_bump` where two paths hold unequal bytes at one offset, pinned
-//! as it answers (the row of `docs/DIVERGENCES.md` that names this file).
+//! every transaction an input flags; and `MerklePath::combine` and `Beef::merge_bump` where two
+//! paths hold unequal bytes at one offset, pinned as they answer (the row of
+//! `docs/DIVERGENCES.md` that names this file).
 #![cfg(all(feature = "transaction", feature = "block"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: a failed unwrap is the test failing
 
@@ -499,51 +499,36 @@ fn a_group_of_one_proof_answers_that_proof() {
     }
 }
 
-/// The merge under `combine` and `Beef::merge_bump`, as it answers where two
-/// paths of one root hold unequal bytes at one offset: the leaf already held
-/// stays, so the result depends on which path came first, and `combine_many`
-/// refuses the pair in both orders. `wrong` holds, beside its proof of the
-/// first transaction, bytes at offset 2 of level 1 that its own proof does not
-/// read; the proof of the seventh transaction reads the node there.
+/// Two paths of one root that hold unequal bytes at one offset, in both orders (#1863; until then
+/// `combine` and `merge_bump` kept the bytes already held, so their result followed the order):
+/// `combine` and `combine_many` refuse them, and `Beef::merge_bump` keeps each as a BUMP of its
+/// own. `wrong` holds, beside its proof of the first transaction, bytes at offset 2 of level 1
+/// that its own proof does not read; the proof of the seventh transaction reads the node there.
 #[test]
-fn combine_and_merge_bump_keep_the_held_bytes_where_two_paths_hold_unequal_bytes() {
+fn two_paths_that_hold_unequal_bytes_are_refused_or_kept_apart_in_both_orders() {
     let mut rng = Seeded(0x1843_0006);
     let levels = tree(&mut rng, 8);
     let right = proof(&levels, &[6]);
     let mut wrong = proof(&levels, &[0]);
-    let unequal = altered(&node(&levels, 1, 2));
-    wrong.path[1].push(unequal.clone());
+    wrong.path[1].push(altered(&node(&levels, 1, 2)));
     let wrong = MerklePath::from_binary(&wrong.to_binary().unwrap()).expect("a reader reads it");
     let root = right.compute_root(None).unwrap();
     assert_eq!(wrong.compute_root(None).unwrap(), root);
 
-    // the path that holds the unequal bytes first: they stay
-    let mut held_wrong = wrong.clone();
-    held_wrong.combine(&right).unwrap();
-    assert!(held_wrong.path[1].contains(&unequal));
+    let words = "merkle path error: Cannot combine paths that disagree at an offset";
+    for (first, second) in [(&wrong, &right), (&right, &wrong)] {
+        assert_eq!(refusal(&[first.clone(), second.clone()]), words);
 
-    // the other order: the block's own bytes stay
-    let mut held_right = right.clone();
-    held_right.combine(&wrong).unwrap();
-    assert!(held_right.path[1].contains(&node(&levels, 1, 2)));
-    assert_ne!(held_right.path, held_wrong.path);
+        let mut held = first.clone();
+        assert_eq!(held.combine(second).unwrap_err().to_string(), words);
+        assert_eq!(held.path, first.path, "the refused receiver");
 
-    // `Beef::merge_bump` writes the same two paths
-    for (first, second, combined) in [(&wrong, &right, &held_wrong), (&right, &wrong, &held_right)]
-    {
         let mut beef = Beef::new();
         assert_eq!(beef.merge_bump(first.clone()), 0);
-        assert_eq!(beef.merge_bump(second.clone()), 0);
-        assert_eq!(beef.bumps().len(), 1);
-        assert_eq!(
-            beef.bumps()[0].to_binary().unwrap(),
-            combined.to_binary().unwrap()
-        );
+        assert_eq!(beef.merge_bump(second.clone()), 1);
+        let bumps: Vec<_> = beef.bumps().iter().map(|bump| &bump.path).collect();
+        assert_eq!(bumps, [&first.path, &second.path]);
     }
-
-    let words = "merkle path error: Cannot combine paths that disagree at an offset";
-    assert_eq!(refusal(&[wrong.clone(), right.clone()]), words);
-    assert_eq!(refusal(&[right, wrong]), words);
 }
 
 // Paths of this tree's tests, by their names there.
