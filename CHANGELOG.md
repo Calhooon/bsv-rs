@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.5] - 2026-12-27
+
+### Added: a block judged by itself and in its context, from its header and transactions (#1849)
+
+- **What is new.** With the features `block` and `transaction`, a caller that validates blocks asks the rules of SV Node v1.2.3's `CheckBlock` after the proof of work, of its `ContextualCheckBlock` and of the coinbase's value, in the node's order and with its reasons. `block::check_block` is `CheckBlock` (`src/validation.cpp:5749-5901`) after the proof of work: the merkle root, the repeated run of transactions, at least one transaction, the caller's size limit, then transaction by transaction the coinbase or the regular transaction by itself and, before Genesis, the block's signature operations, 20,000 for each started megabyte. `block::check_block_in_context` is `ContextualCheckBlock` (`:6039-6104`): every transaction final, held to the parent's median time past from the CSV height on and to the block's own time before it, then the coinbase begins with the block's height from the BIP34 height on. `block::check_coinbase_value` is `ConnectBlock`'s rule of the coinbase's value (`:3655-3667`): the coinbase pays at most the subsidy and the fees.
+- **The refusal.** `block::BlockRefusal` gives the node's reject reason (`reject_reason`), the index of the transaction at fault where one is (`transaction_index`), whether a damaged copy of a good block may earn it (`corruption_possible`: the root and the repeated run), and whether the block was not judged for want of an ancestor (`is_undecided`).
+- **What is the caller's.** The proof of work (`BlockHeader::check_proof_of_work`), the header's own rules (`check_header_in_context`), the order of the transactions in a block 100 or more below the active tip, where SV Node refuses a transaction that stands after one that spends an output of it (`bad-blk-ttor`, `src/validation.cpp:5671-5682`, `:5634-5656`, `src/validation.h:350`), and all that needs the coins. The change is additive: no existing function's answer moves.
+
+Migration: none.
+
+### Changed: the inbound Socket.IO dispatch reads the `authMessage` argument from the frame's text (#1879)
+
+- The loop that reads inbound Socket.IO frames takes the `authMessage` event's second argument from the frame's text. It still reads the whole argument array, its numbers parsed, its strings unescaped and its nesting held under the recursion limit, so no frame is answered otherwise than before, and the signed certificate texts a message carries pass through as transmitted. The argument it hands on is the one `SocketIoPacket::decode` reads, save for a frame that holds an object whose first member name is the JSON reader's private member name for a raw value: the dispatch refuses that frame, as it did before, where the decoder can read it. In a build where the JSON reader gives its private member name for a number a meaning, the dispatch answers a frame that holds that name as it did before. `SocketIoPacket::decode` and the public `Vec<serde_json::Value>` it returns are unchanged.
+
+Migration: none.
+
 ## [0.11.4] - 2026-12-27
 
 ### Docs: the road to 1.0 is written in the north star, three checks and no date
