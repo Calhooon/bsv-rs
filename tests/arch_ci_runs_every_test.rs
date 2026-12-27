@@ -1205,7 +1205,7 @@ fn the_minimum_compilers_builds_are_held_by_checks_at_a_tag() {
 }
 
 /// The minimum compiler `Cargo.toml` declares: [`MSRV_STEP`] builds on whatever number stands there.
-const RUST_VERSION: &str = r#"rust-version = "1.88""#;
+const RUST_VERSION: &str = r#"rust-version = "1.89""#;
 
 fn rust_version_refusals(manifest: &str) -> Vec<String> {
     if manifest.lines().any(|line| line == RUST_VERSION) {

@@ -15,7 +15,7 @@ fn compile(pattern: &str) -> Result<Regex> {
         .map_err(|e| crate::Error::WalletError(format!("identity result pattern: {e}")))
 }
 
-// LazyLock is available below the declared Rust 1.88 minimum.
+// LazyLock is available below the declared Rust 1.89 minimum.
 static SPACE: LazyLock<Result<Regex>> = LazyLock::new(|| {
     compile(
         r"[\t\n\v\f\r \u{00a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]+",

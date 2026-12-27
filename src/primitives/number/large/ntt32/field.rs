@@ -17,10 +17,6 @@ pub(super) const PRIMES: [Word; 3] = [119 * (1 << 23) + 1, 45 * (1 << 24) + 1, 7
 const GENERATORS: [Word; 3] = [3, 11, 3];
 
 /// The odd primes that divide each `p - 1`, and its power of two.
-#[allow(
-    dead_code,
-    reason = "read by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do)"
-)]
 const FACTORS: [(&[Word], u32); 3] = [(&[7, 17], 23), (&[3, 5], 24), (&[7], 26)];
 
 /// The primes' product, `M`, about 2^88.19: a coefficient of a product is
@@ -269,10 +265,6 @@ pub(super) const fn bound_holds(terms: u128, bits: u32) -> bool {
 /// Whether every width's admitted terms are the bound's own: held, and one
 /// more refused.
 #[allow(
-    dead_code,
-    reason = "used by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do): allowed here, it is where 1.88 starts its dead-code walk, so every item it calls counts as used"
-)]
-#[allow(
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
 )]
@@ -294,10 +286,6 @@ const fn the_terms_are_the_bounds(table: &[u32]) -> bool {
 /// `p - 1` (`g^(p-1)` is one, and no `g^((p-1)/q)` is, for each prime `q` of
 /// `p - 1`: two and the `odd` ones listed, which with `2^log` divide it
 /// whole).
-#[allow(
-    dead_code,
-    reason = "used by the `const _` assertions alone, which the 1.88 minimum does not count as a use (newer compilers do): allowed here, it is where 1.88 starts its dead-code walk, so every item it calls counts as used"
-)]
 #[allow(
     clippy::indexing_slicing,
     reason = "evaluated in the `const` assertions alone, where an index out of range is a compile error"
