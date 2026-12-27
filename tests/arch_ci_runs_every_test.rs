@@ -493,7 +493,11 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             }
             continue;
         }
+        // a step of a part of the matrix names it after the flag; the parts are held, each step
+        // with its own, by `arch_ci_unit_parts.rs`
         let flag = condition
+            .split_once(" && (matrix.part == '")
+            .map_or(condition.as_str(), |(flag, _)| flag)
             .strip_prefix("steps.plan.outputs.")
             .and_then(|rest| rest.strip_suffix(" == 'true'"))
             .filter(|flag| flag.chars().all(|c| c.is_ascii_lowercase()));
@@ -782,7 +786,7 @@ fn the_test_suite_runs_in_two_parts_behind_one_pinned_verdict() {
         "        run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose\n";
     let whole = "        run: cargo nextest run --features \"full,http,websocket\" --test '*' --no-fail-fast --cargo-verbose\n";
     let unit_step = format!(
-        "      - name: Run unit tests\n        if: steps.plan.outputs.lib == 'true'\n{unit}\n"
+        "      - name: Run unit tests\n        if: steps.plan.outputs.lib == 'true' && (matrix.part == 'unit tests' || matrix.os == 'macos-15-intel')\n        env:\n          CARGO_PROFILE_TEST_OPT_LEVEL: \"1\"\n{unit}\n"
     );
     let whole_step = format!("      - name: Run every integration test\n        if: steps.plan.outputs.whole == 'true'\n{whole}\n");
     let plants: Vec<(&str, &str, String, String, String)> = vec![
