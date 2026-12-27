@@ -174,6 +174,16 @@ const ROWS: &[(&str, &str, Class)] = &[
         AllValue(LIST),
     ),
     (
+        "auth/transports/socketio/codec.rs",
+        "impl<'de> serde::Deserialize<'de> for DispatchHead",
+        AllValue(SERDE),
+    ),
+    (
+        "auth/transports/socketio/codec.rs",
+        "impl<'de> serde::Deserialize<'de> for Strict",
+        AllValue(SERDE),
+    ),
+    (
         "auth/transports/socketio/mod.rs",
         "parse_app_event_payload",
         Probed,
@@ -1178,7 +1188,10 @@ fn the_class_counts_are_pinned_843() {
     assert_eq!(counts[3], PREFIX_DOORS);
 }
 
-const CLASS_COUNTS: [usize; 5] = [83, 4, 53, 6, 24];
+// all value 53 -> 55: the two hand-written `Deserialize` impls of
+// `auth/transports/socketio/codec.rs` (`DispatchHead`, `Strict`) are each
+// `AllValue(SERDE)`, framed by serde's reader as every other hand-written `Deserialize`.
+const CLASS_COUNTS: [usize; 5] = [83, 4, 55, 6, 24];
 
 #[cfg(all(feature = "full", feature = "http"))]
 #[path = "support/reader_door_probes_843.rs"]

@@ -785,6 +785,30 @@ const SEQ_READERS: &[(&str, &str, &str, &str)] = &[
         "an object, through its derived remote struct",
     ),
     (
+        "src/auth/transports/socketio/codec.rs",
+        "impl",
+        "DispatchHead",
+        "an event's argument array: whether `data[0]` is `authMessage` and a `data[1]` is present",
+    ),
+    (
+        "src/auth/transports/socketio/codec.rs",
+        "impl",
+        "Strict",
+        "any value, checked and dropped: whether it is the text `authMessage`",
+    ),
+    (
+        "src/auth/transports/socketio/codec.rs",
+        "visit_seq",
+        "DispatchHeadVisitor",
+        "the argument array: the event name and whether a second argument is present",
+    ),
+    (
+        "src/auth/transports/socketio/codec.rs",
+        "visit_seq",
+        "StrictVisitor",
+        "a list, each item checked and dropped",
+    ),
+    (
         "src/auth/types.rs",
         "impl",
         "AuthMessage",

@@ -84,6 +84,7 @@
 use crate::util::json;
 use serde_json::value::RawValue;
 use serde_json::Value;
+use std::sync::OnceLock;
 
 use super::packet_rules;
 
@@ -447,6 +448,183 @@ pub fn decode_event_args_text(raw: &str) -> Result<Vec<Box<RawValue>>, CodecErro
 }
 
 // ============================================================================
+// Reading the authMessage argument from a frame's text
+// ============================================================================
+//
+// The dispatch loop needs one fact from an inbound frame: the text of the
+// `authMessage` event's second argument. [`authmessage_event_arg`] reads it
+// from the frame's text, and says where its answer stands to `decode`'s.
+
+/// The event name this channel dispatches.
+const AUTH_MESSAGE_EVENT: &str = "authMessage";
+
+/// The JSON reader's private member name for a number.
+const NUMBER_NAME: &str = "$serde_json::private::Number";
+
+/// Whether this build's JSON reader takes an object whose first member name is
+/// [`NUMBER_NAME`] for a number. It does where any crate of the build turns on
+/// its `arbitrary_precision` feature, which no `cfg` here can see, so it is
+/// asked once, over a fixed text.
+fn number_name_has_a_meaning() -> bool {
+    static ANSWER: OnceLock<bool> = OnceLock::new();
+    *ANSWER.get_or_init(|| {
+        json::from_str::<Value>(r#"{"$serde_json::private::Number":"0"}"#)
+            .is_ok_and(|read| read.is_number())
+    })
+}
+
+/// A JSON value read whole through [`crate::util::json`], its numbers
+/// parsed, its strings unescaped and the recursion limit applied, and then
+/// dropped. What is kept is whether it is one of two strings, compared
+/// unescaped.
+enum Strict {
+    /// The [`AUTH_MESSAGE_EVENT`] string.
+    AuthMessage,
+    /// The [`NUMBER_NAME`] string.
+    NumberName,
+    /// Any other value.
+    Other,
+}
+
+impl<'de> serde::Deserialize<'de> for Strict {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(StrictVisitor)
+    }
+}
+
+struct StrictVisitor;
+
+impl<'de> serde::de::Visitor<'de> for StrictVisitor {
+    type Value = Strict;
+
+    fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("any JSON value")
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Strict, E> {
+        Ok(Strict::Other)
+    }
+    fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Strict, E> {
+        Ok(Strict::Other)
+    }
+    fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Strict, E> {
+        Ok(Strict::Other)
+    }
+    fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Strict, E> {
+        Ok(Strict::Other)
+    }
+    fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Strict, E> {
+        Ok(match text {
+            AUTH_MESSAGE_EVENT => Strict::AuthMessage,
+            NUMBER_NAME => Strict::NumberName,
+            _ => Strict::Other,
+        })
+    }
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Strict, E> {
+        Ok(Strict::Other)
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Strict, A::Error> {
+        while seq.next_element::<Strict>()?.is_some() {}
+        Ok(Strict::Other)
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Strict, A::Error> {
+        match map.next_key::<Strict>()? {
+            Some(Strict::NumberName) if number_name_has_a_meaning() => {
+                return read_number_member(map);
+            }
+            Some(_) => {
+                map.next_value::<Strict>()?;
+            }
+            None => {}
+        }
+        while map.next_entry::<Strict, Strict>()?.is_some() {}
+        Ok(Strict::Other)
+    }
+}
+
+/// The member after [`NUMBER_NAME`], in a build where that name has a meaning:
+/// it is taken as a [`Value`] takes it, a string that is one JSON number and
+/// nothing else. A member after it is left unread, which the JSON reader
+/// refuses. In such a build every number of a text comes this way too.
+fn read_number_member<'de, A: serde::de::MapAccess<'de>>(mut map: A) -> Result<Strict, A::Error> {
+    use serde::de::{Error, Unexpected};
+
+    let text = map.next_value::<String>()?;
+    match text.parse::<serde_json::Number>() {
+        Ok(_) => Ok(Strict::Other),
+        Err(_) => Err(A::Error::invalid_value(Unexpected::Str(&text), &"a number")),
+    }
+}
+
+/// What the dispatch needs to know of an EVENT's argument array: whether
+/// `data[0]` is the [`AUTH_MESSAGE_EVENT`] string and whether a `data[1]` is
+/// present. Every argument, whatever the event, is read whole ([`Strict`])
+/// inside the array, so its nesting counts from the array's root. It carries
+/// no text: `data[1]` is sliced out separately, from an array this read has
+/// already found well-formed.
+struct DispatchHead {
+    is_auth_message: bool,
+    has_argument: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for DispatchHead {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_seq(DispatchHeadVisitor)
+    }
+}
+
+struct DispatchHeadVisitor;
+
+impl<'de> serde::de::Visitor<'de> for DispatchHeadVisitor {
+    type Value = DispatchHead;
+
+    fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("a Socket.IO event argument array")
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<DispatchHead, A::Error> {
+        let is_auth_message = matches!(seq.next_element()?, Some(Strict::AuthMessage));
+        let has_argument = seq.next_element::<Strict>()?.is_some();
+        // A malformed argument after the message refuses the frame too
+        while seq.next_element::<Strict>()?.is_some() {}
+        Ok(DispatchHead {
+            is_auth_message,
+            has_argument,
+        })
+    }
+}
+
+/// The `authMessage` argument (`data[1]`) of an inbound Socket.IO EVENT frame,
+/// read from the frame's text; `None` for every other frame.
+///
+/// An argument is returned where [`SocketIoPacket::decode`] reads such an EVENT,
+/// and it is the one `decode` reads, save for one kind of frame: one that holds,
+/// at any depth, an object whose first member name is the JSON reader's private
+/// member name for a raw value. `decode` can take that object for the value
+/// inside it and read the frame; this reader refuses the frame.
+///
+/// The argument is returned as transmitted (a [`RawValue`]), so the signed
+/// certificate texts a BRC-103 message carries pass through unchanged (#280),
+/// as they do through [`decode_event_args_text`].
+pub(crate) fn authmessage_event_arg(raw: &str) -> Option<Box<RawValue>> {
+    let mut chars = raw.chars();
+    // Only an EVENT (`'2'`) is dispatched
+    if chars.next() != Some('2') {
+        return None;
+    }
+    let (_nsp, rest) = split_namespace(chars.as_str());
+    let (run, payload) = packet_rules::split_id_run(rest);
+    // The id is judged and not kept: a NaN id, or one past `u64::MAX`, is refused
+    packet_rules::read_id(run).ok()?;
+    let head: DispatchHead = json::from_str(payload).ok()?;
+    if !head.is_auth_message || !head.has_argument {
+        return None;
+    }
+    // This read refuses an argument that holds the private member name
+    decode_event_args_text(raw).ok()?.into_iter().nth(1)
+}
+
+// ============================================================================
 // Errors
 // ============================================================================
 
@@ -480,6 +658,9 @@ impl std::error::Error for CodecError {}
 // ============================================================================
 // Tests
 // ============================================================================
+
+#[cfg(test)]
+mod dispatch_differential_tests;
 
 #[cfg(test)]
 mod tests {

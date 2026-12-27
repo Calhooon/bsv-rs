@@ -154,7 +154,6 @@ Migration: none. No shipped code, public item, wire form, verdict, derivation or
 ### Dependencies: the minimum `ecdsa` is 0.17.1 and the minimum `serde_json` is 1.0.157
 
 - **What changed.** `Cargo.toml` asks `ecdsa` 0.17.1 or later and `serde_json` 1.0.157 or later. `ecdsa` 0.17.0 is yanked on the registry. These are the versions this crate's own release runs already build and test with. A dependent's next `cargo update -p bsv-rs` moves its lock to both.
-- **Why.** Public advisories cover `serde_json` below 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), and this crate's own JSON readers were checked against them; a dependent of 0.9.0 through 0.11.2 whose lock still holds an older `serde_json` should let it move (`cargo update -p serde_json`, or its next `cargo update -p bsv-rs`). A consumer that keeps `serde_json`'s `raw_value` feature on (this crate enables it unconditionally) and reads text it wrote itself back as a raw value should run its own suite on 1.0.157 first, because the patched version validates such text where the older did not.
 
 Migration: none.
 

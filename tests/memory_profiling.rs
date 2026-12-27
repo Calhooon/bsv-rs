@@ -1994,3 +1994,82 @@ fn is_unspendable_output_allocates_nothing_on_a_script_of_any_length_1847() {
     assert_eq!(answers, [true, false, true, false, true, true, false]);
     assert_eq!((blocks, bytes), (0, 0), "the predicate allocated");
 }
+
+// A frame source that yields one frame then reports the stream closed, and a
+// sink that answers nothing: the least a dispatch run needs to read one frame.
+#[cfg(feature = "socketio")]
+struct OneFrameThenClosed(Option<bsv_rs::auth::transports::socketio::codec::EngineIoPacket>);
+
+#[cfg(feature = "socketio")]
+#[async_trait::async_trait]
+impl bsv_rs::auth::transports::SocketIoFrameSource for OneFrameThenClosed {
+    async fn recv_engineio(
+        &mut self,
+    ) -> Result<bsv_rs::auth::transports::socketio::codec::EngineIoPacket, String> {
+        self.0.take().ok_or_else(|| "closed".to_string())
+    }
+}
+
+#[cfg(feature = "socketio")]
+struct SilentSink;
+
+#[cfg(feature = "socketio")]
+impl bsv_rs::auth::transports::SocketIoSink for SilentSink {
+    fn send_socketio(
+        &self,
+        _pkt: &bsv_rs::auth::transports::socketio::codec::SocketIoPacket,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// The inbound dispatch reads one Socket.IO frame and its `authMessage`
+/// argument within a small multiple of the frame's own size. The frame here
+/// carries a long argument array, built by this crate's own writer; it is not a
+/// valid message, so no callback fires — the reading of the frame is what is
+/// measured. The frame is built before the profiler starts, so only the
+/// dispatch's own allocations are counted.
+#[cfg(feature = "socketio")]
+#[test]
+fn the_inbound_dispatch_reads_a_frame_within_a_small_multiple_of_its_size() {
+    use bsv_rs::auth::transports::run_dispatch;
+    use bsv_rs::auth::transports::socketio::codec::{EngineIoPacket, SocketIoPacket};
+    use serde_json::Value;
+
+    /// A long argument array, so the frame is large against the budget below.
+    const WIDTH: usize = 500_000;
+
+    let _serial = serial();
+
+    let data = vec![
+        Value::String("authMessage".to_string()),
+        Value::Array(vec![Value::from(0u8); WIDTH]),
+    ];
+    let frame_text = SocketIoPacket::Event {
+        nsp: "/".to_string(),
+        ack_id: None,
+        data,
+    }
+    .encode();
+    let frame_len = frame_text.len();
+    // Six times the frame: the reader may copy the frame and slice out its one
+    // argument.
+    let budget = 6 * frame_len;
+    let frames = OneFrameThenClosed(Some(EngineIoPacket::Message(frame_text)));
+    let callback: std::sync::Arc<
+        std::sync::Mutex<Option<Box<bsv_rs::auth::transports::TransportCallback>>>,
+    > = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let _profiler = dhat::Profiler::builder().testing().build();
+    runtime.block_on(run_dispatch(frames, SilentSink, callback));
+    let peak = dhat::HeapStats::get().max_bytes;
+    println!("a {frame_len}-byte frame: dispatch peak {peak} bytes; budget {budget} bytes");
+    assert!(
+        peak < budget,
+        "the dispatch of a {frame_len}-byte frame held {peak} bytes, past the {budget}-byte budget"
+    );
+}

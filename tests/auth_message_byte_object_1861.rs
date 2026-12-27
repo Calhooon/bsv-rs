@@ -48,7 +48,7 @@ const PLACES: [(&str, &str, &str); 3] = [
     (
         "Socket.IO, the argument of an authMessage event",
         "src/auth/transports/socketio/mod.rs",
-        ".and_then(|args| json::from_str(args.get(1)?.get()).ok())",
+        "let Ok(auth_msg) = json::from_str::<AuthMessage>(arg1.get()) else {",
     ),
 ];
 
@@ -62,9 +62,13 @@ const JSON_READS: [(&str, usize, &str); 7] = [
         "a message; a header's requested certificates, twice",
     ),
     (
+        // count 1 -> 3: `authmessage_event_arg` reads the frame's whole argument
+        // array for its verdict (`DispatchHead`, through the one reader) before it
+        // slices `data[1]`, beside `decode_event_args_text`'s read of the arguments;
+        // `number_name_has_a_meaning` reads a fixed text, never a frame's.
         "src/auth/transports/socketio/codec.rs",
-        1,
-        "an event's arguments, as text",
+        3,
+        "a fixed text; the authMessage frame's verdict, as text; an event's arguments, as text",
     ),
     (
         "src/auth/transports/socketio/mod.rs",
