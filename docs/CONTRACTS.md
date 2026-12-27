@@ -227,7 +227,10 @@ bitcoin-sv refuses when mining it: an unproven coinbase, a null outpoint, a
 repeated input, an output value or running total outside the money range, an
 input total outside it, a P2SH-shaped output after Genesis, an immature
 coinbase spend, and a time-locked transaction that is not final for the next
-block. Each byte refusal names its offset and kind. A finality verdict needs a
+block. The P2SH output rule reads the next block's height even when every proven
+ancestor of the transaction lies below the Genesis height. A transaction mined
+below that height is presented with its proof.
+Each byte refusal names its offset and kind. A finality verdict needs a
 tip: `Headers::mining_tip` and the async `ChainTracker::mining_tip` supply a
 `ChainTip`, and without one the reader declines the transaction as
 unverifiable instead of guessing. The new kinds and refusals extend public

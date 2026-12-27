@@ -30,6 +30,9 @@ pub enum SpendRefusal {
     /// An input value or running input total outside the sibling's `MoneyRange`.
     InputValueOutOfRange,
     /// An exact P2SH output template in a regular transaction mined after Genesis.
+    /// The rule reads the next block's height even when every proven ancestor of
+    /// the transaction lies below the Genesis height. A transaction mined below
+    /// that height is presented with its proof.
     P2shOutput {
         /// Output index, named at the output value field.
         vout: u32,
