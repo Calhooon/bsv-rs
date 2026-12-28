@@ -18,6 +18,9 @@
 //! second lib run on the shipped feature set beside an `internal-test-doors` one, the unit
 //! tests judged on the crate a consumer builds too). [`shared_build_refusals`] pins both, and [`dependency_profile_refusals`] the dependencies' opt-level in the test profile
 //! (a step writing the cargo home's configuration from a name rust-cache hashes into its key).
+//!
+//! Not held: the workflow's top-level `env:` and `defaults:`, and the steps that are actions
+//! (`uses:`) with their inputs.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 #[path = "support/sharded_check.rs"]
@@ -707,8 +710,15 @@ const SUITE_PLAN_STEP: &str = r#"      - name: Plan the targets the change reach
           fi
 "#;
 
+/// The own keys of each of [`SUITE_PARTS`], once each: another (`defaults:`, `if:`) or a second
+/// `env:` could skip the part's tests or let a failure through. `arch_ci_unit_parts.rs` and
+/// `arch_ci_integration_shards.rs` hold their values.
+const SUITE_PART_KEYS: [&str; 5] = ["name", "runs-on", "permissions", "env", "strategy"];
+const SUITE_PART_OTHER_KEYS: &str = "ci.yml: other own keys than the pinned ones on";
+
 /// Where the Test Suite's two parts and its verdict can go wrong, one refusal a fault: each part
-/// exists with no condition and no `needs:`, absorbs no failure ([`ABSORBS`]), plans by
+/// exists with no condition and no `needs:`, has no key of its own but [`SUITE_PART_KEYS`]
+/// wherever it sits in the job, absorbs no failure ([`ABSORBS`]), plans by
 /// [`SUITE_PLAN_STEP`] byte for byte and runs exactly its [`SUITE_PART_RUNS`], and the job reporting the context is [`SUITE_VERDICT`] byte for byte,
 /// so the required context is green only when every test of both parts ran and passed.
 fn suite_parts_refusals(ci: &str) -> Vec<String> {
@@ -725,6 +735,15 @@ fn suite_parts_refusals(ci: &str) -> Vec<String> {
             errors.push(format!(
                 "ci.yml: `{part}` carries a condition or a need: a part it skips leaves its tests unrun"
             ));
+        }
+        let head = sharded_check::job_head(job);
+        let keys: Vec<&str> = head
+            .lines()
+            .filter_map(|l| l.strip_prefix("    ").filter(|l| !l.starts_with(' ')))
+            .map(|l| l.split(':').next().unwrap_or(l))
+            .collect();
+        if keys != SUITE_PART_KEYS {
+            errors.push(format!("{SUITE_PART_OTHER_KEYS} `{part}`"));
         }
         for needle in ABSORBS {
             if job.contains(needle) {
@@ -936,6 +955,13 @@ fn the_test_suite_runs_in_two_parts_behind_one_pinned_verdict() {
         assert!(errors.contains(&refusal), "{what}: {errors:?}");
     }
     assert_eq!(count, 17);
+    for part in SUITE_PARTS {
+        let refusal = format!("{SUITE_PART_OTHER_KEYS} `{part}`");
+        for (what, planted) in sharded_check::planted_after_the_steps(&ci, part) {
+            let errors = suite_parts_refusals(&planted);
+            assert!(errors.contains(&refusal), "{what}: {errors:?}");
+        }
+    }
 }
 
 /// Each way a part's plan step could plan less than its event's run, planted in each part for

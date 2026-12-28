@@ -1,8 +1,7 @@
 # The gates `tools/gates/run` runs on a contributor's machine: every `run:` step of the jobs of
-# `.github/workflows/ci.yml` named by `jobs` below (`test-verdict`, which reports the Test
-# Suite's Linux stable cell, and the two parts it needs, `test` and `test-integration`;
-# `lint`; `checks`; `semver`) is either named by a `[[gate]]` or listed as a `[[not-local]]` row
-# with its reason. Every other required check of the line is a `[[left-to-ci]]` row with its
+# `.github/workflows/ci.yml` that report a required check of the line, or that such a job needs,
+# is either named by a `[[gate]]` or listed as a `[[not-local]]` row with its reason, each row
+# naming its job. Every other required check of the line is a `[[left-to-ci]]` row with its
 # reason: `dependents` builds other repositories against the tree on hosted runners, and
 # `sibling-judge` is another workflow's. The scripts' tests, the workflows' lint, the documentation's
 # build and the package's size are the job `weekly-checks`, no part of a change's path, so no
@@ -30,10 +29,6 @@
 
 # The line a change is judged against.
 line = "main"
-
-# The jobs of `ci.yml` that report a required check of the line, or that such a job needs, and
-# whose `run:` steps this table covers, each step a gate or a not-local row.
-jobs = ["test", "test-integration", "test-verdict", "lint", "checks", "semver"]
 
 # The number of the toolchain CI installs as `stable` (read from the newest run of `ci.yml` on
 # the line: the `Install Rust` step's log). A gate of a job whose toolchain is `stable` runs
@@ -174,6 +169,8 @@ job = "lint"
 step = "Clippy"
 cargo = true
 source = "ci"
+# both parts of the hosted job's matrix in one run
+env = ["PART=all"]
 
 [[gate]]
 name = "deny"
@@ -344,6 +341,11 @@ reason = "prints one line when the plan reaches nothing; it judges nothing"
 job = "test-integration"
 step = "Nothing to build"
 reason = "prints one line when the plan reaches nothing; it judges nothing"
+
+[[not-local]]
+job = "lint-verdict"
+step = "Both parts of lint passed"
+reason = "reads the result of `lint`'s two parts, which a hosted run alone has; the clippy gate runs both"
 
 [[not-local]]
 job = "lint"

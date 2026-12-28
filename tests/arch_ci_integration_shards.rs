@@ -9,18 +9,41 @@
 //! (`ShardTests` of `test_affected_tests.py`); [`refusals`] holds the workflow to asking for each
 //! share and running what it is given. `tests/arch_ci_runs_every_test.rs` holds the rest of the
 //! job and the verdict that needs it.
+//! Not held: the workflow's top-level `env:` and `defaults:`, and the steps that are actions
+//! (`uses:`) with their inputs.
 #![allow(clippy::expect_used)] // Source reads are test assertions.
 
 #[path = "support/sharded_check.rs"]
 mod sharded_check;
 
-use sharded_check::{job, job_steps};
+use sharded_check::{job, job_head, job_steps, planted_after_the_steps};
 
-/// The job's name, a cell's own by its shard: the release notes find the shards' logs by these
-/// names (`.github/scripts/front_pages.py`).
-const NAME: &str = "    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; integration tests ${{ matrix.shard }} of ${{ matrix.os == 'macos-15-intel' && 1 || 4 }})\n";
-/// The shards, and the three cells macOS has not: its one cell runs one shard of one.
-const MATRIX: &str = "        shard: [1, 2, 3, 4]\n        exclude:\n          - { os: macos-15-intel, shard: 2 }\n          - { os: macos-15-intel, shard: 3 }\n          - { os: macos-15-intel, shard: 4 }\n    steps:\n";
+/// The job's own keys, whole: its name, a cell's own by its shard (the release notes find the
+/// shards' logs by these names, `.github/scripts/front_pages.py`), and its matrix, the four shards
+/// less the three cells macOS has not, whose one cell runs one shard of one.
+const HEAD: &str = r#"  test-integration:
+    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; integration tests ${{ matrix.shard }} of ${{ matrix.os == 'macos-15-intel' && 1 || 4 }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read # the checkout
+      pull-requests: read # the label read below
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["ubuntu-latest", "macos-15-intel", "windows-latest"]' || '["ubuntu-latest"]') }}
+        rust: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["stable", "beta"]' || '["stable"]') }}
+        shard: [1, 2, 3, 4]
+        exclude:
+          - { os: macos-15-intel, shard: 2 }
+          - { os: macos-15-intel, shard: 3 }
+          - { os: macos-15-intel, shard: 4 }
+"#;
 
 /// The step that shares the binaries out, whole.
 const SHARE: &str = r#"      - name: Choose this shard's binaries
@@ -62,7 +85,8 @@ const RUNS: [&str; 2] = [
 ];
 
 const NO_JOB: &str = "ci.yml: no job `test-integration`";
-const CUT: &str = "ci.yml: `test-integration` is not its four shards, each cell named by its shard";
+const CUT: &str =
+    "ci.yml: the own keys of `test-integration` are not its four shards', each cell named by its shard";
 const EXCLUDED: &str = "ci.yml: the matrix of `test-integration` drops or adds a cell";
 const SHARED_OUT: &str =
     "ci.yml: the step that shares the integration binaries out is not its pinned text";
@@ -75,7 +99,7 @@ fn refusals(ci: &str) -> Vec<&'static str> {
         return vec![NO_JOB];
     };
     let mut errors = Vec::new();
-    if !text.contains(NAME) || !text.contains(MATRIX) {
+    if job_head(text) != HEAD {
         errors.push(CUT);
     }
     if text.matches("exclude:").count() != 1 || text.contains("include:") {
@@ -106,7 +130,7 @@ fn the_four_shards_run_every_integration_binary() {
     let plants: [(&str, &str, &str, &str); 16] = [
         ("a shard no cell runs", "shard: [1, 2, 3, 4]\n", "shard: [1, 2, 3]\n", CUT),
         ("a shard run twice for another", "shard: [1, 2, 3, 4]\n", "shard: [1, 2, 3, 3]\n", CUT),
-        ("four cells under one name", NAME, "    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; integration tests)\n", CUT),
+        ("four cells under one name", "; integration tests ${{ matrix.shard }} of ${{ matrix.os == 'macos-15-intel' && 1 || 4 }})\n", "; integration tests)\n", CUT),
         ("a shard excluded everywhere", "- { os: macos-15-intel, shard: 4 }", "- { shard: 4 }", CUT),
         ("a cell added", "        exclude:\n", "        include: [{ shard: 5 }]\n        exclude:\n", EXCLUDED),
         ("macOS given a quarter", "          SHARDS: ${{ matrix.os == 'macos-15-intel' && 1 || 4 }}\n", "          SHARDS: 4\n", SHARED_OUT),
@@ -131,5 +155,8 @@ fn the_four_shards_run_every_integration_binary() {
         let planted = ci.replacen(text, &text.replace(from, to), 1);
         let errors = refusals(&planted);
         assert!(errors.contains(&refusal), "{what}: {errors:?}");
+    }
+    for (what, planted) in planted_after_the_steps(&ci, "test-integration") {
+        assert_eq!(refusals(&planted), [CUT], "{what}");
     }
 }
