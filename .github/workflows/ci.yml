@@ -1752,7 +1752,9 @@ jobs:
           python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
 
       # ratchet's diagnostics are compiler-version dependent; it keeps the baseline's toolchain.
-      # The stable toolchain is installed after it, so it is the default every other gate runs
+      # The stable toolchain is installed after it, so it is the default every other gate runs:
+      # on line-0.9 by its number, the stable this tree was written for, since Clippy 1.101.0
+      # refuses lines a patch of this line does not touch
       - name: Install the measurement toolchain # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
         if: steps.plan.outputs.docs_only != 'true'
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
@@ -1764,7 +1766,7 @@ jobs:
         if: steps.plan.outputs.docs_only != 'true'
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: stable
+          toolchain: "1.100.1"
           components: clippy, rustfmt
           targets: wasm32-unknown-unknown
 
@@ -1794,13 +1796,17 @@ jobs:
           save-if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && startsWith(github.ref, 'refs/heads/') }}
 
       # This library does not commit Cargo.lock. Resolve once, after the cache's key is taken;
-      # Clippy builds on it and deny keeps it unchanged (--locked) for all three graphs
+      # Clippy builds on it and deny keeps it unchanged (--locked) for all three graphs. On
+      # line-0.9 rustix is held to the release docs/duplicate-versions.txt was written at: 1.1.7
+      # brings a third line of windows-sys, which that list does not hold. release.yml's
+      # advisories job reads the fresh lockfile
       - name: Resolve the lockfile
         id: ready
         if: steps.plan.outputs.docs_only != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/bsv-rs-ratchet-target"
           cargo generate-lockfile
+          cargo update -p rustix --precise 1.1.6
 
       # The root has no [workspace], so --all stops at the crate: the fuzz
       # crates are checked by manifest path, as the tools are (#180).
@@ -2472,6 +2478,8 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           RUSTDOCFLAGS: -Dwarnings
+          # line-0.9: rustdoc 1.101.0 refuses two links a patch of this line does not touch
+          RUSTUP_TOOLCHAIN: '1.100.1'
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS Documentation"; else echo "FAIL Documentation"; fi' EXIT
           cargo doc --no-deps --all-features

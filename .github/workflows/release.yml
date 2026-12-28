@@ -76,11 +76,14 @@ jobs:
           fi
 
       # Two lines (RELEASING.md, "The two lines"): a plain vX.Y.Z tag must be on main (the
-      # stable line); a vX.Y.Z-beta.N tag must be on beta (the programme's line, #75).
+      # stable line); a vX.Y.Z-beta.N tag must be on beta (the programme's line, #75). A plain
+      # v0.9.Z tag must be on line-0.9, the branch from v0.9.15 a patch of the 0.9 line is cut
+      # from now that main carries a later minor.
       - name: The tagged commit is on its line
         run: |
           case "$GITHUB_REF_NAME" in
             *-beta.*) line=beta ;;
+            v0.9.*) line='line-0.9' ;;
             *) line=main ;;
           esac
           git fetch --no-tags origin "$line"
