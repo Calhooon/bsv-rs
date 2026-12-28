@@ -2,13 +2,14 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::cache::bip143_preimage;
+use super::sink::PreimageSink;
 use super::{
     compute_hash_outputs, compute_hash_prevouts, compute_hash_sequence,
     compute_sighash_for_signing, output_len, sized_writer, SighashParams, TxInput, TxOutput,
     SIGHASH_ANYONECANPAY, SIGHASH_BASE_MASK, SIGHASH_CHRONICLE, SIGHASH_FORKID, SIGHASH_NONE,
     SIGHASH_SINGLE,
 };
-use crate::primitives::encoding::{var_int_len, Writer};
+use crate::primitives::encoding::var_int_len;
 use crate::primitives::hash::sha256d;
 use std::sync::OnceLock;
 
@@ -150,68 +151,18 @@ impl TxSighashCache {
         scope: u32,
         owed: u8,
     ) -> (u64, u8) {
-        let base = scope & SIGHASH_BASE_MASK;
-        let anyone = scope & SIGHASH_ANYONECANPAY != 0;
-        if scope & SIGHASH_FORKID == 0 || scope & SIGHASH_CHRONICLE != 0 {
-            if input_index >= self.inputs.len()
-                || (base == SIGHASH_SINGLE && input_index >= self.outputs.len())
-            {
-                return (0, 0); // The constant one, no hash.
-            }
-            let n_inputs = if anyone { 1 } else { self.inputs.len() as u64 };
-            let n_outputs = match base {
-                SIGHASH_NONE => 0,
-                SIGHASH_SINGLE => input_index as u64 + 1,
-                _ => self.outputs.len() as u64,
-            };
-            // Exactly the bytes write_script_code_original writes, including
-            // its declared length prefix on a truncated push.
-            let (separators, pc) = original_script_code_walk(subscript);
-            let script_bytes =
-                varint_size((subscript.len() - separators) as u64) + (pc - separators) as u64;
-            let outputs = match base {
-                SIGHASH_NONE => 0,
-                // In range: the refusal above answers an index past the outputs.
-                SIGHASH_SINGLE => {
-                    input_index as u64 * 9 + self.outputs.get(input_index).map_or(0, output_size)
-                }
-                _ => self.output_bytes,
-            };
-            let bytes = 12 + varint_size(n_inputs) + n_inputs * 41 - 1
-                + script_bytes
-                + varint_size(n_outputs)
-                + outputs
-                + 32;
-            return (bytes, 0);
+        DigestWork {
+            inputs: self.inputs.len(),
+            outputs: self.outputs.len(),
+            output_bytes: self.output_bytes,
+            signed_output: self.outputs.get(input_index).map(output_size),
+            held: midstates_held([
+                &self.hash_prevouts,
+                &self.hash_sequence,
+                &self.hash_outputs_all,
+            ]),
         }
-        let mut counted = 0;
-        let hashed = |midstate: u8, cache: &OnceLock<[u8; 32]>| {
-            owed & midstate != 0 || cache.get().is_none()
-        };
-        let mut bytes = 156 + varint_size(subscript.len() as u64) + subscript.len() as u64 + 32;
-        if !anyone && hashed(HASH_PREVOUTS, &self.hash_prevouts) {
-            counted |= HASH_PREVOUTS;
-            bytes += self.inputs.len() as u64 * 36 + 32;
-        }
-        if !anyone
-            && base != SIGHASH_SINGLE
-            && base != SIGHASH_NONE
-            && hashed(HASH_SEQUENCE, &self.hash_sequence)
-        {
-            counted |= HASH_SEQUENCE;
-            bytes += self.inputs.len() as u64 * 4 + 32;
-        }
-        if base != SIGHASH_SINGLE && base != SIGHASH_NONE {
-            if hashed(HASH_OUTPUTS_ALL, &self.hash_outputs_all) {
-                counted |= HASH_OUTPUTS_ALL;
-                bytes += self.output_bytes + 32;
-            }
-        } else if base == SIGHASH_SINGLE {
-            if let Some(output) = self.outputs.get(input_index) {
-                bytes += output_size(output) + 32;
-            }
-        }
-        (bytes, counted)
+        .count(input_index, subscript, scope, owed)
     }
 
     /// The digest a signature over input `input_index` must verify against,
@@ -268,6 +219,97 @@ impl TxSighashCache {
             satoshis,
             scope,
         ))
+    }
+}
+
+/// What the count of a digest's hashing reads of a transaction, whoever holds its bytes: the
+/// one statement of the work charged for a signature's digest.
+#[cfg(any(feature = "script", test))]
+pub(super) struct DigestWork {
+    pub(super) inputs: usize,
+    pub(super) outputs: usize,
+    /// The serialized bytes of every output.
+    pub(super) output_bytes: u64,
+    /// The serialized bytes of the output at the signed input's index, when there is one.
+    pub(super) signed_output: Option<u64>,
+    /// The midstates already computed ([`midstates_held`]).
+    pub(super) held: u8,
+}
+
+/// The midstates that are computed, of `hashPrevouts`, `hashSequence` and `hashOutputs` over
+/// every output, in that order.
+#[cfg(any(feature = "script", test))]
+pub(super) fn midstates_held(cells: [&OnceLock<[u8; 32]>; 3]) -> u8 {
+    [HASH_PREVOUTS, HASH_SEQUENCE, HASH_OUTPUTS_ALL]
+        .into_iter()
+        .zip(cells)
+        .filter(|(_, cell)| cell.get().is_some())
+        .fold(0, |held, (midstate, _)| held | midstate)
+}
+
+#[cfg(any(feature = "script", test))]
+impl DigestWork {
+    /// [`TxSighashCache::hashing_work`] of the transaction these are read of.
+    pub(super) fn count(
+        &self,
+        input_index: usize,
+        subscript: &[u8],
+        scope: u32,
+        owed: u8,
+    ) -> (u64, u8) {
+        let base = scope & SIGHASH_BASE_MASK;
+        let anyone = scope & SIGHASH_ANYONECANPAY != 0;
+        if scope & SIGHASH_FORKID == 0 || scope & SIGHASH_CHRONICLE != 0 {
+            if input_index >= self.inputs || (base == SIGHASH_SINGLE && input_index >= self.outputs)
+            {
+                return (0, 0); // The constant one, no hash.
+            }
+            let n_inputs = if anyone { 1 } else { self.inputs as u64 };
+            let n_outputs = match base {
+                SIGHASH_NONE => 0,
+                SIGHASH_SINGLE => input_index as u64 + 1,
+                _ => self.outputs as u64,
+            };
+            // Exactly the bytes write_script_code_original writes, including
+            // its declared length prefix on a truncated push.
+            let (separators, pc) = original_script_code_walk(subscript);
+            let script_bytes =
+                varint_size((subscript.len() - separators) as u64) + (pc - separators) as u64;
+            let outputs = match base {
+                SIGHASH_NONE => 0,
+                // In range: the refusal above answers an index past the outputs.
+                SIGHASH_SINGLE => input_index as u64 * 9 + self.signed_output.unwrap_or(0),
+                _ => self.output_bytes,
+            };
+            let bytes = 12 + varint_size(n_inputs) + n_inputs * 41 - 1
+                + script_bytes
+                + varint_size(n_outputs)
+                + outputs
+                + 32;
+            return (bytes, 0);
+        }
+        let mut counted = 0;
+        let hashed = |midstate: u8| (owed | !self.held) & midstate != 0;
+        let mut bytes = 156 + varint_size(subscript.len() as u64) + subscript.len() as u64 + 32;
+        if !anyone && hashed(HASH_PREVOUTS) {
+            counted |= HASH_PREVOUTS;
+            bytes += self.inputs as u64 * 36 + 32;
+        }
+        if !anyone && base != SIGHASH_SINGLE && base != SIGHASH_NONE && hashed(HASH_SEQUENCE) {
+            counted |= HASH_SEQUENCE;
+            bytes += self.inputs as u64 * 4 + 32;
+        }
+        if base != SIGHASH_SINGLE && base != SIGHASH_NONE {
+            if hashed(HASH_OUTPUTS_ALL) {
+                counted |= HASH_OUTPUTS_ALL;
+                bytes += self.output_bytes + 32;
+            }
+        } else if base == SIGHASH_SINGLE {
+            if let Some(output) = self.signed_output {
+                bytes += output + 32;
+            }
+        }
+        (bytes, counted)
     }
 }
 
@@ -438,9 +480,13 @@ fn original_preimage_len(
 /// bytes or payload are short leaves the iterator past the opcode and any
 /// whole length prefix it read, and the bytes written stop there while the
 /// prefix still counts the whole scriptCode).
-fn write_script_code_original(w: &mut Writer, script_code: &[u8], (separators, _): (usize, usize)) {
+pub(super) fn write_script_code_original(
+    w: &mut impl PreimageSink,
+    script_code: &[u8],
+    (separators, _): (usize, usize),
+) {
     const OP_CODESEPARATOR: u8 = 0xab;
-    w.write_var_int((script_code.len() - separators) as u64);
+    w.var_int((script_code.len() - separators) as u64);
     let mut begin = 0usize;
     let mut pc = 0usize;
     loop {
@@ -449,7 +495,7 @@ fn write_script_code_original(w: &mut Writer, script_code: &[u8], (separators, _
             Some(OP_CODESEPARATOR) => {
                 // `begin` is a position the walk handed back before this
                 // separator's, so the range lies within the script.
-                w.write_bytes(script_code.get(begin..next - 1).unwrap_or_default());
+                w.bytes(script_code.get(begin..next - 1).unwrap_or_default());
                 begin = next;
                 pc = next;
             }
@@ -461,7 +507,7 @@ fn write_script_code_original(w: &mut Writer, script_code: &[u8], (separators, _
         }
     }
     if begin != script_code.len() {
-        w.write_bytes(script_code.get(begin..pc).unwrap_or_default());
+        w.bytes(script_code.get(begin..pc).unwrap_or_default());
     }
 }
 
@@ -491,7 +537,7 @@ pub(crate) fn after_last_code_separator(script: &[u8]) -> &[u8] {
 /// The code separators in `subscript` and the position its opcode walk
 /// stops at, from which the original digest's writer and
 /// [`TxSighashCache::hashing_work`] count the scriptCode bytes it writes.
-fn original_script_code_walk(subscript: &[u8]) -> (usize, usize) {
+pub(super) fn original_script_code_walk(subscript: &[u8]) -> (usize, usize) {
     let mut separators = 0;
     let mut pc = 0;
     loop {

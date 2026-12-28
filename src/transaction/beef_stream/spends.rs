@@ -205,7 +205,7 @@ impl<T: TxFields> InputCheck<'_, T> {
             self.evaluation.work.input_limit(),
         );
         let judged = judge_input(
-            shared,
+            shared.as_ref(),
             vin,
             &source.script,
             self.body.unlocking(vin),
@@ -293,7 +293,7 @@ impl<T: TxFields> InputCheck<'_, T> {
                 self.evaluation.work.input_limit(),
             );
             judge_input(
-                shared,
+                shared.as_ref(),
                 vin,
                 &source.script,
                 self.body.unlocking(vin),

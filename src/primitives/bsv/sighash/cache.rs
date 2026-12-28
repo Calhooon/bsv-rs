@@ -1,6 +1,7 @@
 //! [`SighashCache`]: the BIP-143 midstates over a borrowed transaction, and the one writer of the BIP-143 preimage.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+use super::sink::PreimageSink;
 use super::{
     compute_hash_outputs, compute_hash_prevouts, compute_hash_sequence, RawTransaction, TxInput,
     TxOutput, SIGHASH_ANYONECANPAY, SIGHASH_BASE_MASK, SIGHASH_NONE, SIGHASH_SINGLE,
@@ -221,13 +222,13 @@ impl<'t> SighashCache<'t> {
 }
 
 /// The BIP-143 preimage of one input from its three midstates
-/// (`[hashPrevouts, hashSequence, hashOutputs]`), the one writer of it in
-/// the crate: [`SighashCache::preimage`] and [`TxSighashCache`](super::TxSighashCache) call it.
+/// (`[hashPrevouts, hashSequence, hashOutputs]`): [`SighashCache::preimage`] and
+/// [`TxSighashCache`](super::TxSighashCache) call it.
 pub(super) fn bip143_preimage(
     version: i32,
     input: &TxInput,
     locktime: u32,
-    [hash_prevouts, hash_sequence, hash_outputs]: [[u8; 32]; 3],
+    midstates: [[u8; 32]; 3],
     subscript: &[u8],
     satoshis: u64,
     scope: u32,
@@ -245,42 +246,68 @@ pub(super) fn bip143_preimage(
         4 + // locktime
         4, // sighash type
     );
+    write_bip143_preimage(
+        &mut writer,
+        version,
+        (&input.txid, input.output_index, input.sequence),
+        locktime,
+        midstates,
+        subscript,
+        satoshis,
+        scope,
+    );
+    writer.into_bytes()
+}
 
+/// Writes the BIP-143 preimage of the input `(txid, output index, sequence)` into `sink`, the one
+/// writer of it in the crate.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each field of the preimage is its own argument"
+)]
+pub(super) fn write_bip143_preimage(
+    sink: &mut impl PreimageSink,
+    version: i32,
+    (txid, output_index, sequence): (&[u8; 32], u32, u32),
+    locktime: u32,
+    [hash_prevouts, hash_sequence, hash_outputs]: [[u8; 32]; 3],
+    subscript: &[u8],
+    satoshis: u64,
+    scope: u32,
+) {
     // 1. nVersion (4 bytes, signed LE)
-    writer.write_i32_le(version);
+    sink.bytes(&version.to_le_bytes());
 
     // 2. hashPrevouts (32 bytes)
-    writer.write_bytes(&hash_prevouts);
+    sink.bytes(&hash_prevouts);
 
     // 3. hashSequence (32 bytes)
-    writer.write_bytes(&hash_sequence);
+    sink.bytes(&hash_sequence);
 
     // 4. outpoint (32 bytes txid + 4 bytes index)
     // The txid is written in the same byte order as stored in the
     // transaction (internal order)
-    writer.write_bytes(&input.txid);
-    writer.write_u32_le(input.output_index);
+    sink.bytes(txid);
+    sink.bytes(&output_index.to_le_bytes());
 
     // 5. scriptCode (varint length + bytes)
-    writer.write_var_int(subscript.len() as u64);
-    writer.write_bytes(subscript);
+    sink.var_int(subscript.len() as u64);
+    sink.bytes(subscript);
 
     // 6. value (8 bytes LE)
-    writer.write_u64_le(satoshis);
+    sink.bytes(&satoshis.to_le_bytes());
 
     // 7. nSequence (4 bytes LE)
-    writer.write_u32_le(input.sequence);
+    sink.bytes(&sequence.to_le_bytes());
 
     // 8. hashOutputs (32 bytes)
-    writer.write_bytes(&hash_outputs);
+    sink.bytes(&hash_outputs);
 
     // 9. nLocktime (4 bytes LE)
-    writer.write_u32_le(locktime);
+    sink.bytes(&locktime.to_le_bytes());
 
     // 10. sighash type (4 bytes LE, unsigned)
-    writer.write_u32_le(scope);
-
-    writer.into_bytes()
+    sink.bytes(&scope.to_le_bytes());
 }
 
 #[cfg(test)]

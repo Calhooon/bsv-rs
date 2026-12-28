@@ -512,7 +512,14 @@ impl Evaluation<'_> {
             return self.input_across_eras(&ctx, spend_word, straddle);
         }
         let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit());
-        let judged = judge_input(shared, vin, &lock, &unlock, source.satoshis, &rules);
+        let judged = judge_input(
+            shared.as_ref(),
+            vin,
+            &lock,
+            &unlock,
+            source.satoshis,
+            &rules,
+        );
         let verified = match judged.result {
             Ok(verified) => verified,
             Err(refusal) => {
@@ -609,7 +616,7 @@ impl Evaluation<'_> {
             let rules =
                 InputRules::for_verifier(Some(word), self.memory_limit, self.work.input_limit());
             judge_input(
-                ctx.shared,
+                ctx.shared.as_ref(),
                 ctx.vin,
                 ctx.lock,
                 ctx.unlock,
