@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.16] - 2026-12-28
+
+### Security: a work budget charges `OP_ROLL` and `OP_IFDUP` for what they touch (#1899)
+
+- **What was wrong.** Under a configured work budget (`work_limit`, `verify_with_work_budget(s)`, a stream's work budgets) `OP_ROLL` and `OP_IFDUP` were each charged the one unit every opcode costs, however much they touched. `OP_ROLL` shifts every stack slot above the item it moves; `OP_IFDUP` reads the whole of the top element and leaves it in place. A script that repeats either one did work that grows with the square of its size under a budget that saw one unit a step: a transaction of 1 MB held a verifying thread for about a minute under a budget of 2^31 and was answered valid. The record is `GHSA-v4c8-52m8-cg7j`.
+- **What changed.** `OP_ROLL` is charged its one unit and the number of stack slots it shifts, `OP_IFDUP` its one unit and the number of bytes in the element it reads, each before that work. The two charges are those of 0.12.0. Past the budget the answer is the work budget's decline as it was (`ScriptResource::Work`, the same words), never a verdict of invalidity.
+- **What did not change.** No other charge moves, a signature check's among them: the rest of 0.12.0's #1899 is not on this line, nor is the charge 0.10.0 makes for the bytes an opcode writes to the stack (#1807). With no work budget nothing is charged and no answer moves. No public item changes.
+- **Pinned by** `tests/script_work_budget_roll_ifdup_1899.rs`: each charge to the unit, each decline before the work, and every spend of the shared vector files answered alike with no budget and with one of 1,000,000.
+
+Migration: none for a caller without a work budget. A caller with one pays for an `OP_ROLL` the slots it shifts and for an `OP_IFDUP` the bytes it reads; a script without either opcode costs what it cost. The largest rise over the shared vector files is 5 units.
+
 ## [0.9.15] - 2026-12-21
 
 ### Release: the counts of 0.9.15 against 0.9.14

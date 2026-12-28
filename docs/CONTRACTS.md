@@ -54,8 +54,9 @@ valid proof; do not rewrite an offset on trust.
 `Transaction::verify_with_work_budget` adds the same per-input bound beside the
 memory budget; live doors use `verify_with_chain_params_and_work_budget`.
 The default `None` leaves work accounting off, matching the reference's
-`verify`, which has no work bound. With a bound, reached opcodes and bytes fed
-to hashes are charged before that work. The interpreter reports
+`verify`, which has no work bound. With a bound, reached opcodes, bytes fed
+to hashes, the stack slots an `OP_ROLL` shifts and the bytes an `OP_IFDUP`
+reads are charged before that work. The interpreter reports
 `ScriptResource::Work`; transaction and stream verifiers carry
 `NotJudgedCause::WorkBudgetExceeded { input, budget, work_done }` on their
 `NotJudged` class. A spend inside the budget retains its verdict. Each door

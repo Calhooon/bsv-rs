@@ -1,0 +1,1 @@
+| `script_work_budget_roll_ifdup_1899.rs` | 4 | `script` | `script` | A configured work budget charges `OP_ROLL` the stack slots it shifts and `OP_IFDUP` the bytes it scans, each before that work and to the unit (#1899); a pick keeps its one unit, and the shared vectors keep every answer, with no budget and with one of 1,000,000, and hold the sum of their charges. |

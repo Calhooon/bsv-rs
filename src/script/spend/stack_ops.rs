@@ -117,6 +117,11 @@ impl Spend {
         if self.stack.is_empty() {
             return Err(self.error("OP_IFDUP requires at least one item to be on the stack."));
         }
+        // The scan reads the whole element and leaves it in place, so a script
+        // can have it read again by every OP_IFDUP: its bytes are charged
+        // before it is copied or read (#1899).
+        let scanned = self.stack_top()?.len() as u64;
+        self.charge_work(scanned)?;
         let top = self.copy_element(self.stack_top()?)?;
         if ScriptNum::cast_to_bool(&top) {
             self.push_stack(top)?;
@@ -194,6 +199,9 @@ impl Spend {
         let item = self.copy_element(source)?;
 
         if opcode == OP_ROLL {
+            // The removal shifts every slot above the item down one: those
+            // slots are charged before they move (#1899).
+            self.charge_work(n_idx as u64)?;
             let removed = self.stack.remove(at);
             self.stack_mem -= removed.len();
             self.release(removed.len());
