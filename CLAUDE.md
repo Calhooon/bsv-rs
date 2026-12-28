@@ -63,6 +63,7 @@ tools/gates/run --list   # each gate, and what only CI runs
 
 A change adds one changelog entry, a file of its own whose path
 `python3 -B .github/scripts/changelog_fragments.py name <slug>` prints; a change of a public
-item also runs `python3 -B .github/scripts/public_surface.py`. What each event of CI runs is the
-comment at the head of `.github/workflows/ci.yml`. A release is `RELEASING.md`, step by step.
-The node oracle's judge has its own guide, `tests/sibling/CLAUDE.md`.
+item also runs `python3 -B .github/scripts/public_surface.py`. A change of a path on
+`docs/MONEY-PATHS.md` needs two clean reads in a row, the second on another vendor's model. What CI
+runs is at the head of `.github/workflows/ci.yml`; a release is `RELEASING.md`; the node oracle's
+judge is `tests/sibling/CLAUDE.md`.
