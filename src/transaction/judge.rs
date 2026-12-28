@@ -232,7 +232,8 @@ pub enum JudgeRefusal {
     },
     /// Not judged: the chain's parameters give the spend or the coin no word, as
     /// [`ChainParams::word_for_input`] answers: an activation height of zero, a spend from before
-    /// Genesis. The caller lacks a script word for the input, every [`NotJudgedCause`] alike; no
+    /// Genesis, or a coin from before it under
+    /// [`ChainParams::with_pre_genesis_coins_not_judged`]. The caller lacks a script word for the input, every [`NotJudgedCause`] alike; no
     /// rule of the node has refused the transaction at this point.
     #[error("not judged: input {input}: {cause}")]
     Word {

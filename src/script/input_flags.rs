@@ -27,7 +27,8 @@ use crate::block::ChainParams;
 /// A pre-Genesis spend is unsupported by this interpreter, and is refused
 /// explicitly rather than silently assigned a post-Genesis era. A coin from
 /// before Genesis is no refusal: its word is the spend's with both UTXO bits
-/// cleared.
+/// cleared, whatever [`ChainParams::with_pre_genesis_coins_not_judged`] says
+/// (that setting is [`ChainParams::word_for_input`]'s).
 ///
 /// ```
 /// use bsv_rs::{block::ChainParams, script::{input_script_flags, ScriptFlags}};
@@ -111,7 +112,10 @@ impl ChainParams {
     /// Returns [`NotJudgedCause`] in the existing order: a zero Genesis height,
     /// a zero Chronicle height, then a pre-Genesis spend. A coin below the
     /// Genesis height has a word of its own, the spend's without
-    /// `UTXO_AFTER_GENESIS` and `UTXO_AFTER_CHRONICLE`.
+    /// `UTXO_AFTER_GENESIS` and `UTXO_AFTER_CHRONICLE`; under
+    /// [`ChainParams::with_pre_genesis_coins_not_judged`] it has none, and is
+    /// [`NotJudgedCause::PreGenesisCoin`] after the three above. A
+    /// `source_height` of `None` is never that cause.
     /// Callers derive these `u32` heights before calling: an overflowing tip + 1
     /// is [`NotJudgedCause::TipHeightOverflow`]; an out-of-range wider source is
     /// [`NotJudgedCause::SourceHeightOverflow`]. These conversion refusals cannot
@@ -132,12 +136,21 @@ impl ChainParams {
         spend_height: Option<u32>,
         source_height: Option<u32>,
     ) -> Result<ScriptFlags, NotJudgedCause> {
-        checked_input_script_flags(
+        let flags = checked_input_script_flags(
             self,
             spend_height.unwrap_or_else(|| self.genesis_height.max(self.chronicle_height)),
             source_height,
             word == Word::Block,
-        )
+        )?;
+        match source_height {
+            Some(height) if self.pre_genesis_coins_not_judged && height < self.genesis_height => {
+                Err(NotJudgedCause::PreGenesisCoin {
+                    height,
+                    genesis_height: self.genesis_height,
+                })
+            }
+            _ => Ok(flags),
+        }
     }
 }
 

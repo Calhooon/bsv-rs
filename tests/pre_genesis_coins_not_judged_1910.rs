@@ -15,12 +15,13 @@ use std::io::Cursor;
 
 use beef_frame::frame;
 use bsv_rs::block::ChainParams;
-use bsv_rs::script::{LockingScript, NotJudgedCause, UnlockingScript};
+use bsv_rs::script::{input_script_flags, LockingScript, NotJudgedCause, UnlockingScript, Word};
 use bsv_rs::transaction::beef_stream::ChainTip;
 use bsv_rs::transaction::{
     verify_stream_two_pass_with_chain_params, AsyncByteSource, AsyncStreamVerifier, BeefTx,
-    MerklePath, MockChainTracker, StreamVerifier, Transaction, TransactionInput, TransactionOutput,
-    Verdict, WorkBudget, BEEF_V2,
+    CoinFacts, CoinOrigin, JudgeRefusal, MerklePath, MockChainTracker, SpendContext,
+    SpendingTransaction, StreamVerifier, Transaction, TransactionInput, TransactionOutput, Verdict,
+    WorkBudget, BEEF_V2,
 };
 use bsv_rs::Error;
 
@@ -228,4 +229,284 @@ async fn an_unproven_coin_has_the_genesis_floor_in_a_stream_with_no_subject_1910
     }
     assert!(bundle.stream(&chain, Some(TIP), true).await.is_valid());
     assert_eq!(bundle.memory(&chain, Some(TIP)).await, Ok(true));
+}
+
+// --- The setting, off by default: a coin proven below Genesis is not judged. ---
+
+/// Mainnet's parameters with the setting on.
+fn not_judging() -> ChainParams {
+    ChainParams::mainnet().with_pre_genesis_coins_not_judged(true)
+}
+
+fn pre_genesis(height: u32) -> NotJudgedCause {
+    NotJudgedCause::PreGenesisCoin {
+        height,
+        genesis_height: GENESIS,
+    }
+}
+
+/// The tips each shape is read at: one past Chronicle, and none.
+const TIPS: [Option<u32>; 2] = [Some(TIP), None];
+
+impl Bundle {
+    /// The stream doors leave input 0 of `spender` not judged, its coin at
+    /// `height`.
+    async fn stream_leaves(&self, spender: &Transaction, height: u32) {
+        for (tip, named) in TIPS.into_iter().flat_map(|t| [(t, false), (t, true)]) {
+            match self.stream(&not_judging(), tip, named).await {
+                Verdict::NotJudged {
+                    txid, input, cause, ..
+                } => assert_eq!(
+                    (txid, input, cause),
+                    (spender.hash(), 0, pre_genesis(height))
+                ),
+                other => panic!("the stream at {tip:?}, named {named}: {other:?}"),
+            }
+        }
+    }
+
+    /// The in-memory entries leave input 0 of `spender` not judged, its coin
+    /// at `height`.
+    async fn memory_leaves(&self, spender: &Transaction, height: u32) {
+        for tip in TIPS {
+            let expected = Error::TransactionNotJudged {
+                txid: Box::new(spender.txid()),
+                input_index: 0,
+                cause: pre_genesis(height),
+            };
+            let answer = self.memory(&not_judging(), tip).await;
+            assert_eq!(answer, Err(expected), "in memory at {tip:?}");
+        }
+    }
+
+    async fn stream_takes(&self, chain: &ChainParams) {
+        for (tip, named) in TIPS.into_iter().flat_map(|t| [(t, false), (t, true)]) {
+            let answer = self.stream(chain, tip, named).await;
+            assert!(answer.is_valid(), "the stream at {tip:?}: {answer:?}");
+        }
+    }
+
+    async fn memory_takes(&self, chain: &ChainParams) {
+        for tip in TIPS {
+            let answer = self.memory(chain, tip).await;
+            assert_eq!(answer, Ok(true), "in memory at {tip:?}");
+        }
+    }
+
+    /// Every door takes the bundle with the setting off, and leaves it not
+    /// judged with the setting on.
+    async fn both_leave(&self, spender: &Transaction, height: u32) {
+        self.stream_takes(&ChainParams::mainnet()).await;
+        self.memory_takes(&ChainParams::mainnet()).await;
+        self.stream_leaves(spender, height).await;
+        self.memory_leaves(spender, height).await;
+    }
+
+    /// Every door takes the bundle, the setting off or on.
+    async fn both_take(&self) {
+        for chain in [ChainParams::mainnet(), not_judging()] {
+            self.stream_takes(&chain).await;
+            self.memory_takes(&chain).await;
+        }
+    }
+}
+
+/// A lock every coin's word takes, so that only the setting moves an answer.
+const ANY_COIN: [u8; 1] = [0x51];
+
+#[tokio::test]
+async fn a_parent_proven_by_its_own_bump_index_below_genesis_is_not_judged_1910() {
+    let parent = coin(&ANY_COIN);
+    let child = spending(&parent, &ANY_COIN);
+    let entries = [proven(&parent, 0), unindexed(&child)];
+    let bundle = bundle(&[bump(&parent, BELOW)], &entries, &child);
+    bundle.both_leave(&child, BELOW).await;
+}
+
+/// A parent with no BUMP index whose txid a BUMP below Genesis carries, and
+/// the child spending it, over the parent's own ancestor at `ancestor_height`:
+/// a stream asks each input of an entry with no index to name an element.
+/// Answers the bundle, the parent and the child.
+fn leaf_bundle(ancestor_height: u32, child_first: bool) -> (Bundle, Transaction, Transaction) {
+    let ancestor = coin(&ANY_COIN);
+    let parent = spending(&ancestor, &ANY_COIN);
+    let child = spending(&parent, &ANY_COIN);
+    let bumps = [bump(&ancestor, ancestor_height), bump(&parent, BELOW)];
+    let mut entries = [proven(&ancestor, 0), unindexed(&parent), unindexed(&child)];
+    if child_first {
+        entries.rotate_right(1);
+    }
+    (bundle(&bumps, &entries, &child), parent, child)
+}
+
+/// The two doors differ on whose input they name. The stream runs the inputs
+/// of an entry with no index, a BUMP's leaf or not, so over an ancestor below
+/// Genesis it names the parent's; the in-memory path takes the parent as
+/// proven, runs none of its inputs and names the child's. Over an ancestor
+/// above Genesis (a height no chain gives, set to reach the child's input)
+/// both name the child's.
+#[tokio::test]
+async fn a_raw_parent_that_is_a_leaf_of_a_bump_below_genesis_is_not_judged_1910() {
+    for child_first in [false, true] {
+        let (bundle, _, child) = leaf_bundle(ABOVE, child_first);
+        bundle.both_leave(&child, BELOW).await;
+
+        let (bundle, parent, child) = leaf_bundle(BELOW - 1, child_first);
+        bundle.stream_takes(&ChainParams::mainnet()).await;
+        bundle.memory_takes(&ChainParams::mainnet()).await;
+        bundle.stream_leaves(&parent, BELOW - 1).await;
+        bundle.memory_leaves(&child, BELOW).await;
+    }
+}
+
+#[tokio::test]
+async fn a_child_written_before_its_parent_below_genesis_is_not_judged_1910() {
+    let parent = coin(&ANY_COIN);
+    let child = spending(&parent, &ANY_COIN);
+    let entries = [unindexed(&child), proven(&parent, 0)];
+    let bundle = bundle(&[bump(&parent, BELOW)], &entries, &child);
+    bundle.both_leave(&child, BELOW).await;
+}
+
+/// Each door answers by the BUMP it takes, as the first test of this file
+/// holds: the stream by the earliest, the in-memory path by the last. The two
+/// doors differ on one bundle, whichever comes first.
+#[tokio::test]
+async fn two_bumps_of_one_parent_about_genesis_each_door_answers_by_the_one_it_takes_1910() {
+    let parent = coin(&ANY_COIN);
+    let child = spending(&parent, &ANY_COIN);
+    for index in [0, 1] {
+        let entries = [proven(&parent, index), unindexed(&child)];
+        let below_first = [bump(&parent, BELOW), bump(&parent, ABOVE)];
+        let below_first = bundle(&below_first, &entries, &child);
+        below_first.stream_leaves(&child, BELOW).await;
+        below_first.memory_takes(&not_judging()).await;
+
+        let below_last = [bump(&parent, ABOVE), bump(&parent, BELOW)];
+        let below_last = bundle(&below_last, &entries, &child);
+        below_last.stream_takes(&not_judging()).await;
+        below_last.memory_leaves(&child, BELOW).await;
+    }
+}
+
+/// A 64-byte transaction's proof is set aside (CVE-2017-12842), so its coin is
+/// judged as an unproven one: unchanged by the setting. One byte longer, the
+/// proof counts and the coin is not judged.
+#[tokio::test]
+async fn a_64_byte_parent_is_unproven_and_stays_judged_1910() {
+    let ancestor = coin(&ANY_COIN);
+    // `OP_1` and OP_NOPs: one item left on the stack, at either length.
+    for (nops, length) in [(3, 64), (4, 65)] {
+        let mut lock = ANY_COIN.to_vec();
+        lock.extend(vec![0x61; nops]);
+        let parent = spending(&ancestor, &lock);
+        assert_eq!(parent.to_binary().len(), length);
+        let child = spending(&parent, &ANY_COIN);
+        let bumps = [bump(&ancestor, ABOVE), bump(&parent, BELOW)];
+        let entries = [proven(&ancestor, 0), proven(&parent, 1), unindexed(&child)];
+        let bundle = bundle(&bumps, &entries, &child);
+        if length == 64 {
+            bundle.both_take().await;
+        } else {
+            bundle.both_leave(&child, BELOW).await;
+        }
+    }
+}
+
+/// The Genesis height itself is after Genesis: the coin is judged there and
+/// one above, and is not judged one below.
+#[tokio::test]
+async fn a_coin_at_the_genesis_height_is_judged_and_one_below_is_not_1910() {
+    let parent = coin(&ANY_COIN);
+    let child = spending(&parent, &ANY_COIN);
+    let entries = [proven(&parent, 0), unindexed(&child)];
+    for height in [GENESIS, GENESIS + 1] {
+        let bundle = bundle(&[bump(&parent, height)], &entries, &child);
+        bundle.both_take().await;
+    }
+    let bundle = bundle(&[bump(&parent, GENESIS - 1)], &entries, &child);
+    bundle.both_leave(&child, GENESIS - 1).await;
+}
+
+/// An unproven coin is judged whatever the setting. Where the unproven
+/// transaction that made it spends a coin proven below Genesis, that input,
+/// not the coin, is what each door leaves not judged.
+#[tokio::test]
+async fn an_unproven_coin_is_judged_and_its_makers_old_coin_is_not_1910() {
+    let ancestor = coin(&ANY_COIN);
+    let parent = spending(&ancestor, &ANY_COIN);
+    let child = spending(&parent, &ANY_COIN);
+    let entries = [proven(&ancestor, 0), unindexed(&parent), unindexed(&child)];
+    bundle(&[bump(&ancestor, ABOVE)], &entries, &child)
+        .both_take()
+        .await;
+    bundle(&[bump(&ancestor, BELOW)], &entries, &child)
+        .both_leave(&parent, BELOW)
+        .await;
+}
+
+#[test]
+fn a_coin_the_caller_says_was_mined_below_genesis_is_not_judged_1910() {
+    let spend = spending(&coin(&ANY_COIN), &ANY_COIN);
+    let judged = |chain: ChainParams, word: Word, origin: CoinOrigin| {
+        let (tx, _) = SpendingTransaction::from_plain_or_extended(&spend.to_binary()).unwrap();
+        let context = SpendContext::new(chain, TIP + 1, word);
+        tx.judge_against_coins(&[(CoinFacts::new(1_000, origin), &ANY_COIN)], &context)
+            .map(|judged| judged.fee)
+    };
+    for word in [Word::Standard, Word::Block] {
+        let mined = |chain, height| judged(chain, word, CoinOrigin::MinedAt(height));
+        let left = |height| {
+            Err(JudgeRefusal::Word {
+                input: 0,
+                cause: pre_genesis(height),
+            })
+        };
+        for height in [BELOW, GENESIS - 1] {
+            assert_eq!(mined(ChainParams::mainnet(), height), Ok(100));
+            assert_eq!(mined(not_judging(), height), left(height));
+        }
+        for height in [GENESIS, GENESIS + 1] {
+            assert_eq!(mined(not_judging(), height), Ok(100));
+        }
+    }
+    let unmined = judged(not_judging(), Word::Standard, CoinOrigin::Unmined);
+    assert_eq!(unmined, Ok(100));
+}
+
+/// The resolver itself: the cause for a proven height below Genesis alone,
+/// after the refusals it already had; every other word the setting-off one.
+/// `input_script_flags` does not read the setting.
+#[test]
+fn the_word_resolver_gives_the_cause_after_the_refusals_it_had_1910() {
+    let (off, on) = (ChainParams::mainnet(), not_judging());
+    assert_eq!(off.clone().with_pre_genesis_coins_not_judged(false), off);
+    for word in [Word::Standard, Word::Block] {
+        for spend in [None, Some(GENESIS), Some(CHRONICLE), Some(TIP)] {
+            for height in [0, BELOW, GENESIS - 1] {
+                let old = off.word_for_input(word, spend, Some(height));
+                assert!(old.is_ok(), "{old:?}");
+                let new = on.word_for_input(word, spend, Some(height));
+                assert_eq!(new, Err(pre_genesis(height)));
+            }
+            for height in [None, Some(GENESIS), Some(GENESIS + 1), Some(CHRONICLE)] {
+                let old = off.word_for_input(word, spend, height);
+                assert_eq!(on.word_for_input(word, spend, height), old);
+            }
+        }
+        for chain in [
+            off.clone().with_genesis_height(0),
+            off.clone().with_chronicle_height(0),
+            off.clone(),
+        ] {
+            let old = chain.word_for_input(word, Some(GENESIS - 1), Some(BELOW));
+            assert!(old.is_err());
+            let chain = chain.with_pre_genesis_coins_not_judged(true);
+            let new = chain.word_for_input(word, Some(GENESIS - 1), Some(BELOW));
+            assert_eq!(new, old);
+        }
+        let mined = word == Word::Block;
+        let flags = input_script_flags(&on, TIP, Some(BELOW), mined).unwrap();
+        assert_eq!(Ok(flags), off.word_for_input(word, Some(TIP), Some(BELOW)));
+    }
 }
