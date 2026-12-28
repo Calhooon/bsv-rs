@@ -155,11 +155,12 @@ once a day by `advisories.yml` and on a tag before the publish; the ignore list 
 **Semver.** `cargo-semver-checks` on every pull request that changes code, against the newest
 stable tag behind the base, so a breaking change cannot ride a patch. What it has no lint for
 (a retyped parameter, field or return) moves a line of `docs/public-surface.txt`
-(`.github/scripts/public_surface.py`, `tests/arch_public_surface_843.rs`).
+(`.github/scripts/public_surface.py --check`, a line of `checks`' plan step that
+`tests/arch_ci_runs_every_test.rs` holds there).
 [DEPENDENTS.md](DEPENDENTS.md).
 
 **The structure tests.** `tests/arch_*.rs` read the sources: the network clients' homes, the doors that
-take text, the parse budget's readers and its decline, the environment and the clock, indexing, `unwrap`, owned fields,
+take text, the parse budget's decline, the environment and the clock, indexing, `unwrap`, owned fields,
 secret `Debug`, reader doors, bounded requests and the wasm32 slices, each with its rule in its
 own header.
 

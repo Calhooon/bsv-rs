@@ -2,8 +2,9 @@
 //!
 //! The Test Suite once enumerated its binaries by hand and drifted to 34 of
 //! 73 files. This guard reads `.github/workflows/ci.yml`, `Cargo.toml` and
-//! the top-level `tests/*.rs` (nothing else; no network, no environment) and
-//! refuses, naming the file, any binary no step runs.
+//! the top-level `tests/*.rs` (and, for [`surface_refusals`] alone, one line of
+//! `public_surface.py`; no network, no environment) and refuses, naming the
+//! file, any binary no step runs.
 //!
 //! Since cut 4 (#667) a pull request runs the binaries its changed files reach
 //! (`.github/scripts/affected_tests.py`): the whole-suite step runs under the
@@ -1202,6 +1203,86 @@ fn the_minimum_compilers_builds_are_held_by_checks_at_a_tag() {
         let faulty = in_part(&ci, "checks", from, &to);
         assert_eq!(msrv_refusals(&faulty).len(), 1, "{from} -> {to}");
     }
+}
+
+/// `checks`' plan step from its first line to the public surface's check, which it runs on every
+/// pull request and merge group ahead of the plan, so a change of documents alone is judged too.
+const SURFACE_STEP: &str = r#"      - name: Plan whether the change is docs only
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # ahead of the plan, so a change of documents alone is judged too: the public surface's
+          # text against the sources, and the form of every changelog fragment
+          python3 -B .github/scripts/public_surface.py --check
+"#;
+
+/// The text the check judges, as `public_surface.py` names it: the one the structure tests read.
+const SURFACE_TEXT: &str = "\nSNAPSHOT = \"docs/public-surface.txt\"\n";
+
+/// `docs/public-surface.txt` is held to the sources (#843) by one command alone, and the local
+/// gate `plan-checks` reads that command from the same step: [`SURFACE_STEP`] stands in `checks`
+/// (whose keys [`msrv_refusals`] pins), no key after its `run:` skips or absorbs it, and the
+/// script (`script`) judges [`SURFACE_TEXT`].
+fn surface_refusals(ci: &str, script: &str) -> Vec<String> {
+    let job = job_text(ci, "checks").unwrap_or_default();
+    let held = job.split_once(SURFACE_STEP).is_some_and(|(_, rest)| {
+        rest.lines()
+            .take_while(|l| !l.starts_with("      - "))
+            .all(|l| l.starts_with("          ") || l.trim_start().starts_with('#') || l.is_empty())
+    });
+    let mut errors = Vec::new();
+    if !held {
+        errors.push("ci.yml: `checks`' plan step does not hold the public surface".to_owned());
+    }
+    if !script.contains(SURFACE_TEXT) {
+        errors.push("public_surface.py: another text than docs/public-surface.txt".to_owned());
+    }
+    errors
+}
+
+#[test]
+fn the_plan_step_holds_the_public_surface_on_every_pull_request_843() {
+    let (ci, _, _) = tree();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".github/scripts/public_surface.py");
+    let script = fs::read_to_string(path).expect("public_surface.py");
+    assert_eq!(surface_refusals(&ci, &script), Vec::<String>::new());
+    let check = "          python3 -B .github/scripts/public_surface.py --check\n";
+    let next = "          python3 -B .github/scripts/changelog_fragments.py --check\n";
+    let (id, strict) = ("        id: plan\n", "          set -euo pipefail\n");
+    let last = "--range HEAD^1..HEAD --runs \"$runs\" --output \"$RUNNER_TEMP/affected.json\"\n";
+    for (from, to) in [
+        (check, String::new()),
+        (check, "          true\n".to_owned()),
+        (check, format!("          # {}", check.trim_start())),
+        (check, check.replace(" --check", "")),
+        (check, check.replace("--check", "--check || true")),
+        (check, format!("          exit 0\n{check}")),
+        (&format!("{check}{next}"), format!("{next}{check}")),
+        (strict, String::new()),
+        (strict, format!("{strict}          set +e\n")),
+        ("\"$EVENT\" != pull_request", "true".to_owned()),
+        (id, format!("{id}        if: github.event_name == 'push'\n")),
+        (id, format!("{id}        continue-on-error: true\n")),
+        (last, format!("{last}        continue-on-error: true\n")),
+    ] {
+        let faulty = in_part(&ci, "checks", from, &to);
+        assert_eq!(
+            surface_refusals(&faulty, &script).len(),
+            1,
+            "{from} -> {to}"
+        );
+    }
+    let moved = script.replace(SURFACE_TEXT, "\nSNAPSHOT = \"docs/surface.txt\"\n");
+    assert_eq!(surface_refusals(&ci, &moved).len(), 1);
 }
 
 /// The minimum compiler `Cargo.toml` declares: [`MSRV_STEP`] builds on whatever number stands there.
