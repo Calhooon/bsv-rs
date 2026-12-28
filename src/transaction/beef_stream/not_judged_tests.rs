@@ -80,14 +80,16 @@ fn assert_refusal(stop: Stop, expected: NotJudgedCause, sentence: &str) {
 }
 
 #[test]
-fn a_pre_genesis_coin_returns_a_not_judged_spend_refusal_452() {
+fn a_pre_genesis_spend_returns_a_not_judged_spend_refusal_452() {
+    // The candidate block is 9,999, one below Genesis; the coin's own height
+    // is no refusal (#1850).
     assert_refusal(
-        stop(ChainParams::regtest(), 9_999, 15_000),
-        NotJudgedCause::PreGenesisCoin {
+        stop(ChainParams::regtest(), 9_998, 9_998),
+        NotJudgedCause::PreGenesisSpend {
             height: 9_999,
             genesis_height: 10_000,
         },
-        "input 0 not judged: coin height 9999 is before Genesis height 10000.",
+        "input 0 not judged: spend height 9999 is before Genesis height 10000.",
     );
 }
 

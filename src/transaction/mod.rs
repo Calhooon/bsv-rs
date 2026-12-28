@@ -114,6 +114,10 @@ mod merkle_path_shared_tests;
 mod merkle_path_tsc;
 mod merkle_path_verify;
 mod merkle_path_walk;
+/// The block word of a coin made before Genesis against the default mode's
+/// second evaluation of the same spend (#1850).
+#[cfg(test)]
+mod pre_genesis_word_tests;
 #[cfg(test)]
 pub(crate) use merkle_path_walk::pairs_hashed;
 pub mod output;

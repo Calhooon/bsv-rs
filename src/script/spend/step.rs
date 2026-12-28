@@ -1,6 +1,6 @@
 //! The interpreter's step: `SpendRun::step`, one instruction of the walk. Split out of
 //! `mod.rs` to keep that file under the 800-line ratchet ceiling (#1319), and cut by
-//! extraction in place into its stages, in the order they run (#1323): the stops, the
+//! extraction in place into its stages, in the order they run (#1323): the stop, the
 //! switch to the locking script, then one read of the program's kind whose arm fetches
 //! the instruction, charges the work, runs the instruction's checks and its run and
 //! commits the byte position (#601), then the step count. Beside it, `validate`'s run of
@@ -13,18 +13,27 @@ use super::{
     is_minimal_push, is_opcode_disabled, opcode_to_name, ActiveHandle, ExecutionContext,
     ScriptEvaluationError, SpendRun, MAX_SCRIPT_ELEMENT_SIZE, OP_ENDIF, OP_IF, OP_PUSHDATA4,
 };
+use crate::script::evaluation_error::ScriptResource;
 use crate::script::ScriptChunk;
 
 impl SpendRun<'_> {
     /// [`Spend::step`].
     pub(crate) fn step(&mut self) -> Result<bool, ScriptEvaluationError> {
-        self.take_step()
-            .map_err(|error| self.with_the_stacks(error))
+        // A run that ended valid stands at the end of its scripts, where a step
+        // finds no instruction: `Ok(false)`.
+        if !matches!(self.ended, Some(Err(_))) {
+            match self.take_step() {
+                Err(refusal) => self.ended = Some(Err(Box::new(refusal))),
+                more => return more,
+            }
+        }
+        self.the_end().map(|()| false)
     }
 
-    /// [`step`](Self::step), a refusal's stacks not yet copied.
+    /// [`step`](Self::step) of a run no refusal has ended, the stacks of its own
+    /// refusal not yet copied.
     fn take_step(&mut self) -> Result<bool, ScriptEvaluationError> {
-        self.refuse_a_stopped_run()?;
+        self.check_the_start()?;
         self.switch_to_the_locking_script()?;
 
         // One read of the program's kind a step (#601): each arm asks whether
@@ -56,15 +65,12 @@ impl SpendRun<'_> {
     /// handle before the script's opening step, its bytes read in place or its
     /// chunk list, and every step of that script reads what is held.
     ///
-    /// Each step is [`SpendRun::step`]'s, in its order: the stops, the switch to
+    /// Each step is [`SpendRun::step`]'s, in its order: the switch to
     /// the locking script, the fetch, charge, run and commit
     /// ([`SpendRun::step_bytes`] or [`SpendRun::step_chunk`]), the count
     /// ([`SpendRun::count_step`]), then `validate`'s test of the locking script's
     /// end. The script in force changes at the switch alone, and there the
     /// hold is taken again: the locking script may be either program. The
-    /// stops run again before the locking script's opening instruction, which
-    /// [`SpendRun::step`] does not do, with the same answer: the switch changes
-    /// nothing they read but the alt stack's charge, which it sets to 0. The
     /// run starts from the context and the position in force, so a spend
     /// stepped by hand, then run, reads on from where its steps left it.
     #[inline]
@@ -107,7 +113,6 @@ impl SpendRun<'_> {
         mut step: impl FnMut(&mut Self) -> Result<bool, ScriptEvaluationError>,
     ) -> Result<bool, ScriptEvaluationError> {
         loop {
-            self.refuse_a_stopped_run()?;
             if unlocking && at_end(self) {
                 self.switch_to_the_locking_script()?;
                 return Ok(false);
@@ -171,20 +176,6 @@ impl SpendRun<'_> {
         Ok(true)
     }
 
-    /// The stops before any instruction: a walk stopped at construction, then
-    /// the work already declined. The memory budget needs none: every growth is
-    /// judged before it happens (`memory_room`).
-    #[inline]
-    fn refuse_a_stopped_run(&self) -> Result<(), ScriptEvaluationError> {
-        if let Some(stop) = self.construction_stop {
-            return Err(self.construction_error(stop));
-        }
-        if let Some(attempted) = self.work_declined {
-            return Err(self.work_error(attempted));
-        }
-        Ok(())
-    }
-
     /// Switches from the unlocking to the locking script when the unlocking
     /// script is complete.
     ///
@@ -201,19 +192,34 @@ impl SpendRun<'_> {
                     "Every OP_IF, OP_NOTIF, or OP_ELSE must be terminated with OP_ENDIF prior to the end of the unlocking script.",
                 ));
             }
-            self.alt_stack.clear();
-            self.alt_stack_mem = 0;
-            self.last_code_separator = None;
-            self.conditionals.clear();
-            self.returning = false;
-            self.context = ExecutionContext::LockingScript;
-            self.program_counter = 0;
-            // The locking script is walked fresh from its own start.
-            self.byte_pos = 0;
-            self.lex_depth = 0;
-            self.codesep_byte = 0;
+            // Asked before the switch, so a run declined here is declined again.
+            let redeem = self.redeem_step_due();
+            if redeem {
+                self.memory_room(ScriptResource::Stack, self.copy_of_the_stacks())?;
+            }
+            self.start_the_locking_script();
+            if redeem {
+                self.keep_the_unlocked_stack();
+            }
         }
         Ok(())
+    }
+
+    /// Puts the run at the locking script's start, the main stack as it stands.
+    #[inline]
+    pub(super) fn start_the_locking_script(&mut self) {
+        self.alt_stack.clear();
+        self.alt_stack_mem = 0;
+        self.last_code_separator = None;
+        self.conditionals.clear();
+        self.returning = false;
+        self.context = ExecutionContext::LockingScript;
+        self.program_counter = 0;
+        // The locking script is walked fresh from its own start.
+        self.byte_pos = 0;
+        self.lex_depth = 0;
+        self.codesep_byte = 0;
+        self.pre_genesis_count_again();
     }
 
     /// The charge of one step, made once the script in force is known to hold
@@ -371,9 +377,9 @@ impl SpendRun<'_> {
     /// length in bytes, an instruction being a byte at least. The margin is
     /// none: a script of one-byte instructions takes exactly the bound, and the
     /// refusal is the step after it, which no run of any script, mode or flag
-    /// word takes. The pay-to-script-hash step and the second judgement of a
-    /// coin from before Genesis each build a `Spend` of their own and are
-    /// counted by it.
+    /// word takes. The pay-to-script-hash step is a run of its own in every
+    /// mode, and so is the default mode's second judgement of a coin from
+    /// before Genesis: each is counted by its own bound.
     ///
     /// The count is taken by the step and not by `validate`'s loop, so a
     /// caller that steps a `Spend` itself is held by it too; `validate`'s run

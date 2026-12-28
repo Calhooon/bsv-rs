@@ -8,8 +8,9 @@
 //! parent's merkle path, the BUMP that proves the parent), and until this fix
 //! judged every coin by the post-Genesis rules alone, so a spend that breaks
 //! one of the older rules was answered valid. `Spend` and the one-input door
-//! (`verify_input`), given no height, are unchanged; chain parameters decline
-//! a coin from before Genesis, as before.
+//! (`verify_input`), given no height, are unchanged; chain parameters give
+//! a coin from before Genesis its own word, which holds it to the same rules
+//! (#1850).
 //!
 //! The fixtures are this crate's writer's: a parent proven at height 600,000
 //! (below mainnet's Genesis, 620,538) paying the coin, and an unproven child
@@ -24,13 +25,16 @@ use std::io::Cursor;
 
 use bsv_rs::block::ChainParams;
 use bsv_rs::primitives::{hash160, PrivateKey};
-use bsv_rs::script::{LockingScript, ProtocolEra, Script, SigningContext, UnlockingScript};
+use bsv_rs::script::{LockingScript, ProtocolEra, Script, SigningContext, UnlockingScript, Word};
 use bsv_rs::transaction::beef_stream::{ChainTip, SpendRefusal};
 use bsv_rs::transaction::{
     verify_input, verify_stream, verify_stream_two_pass, verify_stream_two_pass_with_chain_params,
-    AsyncByteSource, AsyncStreamVerifier, InputRules, MerklePath, MockChainTracker, StreamVerifier,
-    Transaction, TransactionInput, TransactionOutput, Verdict, WorkBudget,
+    AsyncByteSource, AsyncStreamVerifier, InputRefusal, InputRules, MerklePath, MockChainTracker,
+    StreamVerifier, Transaction, TransactionInput, TransactionOutput, Verdict, WorkBudget,
 };
+
+#[path = "support/two_doors.rs"]
+mod two_doors;
 
 const COIN_HEIGHT: u32 = 600_000;
 const NEXT_BLOCK: u32 = 900_100;
@@ -1034,8 +1038,8 @@ async fn a_test_chain_names_its_genesis_height_by_its_tip_h4m7() {
 /// parameters, at a door that takes them: with Genesis at 1 (a regtest run with
 /// `-genesisactivationheight=1`) or at the coin's own height the spend is
 /// judged under the chain's word and valid; with Genesis one block above the
-/// coin the parameters decline it, a coin from before Genesis being outside
-/// their scope.
+/// coin the parameters give it the word of a coin from before Genesis, which
+/// refuses it by the older rules (#1850).
 #[tokio::test]
 async fn a_test_chain_names_its_genesis_height_by_its_chain_parameters_h4m7() {
     let cell = signed(
@@ -1058,7 +1062,7 @@ async fn a_test_chain_names_its_genesis_height_by_its_chain_parameters_h4m7() {
         for (genesis, expected) in [
             (1, Answer::Valid),
             (800, Answer::Valid),
-            (801, Answer::NotJudged),
+            (801, Answer::Refused),
         ] {
             let got = chain_answer(door, &tx, &chain(genesis), tx.to_beef(false).unwrap()).await;
             if got != expected {
@@ -1166,8 +1170,9 @@ async fn a_child_held_for_its_parent_is_judged_by_its_coins_era_h4m7() {
 /// still judge every coin by the post-Genesis rules: a caller who knows the
 /// coin's height screens it first, and `ProtocolEra::at_height` (`None` below
 /// the chain's Genesis height, `ChainParams::genesis_height`) is the screen:
-/// such a coin is not judged by this interpreter. The whole-transaction door
-/// with chain parameters declines it, as before.
+/// it gives such a coin the rules `None`, or `ChainParams::word_for_input` its
+/// word. The whole-transaction door with chain parameters does the latter and
+/// refuses the spend (#1850).
 #[tokio::test]
 async fn a_caller_of_the_doors_given_no_height_screens_a_coin_from_before_genesis_h4m7() {
     let cell = signed("a push above 520 bytes", p2pkh(), 2, push(&[7u8; 521]));
@@ -1190,14 +1195,27 @@ async fn a_caller_of_the_doors_given_no_height_screens_a_coin_from_before_genesi
         &InputRules::reference_default(),
     );
     assert!(answered.is_ok(), "{answered:?}");
-    // Chain parameters decline the coin at the whole-transaction door.
+    // Given the coin's word, it refuses the spend.
+    let word = main.word_for_input(Word::Block, Some(NEXT_BLOCK), Some(coin_height));
+    let answered = verify_input(
+        &output.locking_script.to_binary(),
+        output.satoshis.unwrap(),
+        &tx.to_binary(),
+        0,
+        &InputRules::under(word.unwrap()).unwrap(),
+    );
+    assert!(
+        matches!(answered, Err(InputRefusal::Invalid(_))),
+        "{answered:?}"
+    );
+    // So do chain parameters at the whole-transaction door.
     let tracker = tracker(&tx, Some(tip()));
-    let declined = tx
+    let refused = tx
         .verify_with_chain_params(&tracker, None, None, &main)
         .await;
     assert!(
-        matches!(declined, Err(bsv_rs::Error::TransactionNotJudged { .. })),
-        "{declined:?}"
+        matches!(&refused, Err(e) if !matches!(e, bsv_rs::Error::TransactionNotJudged { .. })),
+        "{refused:?}"
     );
 }
 
@@ -1325,4 +1343,56 @@ async fn the_tip_is_asked_only_where_a_reachable_path_gives_a_height_1793() {
         let inner = MockChainTracker::new(NEXT_BLOCK - 1).with_mining_tip(Some(tip()));
         assert_eq!(tip_calls(&tx, inner).await, (0, false));
     }
+}
+
+/// What a word asks of a spend before Chronicle beside the rules of the coin's
+/// era, at version 2 too: push-only (`interpreter.cpp:2321-2334`) and, for a
+/// relaying node, the clean stack.
+const REFUSED_BEFORE_CHRONICLE: [(&str, Word); 4] = [
+    ("a push of 520 bytes below the signature", Word::Standard),
+    ("1,000 stack elements at the most", Word::Standard),
+    ("300 opcodes in each of the two scripts", Word::Block),
+    ("300 opcodes in each of the two scripts", Word::Standard),
+];
+
+/// Every cell of this file under the word of a coin from before Genesis, the
+/// block word and the standard one, spent before Chronicle and after, at
+/// `verify_input` and `Spend::validate` (#1850): the answers of the default
+/// mode's doors, save [`REFUSED_BEFORE_CHRONICLE`].
+#[test]
+fn every_cell_answers_the_same_under_the_block_and_the_standard_word_1850() {
+    let refused = [
+        refused_by_the_rules_of_the_era(),
+        refused_past_the_bounds_of_the_era(),
+    ];
+    let accepted = [
+        accepted_by_the_rules_of_the_era(),
+        accepted_at_the_bounds_of_the_era(),
+    ];
+    let cells = refused.into_iter().flatten().map(|cell| (cell, false));
+    let cells = cells.chain(accepted.into_iter().flatten().map(|cell| (cell, true)));
+    let (mut asked, mut wrong, mut own) = (0, Vec::new(), Vec::new());
+    for (cell, valid) in cells {
+        let tx = spend(&cell);
+        let coin = &parent_of(&tx).outputs()[0];
+        let (lock, value) = (coin.locking_script.to_binary(), coin.satoshis.unwrap());
+        for height in [NEXT_BLOCK, ProtocolEra::MAINNET_CHRONICLE_HEIGHT] {
+            for word in [Word::Block, Word::Standard] {
+                let main = ChainParams::mainnet();
+                let flags = main.word_for_input(word, Some(height), Some(COIN_HEIGHT));
+                let raw = tx.to_binary();
+                let answer = two_doors::answer(&lock, value, &raw, 0, flags.unwrap());
+                asked += 1;
+                if height == NEXT_BLOCK && REFUSED_BEFORE_CHRONICLE.contains(&(cell.name, word)) {
+                    assert!(answer.is_err(), "{} under {word:?}", cell.name);
+                    own.push(cell.name);
+                } else if answer.is_ok() != valid {
+                    wrong.push(format!("{} at {height}, {word:?}: {answer:?}", cell.name));
+                }
+            }
+        }
+    }
+    println!("{asked} answers");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(own.len(), REFUSED_BEFORE_CHRONICLE.len());
 }

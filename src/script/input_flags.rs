@@ -24,8 +24,10 @@ use crate::block::ChainParams;
 /// A zero activation height is refused as [`ScriptFlagsError::NotApplicable`]
 /// in the node's words (`bitcoin-sv@879fc8b
 /// src/configscriptpolicy.cpp:310-321,353-364`), including public field overrides.
-/// A pre-Genesis spend or coin is unsupported by this interpreter, and is
-/// refused explicitly rather than silently assigned a post-Genesis era.
+/// A pre-Genesis spend is unsupported by this interpreter, and is refused
+/// explicitly rather than silently assigned a post-Genesis era. A coin from
+/// before Genesis is no refusal: its word is the spend's with both UTXO bits
+/// cleared.
 ///
 /// ```
 /// use bsv_rs::{block::ChainParams, script::{input_script_flags, ScriptFlags}};
@@ -60,20 +62,19 @@ pub(crate) fn checked_input_script_flags(
         genesis_height: chain.genesis_height,
     })?;
     let source_height = source_proven_height.unwrap_or(spend_height);
-    let source_era = era_at(source_height).ok_or(NotJudgedCause::PreGenesisCoin {
-        height: source_height,
-        genesis_height: chain.genesis_height,
-    })?;
+    // `None`, a coin from before Genesis, carries neither marker.
+    let source_era = era_at(source_height);
     let word = if mined {
         ScriptFlags::block(spend_era)
     } else {
         ScriptFlags::standard(spend_era)
     };
     let coin_bits = ScriptFlags::UTXO_AFTER_GENESIS | ScriptFlags::UTXO_AFTER_CHRONICLE;
-    let mut source_bits = ScriptFlags::UTXO_AFTER_GENESIS;
-    if source_era.is_chronicle() {
-        source_bits |= ScriptFlags::UTXO_AFTER_CHRONICLE;
-    }
+    let source_bits = match source_era {
+        None => ScriptFlags::NONE,
+        Some(ProtocolEra::PostGenesis) => ScriptFlags::UTXO_AFTER_GENESIS,
+        Some(ProtocolEra::PostChronicle) => coin_bits,
+    };
     Ok(word.without(coin_bits) | source_bits)
 }
 
@@ -108,7 +109,9 @@ impl ChainParams {
     ///
     /// # Errors
     /// Returns [`NotJudgedCause`] in the existing order: a zero Genesis height,
-    /// a zero Chronicle height, a pre-Genesis spend, then a pre-Genesis coin.
+    /// a zero Chronicle height, then a pre-Genesis spend. A coin below the
+    /// Genesis height has a word of its own, the spend's without
+    /// `UTXO_AFTER_GENESIS` and `UTXO_AFTER_CHRONICLE`.
     /// Callers derive these `u32` heights before calling: an overflowing tip + 1
     /// is [`NotJudgedCause::TipHeightOverflow`]; an out-of-range wider source is
     /// [`NotJudgedCause::SourceHeightOverflow`]. These conversion refusals cannot
@@ -192,14 +195,26 @@ mod tests {
         }
     }
 
+    /// A coin below the chain's Genesis height carries neither UTXO bit
+    /// (`policy.h:225-243`); a spend below it has no word (#1850).
     #[test]
-    fn pre_genesis_is_refused_and_custom_network_heights_are_used() {
+    fn a_pre_genesis_spend_is_refused_and_custom_network_heights_are_used() {
         // Teranode regtest: go-chaincfg v1.6.2 params.go:475-476, not SV node defaults.
         let chain = ChainParams::regtest()
             .with_activation_heights(100, 200)
             .unwrap();
         assert!(input_script_flags(&chain, 99, None, false).is_err());
-        assert!(input_script_flags(&chain, 200, Some(99), false).is_err());
+        for (spend, mined, word) in [
+            (200, false, 0x0015_47ff),
+            (200, true, 0x0015_462f),
+            (199, false, 0x0005_47ff),
+            (199, true, 0x0005_462f),
+        ] {
+            assert_eq!(
+                input_script_flags(&chain, spend, Some(99), mined).map(ScriptFlags::bits),
+                Ok(word)
+            );
+        }
         assert_eq!(
             input_script_flags(&chain, 200, Some(100), false)
                 .unwrap()

@@ -443,12 +443,12 @@ fn a_short_numbers_read_is_asked_of_the_budget_to_the_byte() {
 
 /// Every count a run keeps, in one reading: what is held, the slots and both
 /// stacks' bytes in it, the headers, the node's count, the work, spent and
-/// declined, and the steps left.
+/// refused, and the steps left.
 fn counts(spend: &Spend) -> impl PartialEq + std::fmt::Debug {
     (
         (spend.held(), spend.slots(), spend.program_mem),
         (spend.stack_mem, spend.alt_stack_mem, spend.node_mem),
-        (spend.work_spent, spend.work_declined, spend.steps_left),
+        (spend.work_spent, spend.ended.is_some(), spend.steps_left),
     )
 }
 

@@ -38,11 +38,15 @@ fn every_not_judged_cause_renders_its_own_sentence_603() {
     let mut zero_chronicle = ChainParams::mainnet();
     zero_chronicle.chronicle_height = 0;
     let cases = [
-        // The resolver's own refusals (#452, #520).
+        // No door gives this cause since #1850; its sentence stays.
         (
-            refusal(&mainnet, Some(GENESIS), Some(GENESIS - 1)),
+            NotJudgedCause::PreGenesisCoin {
+                height: GENESIS - 1,
+                genesis_height: GENESIS,
+            },
             "coin height 620537 is before Genesis height 620538.",
         ),
+        // The resolver's own refusals (#452, #520).
         (
             refusal(&mainnet, Some(GENESIS - 1), None),
             "spend height 620537 is before Genesis height 620538.",

@@ -2,7 +2,7 @@
 //! verdict, error, `pc`, resource limit and work as the `Chunks` program, its
 //! oracle, for every input. The crate's door
 //! `read_in_place_agree_for_test` runs one input through BOTH programs, forced,
-//! in fourteen evaluation modes under three memory budgets (none, the node's
+//! in eighteen evaluation modes under three memory budgets (none, the node's
 //! stack memory policy figure and one byte), and reports
 //! the earliest disagreement, or, ahead of each run, a program that does not end
 //! (a twin of the run stepped against the bound of a script's steps, so a wrong
@@ -26,10 +26,10 @@ use bsv_rs::script::{
     ScriptChunk, ScriptResource, Spend, SpendParams, UnlockingScript,
 };
 
-/// The runs of one input: fourteen modes under three budgets (none, the node's
+/// The runs of one input: eighteen modes under three budgets (none, the node's
 /// stack memory policy figure and one byte; these inputs are bounded, so the
 /// run with no budget is compared too).
-const RUNS: usize = 14 * 3;
+const RUNS: usize = 18 * 3;
 
 /// Runs `unlocking`/`locking` through both programs and asserts agreement and
 /// that the `Bytes` program ran in every run (the marker), naming `label` on a
@@ -39,7 +39,7 @@ fn agree(label: &str, unlocking: &[u8], locking: &[u8]) {
     match read_in_place_agree_for_test(unlocking, locking, true) {
         Ok(bytes_runs) => assert_eq!(
             bytes_runs, RUNS,
-            "{label}: the Bytes program was selected for {bytes_runs} of {RUNS} runs (fourteen modes, three budgets)"
+            "{label}: the Bytes program was selected for {bytes_runs} of {RUNS} runs (eighteen modes, three budgets)"
         ),
         Err(detail) if detail.contains("the program did not end") => panic!("{label}: {detail}"),
         Err(detail) => panic!("{label}: Bytes and Chunks disagree:\n{detail}"),

@@ -1,18 +1,21 @@
-//! The node's pay-to-script-hash step, for the default mode's input core.
+//! The node's pay-to-script-hash step.
 //!
-//! bitcoin-sv v1.2.2 `src/script/interpreter.cpp:2380-2420`: under
+//! bitcoin-sv v1.2.3 `src/script/interpreter.cpp:2380-2420`: under
 //! `SCRIPT_VERIFY_P2SH` without `SCRIPT_UTXO_AFTER_GENESIS`, a coin whose
 //! locking script is `OP_HASH160 <20 bytes> OP_EQUAL` (`IsP2SH`) is spent
 //! only when, after both scripts succeed, the unlocking script is push-only
 //! and its last push, read as a script, succeeds on the stack the other
-//! pushes leave. Once Genesis is active a transaction creating such an output
+//! pushes leave.
+//!
+//! Under a word the run itself takes the step (`SpendRun::redeem_step`,
+//! `spend/pre_genesis.rs`), at every door. This file's [`judge`] is the
+//! default mode's step, for the input core. Once Genesis is active a transaction creating such an output
 //! is refused (`src/validation.cpp:611-622`, `bad-txns-vout-p2sh`), so a coin
 //! of that shape was created before Genesis: the default mode, which knows no
 //! coin's height, takes the shape for the era and runs the step for every
-//! coin of it. A word carries `UTXO_AFTER_GENESIS` ([`ScriptFlags::check`]),
-//! for which the node takes no such step, so the core asks for none under one.
+//! coin of it.
 //!
-//! The step runs the last push as the locking script of a second run of
+//! The default mode's step runs the last push as the locking script of a second run of
 //! the same input, under the caller's mode, with the other pushes as its
 //! unlocking script: the signature checks inside it sign the redeem script
 //! as their scriptCode, as the node's do. It only refuses: an input it is
@@ -20,25 +23,18 @@
 //! the redeem script by the default mode's post-Genesis rules (the Chronicle
 //! opcodes off); a door that proves the coin below the chain's Genesis height
 //! runs it again inside the evaluation of that era (`spend/pre_genesis.rs`).
-//!
-//! [`ScriptFlags::check`]: super::ScriptFlags::check
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::borrow::Cow;
 use std::ops::Range;
 
-use super::op::{OP_1NEGATE, OP_EQUAL, OP_HASH160, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4};
-use super::spend::{LentInput, SpendRun};
+use super::op::{OP_1NEGATE, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4};
+use super::spend::{is_p2sh_shape, LentInput, SpendRun};
 use super::ScriptEvaluationError;
 
-/// The node's `IsP2SH`: exactly 23 bytes, `a9 14 <20 bytes> 87`.
-pub(crate) fn is_p2sh_shape(locking: &[u8]) -> bool {
-    matches!(locking, [OP_HASH160, 0x14, .., OP_EQUAL] if locking.len() == 23)
-}
-
 /// Judges `input` by a run set by `configure` (the caller's mode), then, when
-/// it succeeds, `redeem_step` is asked (the default mode; a word carries
-/// `UTXO_AFTER_GENESIS`, no step) and the coin is of the shape, by the step's
+/// it succeeds, `redeem_step` is asked (the default mode; under a word the
+/// run has taken the step its flags ask) and the coin is of the shape, by the step's
 /// own run: set by `configure` too, then held to a push-only unlocking script
 /// at every version (`SCRIPT_ERR_SIG_PUSHONLY`) and to the opcodes of a coin
 /// from before Chronicle (a coin from before Genesis is one), within the work
@@ -134,6 +130,7 @@ fn array<const N: usize>(script: &[u8], at: usize) -> Option<[u8; N]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::script::op::{OP_EQUAL, OP_HASH160};
 
     #[test]
     fn the_shape_is_the_nodes_is_p2sh() {

@@ -5,7 +5,7 @@
 
 use crate::script::{
     evaluation_error::ScriptEvaluationError,
-    op::{opcode_to_name, OP_2DIV, OP_2MUL, OP_NOP2, OP_NOP3, OP_NOTIF, OP_VERNOTIF},
+    op::{opcode_to_name, OP_2DIV, OP_2MUL, OP_NOTIF, OP_VERNOTIF},
     script_num::ScriptNum,
 };
 
@@ -23,11 +23,12 @@ impl SpendRun<'_> {
     // The upgradable NOPs 0xb0-0xb9. Under DISCOURAGE_UPGRADABLE_NOPS an
     // executed one fails the script (interpreter.cpp:765-771 for NOP1,
     // NOP9, NOP10; 520-523 and 563-566 for CHECKLOCKTIMEVERIFY and
-    // CHECKSEQUENCEVERIFY, NOPs for a post-Genesis UTXO; 606-700 for
+    // CHECKSEQUENCEVERIFY, NOPs for a post-Genesis UTXO and without their
+    // flags; 606-700 for
     // NOP4-NOP8 before their Chronicle meanings). ts-sdk: "is
     // discouraged by verification flags".
     pub(super) fn op_upgradable_nop(&self, opcode: u8) -> Result<(), ScriptEvaluationError> {
-        if matches!(opcode, OP_NOP2 | OP_NOP3) && self.pre_genesis() {
+        if self.pre_genesis_locks(opcode) {
             return self.pre_genesis_lock_time(opcode);
         }
         if self.discourage_upgradable_nops {
@@ -146,8 +147,8 @@ impl SpendRun<'_> {
             return Err(self.error("OP_ELSE requires a preceeding OP_IF."));
         }
         // One OP_ELSE per OP_IF after Genesis (conditional_tracker.cpp:51-55,
-        // interpreter.cpp:829-831); every UTXO here is post-Genesis.
-        if self.conditionals.has_else() {
+        // interpreter.cpp:829-831); any number for a coin from before it.
+        if self.conditionals.has_else() && !self.pre_genesis() {
             return Err(self
                 .error("OP_ELSE may only be used once for each OP_IF or OP_NOTIF after Genesis."));
         }

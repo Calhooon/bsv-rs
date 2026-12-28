@@ -101,8 +101,8 @@
 //! declines, and charged work never exceeds the budget. `None` preserves the
 //! unbounded evaluation. This is a local resource bound, not a clock or a node
 //! rule: parsing and EC costs are not byte measurements, and a repositioning
-//! stack op counts the bytes it writes back. A declined spend must be reset to
-//! run again.
+//! stack op counts the bytes it writes back. A declined spend answers the same
+//! decline until it is reset.
 //!
 //! # Example
 //!
@@ -211,6 +211,8 @@ use conditional::ConditionalStack;
 use flow::is_opcode_disabled;
 use hash_type::relaxed_by_default;
 use limits::MAX_SCRIPT_ELEMENT_SIZE;
+#[cfg(feature = "transaction")]
+pub(crate) use program::is_p2sh_shape;
 use program::{ActiveHandle, Program};
 use push::is_minimal_push;
 
@@ -229,6 +231,9 @@ const REQUIRE_LOW_S_SIGNATURES: bool = true;
 
 /// Require clean stack after execution
 const REQUIRE_CLEAN_STACK: bool = true;
+
+/// The push-only rule's refusal (`SCRIPT_ERR_SIG_PUSHONLY`), of both its sites.
+const PUSH_ONLY: &str = "Unlocking scripts can only contain push operations, and no other opcodes.";
 
 // ============================================================================
 // Spend Parameters
@@ -402,6 +407,7 @@ pub struct Spend {
 /// The state of one evaluation: the interpreter itself. Its scripts are its
 /// own (the public [`Spend`], for which `'a` is `'static`) or lent for the run
 /// (`SpendRun::lent`, #91); every opcode is a method of it.
+#[derive(Clone)]
 pub(crate) struct SpendRun<'a> {
     // Transaction context
     source_txid: [u8; 32],
@@ -432,18 +438,27 @@ pub(crate) struct SpendRun<'a> {
     memory_limit: Option<usize>,
     work_limit: Option<u64>,
     work_spent: u64,
-    work_declined: Option<u64>,
+    /// How the run ended, whatever ended it, until a [`reset`](Self::reset): the
+    /// spend valid, or its refusal without the two stacks, which stand in the
+    /// run. Every later [`validate`](Self::validate) and [`step`](Self::step)
+    /// answers it and executes nothing.
+    ended: Option<Result<(), Box<ScriptEvaluationError>>>,
     /// The transaction's shared midstates this spend's runs were charged for,
     /// in the bits of `TxSighashCache::hashing_work`. They outlive a reset in
     /// the cache, so [`reset`](Self::reset) makes the next run owe them.
     midstates_charged: u8,
     /// Those of them this run has yet to pay for, cached or not (#1826).
     midstates_owed: u8,
+    /// The opcodes counted in the script in force, of a coin judged as one
+    /// from before Genesis (`pre_genesis.rs`); `None` for any other coin.
     pre_genesis: Option<u64>,
+    /// The stack as the unlocking script left it, kept for the redeem step of
+    /// a coin that is due one (`SpendRun::keep_the_unlocked_stack`); else empty.
+    unlocked: Vec<Vec<u8>>,
     stack_mem: usize,
     alt_stack_mem: usize,
     /// The chunk headers charged at construction (`materialise`), held for the
-    /// run beside the stacks.
+    /// run beside the stacks, and the stack kept in `unlocked` while it is.
     program_mem: u64,
     /// Under a word, the node's stack memory count: ONE budget over the main
     /// and the alt stack (the alt stack is a child of the main stack,
@@ -592,10 +607,11 @@ impl<'a> SpendRun<'a> {
             memory_limit,
             work_limit,
             work_spent: 0,
-            work_declined: None,
+            ended: None,
             midstates_charged: 0,
             midstates_owed: 0,
             pre_genesis: None,
+            unlocked: Vec::new(),
             stack_mem: 0,
             alt_stack_mem: 0,
             program_mem: 0,
@@ -651,18 +667,53 @@ impl<'a> SpendRun<'a> {
         self.alt_stack_mem = 0;
         self.node_mem = 0;
         self.work_spent = 0;
-        self.work_declined = None;
+        self.ended = None;
         self.midstates_owed = self.midstates_charged;
         self.steps_left = self.step_bound();
+        #[cfg(feature = "internal-test-doors")]
+        {
+            self.step_marker = 0;
+        }
+        self.pre_genesis_count_again();
+        self.take_the_unlocked_stack();
     }
 
     /// [`Spend::validate`].
     pub(crate) fn validate(&mut self) -> Result<bool, ScriptEvaluationError> {
-        self.judge().map_err(|error| self.with_the_stacks(error))
+        if self.ended.is_none() {
+            self.ended = Some(self.judge().map_err(Box::new));
+        }
+        self.the_end().map(|()| true)
     }
 
-    /// [`validate`](Self::validate), a refusal's stacks not yet copied.
-    fn judge(&mut self) -> Result<bool, ScriptEvaluationError> {
+    /// The end of a run that has ended: the refusal it keeps, its stacks copied
+    /// from where it left them.
+    pub(super) fn the_end(&self) -> Result<(), ScriptEvaluationError> {
+        match &self.ended {
+            Some(Err(refusal)) => Err(self.with_the_stacks(refusal.as_ref().clone())),
+            _ => Ok(()),
+        }
+    }
+
+    /// The run from where it stands to its end, the redeem step of a coin that
+    /// is due one included.
+    fn judge(&mut self) -> Result<(), ScriptEvaluationError> {
+        self.check_the_start()?;
+        let redeem = self.redeem_step_due();
+        self.run_to_the_end(redeem)?;
+        if redeem {
+            self.redeem_step()?;
+        }
+        Ok(())
+    }
+
+    /// What is judged before a script runs, at the run's start and nowhere
+    /// else, whoever drives the run. An instruction run moves the position or
+    /// the context off the start.
+    pub(super) fn check_the_start(&self) -> Result<(), ScriptEvaluationError> {
+        if self.context != ExecutionContext::UnlockingScript || self.program_counter != 0 {
+            return Ok(());
+        }
         // A chunk decline at construction: a resource limit, never a verdict.
         if let Some(stop) = self.construction_stop {
             return Err(self.construction_error(stop));
@@ -678,11 +729,14 @@ impl<'a> SpendRun<'a> {
         // Push-only, judged by the program in force (the chunks as held, or the
         // cursor's walk): the same answer as `Script::is_push_only`, no copy.
         if self.require_push_only && !self.unlocking_is_push_only() {
-            return Err(self.error(
-                "Unlocking scripts can only contain push operations, and no other opcodes.",
-            ));
+            return Err(self.error(PUSH_ONLY));
         }
+        Ok(())
+    }
 
+    /// Runs the two scripts and judges what they leave; `redeem`, the clean stack is left to
+    /// the redeem step after them (`interpreter.cpp:2422-2426`).
+    fn run_to_the_end(&mut self, redeem: bool) -> Result<(), ScriptEvaluationError> {
         // Execute both scripts, each held once a script (`run_scripts`). The run
         // ends: each step counts itself (`Spend::count_step`).
         self.run_scripts()?;
@@ -695,7 +749,7 @@ impl<'a> SpendRun<'a> {
         }
 
         // Clean stack rule
-        if self.require_clean_stack && self.stack.len() != 1 {
+        if self.require_clean_stack && !redeem && self.stack.len() != 1 {
             return Err(self.error(&format!(
                 "The clean stack rule requires exactly one item to be on the stack after script execution, found {}.",
                 self.stack.len()
@@ -713,7 +767,7 @@ impl<'a> SpendRun<'a> {
             return Err(self.error("The top stack element must be truthy after script evaluation."));
         }
 
-        Ok(true)
+        Ok(())
     }
 }
 

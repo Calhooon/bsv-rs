@@ -2,7 +2,7 @@
 //! The interpreter's in-place `Bytes` program against the `Chunks` program
 //! (#601 step 3) on any bytes:
 //! the input is split into an unlocking and a locking script, both run through
-//! BOTH programs in fourteen evaluation modes under two memory budgets (the
+//! BOTH programs in eighteen evaluation modes under two memory budgets (the
 //! node's stack memory policy figure, so one input cannot grow an element past
 //! what a node's policy holds, and one byte), and their verdict, the whole
 //! error, `pc`, work, instruction count and the scriptCode bytes a signature

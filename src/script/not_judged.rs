@@ -46,7 +46,11 @@ pub enum NotJudgedCause {
         /// overflows; overflow also declines.
         total: u64,
     },
-    /// The proven coin predates the interpreter's supported eras.
+    /// The proven coin was created before Genesis.
+    ///
+    /// No door of this crate gives it: such a coin is judged under its own
+    /// word ([`ChainParams::word_for_input`](crate::block::ChainParams::word_for_input)).
+    /// It stays for a caller that matches it.
     PreGenesisCoin {
         /// The coin's verified BUMP height.
         height: u32,

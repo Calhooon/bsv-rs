@@ -37,14 +37,20 @@ enum Mode {
     /// (`set_pre_genesis`): the 520-byte push, the opcode count, the script
     /// size and the other pre-Genesis sites.
     PreGenesis,
-    /// A node word: the block or the standard rules of an era.
+    /// A node word: the block or the standard rules of an era, for a coin of
+    /// that era or of before Genesis (`old_coin`).
     Word(ScriptFlags),
 }
 
-/// The fourteen modes, each a `(version, mode)`: the default mode, the default
+/// `word` for a coin made before Genesis (`policy.h:225-243`).
+fn old_coin(word: ScriptFlags) -> ScriptFlags {
+    word.without(ScriptFlags::UTXO_AFTER_GENESIS | ScriptFlags::UTXO_AFTER_CHRONICLE)
+}
+
+/// The eighteen modes, each a `(version, mode)`: the default mode, the default
 /// mode with the push-only rule off, the default mode judging a pre-Genesis
-/// coin, and the node's block and standard words of both eras, at versions 1
-/// and 2.
+/// coin, the node's block and standard words of both eras, and those of a
+/// post-Chronicle spend of a pre-Genesis coin, at versions 1 and 2.
 fn modes() -> Vec<(i32, Mode)> {
     let mut out = Vec::new();
     for version in [1i32, 2] {
@@ -55,6 +61,9 @@ fn modes() -> Vec<(i32, Mode)> {
             out.push((version, Mode::Word(ScriptFlags::block(era))));
             out.push((version, Mode::Word(ScriptFlags::standard(era))));
         }
+        let spend = ProtocolEra::PostChronicle;
+        out.push((version, Mode::Word(old_coin(ScriptFlags::block(spend)))));
+        out.push((version, Mode::Word(old_coin(ScriptFlags::standard(spend)))));
     }
     out
 }

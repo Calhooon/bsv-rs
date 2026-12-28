@@ -24,7 +24,7 @@ use std::io::Cursor;
 use bsv_rs::block::ChainParams;
 use bsv_rs::primitives::{hash160, to_hex, PrivateKey};
 use bsv_rs::script::{
-    LockingScript, ProtocolEra, Script, ScriptFlags, SigningContext, UnlockingScript,
+    LockingScript, ProtocolEra, Script, ScriptFlags, SigningContext, UnlockingScript, Word,
 };
 use bsv_rs::transaction::beef_stream::{ChainTip, SpendRefusal};
 use bsv_rs::transaction::{
@@ -32,6 +32,9 @@ use bsv_rs::transaction::{
     DefaultMode, InputRefusal, InputRules, MerklePath, MockChainTracker, SpendingTransaction,
     StreamVerifier, Transaction, TransactionInput, TransactionOutput, Verdict, WorkBudget,
 };
+
+#[path = "support/two_doors.rs"]
+mod two_doors;
 
 const COIN_HEIGHT: u32 = 600_000;
 const NEXT_BLOCK: u32 = 900_100;
@@ -391,21 +394,43 @@ fn a_word_runs_no_redeem_step_fr33() {
     }
 }
 
-/// A chain's `ChainParams` declines a coin below its Genesis height before any
-/// script runs, as before this fix.
+/// A chain's `ChainParams` give a coin below its Genesis height its own word,
+/// which runs the same step (#1850).
 #[tokio::test]
-async fn chain_params_still_decline_a_pre_genesis_coin_fr33() {
+async fn chain_params_judge_a_pre_genesis_coin_by_the_same_step_1850() {
     let main = ChainParams::mainnet();
-    for (cell, tx) in refused_by_the_node()
-        .into_iter()
-        .chain(accepted_by_the_node())
-    {
+    let refused = refused_by_the_node().into_iter().map(|cell| (cell, false));
+    let accepted = accepted_by_the_node().into_iter().map(|cell| (cell, true));
+    let mut wrong = Vec::new();
+    for ((cell, tx), valid) in refused.chain(accepted) {
         let answer = tx
             .verify_with_chain_params(&tracker(&tx), None, None, &main)
             .await;
-        assert!(
-            matches!(answer, Err(bsv_rs::Error::TransactionNotJudged { .. })),
-            "{cell}: {answer:?}"
-        );
+        let as_the_node = match &answer {
+            Ok(answered) => *answered == valid,
+            Err(e) => !valid && !matches!(e, bsv_rs::Error::TransactionNotJudged { .. }),
+        };
+        if !as_the_node {
+            wrong.push(format!("{cell}: {answer:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same cells under the block and the standard word of such a coin, at
+/// `verify_input` and `Spend::validate` (#1850).
+#[test]
+fn the_step_answers_the_same_under_the_block_and_the_standard_word_1850() {
+    let refused = refused_by_the_node().into_iter().map(|cell| (cell, false));
+    let accepted = accepted_by_the_node().into_iter().map(|cell| (cell, true));
+    for ((cell, tx), valid) in refused.chain(accepted) {
+        let (lock, value, raw) = coin(&tx);
+        for word in [Word::Block, Word::Standard] {
+            let flags = ChainParams::mainnet()
+                .word_for_input(word, Some(NEXT_BLOCK), Some(COIN_HEIGHT))
+                .unwrap();
+            let answer = two_doors::answer(&lock, value, &raw, 0, flags);
+            assert_eq!(answer.is_ok(), valid, "{cell} under {word:?}: {answer:?}");
+        }
     }
 }

@@ -1,6 +1,7 @@
 //! The public [`Spend`]: an evaluation that owns its two scripts, over the one
 //! interpreter ([`SpendRun`]) the crate's input core runs on scripts lent to
-//! it (#91). Its doors only pass on; every rule is the run's.
+//! it (#91). Its doors pass on, a setter's starting the run over; every rule is
+//! the run's.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use std::fmt;
@@ -85,6 +86,13 @@ impl Spend {
         Ok(Self { run })
     }
 
+    /// Makes a setting and starts the run over, so that one run is judged under
+    /// one set of settings from its start to its end: every setter goes by here.
+    fn make(&mut self, setting: impl FnOnce(&mut SpendRun<'static>)) {
+        setting(&mut self.run);
+        self.run.reset();
+    }
+
     /// The LOCAL memory budget in force: `SpendParams::memory_limit` when it
     /// is `Some`, in every mode; otherwise 32,000,000 bytes, in every mode
     /// (GHSA-752g-c73c-cpq3), and `Some(usize::MAX)` opts out of it. It is one
@@ -117,8 +125,8 @@ impl Spend {
 
     /// The mempool path's stack memory budget whose excess is a VERDICT, in
     /// force: `None` in the default mode and on the block path (whose verdict
-    /// is [`stack_memory_consensus`](Self::stack_memory_consensus)); on the
-    /// mempool path the policy of
+    /// is [`stack_memory_consensus`](Self::stack_memory_consensus)), and for a
+    /// coin from before Genesis; on the mempool path the policy of
     /// [`set_stack_memory_policy`](Self::set_stack_memory_policy)
     /// ([`ScriptFlags::max_stack_memory_usage`](crate::script::ScriptFlags::max_stack_memory_usage)). A growth that would take the
     /// node's count above it is refused before it happens, as the reference
@@ -137,14 +145,15 @@ impl Spend {
     /// separate knob: the policy's verdict fires at its figure whatever the
     /// local budget, and the local budget stops the evaluation below it.
     pub fn set_stack_memory_policy(&mut self, bytes: usize) {
-        self.run.set_stack_memory_policy(bytes);
+        self.make(|run| run.set_stack_memory_policy(bytes));
     }
 
     /// The block path's stack memory budget whose excess is a VERDICT, in
     /// force: the figure of
     /// [`set_stack_memory_consensus`](Self::set_stack_memory_consensus) under a
     /// word without the mempool bits, when it is not 0; `None` otherwise (the
-    /// default mode, the mempool word, no figure given). The node picks it on
+    /// default mode, the mempool word, a coin from before Genesis, no figure
+    /// given). The node picks it on
     /// that path (`GetMaxStackMemoryUsage`, `src/configscriptpolicy.cpp:139-154`
     /// at bitcoin-sv v1.2.3) and refuses a growth above it before it happens
     /// (`limitedstack.cpp:202-205`, `SCRIPT_ERR_STACK_SIZE`,
@@ -164,7 +173,7 @@ impl Spend {
     /// own. The local budget (`SpendParams::memory_limit`) is a separate knob:
     /// below this figure it stops the evaluation before it, with a decline.
     pub fn set_stack_memory_consensus(&mut self, bytes: usize) {
-        self.run.set_stack_memory_consensus(bytes);
+        self.make(|run| run.set_stack_memory_consensus(bytes));
     }
 
     /// Work charged in this evaluation when a work budget is configured.
@@ -176,7 +185,7 @@ impl Spend {
     /// The script-number length limit in force: `None` in the TypeScript
     /// default mode (the SDK reads a number of any length); under a word the
     /// reference's limit ([`ScriptFlags::max_script_num_length`](crate::script::ScriptFlags::max_script_num_length)) for the
-    /// coin's era, following
+    /// coin's era (4 bytes for a coin from before Genesis), following
     /// [`set_utxo_after_chronicle`](Self::set_utxo_after_chronicle), and on
     /// the mempool path the policy of
     /// [`set_script_num_length_policy`](Self::set_script_num_length_policy).
@@ -193,7 +202,7 @@ impl Spend {
     /// consensus limit of the coin's era). A block word and the default mode
     /// ignore it.
     pub fn set_script_num_length_policy(&mut self, bytes: usize) {
-        self.run.set_script_num_length_policy(bytes);
+        self.make(|run| run.set_script_num_length_policy(bytes));
     }
 
     /// Overrides MINIMALDATA enforcement (script-number and push minimality).
@@ -202,7 +211,7 @@ impl Spend {
     /// for version > 1 read unsigned, as `readUInt32LE` reads it (#418). Called after [`set_flags`](Self::set_flags),
     /// it overrides the rule the word derived.
     pub fn set_require_minimal(&mut self, require: bool) {
-        self.run.set_require_minimal(require);
+        self.make(|run| run.set_require_minimal(require));
     }
 
     /// Overrides the push-only unlocking-script check.
@@ -217,7 +226,7 @@ impl Spend {
     /// (the node requires push-only unlocking scripts post-Chronicle only for
     /// version <= 1).
     pub fn set_require_push_only(&mut self, require: bool) {
-        self.run.set_require_push_only(require);
+        self.make(|run| run.set_require_push_only(require));
     }
 
     /// Applies a verification flag word: every rule this interpreter enforces
@@ -245,20 +254,21 @@ impl Spend {
     /// reference refuses an invalid word at `VerifyScript`
     /// (`interpreter.cpp:2312-2313`).
     pub fn set_flags(&mut self, flags: ScriptFlags) {
-        self.run.set_flags(flags);
+        self.make(|run| run.set_flags(flags));
     }
 
     /// Overrides the UTXO's era for the re-enabled opcodes: `true` runs
     /// `OP_2MUL`, `OP_2DIV`, `OP_VER`, `OP_VERIF`, `OP_VERNOTIF` and the
     /// Chronicle meanings of `0xb3`-`0xb7` (a coin created after Chronicle),
     /// `false` keeps them disabled, `BAD_OPCODE` or NOPs as before it; under a
-    /// word it also selects the number length. All ten opcodes run by default
+    /// word it also selects the number length, but for a coin from before
+    /// Genesis, whose numbers stay at most 4 bytes. All ten opcodes run by default
     /// at every version (bsv-rs#397); under a word both switches derive from
     /// `UTXO_AFTER_CHRONICLE`. The hash-type gate is separate: version > 1
     /// in the default mode, the word's `CHRONICLE` bit under a word. Called
     /// after [`set_flags`](Self::set_flags), this overrides the UTXO bit.
     pub fn set_utxo_after_chronicle(&mut self, after: bool) {
-        self.run.set_utxo_after_chronicle(after);
+        self.make(|run| run.set_utxo_after_chronicle(after));
     }
 
     /// The flag word applied by [`set_flags`](Self::set_flags), or `None` in
@@ -289,11 +299,30 @@ impl Spend {
     /// `None` too for a defect of the interpreter, failed closed: a script
     /// whose chunk walk stalled at construction, a script it cannot read in
     /// place, or a step past the most its scripts allow.
+    ///
+    /// The run's opening step refuses, ahead of any instruction, what
+    /// [`validate`](Self::validate) refuses there: a flag word this interpreter
+    /// cannot honor or one the reference refuses, and an unlocking script that
+    /// is not push-only where the rules ask it. What the scripts leave on the
+    /// stack and the pay-to-script-hash step of a coin from before Genesis are
+    /// judged by [`validate`](Self::validate) alone.
+    ///
+    /// After any calls, a step answers, and leaves every accessor, as a new
+    /// `Spend` with the settings in force does at the same point of its run;
+    /// once the run has ended it executes nothing and repeats the end, which is
+    /// the refusal that a step or [`validate`](Self::validate) gave, or
+    /// `Ok(false)` where there is none.
     pub fn step(&mut self) -> Result<bool, ScriptEvaluationError> {
         self.run.step()
     }
 
     /// Resets the interpreter state for re-execution, with the whole of both budgets.
+    ///
+    /// After any calls, this leaves a new `Spend` with the settings in force: the
+    /// run's steps, its work and its end are forgotten.
+    ///
+    /// Every setter of this type does the same, so a run is judged under one set
+    /// of settings from its start to its end.
     ///
     /// The next run is charged the work the first was: a sighash midstate this
     /// spend paid for stays in the transaction's cache and is charged again.
@@ -317,7 +346,14 @@ impl Spend {
     /// verdict. After the last step, a verdict: an `OP_IF`, `OP_NOTIF` or
     /// `OP_ELSE` left open at the end, a stack other than one element under
     /// the clean stack rule, an empty stack, or a top element that is not
-    /// truthy.
+    /// truthy. Under a word for a coin from before Genesis (one without
+    /// `UTXO_AFTER_GENESIS`) that is locked to a script hash, the redeem
+    /// script then runs, on the stack the other pushes leave, and the clean
+    /// stack is judged after it.
+    ///
+    /// After any calls, it answers, and leaves every accessor, as a new `Spend`
+    /// with the settings in force does asked once; a run already judged, or
+    /// ended by a refusal, executes nothing and gives its answer again.
     pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError> {
         self.run.validate()
     }
