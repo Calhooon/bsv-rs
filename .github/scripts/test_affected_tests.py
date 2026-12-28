@@ -1030,14 +1030,15 @@ class RecordOfThisTreeTests(unittest.TestCase):
         clippy = [step for step in re.split(r"^      - ", jobs(CI_YML.read_text())["lint"],
                                             flags=re.MULTILINE) if "        id: clippy\n" in step]
         self.assertEqual(len(clippy), 1)
-        commands = [line.strip().removeprefix("sets ")
+        commands = [line.strip()
                     for line in clippy[0].split("        run: |\n", 1)[1].splitlines()
                     if line.strip() and not line.strip().startswith("#")]
         for command, _, _, _ in affected.SUITE_BUILDS:
-            self.assertIn(command, commands)
-        # the record's check is the last command, before the verdict over every command (#1183)
+            self.assertIn(f"targets {command}", commands)
+        # the record reads every build of the part it stands in, `targets`; its check is the
+        # last command, before the verdict over every command (#1183)
         self.assertEqual(commands[-2:], [
-            "python3 -B .github/scripts/affected_tests.py documents "
+            "targets python3 -B .github/scripts/affected_tests.py documents "
             '--dep-info "${CARGO_TARGET_DIR:-target}"',
             'python3 -B .github/scripts/feature_sets.py verdict --record "$record"'])
         self.assertIn("steps.ready.outcome == 'success'", clippy[0])

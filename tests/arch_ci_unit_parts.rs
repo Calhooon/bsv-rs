@@ -7,23 +7,44 @@
 //! matrix, and each feature set's cache to one part that saves it.
 //! `tests/arch_ci_runs_every_test.rs` holds the rest of the job (its commands, its plan and the
 //! verdict that needs it).
+//! Not held: the workflow's top-level `env:` and `defaults:`, and the steps that are actions
+//! (`uses:`) with their inputs.
 #![allow(clippy::expect_used)] // Source reads are test assertions.
 
 #[path = "support/sharded_check.rs"]
 mod sharded_check;
 
-use sharded_check::{job, job_steps};
+use sharded_check::{job, job_head, job_steps, planted_after_the_steps};
 
 const UNIT: &str = "unit tests";
 const SHIPPED: &str = "unit tests of the shipped features";
 const REST: &str = "memory, tracing and doc tests";
 
-/// The job's name and its matrix's parts: the release notes find the parts' logs by these names
-/// (`.github/scripts/front_pages.py`).
-const NAME: &str =
-    "    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; ${{ matrix.os == 'macos-15-intel' && 'unit and doc tests' || matrix.part }})\n";
-/// The parts, and the two cells macOS has not: its one cell runs every part's steps.
-const MATRIX: &str = "        part: [unit tests, unit tests of the shipped features, \"memory, tracing and doc tests\"]\n        exclude:\n          - { os: macos-15-intel, part: unit tests of the shipped features }\n          - { os: macos-15-intel, part: \"memory, tracing and doc tests\" }\n    steps:\n";
+/// The job's own keys, whole: its name and its matrix's parts (the release notes find the parts'
+/// logs by these names, `.github/scripts/front_pages.py`), less the two cells macOS has not, whose
+/// one cell runs every part's steps.
+const HEAD: &str = r#"  test:
+    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; ${{ matrix.os == 'macos-15-intel' && 'unit and doc tests' || matrix.part }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read # the checkout
+      pull-requests: read # the label read below
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["ubuntu-latest", "macos-15-intel", "windows-latest"]' || '["ubuntu-latest"]') }}
+        rust: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["stable", "beta"]' || '["stable"]') }}
+        part: [unit tests, unit tests of the shipped features, "memory, tracing and doc tests"]
+        exclude:
+          - { os: macos-15-intel, part: unit tests of the shipped features }
+          - { os: macos-15-intel, part: "memory, tracing and doc tests" }
+"#;
 
 /// Every test command of the job: its part, the plan's flag it runs under and its first words.
 const COMMANDS: [(&str, &str, &str); 5] = [
@@ -51,7 +72,8 @@ const SAVES: &str = "          save-if: ${{ matrix.part != 'memory, tracing and 
 const LEVEL: &str = "\n        env:\n          CARGO_PROFILE_TEST_OPT_LEVEL: \"1\"\n        run: cargo nextest run --lib --all-features ";
 
 const NO_JOB: &str = "ci.yml: no job `test`";
-const CUT: &str = "ci.yml: the job `test` is not its three parts, each cell named by its part";
+const CUT: &str =
+    "ci.yml: the own keys of `test` are not its three parts', each cell named by its part";
 const EXCLUDED: &str = "ci.yml: the matrix of `test` drops or adds a cell";
 const STEP: &str = "ci.yml: a test command of `test` does not run in its one part under its flag";
 const OTHER: &str = "ci.yml: a step of `test` that is no test command reads the part";
@@ -64,7 +86,7 @@ fn refusals(ci: &str) -> Vec<&'static str> {
         return vec![NO_JOB];
     };
     let mut errors = Vec::new();
-    if !text.contains(NAME) || !text.contains(MATRIX) {
+    if job_head(text) != HEAD {
         errors.push(CUT);
     }
     if text.matches("exclude:").count() != 1 || text.contains("include:") {
@@ -130,7 +152,7 @@ fn every_unit_and_doc_test_command_runs_in_its_one_part() {
         ("the overflow checks off", "          CARGO_PROFILE_TEST_OPT_LEVEL: \"1\"\n", "          CARGO_PROFILE_TEST_OPT_LEVEL: \"1\"\n          CARGO_PROFILE_TEST_OVERFLOW_CHECKS: \"false\"\n", PROFILE),
         ("a part left out of the matrix", "part: [unit tests, unit tests of the shipped features, ", "part: [unit tests, ", CUT),
         ("a part renamed in the matrix alone", "part: [unit tests, unit tests of the shipped features, ", "part: [unit tests, shipped, ", CUT),
-        ("two cells under one name", NAME, "    name: Test Suite (${{ matrix.os }}, ${{ matrix.rust }}; unit and doc tests)\n", CUT),
+        ("two cells under one name", "; ${{ matrix.os == 'macos-15-intel' && 'unit and doc tests' || matrix.part }})\n", "; unit and doc tests)\n", CUT),
         ("a part excluded everywhere", "- { os: macos-15-intel, part: unit tests of", "- { part: unit tests of", CUT),
         ("a cell added", "        exclude:\n", "        include: [{ part: more }]\n        exclude:\n", EXCLUDED),
         ("a command macOS does not run", "== 'memory, tracing and doc tests' || matrix.os == 'macos-15-intel')\n        run: cargo test --doc", "== 'memory, tracing and doc tests')\n        run: cargo test --doc", STEP),
@@ -152,5 +174,8 @@ fn every_unit_and_doc_test_command_runs_in_its_one_part() {
         let planted = ci.replacen(text, &text.replace(from, to), 1);
         let errors = refusals(&planted);
         assert!(errors.contains(&refusal), "{what}: {errors:?}");
+    }
+    for (what, planted) in planted_after_the_steps(&ci, "test") {
+        assert_eq!(refusals(&planted), [CUT], "{what}");
     }
 }

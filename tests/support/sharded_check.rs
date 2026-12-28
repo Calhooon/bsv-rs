@@ -5,7 +5,12 @@
 //! lines and comments inside it skipped. It reads no other job and no key of the shards' job but
 //! `strategy:` and `if:`, and a form of those it does not know (a flow mapping, an anchor) is
 //! refused, not followed. Its [`job`] and [`job_steps`] are read by
-//! `tests/arch_ci_runs_every_test.rs` (the Test Suite's parts and their plan step).
+//! `tests/arch_ci_runs_every_test.rs` (the Test Suite's parts and their plan step), its
+//! [`job_head`] by every guard of a job cut in parts, which holds the job's own keys wherever they
+//! sit in it, and its [`run_steps`] and [`every_gate_passed`] by the guards that hold each command
+//! to a pinned text.
+//! Not held: the workflow's top-level `env:` and `defaults:`, and the steps that are actions
+//! (`uses:`) with their inputs.
 #![allow(dead_code)] // Each test reads the part its check needs.
 
 /// A required context fed by three shards: the shards' job, the gate's job, the context the
@@ -272,10 +277,33 @@ pub(crate) fn planted_faults(
     faults
 }
 
-/// The steps of a job, each from its `- ` at six spaces to the next, less the comments and
+/// A job in two: the lines of its own keys, and its steps. The steps end where a list under
+/// `steps:` ends, before the next line of content at four spaces or fewer: a key written after
+/// the last step is the job's own, as one above `steps:` is.
+fn keys_and_steps(job: &str) -> (String, &str) {
+    let open = "\n    steps:\n";
+    let Some(at) = job.find(open) else {
+        return (job.to_owned(), "");
+    };
+    let (above, below) = (&job[..=at], &job[at + open.len()..]);
+    let steps: usize = below
+        .split_inclusive('\n')
+        .take_while(|line| !is_content(line) || indent(line) > 4)
+        .map(str::len)
+        .sum();
+    let first = at + open.len() - 1; // the line end the first step's `- ` follows
+    (
+        format!("{above}{}", &below[steps..]),
+        &job[first..=first + steps],
+    )
+}
+
+/// The steps of a job, each from its `-` at six spaces to the next, less the comments and
 /// blank lines that close it (they open the step after it).
 pub(crate) fn job_steps(job: &str) -> Vec<String> {
-    job.split("\n      - ")
+    let (_, steps) = keys_and_steps(job);
+    steps
+        .split("\n      -")
         .skip(1)
         .map(|chunk| {
             let mut lines: Vec<&str> = chunk.lines().collect();
@@ -285,7 +313,126 @@ pub(crate) fn job_steps(job: &str) -> Vec<String> {
             {
                 lines.pop();
             }
-            format!("      - {}\n", lines.join("\n"))
+            format!("      -{}\n", lines.join("\n"))
         })
         .collect()
+}
+
+/// `text` without its comment lines and blank lines. Such a line stays where bash or the runner
+/// would read more in it: after a line that `\` continues, which it cuts short, and with an
+/// expression in it, which the runner writes out before bash reads the line.
+fn uncommented(text: &str) -> String {
+    let mut kept = String::new();
+    for line in text.lines() {
+        if is_content(line) || kept.ends_with("\\\n") || line.contains("${{") {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    kept
+}
+
+/// A job's own keys, all but its steps (its name, runner, rights, environment, matrix, and any
+/// condition, shell or absorbed failure), its comment lines left out: the ones above `steps:`,
+/// then any after the last step.
+pub(crate) fn job_head(job: &str) -> String {
+    uncommented(&keys_and_steps(job).0)
+}
+
+/// `ci` with a key of the job `id` written after its last step, each key that skips the job's
+/// work or lets its failure through in turn, behind a step that is an action; and one behind
+/// the last step itself. Each is `(what, the planted text)`.
+pub(crate) fn planted_after_the_steps(ci: &str, id: &str) -> Vec<(String, String)> {
+    let text = job(ci, id).expect("the job");
+    assert_eq!(ci.matches(text).count(), 1, "the job once");
+    let action = "      - uses: actions/github-script@v7\n        if: false\n";
+    let shell = "    defaults: { run: { shell: 'true {0}' } }";
+    [
+        (action, shell),
+        (action, "    continue-on-error: true"),
+        (action, "    env: { RUSTFLAGS: --cap-lints=allow }"),
+        (action, "    if: false"),
+        ("", shell),
+    ]
+    .into_iter()
+    .map(|(step, key)| {
+        let planted = format!("{text}\n{step}{key}");
+        let what = format!("`{id}` ends with {step:?} and{key}");
+        (what, ci.replacen(text, &planted, 1))
+    })
+    .collect()
+}
+
+/// The steps of a job that run a command of their own (`run:`, no action), in order, their
+/// comment lines left out: a check that holds them to a pinned list holds every command, its
+/// condition and its environment, with no reading of the shell.
+pub(crate) fn run_steps(job: &str) -> Vec<String> {
+    job_steps(job)
+        .iter()
+        .filter(|step| !step.contains("\n        uses: ") && !step.starts_with("      - uses: "))
+        .map(|step| uncommented(step))
+        .collect()
+}
+
+/// The last step of a job of several gates, as [`run_steps`] reads it: it fails the job `word`
+/// unless the outcome of each of `gates` (a step's id and the gate's name) is `success`, or
+/// `skipped` on a change of documents alone; the gate `always` runs on such a change too.
+pub(crate) fn every_gate_passed(
+    word: &str,
+    gates: &[(&str, &str)],
+    always: Option<&str>,
+) -> String {
+    let rows: String = gates
+        .iter()
+        .map(|(id, gate)| format!("            ${{{{ steps.{id}.outcome }}}} {gate}\n"))
+        .collect();
+    let but = always.map_or(String::new(), |gate| format!(" && [ \"$gate\" != {gate} ]"));
+    EVERY_GATE_PASSED
+        .replace("<rows>\n", &rows)
+        .replace("<but>", &but)
+        .replace("<word>", word)
+}
+
+const EVERY_GATE_PASSED: &str = r#"      - name: Every gate passed
+        if: ${{ !cancelled() }}
+        env:
+          DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
+          VERDICTS: |
+<rows>
+        run: |
+          failed=()
+          pos=0
+          while IFS= read -r line; do
+            pos=$((pos + 1))
+            outcome=${line%% *}
+            gate=
+            case "$line" in *" "*) gate=${line#* } ;; esac
+            if [ -z "$gate" ]; then
+              echo "FAIL gate $pos (no gate name; outcome '${outcome}')"
+              failed+=("gate $pos (no name)")
+            elif [ "$outcome" = success ]; then
+              echo "PASS $gate"
+            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ]<but>; then
+              echo "SKIP $gate (docs-only: nothing to build, #668)"
+            else
+              echo "FAIL $gate (gate $pos: ${outcome:-not run})"
+              failed+=("$gate")
+            fi
+          done <<< "${VERDICTS%$'\n'}"
+          if [ "${#failed[@]}" -ne 0 ]; then
+            echo "::error::<word>: ${#failed[@]} gate(s) failed: $(printf '%s, ' "${failed[@]}" | sed 's/, $//')"
+            exit 1
+          fi
+"#;
+
+/// `ci` with `from`, which stands once in the job `id`, written as `to`.
+pub(crate) fn planted(ci: &str, id: &str, from: &str, to: &str) -> String {
+    let text = format!("{}\n", job(ci, id).expect("the job"));
+    assert_eq!(
+        text.matches(from).count(),
+        1,
+        "{from:?}: planted in one place"
+    );
+    assert_eq!(ci.matches(&text).count(), 1, "the job once");
+    ci.replacen(&text, &text.replace(from, to), 1)
 }
