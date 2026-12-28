@@ -371,6 +371,12 @@ impl Beef {
     /// false; the streaming reader, and this, read each entry: valid when a
     /// BUMP of this BEEF proves its txid, [`Kind::StubNotProven`] otherwise
     /// (bsv-stack-lean NL-8 W5).
+    ///
+    /// This applies none of the node's mining checks and does not refuse a
+    /// bundle whose two unproven transactions spend one in-bundle output; the
+    /// streaming reader does ([`SpendRefusal::OutputNotAvailable`](crate::transaction::beef_stream::SpendRefusal)),
+    /// so a caller acting on this answer before a node's word keeps that
+    /// cross-transaction check itself.
     #[allow(
         clippy::disallowed_types,
         reason = "a public shape released on the standard hasher"

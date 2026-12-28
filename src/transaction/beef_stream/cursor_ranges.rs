@@ -113,10 +113,11 @@ impl BeefIndex {
             let Some(entry) = self.txs.get(txid) else {
                 continue;
             };
-            if !entry.raw && (!self.proven.contains_key(txid) || entry.coinbase_height.is_some()) {
+            if !entry.raw && (!self.proven.contains_key(txid) || entry.matured.is_some()) {
                 return Err("a txid-only entry");
             }
-            if let Some(height) = entry.coinbase_height {
+            if let Some(matured) = entry.matured {
+                let height = matured.height();
                 // The places are this txid's own (its proven position and its
                 // later carriers), so each carries it: the height decides.
                 let carried_at_height = |place: u64| {
@@ -140,7 +141,7 @@ impl BeefIndex {
                     .iter()
                     .map(|&&(_, place)| place);
                 if !proven.chain(carriers).any(carried_at_height) {
-                    return Err("a coinbase height");
+                    return Err("a maturity height");
                 }
             }
         }

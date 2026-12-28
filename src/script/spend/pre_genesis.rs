@@ -1,10 +1,11 @@
-//! The consensus rules of a coin created before Genesis, for the default
+//! The consensus rules of a coin created before Genesis: under a word that
+//! says so (one without `UTXO_AFTER_GENESIS`, #1850), and for the default
 //! mode's doors that prove the coin's height (GHSA-h4m7-c6p8-725m).
 //!
 //! A coin is judged by the era of the block that created it
 //! (`IsUtxoAfterGenesis`, bitcoin-sv v1.2.3 `src/script/interpreter.cpp:411`).
 //! For a coin from before Genesis the rule set is the post-Genesis one plus
-//! these refusals (every pre-Genesis site of that interpreter; the others
+//! these rules (every pre-Genesis site of that interpreter; the others
 //! compute the same value):
 //!
 //! | rule | site |
@@ -21,25 +22,36 @@
 //! | at most 20 keys in `OP_CHECKMULTISIG` | `1531`, `consensus.h:50` |
 //! | main and alt stack together at most 1,000 elements | `1800-1803`, `script.h:32` |
 //! | the opcodes of a coin from before Chronicle | `411-427` |
+//! | any number of `OP_ELSE` for one `OP_IF` | `829` |
+//! | no stack memory figure of a node's | `configscriptpolicy.cpp:139-147` |
+//! | the redeem step of a pay-to-script-hash coin, on the stack kept before the locking script ran, the clean stack judged after it | `2354`, `2380-2438` |
 //!
-//! The door runs this as a SECOND evaluation of an input its first
+//! Under a word these run in its one evaluation, each beside the word's own
+//! rules; the two lock-time opcodes are enforced when the word carries their
+//! flags, and the redeem step ([`SpendRun::redeem_step`]) when it carries
+//! `P2SH`.
+//!
+//! In the default mode the door runs this as a SECOND evaluation of an input its first
 //! evaluation (the default mode, unchanged) found valid
 //! ([`Spend::pre_genesis_refusal`]):
 //! the answer is valid only when both are, so an answer can only move from
 //! valid to refused, and only where these rules refuse. A refusal the first
-//! evaluation gives keeps its words. The second evaluation charges no work:
-//! the rules it adds bound it (each script at most 10,000 bytes, at most 500
-//! opcodes, elements of at most 520 bytes).
+//! evaluation gives keeps its words. The second evaluation runs under the input
+//! budget left after the first (#1899), so a configured work budget holds both
+//! evaluations of an input, not the first alone; its own rules bound it besides
+//! (each script at most 10,000 bytes, at most 500 opcodes, elements of at most
+//! 520 bytes).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::{
     evaluation_error::ScriptEvaluationError,
-    op::{OP_16, OP_2DIV, OP_2MUL, OP_NOP2, OP_VERIF, OP_VERNOTIF},
+    flags::ScriptFlags,
+    op::{OP_16, OP_2DIV, OP_2MUL, OP_NOP2, OP_NOP3, OP_VERIF, OP_VERNOTIF},
 };
 
 #[cfg(doc)]
 use super::Spend;
-use super::SpendRun;
+use super::{limits::element_bytes, SpendRun, PUSH_ONLY};
 
 /// `MAX_SCRIPT_ELEMENT_SIZE_BEFORE_GENESIS` (`src/script/script.h:29`).
 const ELEMENT: usize = 520;
@@ -52,7 +64,6 @@ const OPS: u64 = 500;
 /// `MAX_PUBKEYS_PER_MULTISIG_BEFORE_GENESIS` (`src/consensus/consensus.h:50`).
 const KEYS: i64 = 20;
 /// `MAX_SCRIPT_SIZE_BEFORE_GENESIS` (`src/consensus/consensus.h:58`).
-#[cfg(feature = "transaction")]
 const SCRIPT: usize = 10_000;
 /// `MAX_SCRIPT_NUM_LENGTH_BEFORE_GENESIS` (`src/consensus/consensus.h:62`).
 pub(super) const NUMBER: usize = 4;
@@ -68,10 +79,18 @@ const DISABLE_FLAG: i64 = 1 << 31;
 const TYPE_FLAG: i64 = 1 << 22;
 const MASK: i64 = 0xffff;
 
+/// What the elements of `stack` count.
+fn bytes_of(stack: &[Vec<u8>]) -> u64 {
+    stack
+        .iter()
+        .map(|element| element_bytes(element.len()))
+        .sum()
+}
+
 impl SpendRun<'_> {
-    /// Judges the coin as one created before Genesis: the refusals above, in
-    /// the default mode (a word carries its own era), and the opcodes of a
-    /// coin from before Chronicle.
+    /// Judges the coin as one created before Genesis in the default mode (a
+    /// word carries its own era): the rules above, and the opcodes of a coin
+    /// from before Chronicle.
     #[cfg_attr(
         not(feature = "transaction"),
         allow(dead_code, reason = "used with `transaction` alone")
@@ -84,7 +103,7 @@ impl SpendRun<'_> {
 
     /// The coin is judged as one from before Genesis.
     pub(super) fn pre_genesis(&self) -> bool {
-        self.pre_genesis.is_some() && self.flags.is_none()
+        self.pre_genesis.is_some()
     }
 
     fn pre_genesis_error(&self, rule: &str) -> ScriptEvaluationError {
@@ -118,7 +137,7 @@ impl SpendRun<'_> {
         data: Option<&[u8]>,
     ) -> Result<(), ScriptEvaluationError> {
         if self.program_counter == 0 {
-            self.pre_genesis_next_script();
+            self.pre_genesis_next_script()?;
         }
         if let Some(len) = data.map(<[u8]>::len).filter(|len| *len > ELEMENT) {
             return Err(self.pre_genesis_error(&format!(
@@ -154,8 +173,21 @@ impl SpendRun<'_> {
         Ok(())
     }
 
-    /// The count of opcodes starts again with each script.
-    fn pre_genesis_next_script(&mut self) {
+    /// At each script's opening instruction, before it runs: the script's size
+    /// (`interpreter.cpp:429`). Asked here, so a `Spend` stepped by hand is held
+    /// to it too.
+    fn pre_genesis_next_script(&self) -> Result<(), ScriptEvaluationError> {
+        if self.active_script_len() > SCRIPT {
+            return Err(self.pre_genesis_error(&format!(
+                "a script exceeds {SCRIPT} bytes (SCRIPT_ERR_SCRIPT_SIZE)."
+            )));
+        }
+        Ok(())
+    }
+
+    /// Starts the count of opcodes again, at each script's start (`:432`).
+    #[inline]
+    pub(super) fn pre_genesis_count_again(&mut self) {
         if let Some(count) = self.pre_genesis.as_mut() {
             *count = 0;
         }
@@ -239,6 +271,104 @@ impl SpendRun<'_> {
         }
     }
 
+    /// The two lock-time opcodes are enforced: in the default mode always, under
+    /// a word when it carries the opcode's own flag (`interpreter.cpp:520`, `563`).
+    pub(super) fn pre_genesis_locks(&self, opcode: u8) -> bool {
+        let flag = if opcode == OP_NOP2 {
+            ScriptFlags::CHECKLOCKTIMEVERIFY
+        } else {
+            ScriptFlags::CHECKSEQUENCEVERIFY
+        };
+        matches!(opcode, OP_NOP2 | OP_NOP3)
+            && self.pre_genesis()
+            && self.flags.is_none_or(|word| word.contains(flag))
+    }
+
+    /// Whether the word asks the redeem step of this coin (`interpreter.cpp:2382-2384`).
+    /// The default mode's is `p2sh_redeem::judge`'s.
+    pub(super) fn redeem_step_due(&self) -> bool {
+        self.pre_genesis()
+            && self
+                .flags
+                .is_some_and(|word| word.contains(ScriptFlags::P2SH))
+            && self.locking_is_p2sh()
+    }
+
+    /// Keeps the stack as the unlocking script left it, at the locking script's
+    /// start, for [`redeem_step`](Self::redeem_step): the node's copy
+    /// (`interpreter.cpp:2354-2356`). The copy, for which the caller has asked
+    /// the budget, is charged beside the stacks while it is held.
+    pub(super) fn keep_the_unlocked_stack(&mut self) {
+        self.unlocked.clone_from(&self.stack);
+        self.program_mem = self.program_mem.saturating_add(bytes_of(&self.unlocked));
+    }
+
+    /// Takes what [`keep_the_unlocked_stack`](Self::keep_the_unlocked_stack)
+    /// kept, and its charge with it.
+    pub(super) fn take_the_unlocked_stack(&mut self) -> Vec<Vec<u8>> {
+        let unlocked = std::mem::take(&mut self.unlocked);
+        self.program_mem = self.program_mem.saturating_sub(bytes_of(&unlocked));
+        unlocked
+    }
+
+    /// The redeem step under a word (`interpreter.cpp:2386-2420`), asked once
+    /// both scripts have succeeded: the top of the kept stack run as the
+    /// locking script on the rest of it. The unlocking script is push-only
+    /// here at every version.
+    ///
+    /// The step is a run of its own under this run's rules and budgets, its
+    /// work going on from where the two scripts left it and its memory beside
+    /// what this run holds. This run stands at its end but for the work, and
+    /// for the stacks of the step's refusal, which it takes over.
+    pub(super) fn redeem_step(&mut self) -> Result<(), ScriptEvaluationError> {
+        if !self.unlocking_is_push_only() {
+            return Err(self.error(PUSH_ONLY));
+        }
+        let unlocked = self.take_the_unlocked_stack();
+        let mut step = self.run_on(unlocked);
+        let verdict = step.run_the_redeem_script();
+        self.work_spent = step.work_spent;
+        self.midstates_charged = step.midstates_charged;
+        if verdict.is_err() {
+            self.take_the_stacks_of(step);
+        }
+        verdict
+    }
+
+    /// Puts the stacks a refused redeem step left in this run's place, moved and
+    /// not copied, for the refusal to be answered with them; none where the
+    /// step's budget held no copy of them.
+    fn take_the_stacks_of(&mut self, mut step: Self) {
+        if !step.holds_a_copy_of_the_stacks() {
+            step.stack = Vec::new();
+            step.alt_stack = Vec::new();
+        }
+        self.stack = std::mem::take(&mut step.stack);
+        self.alt_stack = std::mem::take(&mut step.alt_stack);
+        self.stack_mem = step.stack_mem;
+        self.alt_stack_mem = step.alt_stack_mem;
+    }
+
+    /// This run on another stack, what it holds of its own charged beside it.
+    fn run_on(&mut self, stack: Vec<Vec<u8>>) -> Self {
+        let held = self.held();
+        let ended = std::mem::take(&mut self.stack);
+        let mut run = self.clone();
+        self.stack = ended;
+        run.stack_mem = stack.iter().map(Vec::len).sum();
+        run.stack = stack;
+        run.program_mem = held;
+        run
+    }
+
+    /// Runs the top of the stack as the locking script, to the end.
+    fn run_the_redeem_script(&mut self) -> Result<(), ScriptEvaluationError> {
+        let redeem = self.pop_stack()?;
+        self.program_mem = self.program_mem.saturating_add(element_bytes(redeem.len()));
+        self.run_as_the_locking_script(redeem);
+        self.run_to_the_end(false)
+    }
+
     /// An executed `OP_RETURN` fails the script.
     pub(super) fn pre_genesis_return(&self) -> Result<(), ScriptEvaluationError> {
         if self.pre_genesis() {
@@ -266,8 +396,13 @@ mod driver {
         /// The second evaluation a door runs for an input whose coin it proves
         /// was created before the chain's Genesis height, after the default mode
         /// has judged the input valid: the same input in the default mode, judged
-        /// as a coin of that era. `None` when it holds; else its refusal. It
-        /// charges no work: the rules it adds bound it.
+        /// as a coin of that era. The refusal (`None` when it holds) and the work
+        /// it spent, which the caller adds to the input's. It runs under the
+        /// remaining input budget `work_limit`, so it is held by the same
+        /// configured budget as the first evaluation and does not run outside it
+        /// (#1899); a budget it exhausts is a decline (its error's
+        /// `resource_limit` is `Some`), never a verdict. `None` leaves it
+        /// unbudgeted, as a run with no budget is.
         pub(crate) fn pre_genesis_refusal(
             transaction: &Arc<TxSighashCache>,
             input_index: usize,
@@ -275,11 +410,18 @@ mod driver {
             unlocking: &[u8],
             source_satoshis: u64,
             memory_limit: Option<usize>,
-        ) -> Option<ScriptEvaluationError> {
+            work_limit: Option<u64>,
+        ) -> (Option<ScriptEvaluationError>, u64) {
+            // Asked of both scripts before either runs, where the run asks each at its
+            // opening instruction: a spend whose unlocking script breaks another
+            // rule too keeps this refusal's words.
             if locking.len() > SCRIPT || unlocking.len() > SCRIPT {
-                return Some(refusal(&format!(
-                    "A coin created before Genesis: a script exceeds {SCRIPT} bytes (SCRIPT_ERR_SCRIPT_SIZE)."
-                )));
+                return (
+                    Some(refusal(&format!(
+                        "A coin created before Genesis: a script exceeds {SCRIPT} bytes (SCRIPT_ERR_SCRIPT_SIZE)."
+                    ))),
+                    0,
+                );
             }
             let input = LentInput {
                 transaction,
@@ -288,18 +430,21 @@ mod driver {
                 locking,
                 unlocking,
                 memory_limit,
-                work_limit: None,
+                work_limit,
             };
             let judged = judge(&input, true, |run| {
                 run.set_pre_genesis();
             });
-            match judged.map(|(verdict, _)| verdict) {
-                Err(error) => Some(refusal(&error.to_string())),
-                Ok(Ok(true)) => None,
-                Ok(Ok(false)) => Some(refusal(
-                    "A coin created before Genesis: the script did not succeed.",
-                )),
-                Ok(Err(error)) => Some(error),
+            match judged {
+                Err(error) => (Some(refusal(&error.to_string())), 0),
+                Ok((Ok(true), work)) => (None, work),
+                Ok((Ok(false), work)) => (
+                    Some(refusal(
+                        "A coin created before Genesis: the script did not succeed.",
+                    )),
+                    work,
+                ),
+                Ok((Err(error), work)) => (Some(error), work),
             }
         }
     }

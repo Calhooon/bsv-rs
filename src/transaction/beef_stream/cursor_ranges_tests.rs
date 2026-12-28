@@ -278,18 +278,13 @@ fn a_cursor_whose_coinbase_height_no_bump_carries_is_refused() {
     round_trips(&seen);
     let last = seen.last().unwrap().clone();
     let entry = &last.index.txs[&tx.hash()];
-    assert_eq!(entry.coinbase_height, Some(HEIGHT));
+    assert_eq!(entry.matured.map(Matured::height), Some(HEIGHT));
     for height in [HEIGHT + 1, u64::MAX] {
         let mut changed = last.clone();
-        changed
-            .index
-            .txs
-            .get_mut(&tx.hash())
-            .unwrap()
-            .coinbase_height = Some(height);
+        changed.index.txs.get_mut(&tx.hash()).unwrap().matured = Some(Matured::Coinbase(height));
         assert_eq!(
             reread(&changed).unwrap_err(),
-            not_a_cursor("a coinbase height"),
+            not_a_cursor("a maturity height"),
             "{height}"
         );
     }
@@ -300,15 +295,10 @@ fn a_cursor_whose_unproven_entry_carries_a_coinbase_height_is_refused() {
     let (seen, _, child) = held_cursors();
     let last = seen.last().unwrap().clone();
     let mut changed = last;
-    changed
-        .index
-        .txs
-        .get_mut(&child.hash())
-        .unwrap()
-        .coinbase_height = Some(HEIGHT);
+    changed.index.txs.get_mut(&child.hash()).unwrap().matured = Some(Matured::Coinbase(HEIGHT));
     assert_eq!(
         reread(&changed).unwrap_err(),
-        not_a_cursor("a coinbase height")
+        not_a_cursor("a maturity height")
     );
 }
 
@@ -470,12 +460,7 @@ fn a_cursor_whose_txid_only_entry_carries_a_coinbase_height_is_refused() {
     let mut changed = last;
     // The height of the BUMP that carries it, so the coinbase check holds and
     // the txid-only clause alone refuses.
-    changed
-        .index
-        .txs
-        .get_mut(&parent.hash())
-        .unwrap()
-        .coinbase_height = Some(HEIGHT);
+    changed.index.txs.get_mut(&parent.hash()).unwrap().matured = Some(Matured::Coinbase(HEIGHT));
     assert_eq!(
         reread(&changed).unwrap_err(),
         not_a_cursor("a txid-only entry")
@@ -500,7 +485,10 @@ fn a_coinbase_height_of_a_later_carrier_is_read() {
     let seen = cursors(&bytes, &headers, false);
     let last = seen.last().unwrap();
     assert_eq!(last.index.proven.get(&tx.hash()), Some(&0));
-    assert_eq!(last.index.txs[&tx.hash()].coinbase_height, Some(LATER));
+    assert_eq!(
+        last.index.txs[&tx.hash()].matured.map(Matured::height),
+        Some(LATER)
+    );
     round_trips(&seen);
 }
 
@@ -526,16 +514,12 @@ fn a_cursor_with_faults_in_two_entries_is_named_by_the_lower_txid_on_every_read(
     let (seen, parent, child) = held_cursors();
     let mut changed = seen.last().unwrap().clone();
     changed.index.txs.get_mut(&child.hash()).unwrap().raw = false;
-    changed
-        .index
-        .txs
-        .get_mut(&parent.hash())
-        .unwrap()
-        .coinbase_height = Some(HEIGHT + 1);
+    changed.index.txs.get_mut(&parent.hash()).unwrap().matured =
+        Some(Matured::Coinbase(HEIGHT + 1));
     let expected = if child.hash() < parent.hash() {
         not_a_cursor("a txid-only entry")
     } else {
-        not_a_cursor("a coinbase height")
+        not_a_cursor("a maturity height")
     };
     for read in 0..64 {
         assert_eq!(reread(&changed).unwrap_err(), expected, "read {read}");

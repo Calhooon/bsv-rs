@@ -18,14 +18,23 @@ use std::sync::Arc;
 
 use crate::script::chunk_budget::WalkStop;
 use crate::script::evaluation_error::ExecutionContext;
-use crate::script::op::OP_16;
+use crate::script::op::{OP_16, OP_EQUAL, OP_HASH160};
 use crate::script::{Script, ScriptChunk};
 
 #[cfg(doc)]
 use super::Spend;
 use super::SpendRun;
 
+/// The length of a script of the pay-to-script-hash shape.
+const P2SH_LEN: usize = 23;
+
+/// The node's `IsP2SH`: exactly 23 bytes, `a9 14 <20 bytes> 87`.
+pub(crate) fn is_p2sh_shape(locking: &[u8]) -> bool {
+    matches!(locking, [OP_HASH160, 0x14, .., OP_EQUAL] if locking.len() == P2SH_LEN)
+}
+
 /// The source of one script's instructions.
+#[derive(Clone)]
 pub(super) enum Program<'a> {
     /// The parsed per-instruction chunk list, materialised under the memory
     /// budget at construction ([`SpendRun::materialise`]) with the truncated-push
@@ -213,6 +222,17 @@ pub(super) enum ActiveHandle<'a> {
 }
 
 impl Program<'_> {
+    /// The script's length in bytes, without serialising it.
+    fn len(&self) -> usize {
+        match self {
+            // The script's bytes are `script.to_binary()`, whose length a
+            // truncated push makes shorter than the chunks' re-serialized
+            // length: the figure must match those bytes (#1823).
+            Self::Chunks { script, chunks, .. } => script.serialized_len_when_held(chunks),
+            Self::Bytes { bytes } => bytes.as_slice().len(),
+        }
+    }
+
     /// The most instructions this program can hold: the length of its chunk
     /// list, or of its bytes, each instruction read in place being a byte at
     /// least.
@@ -273,6 +293,27 @@ impl<'a> SpendRun<'a> {
             Program::Chunks { chunks, .. } => chunks.iter().all(|chunk| chunk.op <= OP_16),
             Program::Bytes { bytes } => crate::script::cursor::push_only(bytes.as_slice()),
         }
+    }
+
+    /// The active script's length in bytes, with no copy of it made.
+    pub(super) fn active_script_len(&self) -> usize {
+        self.active_program().len()
+    }
+
+    /// Whether the locking script is of the pay-to-script-hash shape; its
+    /// length is asked first, so a script of another length is not copied.
+    pub(super) fn locking_is_p2sh(&self) -> bool {
+        self.locking_code_bytes_len() == P2SH_LEN && is_p2sh_shape(&self.locking_code_bytes())
+    }
+
+    /// Puts `script`, an element of the stack, in the locking script's place,
+    /// from its start, with a step for each instruction it can hold.
+    pub(super) fn run_as_the_locking_script(&mut self, script: Vec<u8>) {
+        self.steps_left = script.len();
+        self.start_the_locking_script();
+        self.locking_program = Program::Bytes {
+            bytes: ScriptBytes::Owned(Arc::new(script)),
+        };
     }
 
     /// The active script's source bytes, when it is a `Bytes` program: the
@@ -378,13 +419,7 @@ impl<'a> SpendRun<'a> {
     /// The length of [`locking_code_bytes`](Self::locking_code_bytes)'s bytes,
     /// without serialising them.
     pub(super) fn locking_code_bytes_len(&self) -> usize {
-        match &self.locking_program {
-            // The bytes appended are `locking_code_bytes`'s `script.to_binary()`,
-            // whose length a truncated push makes shorter than the chunks'
-            // re-serialized length: the figure must match those bytes (#1823).
-            Program::Chunks { script, chunks, .. } => script.serialized_len_when_held(chunks),
-            Program::Bytes { bytes } => bytes.as_slice().len(),
-        }
+        self.locking_program.len()
     }
 
     /// The unlocking script's bytes (the two test helpers `params_of` and

@@ -8,7 +8,7 @@ A zero-`unsafe` Rust SDK for BSV whose Script interpreter is checked against a L
 
 ## Why bsv-rs
 
-- **Script verdicts checked against the node's specification.** Before every tag, CI compares the verdicts under the node's words, `ScriptFlags::block` and `ScriptFlags::standard`, with bsv-script-lean, a Lean specification of bitcoin-sv's interpreter: they agree on 13,692 of 13,765 entries; the other 73 are pre-Genesis, outside those words ([tests/sibling](tests/sibling/CLAUDE.md)). <!-- F2 -->
+- **Script verdicts checked against the node's specification.** Before every tag, CI compares the verdicts under the node's words, `ScriptFlags::block` and `ScriptFlags::standard`, with bsv-script-lean, a Lean specification of bitcoin-sv's interpreter: they agree on 13,692 of 13,765 entries; the other 73, a coin or a spend from before Genesis, that comparison leaves out ([tests/sibling](tests/sibling/CLAUDE.md)). <!-- F2 -->
 - **No `unsafe`, three panic lints denied, readers fuzzed.** The crate forbids `unsafe` code and sets the Clippy lints `unwrap_used`, `expect_used` and `panic` to deny; readers bound each allocation by the bytes remaining, answer `Err` on malformed input, and 54 fuzz targets run them ([fuzz](fuzz/Cargo.toml)). <!-- F3 -->
 - **Values that stay consistent.** `Transaction` and `Beef` keep their fields private and repair what is derived at each edit, so an id is the hash of the current fields; a `Txid` is 32 bytes, and a whole-buffer reader refuses a trailing byte ([invariants](docs/ARCHITECTURE.md#3-the-invariants)). <!-- F4 -->
 - **Streaming and one-input verification under budgets.** `StreamVerifier` verifies a BEEF element by element and `verify_input` judges one input from bytes, under a caller's memory and work budgets, a decline apart from an invalid verdict; CI builds `auth`, `wallet`, `transaction`, `overlay` and `socketio` for `wasm32`. <!-- F5 -->
@@ -73,7 +73,7 @@ The crate starts no async runtime. [docs/FEATURES.md](docs/FEATURES.md) says eac
 ## Limits
 
 - `cargo add` takes the latest stable release; a next minor, while one is in development, is published as prereleases (`-beta.N`) before its stable release. <!-- F9 -->
-- The interpreter implements the post-Genesis rules, adding the node's pay-to-script-hash step for a coin locked by exactly `a9 14 <20 bytes> 87`. A door that proves a coin's height (the whole-transaction verifier, the streaming reader) also judges a coin proven below the chain's Genesis height by the rules of a coin created before Genesis; the one-input door and `Spend`, given no height, judge every coin by the post-Genesis rules, and the chain-parameter verifier refuses a pre-Genesis input. <!-- F10 -->
+- The interpreter implements the post-Genesis rules, adding the node's pay-to-script-hash step for a coin locked by exactly `a9 14 <20 bytes> 87`. A door that proves a coin's height (the whole-transaction verifier, the streaming reader) also judges a coin proven below the chain's Genesis height by the rules of a coin created before Genesis; the one-input door and `Spend`, given no height, judge every coin by the post-Genesis rules. Under the node's words such a coin has a word of its own, which `ChainParams::word_for_input` gives and the chain-parameter verifier uses; a spend in a block from before Genesis is not judged. <!-- F10 -->
 - Streaming is not constant memory: the reader holds an ancestry index and the outputs still to be spent. The one-input door is the node's script check, not its transaction check ([docs/CONTRACTS.md](docs/CONTRACTS.md)).
 - Advisories, each naming the versions it affects (published prereleases included), are on the [Security tab](https://github.com/Calhooon/bsv-rs/security/advisories); those published so far were found by the project's own reads, and the crate has had no third-party audit ([SECURITY.md](SECURITY.md)). <!-- F11 -->
 - No performance claim is made: the benchmarks in `benches/` compare one commit of this crate with another, and nothing else. <!-- F12 -->
@@ -193,7 +193,7 @@ The modules for BRC-103 over HTTP or Socket.IO, the wallet wire, UHRP storage, t
 
 [docs/MIGRATION-0.9.md](docs/MIGRATION-0.9.md) takes a caller from the newest 0.8 release to 0.9.0: every break with the compiler's code and its one-line fix, ordered by how many listed dependents meet it, then the answers that change without a compile error.
 
-[docs/MIGRATION-0.10.md](docs/MIGRATION-0.10.md) does the same from 0.9 to 0.10, and [docs/MIGRATION-0.11.md](docs/MIGRATION-0.11.md) from 0.10 to 0.11.
+[docs/MIGRATION-0.10.md](docs/MIGRATION-0.10.md) does the same from 0.9 to 0.10, [docs/MIGRATION-0.11.md](docs/MIGRATION-0.11.md) from 0.10 to 0.11, and [docs/MIGRATION-0.12.md](docs/MIGRATION-0.12.md) from 0.11 to 0.12.
 
 ## License
 

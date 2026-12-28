@@ -4,7 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
-use crate::script::flags::STACK_ELEMENT_OVERHEAD;
+use crate::script::flags::{ScriptFlags, STACK_ELEMENT_OVERHEAD};
 
 #[cfg(doc)]
 use super::Spend;
@@ -211,11 +211,16 @@ impl SpendRun<'_> {
             .saturating_sub(self.held().saturating_add(in_hand))
     }
 
+    /// What a copy of both stacks counts.
+    pub(super) fn copy_of_the_stacks(&self) -> u64 {
+        self.held().saturating_sub(self.program_mem)
+    }
+
     /// Whether the memory budget holds a copy of both stacks beside them, for
     /// an error's state ([`with_the_stacks`](Self::with_the_stacks)).
     pub(super) fn holds_a_copy_of_the_stacks(&self) -> bool {
-        let copy = self.held().saturating_sub(self.program_mem);
-        self.over_budget(ScriptResource::Stack, copy).is_none()
+        self.over_budget(ScriptResource::Stack, self.copy_of_the_stacks())
+            .is_none()
     }
 
     /// [`Spend::stack_memory_policy`].
@@ -232,7 +237,11 @@ impl SpendRun<'_> {
     /// [`Spend::stack_memory_consensus`].
     pub(crate) fn stack_memory_consensus(&self) -> Option<usize> {
         match self.flags {
-            Some(word) if !word.is_mempool_word() && self.stack_memory_consensus != 0 => {
+            Some(word)
+                if word.contains(ScriptFlags::UTXO_AFTER_GENESIS)
+                    && !word.is_mempool_word()
+                    && self.stack_memory_consensus != 0 =>
+            {
                 Some(self.stack_memory_consensus)
             }
             _ => None,
@@ -459,17 +468,15 @@ impl SpendRun<'_> {
                 self.work_spent = next;
                 Ok(())
             }
-            attempted => {
-                let attempted = attempted.unwrap_or(u64::MAX);
-                self.work_declined = Some(attempted);
-                Err(self.work_error(attempted))
-            }
+            attempted => Err(self.work_error(attempted.unwrap_or(u64::MAX))),
         }
     }
 
     /// The work budget's decline: `Work budget exhausted: spent <n> units,
     /// budget <limit>` (the limit's `Display`).
-    pub(super) fn work_error(&self, attempted: u64) -> ScriptEvaluationError {
+    #[cold]
+    #[inline(never)]
+    fn work_error(&self, attempted: u64) -> ScriptEvaluationError {
         let limit = ScriptResourceLimit {
             resource: ScriptResource::Work,
             limit: self.work_limit.unwrap_or(u64::MAX),

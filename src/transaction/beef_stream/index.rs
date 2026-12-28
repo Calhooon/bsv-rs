@@ -16,10 +16,10 @@ use super::evaluation::Evaluation;
 use super::held::{live_of, Held};
 use super::index_bound::declined;
 use super::memory_budget::exact_sum;
-use super::spends::{refuse_non_final, refuse_p2sh_output};
+use super::spends::{refuse_confiscation, refuse_non_final, refuse_p2sh_output};
 use super::{
-    check_transaction, BeefIndex, ChainTip, Element, Folded, Hash32, Headers, Reason, Referenced,
-    Refusal, Retained, Stop, TxEntry,
+    check_transaction, BeefIndex, ChainTip, Element, Folded, Hash32, Headers, Matured, Reason,
+    Referenced, Refusal, Retained, Stop, TxEntry,
 };
 
 /// A transaction's unspent outputs by index, as its entry holds them.
@@ -364,7 +364,7 @@ impl BeefIndex {
                 prevs: Boxed::empty(),
                 raw: false,
                 reached: false,
-                coinbase_height: None,
+                matured: None,
                 outputs: None,
                 live: 0,
                 proof_set_aside: false,
@@ -405,7 +405,7 @@ impl BeefIndex {
         let (seen, new) = (entry.is_some_and(|e| e.raw), entry.is_none());
         let n_inputs = body.input_count();
         // Refused, if it is, before anything is charged.
-        let coinbase_height = self.coinbase_height(offset, bump_index, coinbase)?;
+        let matured = self.matured(offset, bump_index, coinbase, body)?;
         // What the fold makes, its entry's parts ahead, judged as one before
         // any of it is made (#91): a decline leaves the index as it was.
         if self.ledger.limited() {
@@ -428,7 +428,7 @@ impl BeefIndex {
         self.inputs = self.inputs.saturating_add(n_inputs as u64);
         let (set_aside, new) = self.marks_of(offset, txid, bump_index, body);
         // Judged above, in the order made here: nothing past it is asked.
-        self.write_entry(offset, txid, prevs, coinbase_height, outputs, set_aside)
+        self.write_entry(offset, txid, prevs, matured, outputs, set_aside)
             .map_err(|over| declined(offset, over))?;
         if new {
             (self.deferred.wake(&mut self.ledger, txid)).map_err(|over| declined(offset, over))?;
@@ -489,6 +489,10 @@ impl BeefIndex {
         if !self.check_spends || seen || bump_index.is_some() {
             return Ok(None);
         }
+        // the confiscation form first, so a confiscation transaction declines
+        // (never an invalid verdict from the rules below: a node that holds the
+        // whitelist may take it)
+        refuse_confiscation(txid, body)?;
         refuse_p2sh_output(txid, body, evaluation, tip)?;
         refuse_non_final(offset, txid, body.input_count(), body, tip)?;
         self.check_spends_of(offset, txid, body, from, spent, evaluation, tip)
@@ -582,24 +586,43 @@ impl BeefIndex {
         }
     }
 
-    /// A proven coinbase's height. A proven entry's BUMP index was held below
-    /// the BUMP count when its claim was read ([`proven_claim`](Self::proven_claim));
-    /// one the table does not hold is refused as that read refuses it.
-    fn coinbase_height(
+    /// The maturity a proven output-making transaction's outputs carry (#1900):
+    /// a proven coinbase's at its BUMP height under the 100-block gate, a proven
+    /// confiscation transaction's (its first output the `OP_FALSE OP_RETURN
+    /// "cftx"` marker) at its BUMP height under the 1000-block gate, a
+    /// transaction that is both under the longer gate. A proven entry's BUMP
+    /// index was held below the BUMP count when its claim was read
+    /// ([`proven_claim`](Self::proven_claim)); one the table does not hold is
+    /// refused as that read refuses it. No unproven transaction is matured
+    /// here: an unproven confiscation transaction is declined at its fold
+    /// ([`refuse_confiscation`]) before it
+    /// is stored, and no other unproven source carries a maturity.
+    fn matured<T: TxFields>(
         &self,
         offset: u64,
         bump_index: Option<u64>,
         coinbase: bool,
-    ) -> Result<Option<u64>, Stop> {
-        Ok(match bump_index {
-            Some(index) if coinbase => match self.bumps.get(saturating_usize(index)) {
-                Some(bump) => Some(bump.0),
-                None => {
-                    return Err(Refusal::new(offset, Reason::BumpIndexNamesNoBump { index }).into())
-                }
-            },
-            _ => None,
-        })
+        body: &T,
+    ) -> Result<Option<Matured>, Stop> {
+        let confiscation = body.output_count() >= 1 && {
+            let (_, _, script) = body.output(0);
+            crate::transaction::checks::is_confiscation_script(script)
+        };
+        if !coinbase && !confiscation {
+            return Ok(None);
+        }
+        let Some(index) = bump_index else {
+            return Ok(None);
+        };
+        let height = match self.bumps.get(saturating_usize(index)) {
+            Some(bump) => bump.0,
+            None => return Err(Refusal::new(offset, Reason::BumpIndexNamesNoBump { index }).into()),
+        };
+        Ok(Some(if confiscation {
+            Matured::Confiscation(height)
+        } else {
+            Matured::Coinbase(height)
+        }))
     }
 
     /// Whether the entry's proof is set aside and whether its txid is new to
@@ -643,7 +666,7 @@ impl BeefIndex {
         offset: u64,
         txid: &Hash32,
         prevs: Boxed<Hash32>,
-        coinbase_height: Option<u64>,
+        matured: Option<Matured>,
         outputs: RetainedOutputs,
         set_aside: bool,
     ) -> Result<(), Over> {
@@ -656,7 +679,7 @@ impl BeefIndex {
                 entry.raw = true;
                 self.ledger
                     .release(std::mem::replace(&mut entry.prevs, prevs));
-                entry.coinbase_height = coinbase_height;
+                entry.matured = matured;
                 entry.live = live_of(outputs.as_deref());
                 self.ledger
                     .release(std::mem::replace(&mut entry.outputs, outputs));
@@ -670,7 +693,7 @@ impl BeefIndex {
                 prevs,
                 raw: true,
                 reached: false,
-                coinbase_height,
+                matured,
                 live: live_of(outputs.as_deref()),
                 outputs,
                 proof_set_aside: set_aside,

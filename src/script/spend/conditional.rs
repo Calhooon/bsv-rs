@@ -43,6 +43,7 @@ fn reserve_one<T>(vec: &mut Vec<T>) -> Result<(), TryReserveError> {
 
 /// The open conditionals of one script evaluation and the "am I executing"
 /// answer read from the false-branch count.
+#[derive(Clone)]
 pub(super) struct ConditionalStack {
     /// One entry per open conditional: whether its active branch runs. An
     /// `OP_ELSE` toggles the top. This is the node's `conditions_` and the

@@ -40,9 +40,7 @@ use bsv_rs::block::{
 };
 use bsv_rs::primitives::hash::sha256;
 use bsv_rs::primitives::{from_hex, to_hex, Hash32, Reader, U256};
-use bsv_rs::script::{
-    is_unspendable_output, LockingScript, NotJudgedCause, ProtocolEra, UnlockingScript, Word,
-};
+use bsv_rs::script::{is_unspendable_output, LockingScript, ProtocolEra, UnlockingScript, Word};
 use bsv_rs::transaction::{
     check_coinbase_transaction, check_inputs, check_regular_transaction, is_final, Beef, CoinFacts,
     CoinOrigin, InputRefusal, JudgeRefusal, MerkleHash, MerklePath, SpendContext,
@@ -114,7 +112,7 @@ const JUDGED: &[(&str, &str, usize)] = &[
     (ERAS, "lock-cutoff", 4),
     (ERAS, "era", 4),
 ];
-const JUDGED_ROWS: usize = 4_771;
+const JUDGED_ROWS: usize = 4_772;
 
 /// The rows not judged, by file and kind (`eras.jsonl` names its kind `case`), each kind under
 /// what its rows ask that no public function of this crate answers from the row. A function named
@@ -144,7 +142,7 @@ const WAITING: &[(&str, &str, usize)] = &[
     (FINALITY, "sequence", 27),
     // what [`NOT_ASKED`] lists; the unspent set after three of them is held to
     // `is_unspendable_output` all the same ([`UTXO_SETS`])
-    (UTXO, "apply", 14),
+    (UTXO, "apply", 13),
     // [`NOT_ASKED`]'s two: a total no coins reach
     (UTXO, "fee", 2),
     // whether a block at a height may repeat an unspent transaction
@@ -156,7 +154,7 @@ const WAITING: &[(&str, &str, usize)] = &[
     // which rule the next work follows; `next_work_required` follows it and answers the bits
     (ERAS, "work-path", 3),
 ];
-const WAITING_ROWS: usize = 103;
+const WAITING_ROWS: usize = 102;
 
 /// The blocks not asked: each row changes what SV Node fixes, and its answer with it.
 const BLOCKS_NOT_ASKED: &[(&str, &[&str])] = &[
@@ -192,10 +190,6 @@ const UTXO_SETS: usize = 39;
 const UTXO_SETS_JUDGED: usize = 36;
 /// The rows of `utxo.jsonl` the transaction checks are not asked, or give no verdict on.
 const NOT_ASKED: &[(&str, &[&str])] = &[
-    (
-        "the verdict is a script's, under a word for a coin from before Genesis",
-        &["scripts/return-coin-height-9"],
-    ),
     (
         "the verdict is a script's, under a word for a spend from before Genesis",
         &["scripts/real-p2pkh-bad-signature"],
@@ -243,8 +237,9 @@ const NOT_ASKED: &[(&str, &[&str])] = &[
 ];
 
 /// The `apply` rows `SpendingTransaction::judge_against_coins` decides (#1848): the coins and
-/// the scripts of a spend in a block from Genesis on, whose coins are all in blocks from Genesis
-/// on. Each answers the row's fee or the row's refusal.
+/// the scripts of a spend in a block from Genesis on. Each answers the row's fee or the row's
+/// refusal. The last 19 spend a coin from before Genesis, under its own word (#1850); 7 of those
+/// are held to the unspent set after the transaction too.
 const ENTRY_DECIDES: &[&str] = &[
     "coinbase/depth-99",
     "coinbase/depth-100",
@@ -260,14 +255,6 @@ const ENTRY_DECIDES: &[&str] = &[
     "scripts/return-coin-height-10",
     "scripts/return-coin-height-20",
     "scripts/resource-selector-True",
-];
-/// Those of [`ENTRY_DECIDES`] whose verdict is a script's, judged by the entry alone.
-const ENTRY_VERDICTS: usize = 2;
-/// The `apply` rows of a spend in a block from Genesis on that spends a coin from before it,
-/// which the entry answers `JudgeRefusal::Word` with `NotJudgedCause::PreGenesisCoin`: they wait
-/// for the block and standard words of such a coin. The first 12 ask the coins' rules or a
-/// script's verdict; the 7 after them ask the unspent set after the transaction too.
-const ENTRY_BEFORE_GENESIS: &[&str] = &[
     "value/input-0",
     "value/input-1",
     "value/input-2099999999999999",
@@ -288,6 +275,8 @@ const ENTRY_BEFORE_GENESIS: &[&str] = &[
     "outputs/true-height-20",
     "outputs/oversized-height-10",
 ];
+/// Those of [`ENTRY_DECIDES`] whose verdict is a script's, judged by the entry alone.
+const ENTRY_VERDICTS: usize = 3;
 /// Every other `apply` row, by the rule that leaves it out of the entry.
 const ENTRY_LEFT_OUT: &[(&str, &[&str])] = &[
     (
@@ -624,7 +613,7 @@ struct Run {
     /// The rows of `ef.jsonl` the entry read as extended, as plain, and refused.
     entry_reads: [usize; 3],
     /// The `apply` rows the entry decided, and those it answered as a coin from before Genesis.
-    entry_rows: [usize; 2],
+    entry_rows: usize,
     faults: Vec<String>,
 }
 
@@ -1727,15 +1716,14 @@ fn entry_answer(row: &Value) -> Result<u64, JudgeRefusal> {
 }
 
 /// A row of `utxo.jsonl` against the entry: one of [`ENTRY_DECIDES`] answers the row's fee or
-/// the node's reason; one of [`ENTRY_BEFORE_GENESIS`] is not judged, for its coin's height; any
-/// other `apply` row is one [`ENTRY_LEFT_OUT`] names.
-fn entry(row: &Value, rows: &mut [usize; 2]) -> Result<(), String> {
+/// the node's reason; any other `apply` row is one [`ENTRY_LEFT_OUT`] names.
+fn entry(row: &Value, rows: &mut usize) -> Result<(), String> {
     let id = str_of(row, "id");
     if row["kind"] != "apply" {
         return Ok(());
     }
     if ENTRY_DECIDES.contains(&id) {
-        rows[0] += 1;
+        *rows += 1;
         let expected = &row["expected"];
         let ours = entry_answer(row).map_err(|refusal| match &refusal {
             JudgeRefusal::Coins(coins) => coins.reject_reason().map(str::to_owned),
@@ -1754,23 +1742,6 @@ fn entry(row: &Value, rows: &mut [usize; 2]) -> Result<(), String> {
                 .map(str::to_owned)),
         };
         return same("the entry's answer", &ours, &theirs);
-    }
-    if ENTRY_BEFORE_GENESIS.contains(&id) {
-        rows[1] += 1;
-        let genesis_height = u32_of(&row["context"], "genesisHeight");
-        let before = |refusal: &JudgeRefusal| {
-            matches!(refusal, JudgeRefusal::Word { cause: NotJudgedCause::PreGenesisCoin { height, genesis_height: genesis }, .. }
-                if *height < genesis_height && *genesis == genesis_height)
-                && refusal.not_judged()
-        };
-        let ours = entry_answer(row);
-        let waits = ours.as_ref().is_err_and(before);
-        return same(
-            "the entry does not judge a coin from before Genesis",
-            &waits,
-            &true,
-        )
-        .map_err(|why| format!("{why}: {ours:?}"));
     }
     let named = ENTRY_LEFT_OUT.iter().any(|(_, ids)| ids.contains(&id));
     same(
@@ -2134,27 +2105,20 @@ fn every_row_is_judged_or_listed_as_waiting() {
     assert_eq!((judged, waiting), (JUDGED_ROWS, WAITING_ROWS));
     assert_eq!(run.utxo_sets, UTXO_SETS);
     println!(
-        "  the entry: ef.jsonl read as extended, plain, refused {:?}; utxo.jsonl decided {}, \
-         a coin from before Genesis {}",
-        run.entry_reads, run.entry_rows[0], run.entry_rows[1]
+        "  the entry: ef.jsonl read as extended, plain, refused {:?}; utxo.jsonl decided {}",
+        run.entry_reads, run.entry_rows
     );
     assert_eq!(run.entry_reads, ENTRY_READS);
     let left_out: usize = ENTRY_LEFT_OUT.iter().map(|(_, ids)| ids.len()).sum();
-    assert_eq!(
-        (run.entry_rows, left_out),
-        ([ENTRY_DECIDES.len(), ENTRY_BEFORE_GENESIS.len()], 36)
-    );
+    assert_eq!((run.entry_rows, left_out), (ENTRY_DECIDES.len(), 36));
     let mainnet = |line: &&str| json(line)["shape"] == MAINNET;
     let places = corpus[TSC].lines().filter(mainnet).count();
     println!("  the place in its block of {places} TSC rows and every row of {PATHS}");
     assert_eq!(places, TSC_MAINNET_ROWS);
     let utxo: Vec<Value> = corpus[UTXO].lines().map(json).collect();
     let applied = utxo.iter().filter(|row| row["kind"] == "apply").count();
-    assert_eq!(
-        applied,
-        ENTRY_DECIDES.len() + ENTRY_BEFORE_GENESIS.len() + left_out
-    );
-    let entry_ids = ENTRY_DECIDES.iter().chain(ENTRY_BEFORE_GENESIS);
+    assert_eq!(applied, ENTRY_DECIDES.len() + left_out);
+    let entry_ids = ENTRY_DECIDES.iter();
     for id in entry_ids.chain(ENTRY_LEFT_OUT.iter().flat_map(|(_, ids)| *ids)) {
         assert!(utxo.iter().any(|row| row["id"] == *id), "{id}: no such row");
     }
@@ -2332,7 +2296,7 @@ fn a_fault_in_a_corpus_is_red() {
             "\"blockSigOpsCounted\":true",
             "counted",
         ),
-        // the entry (#1848): a fee and a script it decides, and a coin it does not judge
+        // the entry (#1848): a fee, a script, and the height of a coin whose era decides
         (
             UTXO,
             "\"id\":\"scripts/true\"",
@@ -2349,10 +2313,10 @@ fn a_fault_in_a_corpus_is_red() {
         ),
         (
             UTXO,
-            "\"id\":\"value/below-output\"",
-            "\"height\":1,",
-            "\"height\":11,",
-            "the entry does not judge a coin from before Genesis",
+            "\"id\":\"scripts/return-coin-height-9\"",
+            "\"height\":9,",
+            "\"height\":10,",
+            "the entry's answer",
         ),
     ] {
         let faults = planted(&corpus, file, |t| {

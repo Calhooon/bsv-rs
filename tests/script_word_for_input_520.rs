@@ -46,14 +46,12 @@ fn cases() -> Vec<Case> {
             height: g - 1,
             genesis_height: g,
         });
-        let before_coin = Err(NotJudgedCause::PreGenesisCoin {
-            height: g - 1,
-            genesis_height: g,
-        });
         for (spend, source, expected) in [
             (Some(g - 1), Some(g - 1), before_spend),
             (Some(g - 1), Some(g), before_spend),
-            (Some(g), Some(g - 1), before_coin),
+            // A coin from before Genesis carries neither coin bit (#1850).
+            (Some(g), Some(g - 1), Ok((0x0005_47ff, 0x0005_462f))),
+            (Some(c), Some(g - 1), Ok((0x0015_47ff, 0x0015_462f))),
             (Some(g), None, Ok((0x000d_47ff, 0x000d_462f))),
             (Some(c - 1), Some(g), Ok((0x000d_47ff, 0x000d_462f))),
             (Some(c), Some(c - 1), Ok((0x001d_47ff, 0x001d_462f))),
@@ -64,7 +62,7 @@ fn cases() -> Vec<Case> {
             (None, None, Ok((0x003d_47ff, 0x003d_462f))),
             (None, Some(g), Ok((0x001d_47ff, 0x001d_462f))),
             (None, Some(c), Ok((0x003d_47ff, 0x003d_462f))),
-            (None, Some(g - 1), before_coin),
+            (None, Some(g - 1), Ok((0x0015_47ff, 0x0015_462f))),
         ] {
             cases.push(Case {
                 chain: chain.clone(),
@@ -112,7 +110,7 @@ fn cases() -> Vec<Case> {
 #[test]
 fn typed_input_words_pin_the_era_table_and_existing_refusal_order_520() {
     let cases = cases();
-    assert_eq!(cases.len(), 102);
+    assert_eq!(cases.len(), 108);
     for case in cases {
         for word in [Word::Standard, Word::Block] {
             let expected = case.expected.map(|(standard, block)| {
@@ -145,8 +143,6 @@ fn typed_input_words_pin_the_era_table_and_existing_refusal_order_520() {
                             "Chronicle activation height cannot be configured with a zero or negative value.",
                         NotJudgedCause::PreGenesisSpend { .. } =>
                             "The spending transaction is before Genesis; its script era is unsupported.",
-                        NotJudgedCause::PreGenesisCoin { .. } =>
-                            "The source output was created before Genesis; its script era is unsupported.",
                         other => panic!("unexpected resolver cause: {other:?}"),
                     };
                     assert_eq!(message, expected, "{case:?}");
@@ -274,7 +270,7 @@ mod streaming {
             }
             checked += 1;
         }
-        assert_eq!(checked, 97);
+        assert_eq!(checked, 103);
     }
 
     fn with_wide_height(tx: &Transaction, height: u64) -> Vec<u8> {

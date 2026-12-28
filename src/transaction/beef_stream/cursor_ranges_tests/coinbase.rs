@@ -25,7 +25,7 @@ fn coinbase_entry(height: u64) -> TxEntry {
         prevs: Boxed::empty(),
         raw: true,
         reached: false,
-        coinbase_height: Some(height),
+        matured: Some(Matured::Coinbase(height)),
         outputs: None,
         live: 0,
         proof_set_aside: false,
@@ -59,10 +59,10 @@ fn straight_walk_with(idx: &BeefIndex, carriers: bool) -> Result<(), &'static st
     txids.sort_unstable();
     for txid in txids {
         let entry = &idx.txs[txid];
-        if !entry.raw && (!idx.proven.contains_key(txid) || entry.coinbase_height.is_some()) {
+        if !entry.raw && (!idx.proven.contains_key(txid) || entry.matured.is_some()) {
             return Err("a txid-only entry");
         }
-        if let Some(height) = entry.coinbase_height {
+        if let Some(height) = entry.matured.map(Matured::height) {
             let carried_at_height = |place: u64| {
                 fit(place, usize::BITS)
                     .and_then(|p| idx.bumps.get(p))
@@ -75,7 +75,7 @@ fn straight_walk_with(idx: &BeefIndex, carriers: bool) -> Result<(), &'static st
                 .filter(|(t, _)| carriers && t == txid)
                 .map(|(_, place)| *place);
             if !proven.chain(again).any(carried_at_height) {
-                return Err("a coinbase height");
+                return Err("a maturity height");
             }
         }
     }
@@ -128,7 +128,8 @@ fn the_single_pass_coinbase_check_agrees_with_a_straight_walk_1170() {
                 idx.proven_again.insert((txid, later));
             }
             if draw(&mut seed, 2) == 0 {
-                let coinbase_height = (draw(&mut seed, 2) == 0).then(|| draw(&mut seed, 3));
+                let matured =
+                    (draw(&mut seed, 2) == 0).then(|| Matured::Coinbase(draw(&mut seed, 3)));
                 idx.txs.insert(
                     txid,
                     TxEntry {
@@ -138,7 +139,7 @@ fn the_single_pass_coinbase_check_agrees_with_a_straight_walk_1170() {
                         // is refused before the coinbase branch.
                         raw: draw(&mut seed, 4) != 0,
                         reached: false,
-                        coinbase_height,
+                        matured,
                         outputs: None,
                         live: 0,
                         proof_set_aside: false,
@@ -238,7 +239,7 @@ fn a_cursor_with_no_coinbase_entry_does_not_index_the_re_proven_set_1170() {
                 prevs: Boxed::empty(),
                 raw: true,
                 reached: false,
-                coinbase_height: None,
+                matured: None,
                 outputs: None,
                 live: 0,
                 proof_set_aside: false,
@@ -320,11 +321,11 @@ fn a_coinbase_entry_is_not_carried_by_a_neighbouring_txids_carrier_1170() {
     assert_eq!(state(11, 12).check_recorded_proofs(), Ok(()));
     assert_eq!(
         state(12, 12).check_recorded_proofs(),
-        Err("a coinbase height")
+        Err("a maturity height")
     );
     assert_eq!(
         state(11, 11).check_recorded_proofs(),
-        Err("a coinbase height")
+        Err("a maturity height")
     );
     for idx in [state(11, 12), state(12, 12), state(11, 11)] {
         assert_eq!(

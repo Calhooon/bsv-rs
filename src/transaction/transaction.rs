@@ -296,6 +296,18 @@ impl Transaction {
     /// This counter cannot interrupt one arithmetic opcode; an elapsed-time
     /// bound must be external (#378).
     ///
+    /// The node's mining checks — coinbase maturity, the confiscation maturity
+    /// of a proven in-bundle confiscation maker's coin, finality, the
+    /// pay-to-script-hash output rule and the confiscation form — are the
+    /// streaming reader's, which applies them against a chain tip
+    /// ([`super::verify_stream`]). This default-mode door is the SDK's
+    /// reference verdicts and does not apply them, so it keeps the answers it
+    /// gives today. Nor does it refuse a bundle whose two unproven transactions
+    /// spend one in-bundle output — the streaming reader does
+    /// ([`SpendRefusal::OutputNotAvailable`](super::beef_stream::SpendRefusal));
+    /// a caller acting on this door's answer before a node's word keeps that
+    /// cross-transaction check itself.
+    ///
     /// # Errors
     ///
     /// `Error::TransactionError` for each refusal listed above, for a merkle

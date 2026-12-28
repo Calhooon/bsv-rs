@@ -57,6 +57,8 @@ pub const MAX_SCRIPT_NUM_LENGTH_AFTER_CHRONICLE: usize = 32_000_000;
 /// The node's default `-maxscriptnumlengthpolicy`, the script-number length
 /// limit on the mempool path (`src/policy/policy.h:156`, `10 * ONE_KILOBYTE`).
 pub const DEFAULT_SCRIPT_NUM_LENGTH_POLICY: usize = 10_000;
+/// `MAX_SCRIPT_NUM_LENGTH_BEFORE_GENESIS` (`src/consensus/consensus.h:62`).
+pub(crate) const MAX_SCRIPT_NUM_LENGTH_BEFORE_GENESIS: usize = 4;
 /// The node's default `-maxstackmemoryusagepolicy`, the stack memory budget
 /// of the mempool path for a coin created after Genesis.
 ///
@@ -82,11 +84,11 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
 /// below the Genesis activation height pre-Genesis, below the Chronicle
 /// activation height post-Genesis, else post-Chronicle).
 ///
-/// This interpreter implements the post-Genesis rule set only (no P2SH
-/// evaluation, no pre-Genesis size or count limits, the re-enabled opcodes),
+/// A spend in a block from before Genesis is not judged by this interpreter,
 /// so the pre-Genesis era is not a value here: [`ProtocolEra::at_height`]
 /// returns `None` below the Genesis height instead of a word this
-/// interpreter could not honor.
+/// interpreter could not honor. A coin from before Genesis, spent in either
+/// era, is a word without `UTXO_AFTER_GENESIS` ([`ScriptFlags`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum ProtocolEra {
@@ -164,16 +166,30 @@ impl ProtocolEra {
 /// **What is always on.** Strict DER and public-key encodings and the
 /// `SIGHASH_FORKID` requirement: the reference forces `STRICTENC` whenever
 /// `SIGHASH_FORKID` is set (`interpreter.cpp:2315-2318`); this interpreter
-/// requires `SIGHASH_FORKID`, `GENESIS` and `UTXO_AFTER_GENESIS` in a word
+/// requires `SIGHASH_FORKID` and `GENESIS` in a word
 /// ([`ScriptFlags::check`]). `DERSIG` is then redundant (`interpreter.cpp:275-280`).
 ///
 /// **What has no effect, and why that is faithful.** `P2SH`,
 /// `CHECKLOCKTIMEVERIFY` and `CHECKSEQUENCEVERIFY` change nothing for a
 /// UTXO created after Genesis on the reference either (`interpreter.cpp:2354`,
-/// `520`, `563`), and this interpreter evaluates every UTXO under
-/// post-Genesis rules (`UTXO_AFTER_GENESIS` is required by `check`).
+/// `520`, `563`).
 ///
-/// **The UTXO's era.** `UTXO_AFTER_CHRONICLE` re-enables `OP_2MUL`, `OP_2DIV`,
+/// **A UTXO from before Genesis** is a word without `UTXO_AFTER_GENESIS`, as
+/// the reference has it (`src/policy/policy.h:225-243` at v1.2.3): the word
+/// of the spend with both UTXO bits cleared, which
+/// [`ChainParams::word_for_input`](crate::block::ChainParams::word_for_input)
+/// gives for a coin below the Genesis height. Under it each script is at most
+/// 10,000 bytes and 500 opcodes, a push and an element an opcode builds at
+/// most 520 bytes, the two stacks together at most 1,000 elements, a multisig
+/// at most 20 keys and a number at most 4 bytes; `OP_2MUL`, `OP_2DIV`,
+/// `OP_VERIF` and `OP_VERNOTIF` are refused in every branch and an executed
+/// `OP_RETURN` fails the script; an `OP_IF` takes any number of `OP_ELSE`;
+/// `CHECKLOCKTIMEVERIFY` and `CHECKSEQUENCEVERIFY` enforce their opcodes;
+/// `P2SH` asks the pay-to-script-hash step of a coin of that shape, and the
+/// clean stack is judged after the step. No stack memory figure of the node's
+/// applies to it.
+///
+/// **The UTXO's Chronicle era.** `UTXO_AFTER_CHRONICLE` re-enables `OP_2MUL`, `OP_2DIV`,
 /// `OP_VER`, `OP_VERIF` and `OP_VERNOTIF` and gives `0xb3`-`0xb7` their
 /// Chronicle meanings (`OP_SUBSTR`, `OP_LEFT`, `OP_RIGHT`, `OP_LSHIFTNUM`,
 /// `OP_RSHIFTNUM`) for that UTXO, as the reference does
@@ -393,11 +409,14 @@ impl ScriptFlags {
     /// [`MAX_SCRIPT_NUM_LENGTH_AFTER_CHRONICLE`]); on the mempool path
     /// `policy`, the node's `-maxscriptnumlengthpolicy`
     /// ([`DEFAULT_SCRIPT_NUM_LENGTH_POLICY`] by default), where 0 selects the
-    /// consensus limit. A coin created before Genesis (4 bytes,
-    /// `consensus.h:62`) is outside this interpreter's words
-    /// ([`check`](Self::check)).
+    /// consensus limit. Without `UTXO_AFTER_GENESIS`, a coin created before
+    /// Genesis, it is 4 on both paths (`consensus.h:62`), whatever the two
+    /// arguments say.
     #[must_use]
     pub const fn max_script_num_length(self, utxo_after_chronicle: bool, policy: usize) -> usize {
+        if !self.contains(Self::UTXO_AFTER_GENESIS) {
+            return MAX_SCRIPT_NUM_LENGTH_BEFORE_GENESIS;
+        }
         let consensus = if utxo_after_chronicle {
             MAX_SCRIPT_NUM_LENGTH_AFTER_CHRONICLE
         } else {
@@ -421,7 +440,9 @@ impl ScriptFlags {
     /// (`src/bitcoind.cpp:140-157`; 0 = `INT64_MAX`,
     /// `src/configscriptpolicy.cpp:280-283`), which a word does not carry: its
     /// verdict is [`Spend::set_stack_memory_consensus`](super::Spend::set_stack_memory_consensus)'s
-    /// (bsv-rs#38), the local budget a decline ([`Spend::memory_limit`](super::Spend::memory_limit)). The node
+    /// (bsv-rs#38), the local budget a decline ([`Spend::memory_limit`](super::Spend::memory_limit)).
+    /// Without `UTXO_AFTER_GENESIS`, a coin created before Genesis, none on
+    /// both paths: the node has no such figure for it (`INT64_MAX`). The node
     /// counts one budget over the main and the alt stack, each element at its
     /// size plus [`STACK_ELEMENT_OVERHEAD`], and refuses a growth that would
     /// exceed it before the growth happens (`LimitedStack`,
@@ -429,7 +450,7 @@ impl ScriptFlags {
     /// (`interpreter.cpp:1815-1817`).
     #[must_use]
     pub const fn max_stack_memory_usage(self, policy: usize) -> Option<usize> {
-        if self.is_mempool_word() && policy != 0 {
+        if self.contains(Self::UTXO_AFTER_GENESIS) && self.is_mempool_word() && policy != 0 {
             Some(policy)
         } else {
             None
@@ -520,15 +541,17 @@ impl ScriptFlags {
     /// reference itself would refuse it:
     ///
     /// * without `SIGHASH_FORKID`: a word's mandatory fork-ID and strict encoding checks would differ from the node;
-    /// * without `GENESIS` or without `UTXO_AFTER_GENESIS`: pre-Genesis block
-    ///   or UTXO rules are not implemented here;
-    /// * `CHRONICLE` without `GENESIS`: no node derives it (`IsProtocolActive`,
-    ///   `src/protocol_era.cpp:89-103`);
+    /// * without `GENESIS`: the rules of a block from before Genesis are not
+    ///   implemented here, and no node derives `CHRONICLE` without it
+    ///   (`IsProtocolActive`, `src/protocol_era.cpp:89-103`);
     /// * `UTXO_AFTER_CHRONICLE` without `UTXO_AFTER_GENESIS`: the reference's
     ///   `valid_flags` refuses it with `SCRIPT_ERR_INVALID_FLAGS`
     ///   (`interpreter.cpp:2258-2266`, `2312-2313`);
     /// * `CLEANSTACK` without `P2SH`: refused the same way
     ///   (`interpreter.cpp:2436-2437`).
+    ///
+    /// A word without `UTXO_AFTER_GENESIS` is honored: the coin's from before
+    /// Genesis.
     ///
     /// [`Spend::validate`](super::Spend::validate) runs this check first and
     /// reports a failure as a script evaluation error, as the reference does.
@@ -540,22 +563,12 @@ impl ScriptFlags {
     pub fn check(self) -> Result<(), ScriptFlagsError> {
         if !self.contains(Self::SIGHASH_FORKID) {
             return Err(ScriptFlagsError::NotApplicable(
-                "SIGHASH_FORKID is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID, GENESIS and UTXO_AFTER_GENESIS)",
+                "SIGHASH_FORKID is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID and GENESIS)",
             ));
         }
         if !self.contains(Self::GENESIS) {
             return Err(ScriptFlagsError::NotApplicable(
-                "GENESIS is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID, GENESIS and UTXO_AFTER_GENESIS)",
-            ));
-        }
-        if !self.contains(Self::UTXO_AFTER_GENESIS) {
-            return Err(ScriptFlagsError::NotApplicable(
-                "UTXO_AFTER_GENESIS is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID, GENESIS and UTXO_AFTER_GENESIS)",
-            ));
-        }
-        if self.contains(Self::CHRONICLE) && !self.contains(Self::GENESIS) {
-            return Err(ScriptFlagsError::NotApplicable(
-                "CHRONICLE without GENESIS: no node derives this word",
+                "GENESIS is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID and GENESIS)",
             ));
         }
         if self.contains(Self::UTXO_AFTER_CHRONICLE) && !self.contains(Self::UTXO_AFTER_GENESIS) {

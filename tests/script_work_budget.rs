@@ -296,17 +296,21 @@ fn checks_inside_one_multisig_propagate_a_work_decline() {
     // pushed result on completion.
     let base = lock.to_binary().len() as u64;
     let pushed = sig.len() as u64 + 2 + 2 * 33;
-    let through_first = 7 + pushed + base + bytes;
+    // Each check is charged at least the signature-check floor (the fixed bytes
+    // of a BIP-143 preimage and its second-hash input); this original digest's
+    // preimage is below that, so both checks are charged the floor, not `bytes`.
+    let per_check = bytes.max(156 + 32);
+    let through_first = 7 + pushed + base + per_check;
     let mut low = simple(
         lock.clone(),
         unlock.clone(),
-        Some(through_first + bytes - 1),
+        Some(through_first + per_check - 1),
     );
     let resource = low.validate().unwrap_err().resource_limit.unwrap();
     assert_eq!(resource.resource, ScriptResource::Work);
     assert_eq!(resource.work_spent, Some(through_first));
-    assert_eq!(resource.attempted, through_first + bytes);
-    assert!(simple(lock, unlock, Some(through_first + bytes + 1))
+    assert_eq!(resource.attempted, through_first + per_check);
+    assert!(simple(lock, unlock, Some(through_first + per_check + 1))
         .validate()
         .unwrap());
 }

@@ -157,14 +157,30 @@ fn issue_417_der_off_requires_a_word_which_this_crate_refuses() {
         let mut s = spend(c);
         assert_eq!(s.flags(), None);
         for (word, message) in [
-            (ScriptFlags::NONE, "Invalid verification flags: SIGHASH_FORKID is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID, GENESIS and UTXO_AFTER_GENESIS)."),
-            (ScriptFlags::SIGHASH_FORKID, "Invalid verification flags: GENESIS is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID, GENESIS and UTXO_AFTER_GENESIS)."),
-            (ScriptFlags::SIGHASH_FORKID | ScriptFlags::GENESIS, "Invalid verification flags: UTXO_AFTER_GENESIS is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID, GENESIS and UTXO_AFTER_GENESIS)."),
+            (ScriptFlags::NONE, "Invalid verification flags: SIGHASH_FORKID is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID and GENESIS)."),
+            (ScriptFlags::SIGHASH_FORKID, "Invalid verification flags: GENESIS is not set: a word without it is not implemented by this interpreter (it requires SIGHASH_FORKID and GENESIS)."),
         ] {
             s.set_flags(word);
             let error = s.validate().unwrap_err();
             assert!(!error.is_resource_limit());
             assert_eq!(error.message, message, "{}: {word:?}", c.name);
         }
+        // Those two bits alone are a word since #1850, one of a coin from before Genesis. It
+        // enables FORKID: a type without it is refused, and a type with it signs the
+        // replay-protected digest, where the empty word takes the original one.
+        let under_two_bits = match c.name.as_str() {
+            "der-off-forkid-absent" => "The signature must use SIGHASH_FORKID.",
+            "der-off-forkid-present" => {
+                "The top stack element must be truthy after script evaluation."
+            }
+            _ => continue,
+        };
+        s.set_flags(ScriptFlags::SIGHASH_FORKID | ScriptFlags::GENESIS);
+        assert_eq!(
+            s.validate().unwrap_err().message,
+            under_two_bits,
+            "{}",
+            c.name
+        );
     }
 }

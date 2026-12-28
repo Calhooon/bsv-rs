@@ -232,8 +232,8 @@ pub enum JudgeRefusal {
     },
     /// Not judged: the chain's parameters give the spend or the coin no word, as
     /// [`ChainParams::word_for_input`] answers: an activation height of zero, a spend from before
-    /// Genesis, a coin from before Genesis. The caller lacks a script word for the input, every
-    /// [`NotJudgedCause`] alike; no rule of the node has refused the transaction at this point.
+    /// Genesis. The caller lacks a script word for the input, every [`NotJudgedCause`] alike; no
+    /// rule of the node has refused the transaction at this point.
     #[error("not judged: input {input}: {cause}")]
     Word {
         /// The first such input.
@@ -431,7 +431,8 @@ impl SpendingTransaction {
     ///      [`JudgeRefusal::UnminedInBlock`].
     ///    - [`CoinOrigin::Unknown`]: [`JudgeRefusal::OriginUnknown`]; it is given no era.
     ///
-    ///    A height from before Genesis, the spend's or a coin's, is [`JudgeRefusal::Word`].
+    ///    A spend's height from before Genesis is [`JudgeRefusal::Word`]. A coin's is judged:
+    ///    its word is the spend's without the coin's two bits.
     /// 5. The coins: [`check_inputs`](super::check_inputs)'s rules and order, maturity, the money
     ///    range of each coin and of the running sum, then value in against value out
     ///    ([`JudgeRefusal::Coins`]).

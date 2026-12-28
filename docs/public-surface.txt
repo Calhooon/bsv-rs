@@ -2513,6 +2513,7 @@ script/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use spend::{read_in_p
 script/not_judged.rs			impl fmt::Display for NotJudgedCause
 script/not_judged.rs		#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive]	pub enum NotJudgedCause
 script/not_judged.rs	enum NotJudgedCause		CoinEraUnsettled { floor: u32, spend_height: u32}
+script/not_judged.rs	enum NotJudgedCause		Confiscation
 script/not_judged.rs	enum NotJudgedCause		PreGenesisCoin { height: u32, genesis_height: u32}
 script/not_judged.rs	enum NotJudgedCause		PreGenesisSpend { height: u32, genesis_height: u32}
 script/not_judged.rs	enum NotJudgedCause		SourceHeightOverflow { height: u64}
@@ -3567,6 +3568,7 @@ transaction/beef_stream/verdict.rs	enum LastEntryUndetermined		NotInWireOrder
 transaction/beef_stream/verdict.rs	enum LastEntryUndetermined		RepeatedLastEntry
 transaction/beef_stream/verdict.rs	enum LastEntryUndetermined		Resumed
 transaction/beef_stream/verdict.rs	enum MiningCheck		CoinbaseMaturity
+transaction/beef_stream/verdict.rs	enum MiningCheck		ConfiscationMaturity
 transaction/beef_stream/verdict.rs	enum MiningCheck		Finality
 transaction/beef_stream/verdict.rs	enum SpendRefusal		CreatesValue
 transaction/beef_stream/verdict.rs	enum SpendRefusal		InputValueOutOfRange
@@ -3576,6 +3578,7 @@ transaction/beef_stream/verdict.rs	enum SpendRefusal		OutputNotAvailable { vout:
 transaction/beef_stream/verdict.rs	enum SpendRefusal		P2shOutput { vout: u32}
 transaction/beef_stream/verdict.rs	enum SpendRefusal		ParentIsTxidOnly
 transaction/beef_stream/verdict.rs	enum SpendRefusal		PrematureCoinbase { height: u64}
+transaction/beef_stream/verdict.rs	enum SpendRefusal		PrematureConfiscation { height: u64}
 transaction/beef_stream/verdict.rs	enum SpendRefusal		Resource(crate::script::ScriptResourceLimit)
 transaction/beef_stream/verdict.rs	enum SpendRefusal		Script(String)
 transaction/beef_stream/verdict.rs	enum Stop		Invalid(Refusal)
