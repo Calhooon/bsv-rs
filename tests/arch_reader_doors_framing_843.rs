@@ -6,7 +6,7 @@
 //!
 //! The doors are found by signature in `docs/public-surface.txt`, the checked-in text of
 //! every item the sources declare `pub` (held to the sources on every pull request by
-//! `.github/scripts/public_surface.py --check`, `tests/arch_public_surface_843.rs`), never
+//! `.github/scripts/public_surface.py --check`), never
 //! by a list of names alone:
 //!
 //! - a `pub fn` without a receiver that takes `&[u8]`, `&str` or a `&mut Reader` and
