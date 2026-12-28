@@ -17,6 +17,20 @@ use super::SpendRun;
 /// counted, popped from the last pushed.
 type Counted = Result<(usize, Vec<Vec<u8>>), ScriptEvaluationError>;
 
+/// The least work a single signature check is charged, whatever digest its
+/// scope dispatches to. A real FORKID signature check feeds a BIP-143 preimage
+/// to the hash: its 156 fixed bytes (the version, the three sub-hash roots, the
+/// outpoint, the amount, the sequence, the lock time and the hash type) and the
+/// 32-byte input to the preimage's second SHA-256 — 188 bytes no real check
+/// goes below. The out-of-range `SIGHASH_SINGLE` and Chronicle original-digest
+/// paths return a constant digest without serialising anything
+/// (`primitives::bsv::sighash`, the zero branch of `hashing_work`), so their
+/// hash cost is zero while the signature verification that follows runs all the
+/// same. Flooring each check at this value keeps a check's charge standing for
+/// the verification it performs. It bounds a count, never wall-clock or total
+/// computation.
+const MIN_SIGNATURE_CHECK_WORK: u64 = 156 + 32;
+
 /// Whether a signature's hash type carries `SIGHASH_FORKID`; an empty
 /// signature has no hash type (`GetHashType`, interpreter.cpp:246-252).
 #[allow(clippy::cast_possible_truncation, reason = "sighash flag byte mask")]
@@ -509,7 +523,9 @@ impl SpendRun<'_> {
             // them then too, whoever has hashed them since.
             self.midstates_charged |= midstates;
             self.midstates_owed &= !midstates;
-            self.charge_work(cost)?;
+            // A signature check always runs one verification; charge at least
+            // its floor so a digest that hashes nothing is not charged nothing.
+            self.charge_work(cost.max(MIN_SIGNATURE_CHECK_WORK))?;
         }
         let sighash = self.transaction.sighash_dispatched_for_signing(
             self.input_index,

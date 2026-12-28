@@ -55,7 +55,11 @@ valid proof; do not rewrite an offset on trust.
 memory budget; live doors use `verify_with_chain_params_and_work_budget`.
 The default `None` leaves work accounting off, matching the reference's
 `verify`, which has no work bound. With a bound, reached opcodes and bytes fed
-to hashes are charged before that work. The interpreter reports
+to hashes are charged before that work. A signature check is charged at least a
+fixed floor — the fixed bytes of a BIP-143 preimage and the input to its second
+hash — even when its scope dispatches to a digest that serialises nothing, so a
+check's charge does not collapse below a real check's and a configured budget
+bounds the verifications an input reaches. The interpreter reports
 `ScriptResource::Work`; transaction and stream verifiers carry
 `NotJudgedCause::WorkBudgetExceeded { input, budget, work_done }` on their
 `NotJudged` class. A spend inside the budget retains its verdict. Each door
