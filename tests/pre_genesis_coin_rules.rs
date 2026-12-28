@@ -24,7 +24,9 @@ use std::io::Cursor;
 
 use bsv_rs::block::ChainParams;
 use bsv_rs::primitives::{hash160, PrivateKey};
-use bsv_rs::script::{LockingScript, ProtocolEra, Script, SigningContext, UnlockingScript};
+use bsv_rs::script::{
+    LockingScript, NotJudgedCause, ProtocolEra, Script, SigningContext, UnlockingScript,
+};
 use bsv_rs::transaction::beef_stream::{ChainTip, SpendRefusal};
 use bsv_rs::transaction::{
     verify_input, verify_stream, verify_stream_two_pass, verify_stream_two_pass_with_chain_params,
@@ -1242,4 +1244,105 @@ async fn a_spend_past_the_bounds_of_the_eras_rules_is_refused_at_every_door_705(
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// ----------------------------------------------------------------------------
+// The second evaluation a default door runs for a coin proven before Genesis
+// spends work, and that work is taken from the input budget the first
+// evaluation left (#1899, GHSA-v4c8-52m8-cg7j): so a budget that holds the
+// first evaluation but not both declines on work — a work-budget refusal, never
+// a verdict of invalidity — and the same coin proven after Genesis, judged
+// once, passes under strictly less. Before the second evaluation was budgeted
+// it ran unbounded, so the old coin passed at the young coin's budget.
+// ----------------------------------------------------------------------------
+
+/// The budgeted whole-transaction door's answer on `tx`, classified.
+#[derive(Debug, PartialEq, Eq)]
+enum Budgeted {
+    Valid,
+    /// A work-budget refusal at input 0 (not a verdict on the script).
+    WorkDeclined,
+    /// A verdict of invalidity on the script.
+    Invalid,
+    Other(String),
+}
+
+/// `tx` through `verify_with_work_budget` under `budget`, classified.
+async fn budgeted(tx: &Transaction, budget: u64) -> Budgeted {
+    let headers = tracker(tx, Some(tip()));
+    match tx
+        .verify_with_work_budget(&headers, None, None, Some(budget))
+        .await
+    {
+        Ok(true) => Budgeted::Valid,
+        Err(bsv_rs::Error::TransactionNotJudged {
+            cause: NotJudgedCause::WorkBudgetExceeded { input: 0, .. },
+            ..
+        }) => Budgeted::WorkDeclined,
+        Err(bsv_rs::Error::TransactionError(text))
+            if text.starts_with("Script validation failed for input 0: ") =>
+        {
+            Budgeted::Invalid
+        }
+        other => Budgeted::Other(format!("{other:?}")),
+    }
+}
+
+/// The least budget `tx` passes under (the door is monotone in the budget:
+/// more never fails).
+async fn least_passing_budget(tx: &Transaction) -> u64 {
+    let hi = 1_000_000;
+    assert_eq!(
+        budgeted(tx, hi).await,
+        Budgeted::Valid,
+        "the high budget must pass"
+    );
+    let (mut lo, mut hi) = (0, hi);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if budgeted(tx, mid).await == Budgeted::Valid {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo
+}
+
+#[tokio::test]
+async fn the_second_evaluation_of_an_old_coin_spends_from_the_input_budget_1899() {
+    // A plain P2PKH spend: valid by the post-Genesis rules (the first
+    // evaluation) and by the rules of a coin from before Genesis (the second),
+    // so under a tight budget the only refusal is a work decline.
+    let cell = signed("a P2PKH spend, version 2", p2pkh(), 2, vec![]);
+
+    // The same coin proven after Genesis is judged once: its least passing
+    // budget is the first evaluation's charge. The parent's height is not part
+    // of its txid, so the child and its first evaluation are byte-for-byte the
+    // old coin's.
+    let young = spend_at(&cell, BAND_COIN_HEIGHT);
+    let first = least_passing_budget(&young).await;
+
+    // The old coin is judged twice; its least passing budget is the first
+    // evaluation's plus the second's.
+    let old = spend_at(&cell, COIN_HEIGHT);
+    let total = least_passing_budget(&old).await;
+
+    // The second evaluation is charged against the input budget, so the old
+    // coin needs strictly more than the first evaluation alone. RED before the
+    // fix: the second evaluation ran unbounded, so `total == first`.
+    assert!(
+        total > first,
+        "the old coin passed at the young coin's budget {first} (its own least {total}): \
+         the second evaluation did not spend from the input budget"
+    );
+
+    // One unit below the total declines on work, surfaced as a work budget at
+    // input 0 — never a verdict of invalidity; the total passes.
+    assert_eq!(
+        budgeted(&old, total - 1).await,
+        Budgeted::WorkDeclined,
+        "a budget one below the old coin's total must decline it on work"
+    );
+    assert_eq!(budgeted(&old, total).await, Budgeted::Valid);
 }

@@ -192,23 +192,28 @@ impl Spend {
         // The item's index from the bottom: below the depth by the range test,
         // so the read is there; a miss is the same refusal.
         let at = self.stack.len().saturating_sub(n_idx + 1);
-        let Some(source) = self.stack.get(at) else {
+        if self.stack.get(at).is_none() {
             return Err(refusal());
-        };
+        }
 
-        let item = self.copy_element(source)?;
-
+        // OP_PICK copies the item to the top, OP_ROLL moves it there
         if opcode == OP_ROLL {
-            // The removal shifts every slot above the item down one: those
-            // slots are charged before they move (#1899).
+            // The removal shifts every slot above the item down one, so the work
+            // stands in proportion to the roll's depth, not the one unit a step
+            // charges; charge the shifted slots before the move so a configured
+            // budget bounds the total slots a run shuffles, and the moved item is
+            // taken from the stack rather than copied, so a declined roll copies
+            // nothing (#1899). No budget charges nothing, as before.
             self.charge_work(n_idx as u64)?;
             let removed = self.stack.remove(at);
             self.stack_mem -= removed.len();
             self.release(removed.len());
+            self.push_stack(removed)
+        } else {
+            let source = self.stack.get(at).ok_or_else(refusal)?;
+            let item = self.copy_element(source)?;
+            self.push_stack(item)
         }
-        // OP_PICK copies the item to the top, OP_ROLL moves it there
-        self.push_stack(item)?;
-        Ok(())
     }
 
     pub(super) fn op_rot(&mut self) -> Result<(), ScriptEvaluationError> {

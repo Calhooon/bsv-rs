@@ -27,9 +27,11 @@
 //! ([`Spend::pre_genesis_refusal`]):
 //! the answer is valid only when both are, so an answer can only move from
 //! valid to refused, and only where these rules refuse. A refusal the first
-//! evaluation gives keeps its words. The second evaluation charges no work:
-//! the rules it adds bound it (each script at most 10,000 bytes, at most 500
-//! opcodes, elements of at most 520 bytes).
+//! evaluation gives keeps its words. The second evaluation runs under the input
+//! budget left after the first (#1899), so a configured work budget holds both
+//! evaluations of an input, not the first alone; its own rules bound it besides
+//! (each script at most 10,000 bytes, at most 500 opcodes, elements of at most
+//! 520 bytes).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::script::{
@@ -249,8 +251,13 @@ mod driver {
         /// The second evaluation a door runs for an input whose coin it proves
         /// was created before the chain's Genesis height, after the default mode
         /// has judged the input valid: the same input in the default mode, judged
-        /// as a coin of that era. `None` when it holds; else its refusal. It
-        /// charges no work: the rules it adds bound it.
+        /// as a coin of that era. The refusal (`None` when it holds) and the work
+        /// it spent, which the caller adds to the input's. It runs under the
+        /// remaining input budget `work_limit`, so it is held by the same
+        /// configured budget as the first evaluation and does not run outside it
+        /// (#1899); a budget it exhausts is a decline (its error's
+        /// `resource_limit` is `Some`), never a verdict. `None` leaves it
+        /// unbudgeted, as a run with no budget is.
         pub(crate) fn pre_genesis_refusal(
             transaction: &Arc<TxSighashCache>,
             input_index: usize,
@@ -258,11 +265,15 @@ mod driver {
             unlocking: &[u8],
             source_satoshis: u64,
             memory_limit: Option<usize>,
-        ) -> Option<ScriptEvaluationError> {
+            work_limit: Option<u64>,
+        ) -> (Option<ScriptEvaluationError>, u64) {
             if locking.len() > SCRIPT || unlocking.len() > SCRIPT {
-                return Some(refusal(&format!(
-                    "A coin created before Genesis: a script exceeds {SCRIPT} bytes (SCRIPT_ERR_SCRIPT_SIZE)."
-                )));
+                return (
+                    Some(refusal(&format!(
+                        "A coin created before Genesis: a script exceeds {SCRIPT} bytes (SCRIPT_ERR_SCRIPT_SIZE)."
+                    ))),
+                    0,
+                );
             }
             let built = LockingScript::from_binary(locking).and_then(|locking_script| {
                 let params = TxSpendParams {
@@ -272,22 +283,26 @@ mod driver {
                     locking_script,
                     unlocking_script: UnlockingScript::from_binary(unlocking)?,
                     memory_limit,
-                    work_limit: None,
+                    work_limit,
                 };
                 let step = Redeem::of(locking, unlocking, &params, true);
                 Ok((step, Self::with_transaction(params)?))
             });
             let (step, mut spend) = match built {
                 Ok(built) => built,
-                Err(error) => return Some(refusal(&error.to_string())),
+                Err(error) => return (Some(refusal(&error.to_string())), 0),
             };
             spend.set_pre_genesis();
-            match Redeem::judge(step, spend, Self::set_pre_genesis).0 {
-                Ok(true) => None,
-                Ok(false) => Some(refusal(
-                    "A coin created before Genesis: the script did not succeed.",
-                )),
-                Err(error) => Some(error),
+            let (result, work) = Redeem::judge(step, spend, Self::set_pre_genesis);
+            match result {
+                Ok(true) => (None, work),
+                Ok(false) => (
+                    Some(refusal(
+                        "A coin created before Genesis: the script did not succeed.",
+                    )),
+                    work,
+                ),
+                Err(error) => (Some(error), work),
             }
         }
     }

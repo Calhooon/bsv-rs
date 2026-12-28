@@ -271,13 +271,17 @@ fn checks_inside_one_multisig_propagate_a_work_decline() {
         + 32;
     // Seven opcodes, the scriptCode base built once (the locking script, the
     // one signature carrying SIGHASH_FORKID so no scan), one failed check
-    // (wrong key), then the correct key.
+    // (wrong key), then the correct key. Each check is charged at least the
+    // signature-check floor (the 156 fixed bytes of a BIP-143 preimage and the
+    // 32-byte input to its second hash); this original digest's preimage is
+    // below that, so both checks are charged the floor, not `bytes` (#1899).
     let base = lock.to_binary().len() as u64;
-    let total = 7 + base + 2 * bytes;
+    let per_check = bytes.max(156 + 32);
+    let total = 7 + base + 2 * per_check;
     let mut low = simple(lock.clone(), unlock.clone(), Some(total - 1));
     let resource = low.validate().unwrap_err().resource_limit.unwrap();
     assert_eq!(resource.resource, ScriptResource::Work);
-    assert_eq!(resource.work_spent, Some(7 + base + bytes));
+    assert_eq!(resource.work_spent, Some(7 + base + per_check));
     assert_eq!(resource.attempted, total);
     assert!(simple(lock, unlock, Some(total)).validate().unwrap());
 }

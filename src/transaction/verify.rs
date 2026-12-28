@@ -519,37 +519,47 @@ impl Evaluation<'_> {
                 ));
             }
         };
-        self.default_mode_pre_genesis(&ctx)?;
-        Ok(verified.work_spent)
+        let extra = self.default_mode_pre_genesis(&ctx, verified.work_spent)?;
+        Ok(verified.work_spent.saturating_add(extra))
     }
 
     /// In the default mode (no chain parameters) a coin a
     /// BUMP proves below the chain's Genesis height is judged again by the rules
     /// of a coin created before Genesis, so only refusals are added. Under chain
     /// parameters the era selection judges this itself, so the re-check is off.
-    fn default_mode_pre_genesis(&self, ctx: &InputCtx<'_, '_>) -> Result<()> {
+    fn default_mode_pre_genesis(&self, ctx: &InputCtx<'_, '_>, first_work: u64) -> Result<u64> {
         let before_genesis = self.chain.is_none()
             && ctx
                 .source
                 .height
                 .is_some_and(|height| u64::from(height) < self.genesis_height);
         if before_genesis {
-            if let Some(error) = Spend::pre_genesis_refusal(
+            // The second evaluation runs under the input budget left after the
+            // first, so the configured budget holds both (#1899); its work is
+            // returned and added to the input's.
+            let remaining = self
+                .work
+                .input_limit()
+                .map(|limit| limit.saturating_sub(first_work));
+            let (refusal, extra) = Spend::pre_genesis_refusal(
                 ctx.shared,
                 ctx.vin,
                 ctx.lock,
                 ctx.unlock,
                 ctx.source.satoshis,
                 self.memory_limit,
-            ) {
+                remaining,
+            );
+            if let Some(error) = refusal {
                 return Err(super::verify_refusal::script_refusal(
                     ctx.tx.txid(),
                     ctx.vin,
                     &error,
                 ));
             }
+            return Ok(extra);
         }
-        Ok(())
+        Ok(0)
     }
 
     /// The straddle and spend-era word, when an unproven coin under chain
