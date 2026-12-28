@@ -5,7 +5,7 @@
 
 use std::panic::{RefUnwindSafe, UnwindSafe};
 
-use super::{TxInput, TxSighashCache};
+use super::{TxInput, TxSighashCache, SIGHASH_CHRONICLE, SIGHASH_FORKID};
 
 /// One input of a [`SpentTransaction`].
 #[derive(Clone, Copy)]
@@ -112,6 +112,19 @@ impl SpentTransaction for TxSighashCache {
         satoshis: u64,
         scope: u32,
     ) -> Option<[u8; 32]> {
+        // The original and Chronicle digests are the reference's `one` for an
+        // index past the inputs (`SignatureHashOriginal`), which
+        // `sighash_dispatched_for_signing` gives without reading past them; the
+        // BIP-143 preimage reads the input, so a FORKID scope's signature at an
+        // index that names none verifies against nothing.
+        if scope & SIGHASH_FORKID == 0 || scope & SIGHASH_CHRONICLE != 0 {
+            return Some(self.sighash_dispatched_for_signing(
+                input_index,
+                subscript,
+                satoshis,
+                scope,
+            ));
+        }
         self.inputs().get(input_index)?;
         Some(self.sighash_dispatched_for_signing(input_index, subscript, satoshis, scope))
     }

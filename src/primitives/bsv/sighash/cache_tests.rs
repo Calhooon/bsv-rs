@@ -95,6 +95,69 @@ mod tests {
         );
     }
 
+    /// The interpreter reads a signature's digest through the `SpentTransaction`
+    /// trait. That door dispatches the original and Chronicle digests before it
+    /// bounds the index, so an index past the inputs is the reference's `one`
+    /// (`SignatureHashOriginal`), as `sighash_dispatched_for_signing` gives it,
+    /// and equals the dispatched free function at every index; a FORKID scope,
+    /// whose preimage reads the input, verifies against nothing (#1908).
+    #[cfg(feature = "script")]
+    #[test]
+    fn digest_of_an_index_past_the_inputs_is_the_reference_one_not_absent_1908() {
+        use crate::primitives::bsv::sighash::SpentTransaction;
+        let tx = cache_test_tx(2, 3);
+        let cache = TxSighashCache::new(
+            tx.version,
+            tx.inputs.clone(),
+            tx.outputs.clone(),
+            tx.locktime,
+        );
+        let dispatched = |index, scope| {
+            compute_sighash_dispatched_for_signing(&SighashParams {
+                version: tx.version,
+                inputs: &tx.inputs,
+                outputs: &tx.outputs,
+                locktime: tx.locktime,
+                input_index: index,
+                subscript: &CACHE_TEST_LOCK,
+                satoshis: 7,
+                scope,
+            })
+        };
+        // In range: the trait digest is the dispatched free function, every scope.
+        for index in 0..tx.inputs.len() {
+            for scope in 0u32..=0xff {
+                assert_eq!(
+                    SpentTransaction::digest(&cache, index, &CACHE_TEST_LOCK, 7, scope),
+                    Some(dispatched(index, scope)),
+                    "in range index {index}, scope {scope:#04x}"
+                );
+            }
+        }
+        // Past the inputs: the original and Chronicle digests keep the
+        // reference's `one`; a FORKID scope names an input the transaction has
+        // none of, so its signature verifies against nothing.
+        for index in [tx.inputs.len(), tx.inputs.len() + 5] {
+            for scope in 0u32..=0xff {
+                let got = SpentTransaction::digest(&cache, index, &CACHE_TEST_LOCK, 7, scope);
+                if scope & SIGHASH_FORKID == 0 || scope & SIGHASH_CHRONICLE != 0 {
+                    assert_eq!(
+                        got,
+                        Some(SIGHASH_ONE),
+                        "oob original/chronicle {scope:#04x}"
+                    );
+                    assert_eq!(
+                        got,
+                        Some(dispatched(index, scope)),
+                        "oob dispatched {scope:#04x}"
+                    );
+                } else {
+                    assert_eq!(got, None, "oob forkid {scope:#04x}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn work_reservation_matches_serialized_hash_inputs_every_scope() {
         let tx = cache_test_tx(3, 2);

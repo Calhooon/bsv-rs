@@ -394,3 +394,82 @@ fn judging_against_coins_gives_the_same_fee_refusals_and_work_1851() {
     let whole = context.with_work_limit(judged.work_spent);
     assert_eq!(ask(&good, &whole), Ok(judged));
 }
+
+/// `Spend::new` builds an index past its other inputs (it inserts this input at
+/// the clamped position but runs at the given index). A CHECKSIG at that index,
+/// under an original or Chronicle scope, hashes the reference's `one`
+/// (`SignatureHashOriginal`'s out-of-range result), so a signature over it
+/// verifies, as `TxSighashCache` gives it; a FORKID scope's preimage names an
+/// input the transaction has none of, so its signature verifies against nothing
+/// (#1908).
+#[test]
+fn a_checksig_at_an_index_past_the_inputs_hashes_the_reference_one_1908() {
+    use bsv_rs::script::{LockingScript, Spend, SpendParams, UnlockingScript};
+    // The original digest's out-of-range constant, internal byte order.
+    let mut one = [0u8; 32];
+    one[0] = 1;
+    let key = PrivateKey::from_bytes(&[9; 32]).unwrap();
+    let mut lock = vec![33];
+    lock.extend(key.public_key().to_compressed());
+    lock.push(0xac); // OP_CHECKSIG
+    let spend_with = |scope: u8| {
+        let mut sig = key.sign(&one).unwrap().to_der();
+        sig.push(scope);
+        let mut unlock = vec![sig.len() as u8];
+        unlock.extend(&sig);
+        Spend::new(SpendParams {
+            source_txid: [0; 32],
+            source_output_index: 0,
+            source_satoshis: 1,
+            locking_script: LockingScript::from_binary(&lock).unwrap(),
+            transaction_version: 2,
+            other_inputs: vec![], // one input, built here; index 1 names none
+            outputs: vec![],
+            input_index: 1,
+            unlocking_script: UnlockingScript::from_binary(&unlock).unwrap(),
+            input_sequence: u32::MAX,
+            lock_time: 0,
+            memory_limit: None,
+            work_limit: None,
+        })
+    };
+    // 0x61 = FORKID | CHRONICLE | ALL: dispatches to the original digest and
+    // passes the default's SIGHASH_FORKID gate; Chronicle is legal at version 2.
+    assert!(
+        matches!(spend_with(0x61).validate(), Ok(true)),
+        "a CHECKSIG over the reference's `one` must verify at an index past the inputs"
+    );
+    // A FORKID-only scope at the same index verifies against nothing.
+    assert!(spend_with(0x41).validate().is_err());
+}
+
+/// The bytes a block holds, read in place, hash the reference's `one` for an
+/// index past the inputs under an original or Chronicle scope, as the owned
+/// cache gives it, and verify against nothing under a FORKID scope (#1908). The
+/// test door reaches the digest at an index `verify_input` would refuse.
+#[cfg(feature = "internal-test-doors")]
+#[test]
+fn the_in_place_digest_of_an_index_past_the_inputs_is_the_reference_one_1908() {
+    use bsv_rs::transaction::digest_in_place_for_test;
+    // One input, no output: version, 1 input (outpoint, empty script, sequence),
+    // 0 outputs, lock time.
+    let bytes = from_hex(
+        "0100000001070707070707070707070707070707070707070707070707070707070707070700000000\
+                  00ffffffff0000000000",
+    )
+    .unwrap();
+    let mut one = [0u8; 32];
+    one[0] = 1;
+    let subscript = [0x51];
+    for scope in [0x01u32, 0x02, 0x03, 0x61, 0x81] {
+        assert_eq!(
+            digest_in_place_for_test(&bytes, 1, &subscript, 1, scope),
+            Some(one),
+            "scope {scope:#04x}"
+        );
+    }
+    assert_eq!(
+        digest_in_place_for_test(&bytes, 1, &subscript, 1, 0x41),
+        None
+    );
+}

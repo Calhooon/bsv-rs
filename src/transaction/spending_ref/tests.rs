@@ -138,16 +138,31 @@ fn the_fields_read_in_place_are_the_parsed_ones_1851() {
     }
 }
 
+/// An index past the inputs: the original and Chronicle digests are the
+/// reference's `one` (`SignatureHashOriginal`), as the owned cache gives it,
+/// and the two readers agree; a FORKID scope, whose preimage reads the input,
+/// has no digest, so its signature verifies against nothing (#1908, correcting
+/// the earlier reading that every out-of-range scope was absent).
 #[test]
-fn an_index_that_names_no_input_has_no_digest_1851() {
+fn an_index_that_names_no_input_is_the_reference_one_or_verifies_against_nothing_1908() {
+    let mut one = [0u8; 32];
+    one[0] = 1;
     let bytes = generated(&mut Rng(1), 2, 3);
     let tx = SpendingTransactionRef::from_bytes(&bytes).unwrap();
     let held = owned(&bytes);
     let both: [&dyn SpentTransaction; 2] = [&tx.transaction, &held];
     for tx in both {
-        for scope in [0x01, 0x03, 0x41, 0x43, 0xc1] {
+        for scope in [0x01u32, 0x03, 0x41, 0x43, 0x61, 0xc1] {
+            // In range: a digest.
             assert!(tx.digest(1, &[], 0, scope).is_some());
-            assert_eq!(tx.digest(2, &[], 0, scope), None);
+            // Past the inputs: `one` for the original and Chronicle digests
+            // (FORKID clear or CHRONICLE set), absent for a FORKID scope.
+            let got = tx.digest(2, &[], 0, scope);
+            if scope & 0x40 == 0 || scope & 0x20 != 0 {
+                assert_eq!(got, Some(one), "oob original/chronicle {scope:#04x}");
+            } else {
+                assert_eq!(got, None, "oob forkid {scope:#04x}");
+            }
         }
         assert!(tx.input(2).is_none() && tx.output(3).is_none());
     }

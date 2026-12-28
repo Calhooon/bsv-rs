@@ -261,10 +261,14 @@ impl SpentTransaction for TxInPlace<'_> {
         satoshis: u64,
         scope: u32,
     ) -> Option<[u8; 32]> {
-        let input = self.input(input_index)?;
+        // The original and Chronicle digests are the reference's `one` for an
+        // index past the inputs (`original_digest`'s guard), where the BIP-143
+        // preimage below reads the input, so a FORKID scope's signature at an
+        // index that names none verifies against nothing.
         if scope & SIGHASH_FORKID == 0 || scope & SIGHASH_CHRONICLE != 0 {
             return Some(self.original_digest(input_index, subscript, scope));
         }
+        let input = self.input(input_index)?;
         let midstates = [
             self.hash_prevouts(scope),
             self.hash_sequence(scope),
