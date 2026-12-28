@@ -203,35 +203,49 @@ impl<T: TxFields> InputCheck<'_, T> {
         let mut result = judged.result;
         let mut total_work = judged.work_spent;
         if result.is_ok() && self.before_genesis(source_height) {
-            // The second evaluation runs under the input budget left after the
-            // first and its work is added to the input's, so the configured
-            // budget holds both (#1899); a budget it exhausts is a decline
-            // (its error carries a resource limit), never a verdict.
-            let remaining = self
-                .evaluation
-                .work
-                .input_limit()
-                .map(|limit| limit.saturating_sub(judged.work_spent));
-            let (refused, extra) = Spend::pre_genesis_refusal(
-                shared,
-                vin,
-                &source.script,
-                self.body.unlocking(vin),
-                source.satoshis,
-                self.evaluation.memory,
-                remaining,
-            );
+            let (refusal, extra) =
+                self.before_genesis_recheck(vin, source, shared, judged.work_spent);
             total_work = total_work.saturating_add(extra);
-            if let Some(error) = refused {
-                result = Err(if error.resource_limit.is_some() {
-                    InputRefusal::Declined(Box::new(error))
-                } else {
-                    InputRefusal::Invalid(Box::new(error))
-                });
+            if let Some(error) = refusal {
+                result = Err(error);
             }
         }
         let charged = work.charge(self.evaluation.work, input, total_work);
         self.execution_result(vin, input, result, charged)
+    }
+
+    /// A coin proven before Genesis is judged a second time by the pre-Genesis
+    /// rules; the second evaluation runs under the input budget left after the
+    /// first and its work is added to the input's, so one configured budget
+    /// holds both (#1899). A budget it exhausts is a decline (its error carries
+    /// a resource limit), never a verdict.
+    fn before_genesis_recheck(
+        &self,
+        vin: usize,
+        source: &Retained,
+        shared: &Arc<TxSighashCache>,
+        first_work: u64,
+    ) -> (Option<InputRefusal>, u64) {
+        let (refused, extra) = Spend::pre_genesis_refusal(
+            shared,
+            vin,
+            &source.script,
+            self.body.unlocking(vin),
+            source.satoshis,
+            self.evaluation.memory,
+            self.evaluation
+                .work
+                .input_limit()
+                .map(|l| l.saturating_sub(first_work)),
+        );
+        let refusal = refused.map(|error| {
+            if error.resource_limit.is_some() {
+                InputRefusal::Declined(Box::new(error))
+            } else {
+                InputRefusal::Invalid(Box::new(error))
+            }
+        });
+        (refusal, extra)
     }
 
     /// The straddle and spend-era word, when an unproven coin under chain

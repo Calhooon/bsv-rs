@@ -534,13 +534,7 @@ impl Evaluation<'_> {
                 .height
                 .is_some_and(|height| u64::from(height) < self.genesis_height);
         if before_genesis {
-            // The second evaluation runs under the input budget left after the
-            // first, so the configured budget holds both (#1899); its work is
-            // returned and added to the input's.
-            let remaining = self
-                .work
-                .input_limit()
-                .map(|limit| limit.saturating_sub(first_work));
+            // The second evaluation runs under the input budget left after the first (#1899).
             let (refusal, extra) = Spend::pre_genesis_refusal(
                 ctx.shared,
                 ctx.vin,
@@ -548,7 +542,9 @@ impl Evaluation<'_> {
                 ctx.unlock,
                 ctx.source.satoshis,
                 self.memory_limit,
-                remaining,
+                self.work
+                    .input_limit()
+                    .map(|l| l.saturating_sub(first_work)),
             );
             if let Some(error) = refusal {
                 return Err(super::verify_refusal::script_refusal(
