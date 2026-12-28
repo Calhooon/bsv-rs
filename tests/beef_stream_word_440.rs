@@ -235,13 +235,22 @@ fn an_unproven_parents_coin_era_rule_is_unsettled_a_spend_era_rule_is_judged_179
     );
 }
 
+/// A coin proven below Genesis is judged at the live door by its own word: a
+/// signed spend of it is valid, and one that breaks a rule of its era alone
+/// (an executed `OP_RETURN` on a true stack) is refused, where a coin of the
+/// Genesis height is spent by it (#1850).
 #[test]
-fn pre_genesis_coin_is_explicitly_refused_at_the_live_door() {
+fn a_pre_genesis_coin_is_judged_at_the_live_door_1850() {
     let tx = signed(0x61, Some(GENESIS - 1));
+    let returns = |height| transaction(LockingScript::from_hex("516a").unwrap(), Some(height));
     for tip in [Some(CHRONICLE), None] {
-        assert!(matches!(verdict(&tx, tip, true), Verdict::NotJudged {
-            txid, input: 0, cause: NotJudgedCause::PreGenesisCoin { height, genesis_height }, ..
-        } if txid == tx.hash() && height == GENESIS - 1 && genesis_height == GENESIS));
+        assert!(verdict(&tx, tip, true).is_valid());
+        refused(
+            verdict(&returns(GENESIS - 1), tip, true),
+            &returns(GENESIS - 1),
+            "A coin created before Genesis: an executed OP_RETURN fails the script (SCRIPT_ERR_OP_RETURN).",
+        );
+        assert!(verdict(&returns(GENESIS), tip, true).is_valid());
     }
 }
 

@@ -554,6 +554,29 @@ struct Retained {
     script: door::Boxed<u8>,
 }
 
+/// The maturity gate a proven output-making transaction's outputs carry: a
+/// coinbase matures 100 blocks on, a confiscation transaction 1000 (the node's
+/// `COINBASE_MATURITY` and `CONFISCATION_MATURITY`, `consensus/consensus.h`). A
+/// transaction that is both is held as a confiscation (the longer gate, so no
+/// coin matures sooner than the node allows). It carries the verified block
+/// height, read from the transaction's BUMP when it is folded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Matured {
+    /// A proven coinbase, matured 100 blocks on.
+    Coinbase(u64),
+    /// A proven confiscation transaction, matured 1000 blocks on.
+    Confiscation(u64),
+}
+
+impl Matured {
+    /// The verified block height its outputs were made at.
+    fn height(self) -> u64 {
+        match self {
+            Self::Coinbase(h) | Self::Confiscation(h) => h,
+        }
+    }
+}
+
 /// A transaction the index knows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TxEntry {
@@ -568,8 +591,13 @@ struct TxEntry {
     /// The atomic walk's mark ([`atomic_unreached`]): false between walks,
     /// never stored.
     reached: bool,
-    /// Verified height of a proven coinbase; no other transaction has one.
-    coinbase_height: Option<u64>,
+    /// The maturity a proven output-making transaction's outputs carry when
+    /// spends are checked: a proven coinbase's or a proven confiscation
+    /// transaction's (its first output the `OP_FALSE OP_RETURN "cftx"` marker).
+    /// No other transaction has one; an unproven confiscation transaction is
+    /// declined at its fold before it is stored. Size-neutral with the former
+    /// `Option<u64>`, so [`INDEX_TX_ENTRY_HEAP`] is unchanged.
+    matured: Option<Matured>,
     /// Its unspent outputs by index, when spends are checked. A spent output
     /// is `None`; the whole table goes when the last one is spent.
     outputs: Option<door::Boxed<Option<Retained>>>,

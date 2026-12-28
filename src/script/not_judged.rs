@@ -46,7 +46,11 @@ pub enum NotJudgedCause {
         /// overflows; overflow also declines.
         total: u64,
     },
-    /// The proven coin predates the interpreter's supported eras.
+    /// The proven coin was created before Genesis.
+    ///
+    /// No door of this crate gives it: such a coin is judged under its own
+    /// word ([`ChainParams::word_for_input`](crate::block::ChainParams::word_for_input)).
+    /// It stays for a caller that matches it.
     PreGenesisCoin {
         /// The coin's verified BUMP height.
         height: u32,
@@ -88,6 +92,14 @@ pub enum NotJudgedCause {
         /// The candidate spend height: the interval's upper bound.
         spend_height: u32,
     },
+    /// This unproven transaction is a confiscation transaction: its first
+    /// locking script begins with the bytes `00 6a 04 63 66 74 78`
+    /// (bitcoin-sv v1.2.3 `src/frozentxo_db.cpp:614-636`). A confiscation
+    /// transaction is valid only when it is on the node's confiscation
+    /// whitelist, which no library holds, so the reader declines it rather
+    /// than take it. A caller that holds the whitelist judges it through
+    /// `crate::transaction::check_inputs`.
+    Confiscation,
 }
 }
 
@@ -115,6 +127,9 @@ impl NotJudgedCause {
             Self::SourceHeightOverflow { .. } => "The source output's proven height exceeds u32.",
             Self::CoinEraUnsettled { .. } => {
                 "The source coin's protocol era is not settled over its proven-floor interval."
+            }
+            Self::Confiscation => {
+                "This transaction is a confiscation transaction; its validity requires the node's confiscation whitelist."
             }
         }
     }
@@ -178,6 +193,10 @@ impl fmt::Display for NotJudgedCause {
             } => write!(
                 f,
                 "source coin era unsettled over heights {floor}..={spend_height}."
+            ),
+            Self::Confiscation => write!(
+                f,
+                "this is a confiscation transaction, valid only on the node's confiscation whitelist."
             ),
         }
     }

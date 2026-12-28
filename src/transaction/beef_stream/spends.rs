@@ -15,8 +15,8 @@ use crate::transaction::verification_flags::{
 use super::budget::WorkSpent;
 use super::deferred::HeldInput;
 use super::{
-    BeefIndex, ChainTip, Evaluation, Hash32, MiningCheck, Retained, SpendRefusal, Stop, TxFields,
-    MAX_MONEY,
+    BeefIndex, ChainTip, Evaluation, Hash32, Matured, MiningCheck, Retained, SpendRefusal, Stop,
+    TxFields, MAX_MONEY,
 };
 
 struct InputCheck<'a, T> {
@@ -120,8 +120,8 @@ impl<T: TxFields> InputCheck<'_, T> {
                 .and_then(|o| o.get(input.vout as usize))
                 .and_then(Option::as_ref)
                 .ok_or_else(|| refuse(SpendRefusal::OutputNotAvailable { vout: input.vout }))?;
-            if let Some(height) = parent.coinbase_height {
-                self.check_maturity(&input, vin, height)?;
+            if let Some(matured) = parent.matured {
+                self.check_maturity(&input, vin, matured)?;
             }
             if source.satoshis > MAX_MONEY || source.satoshis > MAX_MONEY - total {
                 return Err(refuse(SpendRefusal::InputValueOutOfRange));
@@ -133,23 +133,35 @@ impl<T: TxFields> InputCheck<'_, T> {
     }
 
     #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
-    fn check_maturity(&self, input: &HeldInput, vin: usize, height: u64) -> Result<(), Stop> {
-        // sibling BLOCK-CONSENSUS.md:68; node consensus/consensus.h:75.
+    fn check_maturity(&self, input: &HeldInput, vin: usize, matured: Matured) -> Result<(), Stop> {
+        // A coinbase matures 100 blocks on, a confiscation transaction 1000
+        // (sibling BLOCK-CONSENSUS.md:68; node consensus/consensus.h:75,79;
+        // premature confiscation spend node validation.cpp REJECT_INVALID).
+        let (threshold, height, check, why): (u64, u64, MiningCheck, SpendRefusal) = match matured {
+            Matured::Coinbase(h) => (
+                100,
+                h,
+                MiningCheck::CoinbaseMaturity,
+                SpendRefusal::PrematureCoinbase { height: h },
+            ),
+            Matured::Confiscation(h) => (
+                1_000,
+                h,
+                MiningCheck::ConfiscationMaturity,
+                SpendRefusal::PrematureConfiscation { height: h },
+            ),
+        };
         let context = self.tip.ok_or(Stop::Unverifiable {
             offset: input.at,
             txid: *self.txid,
             input: Some(vin as u32),
-            check: MiningCheck::CoinbaseMaturity,
+            check,
         })?;
         if (u64::from(context.height) + 1)
             .checked_sub(height)
-            .is_none_or(|depth| depth < 100)
+            .is_none_or(|depth| depth < threshold)
         {
-            return Err(self.refuse(
-                input.at,
-                Some(vin as u32),
-                SpendRefusal::PrematureCoinbase { height },
-            ));
+            return Err(self.refuse(input.at, Some(vin as u32), why));
         }
         Ok(())
     }
@@ -200,21 +212,37 @@ impl<T: TxFields> InputCheck<'_, T> {
             source.satoshis,
             &rules,
         );
-        let charged = work.charge(self.evaluation.work, input, judged.work_spent);
         let mut result = judged.result;
+        let mut total_work = judged.work_spent;
         if result.is_ok() && self.before_genesis(source_height) {
-            let refused = Spend::pre_genesis_refusal(
+            // The second evaluation runs under the input budget left after the
+            // first and its work is added to the input's, so the configured
+            // budget holds both (#1899); a budget it exhausts is a decline
+            // (its error carries a resource limit), never a verdict.
+            let remaining = self
+                .evaluation
+                .work
+                .input_limit()
+                .map(|limit| limit.saturating_sub(judged.work_spent));
+            let (refused, extra) = Spend::pre_genesis_refusal(
                 shared,
                 vin,
                 &source.script,
                 self.body.unlocking(vin),
                 source.satoshis,
                 self.evaluation.memory,
+                remaining,
             );
+            total_work = total_work.saturating_add(extra);
             if let Some(error) = refused {
-                result = Err(InputRefusal::Invalid(Box::new(error)));
+                result = Err(if error.resource_limit.is_some() {
+                    InputRefusal::Declined(Box::new(error))
+                } else {
+                    InputRefusal::Invalid(Box::new(error))
+                });
             }
         }
+        let charged = work.charge(self.evaluation.work, input, total_work);
         self.execution_result(vin, input, result, charged)
     }
 
@@ -405,6 +433,35 @@ pub(super) fn refuse_p2sh_output<T: TxFields>(
                     },
                 });
             }
+        }
+    }
+    Ok(())
+}
+
+/// The confiscation form of an unproven transaction: a transaction whose
+/// first locking script begins with the bytes `00 6a 04 63 66 74 78` is a
+/// confiscation transaction (bitcoin-sv v1.2.3 `src/frozentxo_db.cpp:614-636`,
+/// the head of `CheckTxInputs` at `src/validation.cpp:2562-2587`). The node
+/// takes one only when it is on its confiscation whitelist; no library holds
+/// that list, so the reader declines the transaction (never refuses it as
+/// invalid: a node that holds the list may take it). A caller that holds the
+/// whitelist judges it through [`crate::transaction::check_inputs`]. The
+/// maturity that belongs to this form, where an unproven ancestor in the same
+/// bundle makes a spent coin, is subsumed by this decline: that ancestor is
+/// itself a confiscation transaction and is declined here when it is folded.
+pub(super) fn refuse_confiscation<T: TxFields>(txid: &Hash32, body: &T) -> Result<(), Stop> {
+    if body.output_count() >= 1 {
+        let (at, _, script) = body.output(0);
+        if crate::transaction::checks::is_confiscation_script(script) {
+            return Err(Stop::Spend {
+                offset: at,
+                txid: *txid,
+                input: None,
+                why: SpendRefusal::NotJudged {
+                    input: 0,
+                    cause: NotJudgedCause::Confiscation,
+                },
+            });
         }
     }
     Ok(())

@@ -508,7 +508,7 @@ fn craft(index: &mut BeefIndex, rng: &mut Seeded) -> bool {
             e.outputs = None;
             e.live = 0;
             e.proof_set_aside = false;
-            e.coinbase_height = None;
+            e.matured = None;
         }
         _ => {
             let p = index.txs[&a].prevs[0];

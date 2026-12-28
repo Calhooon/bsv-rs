@@ -44,6 +44,8 @@ impl SpendRun<'_> {
         self.require_compressed_pubkey = compressed_pubkey;
         self.utxo_after_chronicle = utxo_after_chronicle;
         self.chronicle_opcodes = utxo_after_chronicle;
+        // A coin from before Genesis, its opcodes not yet counted.
+        self.pre_genesis = (!flags.contains(ScriptFlags::UTXO_AFTER_GENESIS)).then_some(0);
         self.flags = Some(flags);
     }
 

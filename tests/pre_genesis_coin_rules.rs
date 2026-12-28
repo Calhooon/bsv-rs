@@ -8,8 +8,9 @@
 //! parent's merkle path, the BUMP that proves the parent), and until this fix
 //! judged every coin by the post-Genesis rules alone, so a spend that breaks
 //! one of the older rules was answered valid. `Spend` and the one-input door
-//! (`verify_input`), given no height, are unchanged; chain parameters decline
-//! a coin from before Genesis, as before.
+//! (`verify_input`), given no height, are unchanged; chain parameters give
+//! a coin from before Genesis its own word, which holds it to the same rules
+//! (#1850).
 //!
 //! The fixtures are this crate's writer's: a parent proven at height 600,000
 //! (below mainnet's Genesis, 620,538) paying the coin, and an unproven child
@@ -21,16 +22,25 @@
 
 use std::future::Future;
 use std::io::Cursor;
+use std::sync::Arc;
 
 use bsv_rs::block::ChainParams;
+use bsv_rs::primitives::bsv::sighash::{parse_transaction, TxSighashCache};
 use bsv_rs::primitives::{hash160, PrivateKey};
-use bsv_rs::script::{LockingScript, ProtocolEra, Script, SigningContext, UnlockingScript};
+use bsv_rs::script::{
+    LockingScript, NotJudgedCause, ProtocolEra, Script, ScriptFlags, SigningContext, Spend,
+    TxSpendParams, UnlockingScript, Word,
+};
 use bsv_rs::transaction::beef_stream::{ChainTip, SpendRefusal};
 use bsv_rs::transaction::{
     verify_input, verify_stream, verify_stream_two_pass, verify_stream_two_pass_with_chain_params,
-    AsyncByteSource, AsyncStreamVerifier, InputRules, MerklePath, MockChainTracker, StreamVerifier,
-    Transaction, TransactionInput, TransactionOutput, Verdict, WorkBudget,
+    AsyncByteSource, AsyncStreamVerifier, InputRefusal, InputRules, InputVerified, MerklePath,
+    MockChainTracker, StreamVerifier, Transaction, TransactionInput, TransactionOutput, Verdict,
+    WorkBudget,
 };
+
+#[path = "support/two_doors.rs"]
+mod two_doors;
 
 const COIN_HEIGHT: u32 = 600_000;
 const NEXT_BLOCK: u32 = 900_100;
@@ -1034,8 +1044,8 @@ async fn a_test_chain_names_its_genesis_height_by_its_tip_h4m7() {
 /// parameters, at a door that takes them: with Genesis at 1 (a regtest run with
 /// `-genesisactivationheight=1`) or at the coin's own height the spend is
 /// judged under the chain's word and valid; with Genesis one block above the
-/// coin the parameters decline it, a coin from before Genesis being outside
-/// their scope.
+/// coin the parameters give it the word of a coin from before Genesis, which
+/// refuses it by the older rules (#1850).
 #[tokio::test]
 async fn a_test_chain_names_its_genesis_height_by_its_chain_parameters_h4m7() {
     let cell = signed(
@@ -1058,7 +1068,7 @@ async fn a_test_chain_names_its_genesis_height_by_its_chain_parameters_h4m7() {
         for (genesis, expected) in [
             (1, Answer::Valid),
             (800, Answer::Valid),
-            (801, Answer::NotJudged),
+            (801, Answer::Refused),
         ] {
             let got = chain_answer(door, &tx, &chain(genesis), tx.to_beef(false).unwrap()).await;
             if got != expected {
@@ -1166,8 +1176,9 @@ async fn a_child_held_for_its_parent_is_judged_by_its_coins_era_h4m7() {
 /// still judge every coin by the post-Genesis rules: a caller who knows the
 /// coin's height screens it first, and `ProtocolEra::at_height` (`None` below
 /// the chain's Genesis height, `ChainParams::genesis_height`) is the screen:
-/// such a coin is not judged by this interpreter. The whole-transaction door
-/// with chain parameters declines it, as before.
+/// it gives such a coin the rules `None`, or `ChainParams::word_for_input` its
+/// word. The whole-transaction door with chain parameters does the latter and
+/// refuses the spend (#1850).
 #[tokio::test]
 async fn a_caller_of_the_doors_given_no_height_screens_a_coin_from_before_genesis_h4m7() {
     let cell = signed("a push above 520 bytes", p2pkh(), 2, push(&[7u8; 521]));
@@ -1190,14 +1201,27 @@ async fn a_caller_of_the_doors_given_no_height_screens_a_coin_from_before_genesi
         &InputRules::reference_default(),
     );
     assert!(answered.is_ok(), "{answered:?}");
-    // Chain parameters decline the coin at the whole-transaction door.
+    // Given the coin's word, it refuses the spend.
+    let word = main.word_for_input(Word::Block, Some(NEXT_BLOCK), Some(coin_height));
+    let answered = verify_input(
+        &output.locking_script.to_binary(),
+        output.satoshis.unwrap(),
+        &tx.to_binary(),
+        0,
+        &InputRules::under(word.unwrap()).unwrap(),
+    );
+    assert!(
+        matches!(answered, Err(InputRefusal::Invalid(_))),
+        "{answered:?}"
+    );
+    // So do chain parameters at the whole-transaction door.
     let tracker = tracker(&tx, Some(tip()));
-    let declined = tx
+    let refused = tx
         .verify_with_chain_params(&tracker, None, None, &main)
         .await;
     assert!(
-        matches!(declined, Err(bsv_rs::Error::TransactionNotJudged { .. })),
-        "{declined:?}"
+        matches!(&refused, Err(e) if !matches!(e, bsv_rs::Error::TransactionNotJudged { .. })),
+        "{refused:?}"
     );
 }
 
@@ -1325,4 +1349,324 @@ async fn the_tip_is_asked_only_where_a_reachable_path_gives_a_height_1793() {
         let inner = MockChainTracker::new(NEXT_BLOCK - 1).with_mining_tip(Some(tip()));
         assert_eq!(tip_calls(&tx, inner).await, (0, false));
     }
+}
+
+/// What a word asks of a spend before Chronicle beside the rules of the coin's
+/// era, at version 2 too: push-only (`interpreter.cpp:2321-2334`) and, for a
+/// relaying node, the clean stack.
+const REFUSED_BEFORE_CHRONICLE: [(&str, Word); 4] = [
+    ("a push of 520 bytes below the signature", Word::Standard),
+    ("1,000 stack elements at the most", Word::Standard),
+    ("300 opcodes in each of the two scripts", Word::Block),
+    ("300 opcodes in each of the two scripts", Word::Standard),
+];
+
+/// Every cell of this file under the word of a coin from before Genesis, the
+/// block word and the standard one, spent before Chronicle and after, at
+/// `verify_input` and `Spend::validate` (#1850): the answers of the default
+/// mode's doors, save [`REFUSED_BEFORE_CHRONICLE`].
+#[test]
+fn every_cell_answers_the_same_under_the_block_and_the_standard_word_1850() {
+    let refused = [
+        refused_by_the_rules_of_the_era(),
+        refused_past_the_bounds_of_the_era(),
+    ];
+    let accepted = [
+        accepted_by_the_rules_of_the_era(),
+        accepted_at_the_bounds_of_the_era(),
+    ];
+    let cells = refused.into_iter().flatten().map(|cell| (cell, false));
+    let cells = cells.chain(accepted.into_iter().flatten().map(|cell| (cell, true)));
+    let (mut asked, mut wrong, mut own) = (0, Vec::new(), Vec::new());
+    for (cell, valid) in cells {
+        let tx = spend(&cell);
+        let coin = &parent_of(&tx).outputs()[0];
+        let (lock, value) = (coin.locking_script.to_binary(), coin.satoshis.unwrap());
+        for height in [NEXT_BLOCK, ProtocolEra::MAINNET_CHRONICLE_HEIGHT] {
+            for word in [Word::Block, Word::Standard] {
+                let main = ChainParams::mainnet();
+                let flags = main.word_for_input(word, Some(height), Some(COIN_HEIGHT));
+                let raw = tx.to_binary();
+                let answer = two_doors::answer(&lock, value, &raw, 0, flags.unwrap());
+                asked += 1;
+                if height == NEXT_BLOCK && REFUSED_BEFORE_CHRONICLE.contains(&(cell.name, word)) {
+                    assert!(answer.is_err(), "{} under {word:?}", cell.name);
+                    own.push(cell.name);
+                } else if answer.is_ok() != valid {
+                    wrong.push(format!("{} at {height}, {word:?}: {answer:?}", cell.name));
+                }
+            }
+        }
+    }
+    println!("{asked} answers");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(own.len(), REFUSED_BEFORE_CHRONICLE.len());
+}
+
+// ----------------------------------------------------------------------------
+// The second evaluation a default door runs for a coin proven before Genesis
+// spends work, and that work is taken from the input budget the first
+// evaluation left (#1899): so a budget that holds the first evaluation but not
+// both declines on work — a work-budget refusal, never a verdict of
+// invalidity — and the same coin proven after Genesis, judged once, passes
+// under strictly less. Before the second evaluation was budgeted it ran
+// unbounded, so the old coin passed at the young coin's budget.
+// ----------------------------------------------------------------------------
+
+/// The budgeted whole-transaction door's answer on `tx`, classified.
+#[derive(Debug, PartialEq, Eq)]
+enum Budgeted {
+    Valid,
+    /// A work-budget refusal at input 0 (not a verdict on the script).
+    WorkDeclined,
+    /// A verdict of invalidity on the script.
+    Invalid,
+    Other(String),
+}
+
+/// `tx` through `verify_with_work_budget` under `budget`, classified.
+async fn budgeted(tx: &Transaction, budget: u64) -> Budgeted {
+    let headers = tracker(tx, Some(tip()));
+    match tx
+        .verify_with_work_budget(&headers, None, None, Some(budget))
+        .await
+    {
+        Ok(true) => Budgeted::Valid,
+        Err(bsv_rs::Error::TransactionNotJudged {
+            cause: NotJudgedCause::WorkBudgetExceeded { input: 0, .. },
+            ..
+        }) => Budgeted::WorkDeclined,
+        Err(bsv_rs::Error::TransactionError(text))
+            if text.starts_with("Script validation failed for input 0: ") =>
+        {
+            Budgeted::Invalid
+        }
+        other => Budgeted::Other(format!("{other:?}")),
+    }
+}
+
+/// The least budget `tx` passes under (the door is monotone in the budget:
+/// more never fails).
+async fn least_passing_budget(tx: &Transaction) -> u64 {
+    let hi = 1_000_000;
+    assert_eq!(
+        budgeted(tx, hi).await,
+        Budgeted::Valid,
+        "the high budget must pass"
+    );
+    let (mut lo, mut hi) = (0, hi);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if budgeted(tx, mid).await == Budgeted::Valid {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo
+}
+
+#[tokio::test]
+async fn the_second_evaluation_of_an_old_coin_spends_from_the_input_budget_1899() {
+    // A plain P2PKH spend: valid by the post-Genesis rules (the first
+    // evaluation) and by the rules of a coin from before Genesis (the second),
+    // so under a tight budget the only refusal is a work decline.
+    let cell = signed("a P2PKH spend, version 2", p2pkh(), 2, vec![]);
+
+    // The same coin proven after Genesis is judged once: its least passing
+    // budget is the first evaluation's charge. The parent's height is not part
+    // of its txid, so the child and its first evaluation are byte-for-byte the
+    // old coin's.
+    let young = spend_at(&cell, BAND_COIN_HEIGHT);
+    let first = least_passing_budget(&young).await;
+
+    // The old coin is judged twice; its least passing budget is the first
+    // evaluation's plus the second's.
+    let old = spend_at(&cell, COIN_HEIGHT);
+    let total = least_passing_budget(&old).await;
+
+    // The second evaluation is charged against the input budget, so the old
+    // coin needs strictly more than the first evaluation alone. RED before the
+    // fix: the second evaluation ran unbounded, so `total == first`.
+    assert!(
+        total > first,
+        "the old coin passed at the young coin's budget {first} (its own least {total}): \
+         the second evaluation did not spend from the input budget"
+    );
+
+    // One unit below the total declines on work, surfaced as a work budget at
+    // input 0 — never a verdict of invalidity; the total passes.
+    assert_eq!(
+        budgeted(&old, total - 1).await,
+        Budgeted::WorkDeclined,
+        "a budget one below the old coin's total must decline it on work"
+    );
+    assert_eq!(budgeted(&old, total).await, Budgeted::Valid);
+}
+
+// ----------------------------------------------------------------------------
+// A coin judged by a word of one made before Genesis takes a redeem step (a
+// second script run) when it is pay-to-script-hash. That step's work is
+// charged once, against the caller's budget, whatever door reads the input and
+// whatever order a `Spend` is driven in (#1850 holds the run to one end;
+// #1899 charges the step under the budget the run left). If a path charged the
+// step twice, not at all, or outside the budget, the equal-charge or the
+// decline-boundary assertion below fails.
+// ----------------------------------------------------------------------------
+
+/// A redeem script that builds `depth` empty elements, rolls the bottom one to
+/// the top `rolls` times (each `OP_ROLL` charged the slots it shifts), drops
+/// them all and leaves `OP_1`: a passing script whose work is the rolls', so
+/// the redeem step spends a known, non-trivial amount.
+fn rolling_redeem(depth: usize, rolls: usize) -> Vec<u8> {
+    let mut redeem = vec![0x00; depth]; // OP_0 * depth
+    for _ in 0..rolls {
+        redeem.extend(push_min_num(depth as u64 - 1));
+        redeem.push(0x7a); // OP_ROLL (the bottom element to the top)
+    }
+    redeem.extend(vec![0x75; depth]); // OP_DROP * depth
+    redeem.push(0x51); // OP_1 (one truthy item)
+    redeem
+}
+
+/// The minimal push of `n` as a script number.
+fn push_min_num(n: u64) -> Vec<u8> {
+    if n <= 16 {
+        return vec![0x50 + n as u8];
+    }
+    let mut data = Vec::new();
+    let mut x = n;
+    while x > 0 {
+        data.push((x & 0xff) as u8);
+        x >>= 8;
+    }
+    if data.last().is_some_and(|b| b & 0x80 != 0) {
+        data.push(0);
+    }
+    push(&data)
+}
+
+/// The word of a coin made before Genesis (its era stripped of Genesis and
+/// Chronicle), carrying P2SH so the redeem step runs.
+fn old_coin_word() -> ScriptFlags {
+    ScriptFlags::standard(ProtocolEra::PostChronicle)
+        .without(ScriptFlags::UTXO_AFTER_GENESIS | ScriptFlags::UTXO_AFTER_CHRONICLE)
+}
+
+/// A one-input transaction spending a P2SH coin whose redeem is `redeem`,
+/// pushed by the unlocking script; the locking script and value beside it.
+fn p2sh_spend(redeem: &[u8]) -> (Vec<u8>, Vec<u8>, u64) {
+    let lock = p2sh(redeem);
+    let unlock = push(redeem);
+    let mut tx = Transaction::new();
+    tx.set_version(2);
+    let mut input = TransactionInput::new("cd".repeat(32).parse().unwrap(), 0);
+    input.set_unlocking_script(UnlockingScript::from_binary(&unlock).unwrap());
+    tx.add_input(input).unwrap();
+    tx.add_output(TransactionOutput::new(
+        COIN_VALUE - 1,
+        LockingScript::from_binary(&[0x51]).unwrap(),
+    ))
+    .unwrap();
+    (lock, tx.to_binary(), COIN_VALUE)
+}
+
+/// A `Spend` of input 0 of `raw` against `lock`/`value`, under the old-coin
+/// word and `budget`.
+fn old_coin_spend(lock: &[u8], value: u64, raw: &[u8], budget: Option<u64>) -> Spend {
+    let parsed = parse_transaction(raw).unwrap();
+    let unlock = parsed.inputs[0].script.clone();
+    let cache = TxSighashCache::new(
+        parsed.version,
+        parsed.inputs,
+        parsed.outputs,
+        parsed.locktime,
+    );
+    let mut spend = Spend::with_transaction(TxSpendParams {
+        transaction: Arc::new(cache),
+        input_index: 0,
+        source_satoshis: value,
+        locking_script: LockingScript::from_binary(lock).unwrap(),
+        unlocking_script: UnlockingScript::from_binary(&unlock).unwrap(),
+        memory_limit: None,
+        work_limit: budget,
+    })
+    .unwrap();
+    spend.set_flags(old_coin_word());
+    spend
+}
+
+#[test]
+fn an_old_coins_redeem_step_is_charged_once_against_the_budget_at_every_door_1899() {
+    let redeem = rolling_redeem(40, 20);
+    let (lock, raw, value) = p2sh_spend(&redeem);
+    let big = 10_000_000;
+
+    // `verify_input`, the one-input door, counts the whole charge.
+    let word_rules = InputRules::under(old_coin_word())
+        .unwrap()
+        .with_work_limit(big);
+    let through_door: InputVerified = verify_input(&lock, value, &raw, 0, &word_rules).unwrap();
+    let charge = through_door.work_spent;
+    assert!(charge > 0, "the spend must charge work (it did none)");
+
+    // A `Spend` reaches the same whole charge whatever order it is driven in.
+    // The redeem step and the final verdict are `validate`'s, not a step's
+    // (the scripts alone are stepped), so a run driven by `step` is finished
+    // by a `validate`. The paths: one `validate`; stepped to the end then
+    // validated; validated twice; a setter (the same word) between. Each is
+    // the step charged once.
+    let validated = {
+        let mut s = old_coin_spend(&lock, value, &raw, Some(big));
+        s.validate().unwrap();
+        s.work_spent()
+    };
+    let stepped_then_validated = {
+        let mut s = old_coin_spend(&lock, value, &raw, Some(big));
+        let mut guard = 0;
+        while matches!(s.step(), Ok(true)) {
+            guard += 1;
+            assert!(guard < 100_000, "the run did not end");
+        }
+        s.validate().unwrap();
+        s.work_spent()
+    };
+    let validated_twice = {
+        let mut s = old_coin_spend(&lock, value, &raw, Some(big));
+        s.validate().unwrap();
+        s.validate().unwrap();
+        s.work_spent()
+    };
+    let setter_between = {
+        let mut s = old_coin_spend(&lock, value, &raw, Some(big));
+        s.validate().unwrap();
+        s.set_flags(old_coin_word());
+        s.validate().unwrap();
+        s.work_spent()
+    };
+    assert_eq!(
+        [
+            stepped_then_validated,
+            validated_twice,
+            setter_between,
+            charge
+        ],
+        [validated; 4],
+        "the redeem step was charged a different amount on some path (once-charging broke)"
+    );
+
+    // Charged against the budget: the full charge passes, one unit below it
+    // declines on work (so the step is held by the budget, not run outside it).
+    let mut at_charge = old_coin_spend(&lock, value, &raw, Some(charge));
+    assert_eq!(at_charge.validate().map_err(|e| e.message), Ok(true));
+    let mut below = old_coin_spend(&lock, value, &raw, Some(charge - 1));
+    let declined = below
+        .validate()
+        .err()
+        .and_then(|e| e.resource_limit)
+        .is_some_and(|rl| matches!(rl.resource, bsv_rs::script::ScriptResource::Work));
+    assert!(
+        declined,
+        "a budget one below the charge must decline on work"
+    );
 }

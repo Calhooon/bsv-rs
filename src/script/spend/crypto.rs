@@ -7,7 +7,6 @@
 use crate::primitives::{bsv::sighash::SIGHASH_FORKID, hash160, ripemd160, sha1, sha256, sha256d};
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource};
 use crate::script::op::{opcode_to_name, OP_CHECKMULTISIGVERIFY, OP_CHECKSIGVERIFY};
-use crate::script::Script;
 
 use super::limits::MAX_MULTISIG_KEY_COUNT;
 use super::stack::slot_bytes;
@@ -16,6 +15,23 @@ use super::SpendRun;
 /// A count `OP_CHECKMULTISIG` reads from the stack and the elements it
 /// counted, popped from the last pushed.
 type Counted = Result<(usize, Vec<Vec<u8>>), ScriptEvaluationError>;
+
+/// The least work a single signature check is charged for its own verification,
+/// whatever digest its scope dispatches to. A real FORKID signature check feeds
+/// a BIP-143 preimage to the hash: its 156 fixed bytes (the version, the three
+/// sub-hash roots, the outpoint, the amount, the sequence, the lock time and the
+/// hash type) and the 32-byte input to the preimage's second SHA-256 — 188 bytes
+/// no real check goes below. The out-of-range `SIGHASH_SINGLE` and Chronicle
+/// original-digest paths return a constant digest without serialising anything
+/// (`primitives::bsv::sighash`, the zero branch of `hashing_work`), so their
+/// hash cost is zero while the signature verification that follows runs all the
+/// same. Beside this fixed part a check is charged the length of the scriptCode
+/// it reads (`charge_a_check` takes the larger): the sighash dispatch walks the
+/// scriptCode whatever digest it builds, so a constant or original digest over a
+/// long scriptCode is charged for that read, not just the fixed floor. Flooring
+/// each check this way keeps its charge standing for the work it does. It bounds
+/// a count and the bytes a check reads, never wall-clock or total computation.
+const MIN_SIGNATURE_CHECK_WORK: u64 = 156 + 32;
 
 /// Whether a signature's hash type carries `SIGHASH_FORKID`; an empty
 /// signature has no hash type (`GetHashType`, interpreter.cpp:246-252).
@@ -185,8 +201,9 @@ impl SpendRun<'_> {
         self.check_public_key_encoding(&pubkey_bytes)?;
 
         // The scriptCode from the bytes, as the node builds it (script_code.rs, #654);
-        // its construction scan is charged to the work budget (#1793).
-        let subscript = self.script_code(&[&sig_bytes])?;
+        // its construction scan is charged to the work budget (#1793). Serialised
+        // once here, not inside `verify_signature`, so a single check reads it once.
+        let subscript = self.script_code(&[&sig_bytes])?.to_binary();
 
         // Verify signature
         let success = if sig_bytes.is_empty() {
@@ -390,8 +407,10 @@ impl SpendRun<'_> {
     ) -> Result<bool, ScriptEvaluationError> {
         // The scriptCode from the bytes, every signature without FORKID
         // deleted, as the node builds it (script_code.rs, #654); the per-
-        // signature scans are charged to the work budget (#1793).
-        let subscript = self.script_code(sigs)?;
+        // signature scans are charged to the work budget (#1793). Serialised
+        // once here, not inside `verify_signature`, so the whole scriptCode is
+        // not re-copied for every key of the check (#1899).
+        let subscript = self.script_code(sigs)?.to_binary();
 
         // Verify signatures
         let mut success = true;
@@ -478,7 +497,7 @@ impl SpendRun<'_> {
         &mut self,
         sig_bytes: &[u8],
         pubkey_bytes: &[u8],
-        subscript: &Script,
+        script_bytes: &[u8],
     ) -> Result<bool, ScriptEvaluationError> {
         // The signature as the encoding check read it (`signature_read.rs`):
         // under a word the node's lax parse, whose overflow is the all-zero
@@ -496,12 +515,13 @@ impl SpendRun<'_> {
         // (`interpreter.cpp:2112-2124`), in either mode: BIP143
         // for a FORKID type without the CHRONICLE bit, the original digest
         // otherwise (Calhooon/bsv-rs#22). The BIP143 midstates are the
-        // transaction's, shared by every input's spend (bsv-low #591).
-        let script_bytes = subscript.to_binary();
+        // transaction's, shared by every input's spend. The scriptCode is
+        // serialised once by the caller and read here; the dispatch walks it
+        // whatever digest it builds.
         if self.work_limit.is_some() {
             let (cost, midstates) = self.transaction.hashing_work(
                 self.input_index,
-                &script_bytes,
+                script_bytes,
                 tx_sig.scope,
                 self.midstates_owed,
             );
@@ -509,11 +529,16 @@ impl SpendRun<'_> {
             // them then too, whoever has hashed them since.
             self.midstates_charged |= midstates;
             self.midstates_owed &= !midstates;
-            self.charge_work(cost)?;
+            // A signature check always runs one verification and reads the
+            // whole scriptCode; charge the hashed bytes, but at least the fixed
+            // floor and at least the scriptCode it walks, so a digest that
+            // serialises little is not charged below the work it does.
+            let floor = MIN_SIGNATURE_CHECK_WORK.max(script_bytes.len() as u64);
+            self.charge_work(cost.max(floor))?;
         }
         let sighash = self.transaction.sighash_dispatched_for_signing(
             self.input_index,
-            &script_bytes,
+            script_bytes,
             self.source_satoshis,
             tx_sig.scope,
         );

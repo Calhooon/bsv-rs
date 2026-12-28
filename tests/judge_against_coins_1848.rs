@@ -526,13 +526,19 @@ fn a_mined_coin_takes_its_own_era_and_the_spend_the_transactions_1848() {
             above,
             Err(JudgeRefusal::CoinAboveSpend { input: 0, height })
         );
-        // a coin from before Genesis has no word here
+        // a coin from before Genesis is judged, by its own era too: an executed `OP_RETURN`
+        // on a true stack fails for it alone (#1850)
         let before = era_answer(CoinOrigin::MinedAt(9_999), AFTER_CHRONICLE, word);
-        let cause = NotJudgedCause::PreGenesisCoin {
-            height: 9_999,
-            genesis_height: 10_000,
-        };
-        assert_eq!(before, Err(JudgeRefusal::Word { input: 0, cause }));
+        assert!(invalid_at(&before, 0), "{before:?}");
+        for (height, valid) in [(9_999, false), (10_000, true)] {
+            let coins = [coin(10, CoinOrigin::MinedAt(height), &[0x51, 0x6a])];
+            let answer = judge(&era_spend(), &coins, &context(AFTER_CHRONICLE, word));
+            assert_eq!(answer.is_ok(), valid, "{height}: {answer:?}");
+            assert_eq!(invalid_at(&answer, 0), !valid, "{height}: {answer:?}");
+        }
+        let coins = [coin(10, CoinOrigin::MinedAt(9_999), TRUE_LOCK)];
+        let answer = judge(&era_spend(), &coins, &context(AFTER_CHRONICLE, word));
+        assert_eq!(answer.unwrap().fee, 1);
         // and a spend from before Genesis has none
         let spend = era_answer(CoinOrigin::MinedAt(9_000), 9_999, word);
         let cause = NotJudgedCause::PreGenesisSpend {
@@ -641,10 +647,6 @@ fn an_answer_that_is_not_judged_is_never_read_as_valid_1848() {
             ),
         ),
         (
-            "a coin from before Genesis",
-            judge(&one, &[coin(10, CoinOrigin::MinedAt(1), TRUE_LOCK)], &block),
-        ),
-        (
             "a spend from before Genesis",
             judge(&one, &ok, &context(9_999, Word::Block)),
         ),
@@ -664,7 +666,7 @@ fn an_answer_that_is_not_judged_is_never_read_as_valid_1848() {
             judge(&one, &ok, &block.clone().with_work_limit(0)),
         ),
     ];
-    assert_eq!(not_judged.len(), 9);
+    assert_eq!(not_judged.len(), 8);
     for (name, answer) in not_judged {
         assert!(!answer.is_ok(), "{name}: {answer:?}");
         assert!(answer.clone().ok().is_none(), "{name}");

@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 
 use bsv_rs::block::ChainParams;
-use bsv_rs::script::{LockingScript, NotJudgedCause, UnlockingScript};
+use bsv_rs::script::{LockingScript, UnlockingScript};
 use bsv_rs::transaction::beef_stream::{
     display_hex, ChainTip, Hash32, Headers, MiningCheck, SpendRefusal,
 };
@@ -408,8 +408,10 @@ async fn three_verifiers(
 /// The P2SH output rule judges the block an unproven transaction would be
 /// mined in: the next one, whatever the heights of its proven ancestors, as
 /// SV Node judges a transaction that arrives alone (v1.2.3
-/// `src/validation.cpp:1031-1035`, the rule `:609-622`). A transaction mined
-/// below the Genesis height is presented with its proof, and is then valid.
+/// `src/validation.cpp:1031-1035`, the rule `:609-622`). With chain parameters
+/// the spends of the coins from below the Genesis height are judged first, and
+/// pass (#1850). A transaction mined below the Genesis height is presented
+/// with its proof, and is then valid.
 #[tokio::test]
 async fn an_unproven_p2sh_output_is_judged_at_the_next_block_when_every_proven_ancestor_is_below_genesis_1834(
 ) {
@@ -424,8 +426,6 @@ async fn an_unproven_p2sh_output_is_judged_at_the_next_block_when_every_proven_a
     ];
     let parent = proven_at(Transaction::with_params(1, vec![funding], coins, 0), PROVEN);
     let link = spending(parent.clone(), 950, &[OP_TRUE]);
-    let link_id = *link.txid().as_wire_bytes();
-    let link_input = [parent.txid().as_wire_bytes().as_slice(), &[0; 4]].concat();
     let direct = spending(parent, 900, &p2sh());
     let linked = spending(link, 900, &p2sh());
     let mined = proven_at(direct.clone(), PROVEN + 1);
@@ -444,23 +444,12 @@ async fn an_unproven_p2sh_output_is_judged_at_the_next_block_when_every_proven_a
                 for with_params in [false, true] {
                     for (door, verdict) in three_verifiers(&bytes, subject, tip, with_params).await
                     {
-                        let expected = match (row, with_params) {
-                            ("H", _) => {
+                        let expected = match row {
+                            "H" => {
                                 assert!(verdict.is_valid(), "H, {door}: {verdict:?}");
                                 answers += 1;
                                 continue;
                             }
-                            // The chain parameters stop at the link, which
-                            // spends a coin from below the Genesis height.
-                            ("B", true) => Verdict::NotJudged {
-                                offset: offset_of(&bytes, &link_input),
-                                txid: link_id,
-                                input: 0,
-                                cause: NotJudgedCause::PreGenesisCoin {
-                                    height: PROVEN,
-                                    genesis_height,
-                                },
-                            },
                             _ => Verdict::SpendRefused {
                                 offset: offset_of(&bytes, &output),
                                 txid: id,

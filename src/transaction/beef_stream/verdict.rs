@@ -47,6 +47,16 @@ pub enum SpendRefusal {
         /// The coinbase's verified block height; named at the spending input.
         height: u64,
     },
+    /// A proven confiscation transaction's output has not matured for the next
+    /// block. The node holds a confiscation transaction's outputs for
+    /// `CONFISCATION_MATURITY` (1000) blocks, as it holds a coinbase's for 100;
+    /// a spend before then is refused as a transaction judgment on the bytes
+    /// and the tip, the depth read as the coinbase's is.
+    PrematureConfiscation {
+        /// The confiscation maker's verified block height; named at the
+        /// spending input.
+        height: u64,
+    },
     /// The input was not judged within the verifier's scope or local work budget.
     NotJudged {
         /// The index of the input whose verification stopped.
@@ -82,7 +92,8 @@ impl SpendRefusal {
             | Self::InputValueOutOfRange
             | Self::P2shOutput { .. }
             | Self::NonFinal { .. }
-            | Self::PrematureCoinbase { .. } => false,
+            | Self::PrematureCoinbase { .. }
+            | Self::PrematureConfiscation { .. } => false,
         }
     }
 }
@@ -127,6 +138,10 @@ impl fmt::Display for SpendRefusal {
                 f,
                 "a proven coinbase output at height {height} has not matured for the next block"
             ),
+            Self::PrematureConfiscation { height } => write!(
+                f,
+                "a proven confiscation output at height {height} has not matured for the next block"
+            ),
         }
     }
 }
@@ -141,6 +156,8 @@ pub enum MiningCheck {
     Finality,
     /// Coinbase maturity at the next block's height.
     CoinbaseMaturity,
+    /// Confiscation-transaction maturity at the next block's height.
+    ConfiscationMaturity,
 }
 }
 

@@ -7,7 +7,8 @@ use super::door::{Boxed, Ledger, Over, Set};
 use super::held::live_of;
 use super::held_cursor::{read_held, write_held};
 use super::{
-    cursor_ranges, cursor_tip, BeefIndex, Cursor, Frame, Hash32, Pending, Phase, Retained, TxEntry,
+    cursor_ranges, cursor_tip, BeefIndex, Cursor, Frame, Hash32, Matured, Pending, Phase, Retained,
+    TxEntry,
 };
 
 const CURSOR_MAGIC: &[u8; 4] = b"BSC3";
@@ -304,10 +305,11 @@ impl Cursor {
             if flags > 3 || (bsc3 && !bsc6 && flags & 1 == 1) || (proof_set_aside && !raw) {
                 return Err(bad("a transaction's flags"));
             }
-            let coinbase_height = match r.read_u8()? {
+            let matured = match r.read_u8()? {
                 0 => None,
-                1 => Some(r.read_u64_le()?),
-                _ => return Err(bad("a coinbase height presence byte")),
+                1 => Some(Matured::Coinbase(r.read_u64_le()?)),
+                2 => Some(Matured::Confiscation(r.read_u64_le()?)),
+                _ => return Err(bad("a maturity presence byte")),
             };
             let n = r.read_var_int()?;
             let outputs = Self::read_outputs(r, &mut index.ledger, n)?;
@@ -319,7 +321,7 @@ impl Cursor {
                         prevs: Boxed::empty(),
                         raw,
                         reached: false,
-                        coinbase_height,
+                        matured,
                         live: live_of(outputs.as_deref()),
                         outputs,
                         proof_set_aside,
@@ -549,9 +551,16 @@ impl Cursor {
             // BSC6 flags byte: bit 1 the raw bit, bit 0 the ambiguous-length
             // set-aside mark (CVE-2017-12842), set only on a raw entry.
             w.write_u8((u8::from(entry.raw) << 1) | u8::from(entry.proof_set_aside));
-            match entry.coinbase_height {
-                Some(height) => {
+            // The maturity presence byte: 0 none, 1 a proven coinbase's height,
+            // 2 a proven confiscation transaction's (#1900). An older magic
+            // never wrote a 2, so a downgrade reads 0 or 1 as before.
+            match entry.matured {
+                Some(Matured::Coinbase(height)) => {
                     w.write_u8(1);
+                    w.write_u64_le(height);
+                }
+                Some(Matured::Confiscation(height)) => {
+                    w.write_u8(2);
                     w.write_u64_le(height);
                 }
                 None => {

@@ -22,7 +22,6 @@ const CHRONICLE: u32 = 943_816;
 
 #[derive(Clone, Copy, Debug)]
 enum Case {
-    Coin,
     Spend,
     Tip,
     ZeroGenesis,
@@ -30,13 +29,8 @@ enum Case {
 }
 
 impl Case {
-    fn input(self) -> u32 {
-        u32::from(matches!(self, Self::Coin))
-    }
-
     fn sentence(self) -> &'static str {
         match self {
-            Self::Coin => "input 1 not judged: coin height 620537 is before Genesis height 620538.",
             Self::Spend => "input 0 not judged: spend height 620537 is before Genesis height 620538.",
             Self::Tip => "input 0 not judged: tip height 4294967295 cannot produce a spend height within u32 (maximum 4294967295).",
             Self::ZeroGenesis => "input 0 not judged: Genesis activation height 0 is outside the supported range 1..=4294967295.",
@@ -55,15 +49,6 @@ impl Case {
 
 fn assert_cause(case: Case, found: NotJudgedCause) {
     match (case, found) {
-        (
-            Case::Coin,
-            NotJudgedCause::PreGenesisCoin {
-                height,
-                genesis_height,
-            },
-        ) => {
-            assert_eq!((height, genesis_height), (GENESIS - 1, GENESIS));
-        }
         (
             Case::Spend,
             NotJudgedCause::PreGenesisSpend {
@@ -94,7 +79,7 @@ fn assert_stream(case: Case, verdict: Verdict, tx: &Transaction) {
             cause,
         } => {
             assert_eq!(txid, tx.hash());
-            assert_eq!(input, case.input());
+            assert_eq!(input, 0);
             assert!(offset > 0);
             assert_cause(case, cause);
             let sentence = format!("input {input} not judged: {cause}");
@@ -114,7 +99,7 @@ fn assert_whole(case: Case, error: &Error, tx: &Transaction) {
             cause,
         } => {
             assert_eq!(**txid, tx.txid());
-            assert_eq!(*input_index, case.input() as usize);
+            assert_eq!(*input_index, 0);
             assert_cause(case, *cause);
         }
         other => panic!("expected TransactionNotJudged for {case:?}, got {other:?}"),
@@ -142,15 +127,17 @@ fn source(height: u32) -> Transaction {
 }
 
 fn spending(case: Case) -> Transaction {
-    let mut tx = Transaction::new();
-    let heights = if matches!(case, Case::Coin) {
-        vec![GENESIS, GENESIS - 1]
-    } else if matches!(case, Case::Spend) {
-        vec![GENESIS - 3]
+    let height = if matches!(case, Case::Spend) {
+        GENESIS - 3
     } else {
-        vec![GENESIS]
+        GENESIS
     };
-    for height in heights {
+    spending_coins_at(&[height])
+}
+
+fn spending_coins_at(heights: &[u32]) -> Transaction {
+    let mut tx = Transaction::new();
+    for &height in heights {
         let mut input = TransactionInput::with_source_transaction(source(height), 0);
         input.set_unlocking_script(UnlockingScript::new());
         tx.add_input(input).unwrap();
@@ -277,9 +264,31 @@ async fn whole_case(case: Case) {
     }
 }
 
+/// A coin from before Genesis is judged beside one of the Genesis height, by
+/// both readers of the stream and by the push reader (#1850).
 #[tokio::test]
-async fn a_pre_genesis_coin_is_not_judged_by_the_stream_452() {
-    stream_case(Case::Coin).await;
+async fn a_pre_genesis_coin_is_judged_by_the_stream_1850() {
+    let tx = spending_coins_at(&[GENESIS, GENESIS - 1]);
+    for tip in [Some(tip(CHRONICLE, GENESIS)), None] {
+        let tracker = tracker(&tx, tip);
+        for deferred in [false, true] {
+            let bytes = bytes(&tx, deferred);
+            let chain = ChainParams::mainnet();
+            let reader = StreamVerifier::new(bytes.as_slice(), &tracker, Some(tx.hash()))
+                .with_chain_params(chain.clone());
+            assert!(reader.run().unwrap().is_valid());
+            let two_pass = verify_stream_two_pass_with_chain_params(
+                Cursor::new(&bytes),
+                &tracker,
+                Some(tx.hash()),
+                &chain,
+            );
+            assert!(two_pass.unwrap().is_valid());
+            let mut reader = AsyncStreamVerifier::new(Some(tx.hash())).with_chain_params(chain);
+            let pushed = reader.run(&mut Chunk(Some(bytes)), &tracker).await;
+            assert!(pushed.unwrap().is_valid());
+        }
+    }
 }
 
 #[tokio::test]
@@ -300,8 +309,14 @@ async fn a_zero_activation_is_not_judged_by_the_stream_452() {
 }
 
 #[tokio::test]
-async fn a_pre_genesis_coin_is_not_judged_by_the_whole_path_452() {
-    whole_case(Case::Coin).await;
+async fn a_pre_genesis_coin_is_judged_by_the_whole_path_1850() {
+    let tx = spending_coins_at(&[GENESIS, GENESIS - 1]);
+    for tip in [Some(tip(CHRONICLE, GENESIS)), None] {
+        let answer = tx
+            .verify_with_chain_params(&tracker(&tx, tip), None, None, &ChainParams::mainnet())
+            .await;
+        assert_eq!(answer, Ok(true));
+    }
 }
 
 #[tokio::test]
@@ -360,37 +375,53 @@ fn tracker_for_p2sh(tx: &Transaction, height: u32, obsolete: u32) -> MockChainTr
     tracker(tx, Some(tip(height, obsolete)))
 }
 
+/// The error names the transaction and the input that hold the cause: here the
+/// second input of an unproven ancestor, whose own coin is in no block and
+/// could be of either era.
 #[tokio::test]
 async fn a_not_judged_error_names_the_unproven_ancestor_452() {
-    let ancestor = spending(Case::Coin);
-    let tracker = tracker(&ancestor, Some(tip(CHRONICLE, GENESIS)));
-    let mut root = Transaction::new();
-    let mut input = TransactionInput::with_source_transaction(ancestor.clone(), 0);
-    input.set_unlocking_script(UnlockingScript::new());
-    root.add_input(input).unwrap();
-    root.add_output(TransactionOutput::new(
-        800,
-        LockingScript::from_hex("51").unwrap(),
-    ))
-    .unwrap();
-    assert_ne!(root.id(), ancestor.id());
+    let unproven = |parent: Transaction, lock: &str| {
+        let mut tx = Transaction::new();
+        let mut input = TransactionInput::with_source_transaction(parent, 0);
+        input.set_unlocking_script(UnlockingScript::new());
+        tx.add_input(input).unwrap();
+        let lock = LockingScript::from_hex(lock).unwrap();
+        tx.add_output(TransactionOutput::new(900, lock)).unwrap();
+        tx
+    };
+    // `OP_NOP4` is OP_SUBSTR for a coin made from Chronicle on.
+    let coin = unproven(source(GENESIS), "b301bb87");
+    let mut ancestor = spending(Case::Tip);
+    let mut input = TransactionInput::with_source_transaction(coin.clone(), 0);
+    input.set_unlocking_script(UnlockingScript::from_hex("03aabbcc5151").unwrap());
+    ancestor.add_input(input).unwrap();
+    let root = unproven(ancestor.clone(), "51");
+    let tracker = tracker(&coin, Some(tip(CHRONICLE, GENESIS)));
     let error = root
         .verify_with_chain_params(&tracker, None, None, &ChainParams::mainnet())
         .await
         .unwrap_err();
-    assert_whole(Case::Coin, &error, &ancestor);
+    assert!(
+        matches!(
+            &error,
+            Error::TransactionNotJudged { txid, input_index: 1, cause: NotJudgedCause::CoinEraUnsettled { .. } }
+                if **txid == ancestor.txid()
+        ),
+        "{error:?}"
+    );
+    assert_ne!(root.id(), ancestor.id());
 }
 
 #[tokio::test]
 async fn an_out_of_scope_word_precedes_a_missing_unlocking_script_452() {
-    let mut tx = spending(Case::Coin);
-    tx.inputs_mut()[1].unlocking_script = None;
-    let tracker = tracker(&tx, Some(tip(CHRONICLE, GENESIS)));
+    let mut tx = spending(Case::Spend);
+    tx.inputs_mut()[0].unlocking_script = None;
+    let tracker = tracker(&tx, Some(tip(Case::Spend.tip_height(), GENESIS)));
     let error = tx
         .verify_with_chain_params(&tracker, None, None, &ChainParams::mainnet())
         .await
         .unwrap_err();
-    assert_whole(Case::Coin, &error, &tx);
+    assert_whole(Case::Spend, &error, &tx);
 }
 
 struct WideHeightHeaders {

@@ -26,10 +26,10 @@
 //!   that governs the rule the fixture or this crate's refusal names
 //!   (`attribute`), or UNATTRIBUTED when no such flag is found (listed by row,
 //!   pinned exactly); NOT DRIVABLE, counted by its reason: a vector whose coin
-//!   is pre-Genesis (no `UTXO_AFTER_GENESIS` in its flags; the words model no
-//!   pre-Genesis coin, `ScriptFlags::check`), or whose coin is post-Chronicle
-//!   under a post-Genesis block word (no node derives a coin younger than its
-//!   block).
+//!   is post-Chronicle under a post-Genesis block word (no node derives a coin
+//!   younger than its block). The vectors whose coin was made before Genesis
+//!   (no `UTXO_AFTER_GENESIS` in their flags) are a census of their own
+//!   (`OLD_COIN_PINS`, #1850): 1,350 rows under each word.
 //! * `src/test/data/sighash.json`: every vector's digest through
 //!   `SigningContext::compute_sighash` (the node's `SignatureHash` dispatch,
 //!   the interpreter's) and `compute_sighash_original_for_signing` against the
@@ -332,16 +332,22 @@ impl EraWord {
         }
     }
 
-    /// The word for a coin of `coin` era spent in a block of this word's
-    /// era, as the crate assembles it for a live door.
-    fn flags(self, coin: ProtocolEra) -> ScriptFlags {
-        let height = |era: ProtocolEra| match era {
-            ProtocolEra::PostGenesis => ProtocolEra::MAINNET_GENESIS_HEIGHT,
-            ProtocolEra::PostChronicle => ProtocolEra::MAINNET_CHRONICLE_HEIGHT,
+    /// The word for a coin of `coin` era (`None`: made before Genesis) spent
+    /// in a block of this word's era, as the crate assembles it for a live
+    /// door.
+    fn flags(self, coin: Option<ProtocolEra>) -> ScriptFlags {
+        let height = |era: Option<ProtocolEra>| match era {
+            None => ProtocolEra::MAINNET_GENESIS_HEIGHT - 1,
+            Some(ProtocolEra::PostGenesis) => ProtocolEra::MAINNET_GENESIS_HEIGHT,
+            Some(ProtocolEra::PostChronicle) => ProtocolEra::MAINNET_CHRONICLE_HEIGHT,
             other => panic!("unknown variant: {other:?}"),
         };
         ChainParams::mainnet()
-            .word_for_input(self.word(), Some(height(self.era())), Some(height(coin)))
+            .word_for_input(
+                self.word(),
+                Some(height(Some(self.era()))),
+                Some(height(coin)),
+            )
             .unwrap()
     }
 }
@@ -393,7 +399,6 @@ fn governing_flags_of_node_error(code: &str) -> &'static [&'static str] {
         "SIG_HASHTYPE" => &["STRICTENC"],
         "PUBKEYTYPE" => &["STRICTENC", "COMPRESSED_PUBKEYTYPE"],
         "SIG_PUSHONLY" => &["SIGPUSHONLY"],
-        "ILLEGAL_FORKID" => &["SIGHASH_FORKID"],
         "UNSATISFIED_LOCKTIME" | "NEGATIVE_LOCKTIME" => {
             &["CHECKLOCKTIMEVERIFY", "CHECKSEQUENCEVERIFY"]
         }
@@ -414,10 +419,15 @@ fn governing_flags_of_refusal(message: &str) -> &'static [&'static str] {
         ("clean stack", &["CLEANSTACK"]),
         ("NULLFAIL", &["NULLFAIL"]),
         ("must be empty", &["NULLFAIL"]),
+        ("requires failing signatures", &["NULLFAIL"]),
         ("dummy", &["NULLDUMMY"]),
         ("low S", &["LOW_S"]),
         ("MINIMALIF", &["MINIMALIF"]),
-        ("upgradable", &["DISCOURAGE_UPGRADABLE_NOPS"]),
+        ("discouraged", &["DISCOURAGE_UPGRADABLE_NOPS"]),
+        (
+            "SCRIPT_ERR_UNSATISFIED_LOCKTIME",
+            &["CHECKLOCKTIMEVERIFY", "CHECKSEQUENCEVERIFY"],
+        ),
         (
             "signature format is invalid",
             &["DERSIG", "STRICTENC", "LOW_S"],
@@ -530,7 +540,6 @@ struct WordCensus {
     not_drivable: BTreeMap<&'static str, usize>,
 }
 
-const PRE_GENESIS: &str = "pre-Genesis coin (no UTXO_AFTER_GENESIS): the words model no such coin";
 const COIN_AFTER_BLOCK: &str =
     "post-Chronicle coin under a post-Genesis block word: no node derives it";
 
@@ -543,22 +552,27 @@ fn judge(v: &ScriptVector, tx: &[u8], flags: ScriptFlags) -> Result<(), String> 
     }
 }
 
-fn drive_scripts(vectors: &[ScriptVector]) -> BTreeMap<EraWord, WordCensus> {
+/// Whether the locking script is the P2SH form (`CScript::IsP2SH`).
+fn is_p2sh(script: &[u8]) -> bool {
+    script.len() == 23 && script.starts_with(&[0xa9, 0x14]) && script.ends_with(&[0x87])
+}
+
+fn drive_scripts<'a>(
+    vectors: impl Iterator<Item = &'a ScriptVector>,
+) -> BTreeMap<EraWord, WordCensus> {
     let mut census: BTreeMap<EraWord, WordCensus> = BTreeMap::new();
     for v in vectors {
         let tx = spending_bytes(v);
         let coin = if v.flags.contains("UTXO_AFTER_CHRONICLE") {
-            ProtocolEra::PostChronicle
+            Some(ProtocolEra::PostChronicle)
+        } else if v.flags.contains("UTXO_AFTER_GENESIS") {
+            Some(ProtocolEra::PostGenesis)
         } else {
-            ProtocolEra::PostGenesis
+            None
         };
         for w in WORDS {
             let cell = census.entry(w).or_default();
-            if !v.flags.contains("UTXO_AFTER_GENESIS") {
-                *cell.not_drivable.entry(PRE_GENESIS).or_default() += 1;
-                continue;
-            }
-            if coin == ProtocolEra::PostChronicle && w.era() == ProtocolEra::PostGenesis {
+            if coin == Some(ProtocolEra::PostChronicle) && w.era() == ProtocolEra::PostGenesis {
                 *cell.not_drivable.entry(COIN_AFTER_BLOCK).or_default() += 1;
                 continue;
             }
@@ -585,11 +599,28 @@ fn drive_scripts(vectors: &[ScriptVector]) -> BTreeMap<EraWord, WordCensus> {
                             "fixture {} refuses under {}, the word lacks it",
                             v.expected, f
                         )
+                    })
+                    // The one flag whose absence refuses: a FORKID hash type
+                    // where the flags do not enable it (`interpreter.cpp:296-299`).
+                    .or_else(|| {
+                        (v.expected == "ILLEGAL_FORKID"
+                            && ours.contains("SIGHASH_FORKID")
+                            && !theirs.contains("SIGHASH_FORKID"))
+                        .then(|| FIXTURE_NO_FORKID.to_string())
                     }),
                 Err(message) => governing_flags_of_refusal(message)
                     .iter()
                     .find(|f| ours.contains(**f) && !theirs.contains(**f))
-                    .map(|f| format!("the word refuses under {f}, the fixture's flags lack it")),
+                    .map(|f| format!("the word refuses under {f}, the fixture's flags lack it"))
+                    // The redeem script runs under P2SH alone, and may fail by
+                    // any rule (`interpreter.cpp:2380-2438`).
+                    .or_else(|| {
+                        (coin.is_none()
+                            && is_p2sh(&v.script_pub_key)
+                            && ours.contains("P2SH")
+                            && !theirs.contains("P2SH"))
+                        .then(|| WORD_P2SH.to_string())
+                    }),
             };
             match found {
                 Some(class) => *cell.disagree_attributed.entry(class).or_default() += 1,
@@ -674,19 +705,51 @@ fn reachable(hash_type: u32, word: ScriptFlags) -> Result<(), &'static str> {
 // ============================================================================
 
 /// The census pinned (audited on bitcoin-sv v1.2.3, `6504a3a`): per era word,
-/// (agree, attributed disagreements, unattributed, pre-Genesis, coin after
-/// block). A total that moves is a finding: read the census print before repinning.
-const SCRIPT_PINS: [(EraWord, [usize; 5]); 4] = [
-    (EraWord::BlockPostGenesis, [89, 2, 0, 1350, 42]),
-    (EraWord::StandardPostGenesis, [72, 19, 0, 1350, 42]),
-    (EraWord::BlockPostChronicle, [116, 17, 0, 1350, 0]),
-    (EraWord::StandardPostChronicle, [92, 41, 0, 1350, 0]),
+/// (agree, attributed disagreements, unattributed, coin after block), over the
+/// vectors of a coin made at or after Genesis. A total that moves is a finding:
+/// read the census print before repinning.
+const SCRIPT_PINS: [(EraWord, [usize; 4]); 4] = [
+    (EraWord::BlockPostGenesis, [89, 2, 0, 42]),
+    (EraWord::StandardPostGenesis, [72, 19, 0, 42]),
+    (EraWord::BlockPostChronicle, [116, 17, 0, 0]),
+    (EraWord::StandardPostChronicle, [92, 41, 0, 0]),
 ];
 
+/// The same census over the vectors of a coin made before Genesis (#1850).
+/// Until then each word counted these 1,350 rows as not drivable; no other
+/// number of this file moved.
+const OLD_COIN_PINS: [(EraWord, [usize; 4]); 4] = [
+    (EraWord::BlockPostGenesis, [1054, 296, 0, 0]),
+    (EraWord::StandardPostGenesis, [959, 391, 0, 0]),
+    (EraWord::BlockPostChronicle, [1054, 296, 0, 0]),
+    (EraWord::StandardPostChronicle, [959, 391, 0, 0]),
+];
+
+const FIXTURE_NO_FORKID: &str =
+    "fixture ILLEGAL_FORKID refuses for want of SIGHASH_FORKID, the word sets it";
+const WORD_P2SH: &str = "the word runs the redeem script under P2SH, the fixture's flags lack it";
 const FIXTURE_CLEANSTACK: &str = "fixture CLEANSTACK refuses under CLEANSTACK, the word lacks it";
 const WORD_CLEANSTACK: &str = "the word refuses under CLEANSTACK, the fixture's flags lack it";
 const WORD_SIGPUSHONLY: &str = "the word refuses under SIGPUSHONLY, the fixture's flags lack it";
 const WORD_MINIMALDATA: &str = "the word refuses under MINIMALDATA, the fixture's flags lack it";
+
+const FIXTURE_DISCOURAGE_UPGRADABLE_NOPS: &str = "fixture DISCOURAGE_UPGRADABLE_NOPS refuses under DISCOURAGE_UPGRADABLE_NOPS, the word lacks it";
+const FIXTURE_MINIMALDATA: &str =
+    "fixture MINIMALDATA refuses under MINIMALDATA, the word lacks it";
+const FIXTURE_MINIMALIF: &str = "fixture MINIMALIF refuses under MINIMALIF, the word lacks it";
+const FIXTURE_SCRIPTNUM_MINENCODE: &str =
+    "fixture SCRIPTNUM_MINENCODE refuses under MINIMALDATA, the word lacks it";
+const WORD_CHECKLOCKTIMEVERIFY: &str =
+    "the word refuses under CHECKLOCKTIMEVERIFY, the fixture's flags lack it";
+const WORD_DERSIG: &str = "the word refuses under DERSIG, the fixture's flags lack it";
+const WORD_LOW_S: &str = "the word refuses under LOW_S, the fixture's flags lack it";
+const WORD_NULLFAIL: &str = "the word refuses under NULLFAIL, the fixture's flags lack it";
+const WORD_SIGHASH_FORKID: &str =
+    "the word refuses under SIGHASH_FORKID, the fixture's flags lack it";
+const WORD_STRICTENC: &str = "the word refuses under STRICTENC, the fixture's flags lack it";
+const WORD_DISCOURAGE_UPGRADABLE_NOPS: &str =
+    "the word refuses under DISCOURAGE_UPGRADABLE_NOPS, the fixture's flags lack it";
+const WORD_NULLDUMMY: &str = "the word refuses under NULLDUMMY, the fixture's flags lack it";
 
 /// The attributed disagreements by class, per word.
 const ATTRIBUTED_PINS: &[(EraWord, &str, usize)] = &[
@@ -701,10 +764,86 @@ const ATTRIBUTED_PINS: &[(EraWord, &str, usize)] = &[
     (EraWord::StandardPostChronicle, WORD_SIGPUSHONLY, 16),
 ];
 
+/// The same over the vectors of a coin made before Genesis: each number is the
+/// rows of its class, which names the flag that parts the two answers.
+const OLD_COIN_ATTRIBUTED_PINS: &[(EraWord, &str, usize)] = &[
+    (
+        EraWord::BlockPostGenesis,
+        FIXTURE_DISCOURAGE_UPGRADABLE_NOPS,
+        9,
+    ),
+    (EraWord::BlockPostGenesis, FIXTURE_NO_FORKID, 1),
+    (EraWord::BlockPostGenesis, FIXTURE_MINIMALDATA, 21),
+    (EraWord::BlockPostGenesis, FIXTURE_MINIMALIF, 7),
+    (EraWord::BlockPostGenesis, FIXTURE_SCRIPTNUM_MINENCODE, 54),
+    (EraWord::BlockPostGenesis, WORD_CHECKLOCKTIMEVERIFY, 1),
+    (EraWord::BlockPostGenesis, WORD_DERSIG, 16),
+    (EraWord::BlockPostGenesis, WORD_LOW_S, 1),
+    (EraWord::BlockPostGenesis, WORD_NULLFAIL, 4),
+    (EraWord::BlockPostGenesis, WORD_SIGHASH_FORKID, 25),
+    (EraWord::BlockPostGenesis, WORD_SIGPUSHONLY, 148),
+    (EraWord::BlockPostGenesis, WORD_STRICTENC, 8),
+    (EraWord::BlockPostGenesis, WORD_P2SH, 1),
+    (EraWord::StandardPostGenesis, FIXTURE_NO_FORKID, 1),
+    (EraWord::StandardPostGenesis, FIXTURE_MINIMALIF, 7),
+    (EraWord::StandardPostGenesis, WORD_CLEANSTACK, 87),
+    (EraWord::StandardPostGenesis, WORD_DERSIG, 16),
+    (
+        EraWord::StandardPostGenesis,
+        WORD_DISCOURAGE_UPGRADABLE_NOPS,
+        1,
+    ),
+    (EraWord::StandardPostGenesis, WORD_LOW_S, 1),
+    (EraWord::StandardPostGenesis, WORD_MINIMALDATA, 90),
+    (EraWord::StandardPostGenesis, WORD_NULLDUMMY, 2),
+    (EraWord::StandardPostGenesis, WORD_NULLFAIL, 4),
+    (EraWord::StandardPostGenesis, WORD_SIGHASH_FORKID, 25),
+    (EraWord::StandardPostGenesis, WORD_SIGPUSHONLY, 148),
+    (EraWord::StandardPostGenesis, WORD_STRICTENC, 8),
+    (EraWord::StandardPostGenesis, WORD_P2SH, 1),
+    (
+        EraWord::BlockPostChronicle,
+        FIXTURE_DISCOURAGE_UPGRADABLE_NOPS,
+        9,
+    ),
+    (EraWord::BlockPostChronicle, FIXTURE_NO_FORKID, 1),
+    (EraWord::BlockPostChronicle, FIXTURE_MINIMALDATA, 21),
+    (EraWord::BlockPostChronicle, FIXTURE_MINIMALIF, 7),
+    (EraWord::BlockPostChronicle, FIXTURE_SCRIPTNUM_MINENCODE, 54),
+    (EraWord::BlockPostChronicle, WORD_CHECKLOCKTIMEVERIFY, 1),
+    (EraWord::BlockPostChronicle, WORD_DERSIG, 16),
+    (EraWord::BlockPostChronicle, WORD_LOW_S, 1),
+    (EraWord::BlockPostChronicle, WORD_NULLFAIL, 4),
+    (EraWord::BlockPostChronicle, WORD_SIGHASH_FORKID, 25),
+    (EraWord::BlockPostChronicle, WORD_SIGPUSHONLY, 148),
+    (EraWord::BlockPostChronicle, WORD_STRICTENC, 8),
+    (EraWord::BlockPostChronicle, WORD_P2SH, 1),
+    (EraWord::StandardPostChronicle, FIXTURE_NO_FORKID, 1),
+    (EraWord::StandardPostChronicle, FIXTURE_MINIMALIF, 7),
+    (EraWord::StandardPostChronicle, WORD_CLEANSTACK, 87),
+    (EraWord::StandardPostChronicle, WORD_DERSIG, 16),
+    (
+        EraWord::StandardPostChronicle,
+        WORD_DISCOURAGE_UPGRADABLE_NOPS,
+        1,
+    ),
+    (EraWord::StandardPostChronicle, WORD_LOW_S, 1),
+    (EraWord::StandardPostChronicle, WORD_MINIMALDATA, 90),
+    (EraWord::StandardPostChronicle, WORD_NULLDUMMY, 2),
+    (EraWord::StandardPostChronicle, WORD_NULLFAIL, 4),
+    (EraWord::StandardPostChronicle, WORD_SIGHASH_FORKID, 25),
+    (EraWord::StandardPostChronicle, WORD_SIGPUSHONLY, 148),
+    (EraWord::StandardPostChronicle, WORD_STRICTENC, 8),
+    (EraWord::StandardPostChronicle, WORD_P2SH, 1),
+];
+
 /// The disagreements no flag difference names, by fixture row, per word.
 const UNATTRIBUTED_PINS: &[(EraWord, usize)] = &[];
 
 const SCRIPT_VECTORS: usize = 1483;
+
+/// Those of a coin made before Genesis.
+const OLD_COIN_VECTORS: usize = 1350;
 
 /// The comment rows of `script_tests.json` (one string each, skipped as the
 /// node skips them).
@@ -720,9 +859,35 @@ fn the_node_script_fixtures_under_the_era_words_are_a_pinned_census_1059() {
         vectors.len(),
         comments
     );
-    let census = drive_scripts(&vectors);
+    assert_eq!(vectors.len(), SCRIPT_VECTORS, "the fixture count moved");
+    assert_eq!(comments, COMMENT_ROWS, "the comment rows moved");
+    let old = |v: &&ScriptVector| !v.flags.contains("UTXO_AFTER_GENESIS");
+    let coins = vectors.iter().filter(|v| !old(v));
+    assert_census(
+        SCRIPT_VECTORS - OLD_COIN_VECTORS,
+        &drive_scripts(coins),
+        &SCRIPT_PINS,
+        ATTRIBUTED_PINS,
+    );
+    let old_coins = vectors.iter().filter(old);
+    assert_census(
+        OLD_COIN_VECTORS,
+        &drive_scripts(old_coins),
+        &OLD_COIN_PINS,
+        OLD_COIN_ATTRIBUTED_PINS,
+    );
+}
+
+/// One census against its pins: every vector in one cell of each word, the
+/// totals, the attributed classes, and no disagreement left without a flag.
+fn assert_census(
+    vectors: usize,
+    census: &BTreeMap<EraWord, WordCensus>,
+    pins: &[(EraWord, [usize; 4])],
+    attributed_pins: &[(EraWord, &str, usize)],
+) {
     let mut unattributed = Vec::new();
-    for (w, c) in &census {
+    for (w, c) in census {
         let attributed: usize = c.disagree_attributed.values().sum();
         let not_drivable: usize = c.not_drivable.values().sum();
         println!(
@@ -747,11 +912,11 @@ fn the_node_script_fixtures_under_the_era_words_are_a_pinned_census_1059() {
         }
         assert_eq!(
             c.agree + attributed + c.unattributed.len() + not_drivable,
-            vectors.len(),
+            vectors,
             "every vector in exactly one cell of {w:?}"
         );
     }
-    let got: Vec<(EraWord, [usize; 5])> = census
+    let got: Vec<(EraWord, [usize; 4])> = census
         .iter()
         .map(|(w, c)| {
             (
@@ -760,15 +925,12 @@ fn the_node_script_fixtures_under_the_era_words_are_a_pinned_census_1059() {
                     c.agree,
                     c.disagree_attributed.values().sum(),
                     c.unattributed.len(),
-                    *c.not_drivable.get(PRE_GENESIS).unwrap_or(&0),
                     *c.not_drivable.get(COIN_AFTER_BLOCK).unwrap_or(&0),
                 ],
             )
         })
         .collect();
-    assert_eq!(vectors.len(), SCRIPT_VECTORS, "the fixture count moved");
-    assert_eq!(comments, COMMENT_ROWS, "the comment rows moved");
-    assert_eq!(got, SCRIPT_PINS.to_vec(), "the census moved: audit it");
+    assert_eq!(got, pins.to_vec(), "the census moved: audit it");
     let classes: Vec<(EraWord, &str, usize)> = census
         .iter()
         .flat_map(|(w, c)| {
@@ -779,7 +941,7 @@ fn the_node_script_fixtures_under_the_era_words_are_a_pinned_census_1059() {
         .collect();
     assert_eq!(
         classes,
-        ATTRIBUTED_PINS.to_vec(),
+        attributed_pins.to_vec(),
         "the attributed classes moved"
     );
     assert_eq!(
@@ -869,7 +1031,7 @@ fn the_node_digest_fixtures_through_the_interpreters_dispatch_and_the_era_words_
     let mut got = Vec::new();
     let mut unreachable = Vec::new();
     for w in WORDS {
-        let word = w.flags(w.era());
+        let word = w.flags(Some(w.era()));
         let mut cells = [0usize; 3];
         let mut reasons: BTreeMap<&str, usize> = BTreeMap::new();
         for v in &vectors {
@@ -1046,8 +1208,10 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
         }
         out
     };
-    let active = |guard: &str, block: ProtocolEra, coin: ProtocolEra| -> bool {
+    let active = |guard: &str, block: ProtocolEra, coin: Option<ProtocolEra>| -> bool {
         let era = if guard.contains("utxoEra") {
+            // Neither protocol is active for a coin made before Genesis.
+            let Some(coin) = coin else { return false };
             coin
         } else {
             block
@@ -1070,7 +1234,7 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
     let block_body = between(&verify_src, "GetBlockScriptFlags(", "return");
     let block_lines = guarded(block_body);
 
-    let node_input = |block: ProtocolEra, coin: ProtocolEra| -> u32 {
+    let node_input = |block: ProtocolEra, coin: Option<ProtocolEra>| -> u32 {
         input
             .iter()
             .filter(|(g, _)| active(g, block, coin))
@@ -1090,13 +1254,17 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
     let node_block = |era: ProtocolEra| -> u32 {
         block_lines
             .iter()
-            .filter(|(g, _)| active(g, era, era))
+            .filter(|(g, _)| active(g, era, Some(era)))
             .fold(0, |a, (_, v)| a | v)
     };
     let mut compared = 0;
     for w in WORDS {
-        for coin in [ProtocolEra::PostGenesis, ProtocolEra::PostChronicle] {
-            if coin > w.era() {
+        for coin in [
+            None,
+            Some(ProtocolEra::PostGenesis),
+            Some(ProtocolEra::PostChronicle),
+        ] {
+            if coin > Some(w.era()) {
                 continue;
             }
             let theirs = match w.word() {
@@ -1112,7 +1280,7 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
                 w.flags(coin).names(),
                 ScriptFlags::from_bits(theirs).map(ScriptFlags::names)
             );
-            if coin == w.era() {
+            if coin == Some(w.era()) {
                 let same_era = match w.word() {
                     Word::Block => ScriptFlags::block(w.era()),
                     Word::Standard => ScriptFlags::standard(w.era()),
@@ -1122,15 +1290,18 @@ fn the_era_words_are_the_nodes_assembly_read_from_its_source_1059() {
             compared += 1;
         }
     }
-    assert_eq!(compared, 6, "four same-era words and two mixed-era words");
+    assert_eq!(
+        compared, 10,
+        "four same-era words, two mixed-era words and four of a coin made before Genesis"
+    );
     assert_eq!(
         node_block(ProtocolEra::PostChronicle)
-            | node_input(ProtocolEra::PostChronicle, ProtocolEra::PostChronicle),
+            | node_input(ProtocolEra::PostChronicle, Some(ProtocolEra::PostChronicle)),
         0x003D_462F
     );
     assert_eq!(
         node_standard(ProtocolEra::PostChronicle)
-            | node_input(ProtocolEra::PostChronicle, ProtocolEra::PostChronicle),
+            | node_input(ProtocolEra::PostChronicle, Some(ProtocolEra::PostChronicle)),
         0x003D_47FF
     );
 }

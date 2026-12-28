@@ -114,6 +114,13 @@ impl SpendRun<'_> {
         if self.stack.is_empty() {
             return Err(self.error("OP_IFDUP requires at least one item to be on the stack."));
         }
+        // `cast_to_bool` scans the top element, which OP_IFDUP leaves in place,
+        // so the same element can be re-scanned by every OP_IFDUP; charge the
+        // bytes scanned before the scan so a configured budget bounds the total
+        // read, not the one unit a step charges (#1899). No budget charges
+        // nothing, as before.
+        let top_len = self.stack_top()?.len() as u64;
+        self.charge_work(top_len)?;
         if ScriptNum::cast_to_bool(self.stack_top()?) {
             self.push_copy_of_item(1)?;
         }
@@ -186,6 +193,12 @@ impl SpendRun<'_> {
 
         // OP_PICK copies the item to the top, OP_ROLL moves it there
         if opcode == OP_ROLL {
+            // `Vec::remove` shifts every slot above `at` down one, so the work
+            // stands in proportion to the roll's depth, not the one unit a step
+            // charges; charge the shifted slots before the move so a configured
+            // budget bounds the total slots a run shuffles (#1899). No budget
+            // charges nothing, as before.
+            self.charge_work(n_idx as u64)?;
             let removed = self.stack.remove(at);
             self.stack_mem -= removed.len();
             self.release(removed.len());
