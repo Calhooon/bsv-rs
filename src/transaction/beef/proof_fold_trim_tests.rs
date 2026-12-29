@@ -62,7 +62,10 @@ pub(super) fn refused_by_the_trim_check_alone(sources: &[Beef]) -> bool {
         .iter()
         .flat_map(|s| s.txs().iter().map(|t| MerkleHash::of_txid(t.txid())))
         .collect();
-    trim_alone(&block_groups(sources), &entry_txids)
+    trim_alone(
+        &block_groups(&sources.iter().collect::<Vec<_>>()),
+        &entry_txids,
+    )
 }
 
 /// The same over groups: the test holds without its trim check and not with.
@@ -157,7 +160,7 @@ fn an_entry_held_as_a_plain_pair_under_a_carried_node_is_merged_as_the_loop_merg
         .iter()
         .flat_map(|s| s.txs().iter().map(|t| MerkleHash::of_txid(t.txid())))
         .collect();
-    let groups = block_groups(&[a.clone(), b.clone()]);
+    let groups = block_groups(&[&a, &b]);
     assert!(
         !exact_but_for_the_trim_check(&groups, &entry_txids),
         "the entry clause refuses"

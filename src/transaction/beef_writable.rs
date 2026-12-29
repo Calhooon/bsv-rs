@@ -84,10 +84,16 @@ impl Beef {
     /// by its differential and fuzz target. Until #817 such a source was
     /// merged (a V1 source holding a txid-only entry, a BUMP the snapshot's
     /// reader refuses, the #764 row's residues).
+    ///
+    /// When this BEEF is empty and the source's proofs pass the one-pass test
+    /// (`proof_fold::one_pass_is_exact`), the proofs of each block are folded
+    /// into one compound BUMP in a single pass (`MerklePath::combine_many_verified`),
+    /// as the batch token merge does; the bytes and the refusals are the
+    /// per-proof fold's on every input (`proof_fold.rs`).
     pub fn merge_beef(&mut self, other: &Self) -> Result<()> {
         let order = other.written_order();
         other.snapshot_verdict(&order)?;
-        self.merge_judged(other, &order);
+        self.merge_judged_sources(std::slice::from_ref(&other), std::slice::from_ref(&order));
         Ok(())
     }
 

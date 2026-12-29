@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-29
+
+### Security: `Transaction::verify` applies a reference structure check it was missing (GHSA-pending)
+
+- `Transaction::verify` and its work-budget and chain-parameter siblings (`verify_with_chain_params`, `verify_with_work_budget`, `verify_with_work_budgets`, `verify_with_chain_params_and_work_budget`, `verify_with_chain_params_and_work_budgets`) now apply, before the fee and the scripts, a per-input structure check the reference (`@bsv/sdk`) and the Go SDK make on an unmined transaction, and that this crate's mining-path checks and streaming verifiers already made. A class of unproven transactions the references reject at this check is now rejected by these doors too, in the reference's words (`Error::TransactionError`). The streaming verifiers and `Beef::verify_valid`, which already rejected this class, are unchanged. The advisory (GHSA-pending) carries the detail; `tests/verify_unmined_structure_parity.rs` pins it against a fixture built by this crate's own writer.
+
+Migration: none.
+
+### Changed: the one-pass proof fold scales in step with the block count
+
+- The one-pass proof fold appends each block's compound BUMP directly (`push_bump`). Because the one-pass groups are distinct `(height, root)` compounds and the target set is empty, appending each is byte-for-byte what the general merge (`merge_bump`) produces, and the fold's work grows in step with the block count.
+- The doors that share the one-pass machinery all take this path: `Beef::merge_beef` and `Beef::merge_beefs` (the single-source and batch token merges, through `merge_judged_sources`), and `Transaction::to_beef`, `Transaction::to_beef_v1` and `Transaction::to_atomic_beef` (through `merge_ancestry`). The bytes each produces and the refusals each makes are unchanged on every input: where the one-pass test (`proof_fold::one_pass_is_exact`) does not hold, or the target is not empty, the fold runs proof by proof.
+- `tests/`-level and in-crate differentials (`proof_fold_tests.rs`, `proof_merge_tests.rs`) hold each door's bytes, refusals and state against the per-proof fold on the recorded corpus and on generated bundles, and count tests hold the work of `merge_beef` and of `to_beef` growing in step with the block count.
+
+Migration: none.
+
+### Docs: the money paths are named (#1904)
+
+- `docs/MONEY-PATHS.md` lists the files where a fault can lose money, leak a secret or corrupt stored data, each with its class and why, then what the tree's generators import and what is not a money path. `CLAUDE.md` points at it: a change of a listed path needs two clean reads in a row. No code changes.
+
+Migration: none.
+
+### Removed: six structure tests whose ground another check holds (#1890)
+
+- Six of the tests that read the source tree (`tests/arch_*.rs`) are gone: a denied lint, the public surface's text or a behaviour test holds what each guarded. The one assertion nothing else held, that every pull request runs the public surface's check, is now in `tests/arch_ci_runs_every_test.rs`. No file of the library changes, and no answer.
+
+Migration: none.
+
 ## [0.12.0] - 2026-12-28
 
 ### Changed: The streaming BEEF verifiers decline an unproven confiscation transaction (#1900)
