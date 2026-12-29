@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.12.1] - 2026-12-29
 
-### Security: `Transaction::verify` applies a reference structure check it was missing (GHSA-pending)
+### Security: `Transaction::verify` applies a reference structure check it was missing (GHSA-f5h8-5jjr-qmc6)
 
-- `Transaction::verify` and its work-budget and chain-parameter siblings (`verify_with_chain_params`, `verify_with_work_budget`, `verify_with_work_budgets`, `verify_with_chain_params_and_work_budget`, `verify_with_chain_params_and_work_budgets`) now apply, before the fee and the scripts, a per-input structure check the reference (`@bsv/sdk`) and the Go SDK make on an unmined transaction, and that this crate's mining-path checks and streaming verifiers already made. A class of unproven transactions the references reject at this check is now rejected by these doors too, in the reference's words (`Error::TransactionError`). The streaming verifiers and `Beef::verify_valid`, which already rejected this class, are unchanged. The advisory (GHSA-pending) carries the detail; `tests/verify_unmined_structure_parity.rs` pins it against a fixture built by this crate's own writer.
+- `Transaction::verify` and its work-budget and chain-parameter siblings (`verify_with_chain_params`, `verify_with_work_budget`, `verify_with_work_budgets`, `verify_with_chain_params_and_work_budget`, `verify_with_chain_params_and_work_budgets`) now apply, before the fee and the scripts, a per-input structure check the reference (`@bsv/sdk`) and the Go SDK make on an unmined transaction, and that this crate's mining-path checks and streaming verifiers already made. A class of unproven transactions the references reject at this check is now rejected by these doors too, in the reference's words (`Error::TransactionError`). The streaming verifiers and `Beef::verify_valid`, which already rejected this class, are unchanged. The advisory (GHSA-f5h8-5jjr-qmc6) carries the detail; `tests/verify_unmined_structure_parity.rs` pins it against a fixture built by this crate's own writer.
 
 Migration: none.
 
