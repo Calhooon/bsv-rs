@@ -7,6 +7,7 @@
 
 use crate::primitives::to_hex;
 use crate::script::LockingScript;
+use crate::transaction::beef_tx::BEEF_V2;
 use crate::transaction::merkle_path_walk::hash_pair;
 use crate::transaction::pairs_hashed;
 use crate::transaction::{
@@ -511,5 +512,113 @@ fn to_beef_flags_an_unproven_block_siblings_leaf_as_the_recursive_walk_does() {
         beef.bumps()[0].txids().len(),
         2,
         "the proven leaf and the sibling leaf are both flagged"
+    );
+}
+
+/// A single BEEF carrying `k` proofs of one block as `k` separate BUMPs, the
+/// shape `Beef::from_binary` keeps a stranger's wire bundle in (it pushes each
+/// BUMP, never combining them). Every proof is of the same block tree, so all
+/// `k` BUMPs share one root. Assembled as a V2 wire BEEF (version, the BUMP
+/// count, each proof, then zero transactions) and parsed back, so it is a
+/// parsed bundle, not one built by merging.
+fn one_block_bundle(k: usize) -> Beef {
+    let n = k.next_power_of_two().max(2);
+    let mut levels: Vec<Vec<String>> = vec![(0..n)
+        .map(|i| {
+            let mut h = [0u8; 32];
+            h[0] = 0x5a;
+            h[1..9].copy_from_slice(&(i as u64).to_le_bytes());
+            to_hex(&h)
+        })
+        .collect()];
+    while levels.last().unwrap().len() > 1 {
+        let below = levels.last().unwrap().clone();
+        levels.push(
+            below
+                .chunks(2)
+                .map(|p| pair_text(&p[0], p.get(1).unwrap_or(&p[0])))
+                .collect(),
+        );
+    }
+    let height = levels.len() - 1;
+
+    let mut wire: Vec<u8> = Vec::new();
+    wire.extend_from_slice(&BEEF_V2.to_le_bytes());
+    write_var_int(&mut wire, k as u64);
+    for o in 0..k as u64 {
+        let mut path = vec![Vec::new(); height];
+        path[0].push(MerklePathLeaf::new_txid(
+            o,
+            levels[0][o as usize].parse().unwrap(),
+        ));
+        for (h, level) in path.iter_mut().enumerate() {
+            let so = (o >> h) ^ 1;
+            level.push(MerklePathLeaf::new(
+                so,
+                levels[h][so as usize].parse().unwrap(),
+            ));
+        }
+        let proof = MerklePath::new_unchecked(800_000, path).unwrap();
+        wire.extend_from_slice(&proof.to_binary().unwrap());
+    }
+    write_var_int(&mut wire, 0); // zero transactions
+
+    Beef::from_binary(&wire).expect("a V2 bundle of same-block proofs parses")
+}
+
+/// A Bitcoin varint, enough for the counts this test uses.
+fn write_var_int(out: &mut Vec<u8>, v: u64) {
+    if v < 0xFD {
+        out.push(v as u8);
+    } else if v <= 0xFFFF {
+        out.push(0xFD);
+        out.extend_from_slice(&(v as u16).to_le_bytes());
+    } else if v <= 0xFFFF_FFFF {
+        out.push(0xFE);
+        out.extend_from_slice(&(v as u32).to_le_bytes());
+    } else {
+        out.push(0xFF);
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// One `merge_beef` of one bundle holding many proofs of one block folds them
+/// into one compound BUMP with work that grows in step with their count, the
+/// bytes unchanged. Four times the proofs cost about four times the work. The
+/// work is the merkle pairs hashed, a count no host or load moves; the bound
+/// is eight.
+#[test]
+fn one_merge_beef_of_a_one_block_bundle_is_linear_in_the_proof_count() {
+    const SMALL: usize = 512;
+    const BIG: usize = 2048; // four times SMALL
+
+    let small = one_block_bundle(SMALL);
+    let big = one_block_bundle(BIG);
+
+    let pairs = |bundle: &Beef| {
+        let before = pairs_hashed();
+        let mut target = Beef::new();
+        target.merge_beef(bundle).unwrap();
+        assert_ne!(target.to_binary().unwrap(), <[u8; 0]>::default());
+        pairs_hashed() - before
+    };
+    let counts = (pairs(&small), pairs(&big));
+
+    // The merge is correct: one compound BUMP for the block, proving every
+    // proof's leaf.
+    let mut target = Beef::new();
+    target.merge_beef(&big).unwrap();
+    assert_eq!(target.bumps().len(), 1, "one block is one compound BUMP");
+    assert_eq!(
+        target.bumps()[0].txids().len(),
+        BIG,
+        "the compound proves every leaf"
+    );
+
+    assert_count_grows_within(
+        "one merge_beef of a one-block bundle, merkle pairs hashed at 512 and 2,048 proofs",
+        4,
+        8,
+        counts,
     );
 }

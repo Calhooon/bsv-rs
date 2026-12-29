@@ -375,6 +375,35 @@ fn refuse_unlinked_input(
     Ok(())
 }
 
+/// The reference's unmined-transaction structure check for a repeated input
+/// outpoint, ported: refused in the reference's words, before the fee and the
+/// scripts, as `ts-stack@edf6e03` `Transaction.ts:1358-1364`
+/// (`#validateUnminedTransactionStructure`, run at `:1654`) and the Go SDK do
+/// (`go-sdk@2ca481c` `spv/verify.go:475-482`), and as the node
+/// (SV Node `src/validation.cpp:632-635`), the crate's own
+/// [`super::check_regular_transaction`] and the streaming reader's
+/// `check_transaction` already do. The outpoint is the input's named source
+/// txid (`get_source_txid`, the reference's `sourceTXID ?? sourceTransaction.id()`)
+/// and its output index; an input that names neither a txid nor a source is left
+/// to [`refuse_unlinked_input`] and the #848 check in [`sources`], which name it.
+fn refuse_duplicate_outpoint(tx: &Transaction) -> Result<()> {
+    let mut seen = SeededHashSet::default();
+    for input in tx.inputs() {
+        let Ok(txid) = input.get_source_txid() else {
+            continue;
+        };
+        if !seen.insert((txid, input.source_output_index)) {
+            return Err(Error::TransactionError(format!(
+                "Verification failed because transaction {} spends outpoint {}:{} more than once.",
+                tx.id(),
+                txid,
+                input.source_output_index
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn sources<'a>(
     tx: &Transaction,
     by_txid: &SeededHashMap<String, &'a Transaction>,
@@ -443,6 +472,7 @@ impl Evaluation<'_> {
         queue: &mut VecDeque<String>,
         stream_total: &mut u64,
     ) -> Result<bool> {
+        refuse_duplicate_outpoint(tx)?;
         let output_total = output_total(tx)?;
         let (sources, input_total) = sources(tx, floors.by_txid)?;
         if let Some(model) = self.fee_model {

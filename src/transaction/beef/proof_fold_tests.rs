@@ -25,10 +25,12 @@ use super::Beef;
 use crate::primitives::{to_hex, SeededHashSet};
 use crate::script::LockingScript;
 use crate::transaction::merkle_path_walk::hash_pair;
+use crate::transaction::pairs_hashed;
 use crate::transaction::{
     MerkleHash, MerkleNode, MerklePath, MerklePathLeaf, Transaction, TransactionInput,
     TransactionOutput, Txid,
 };
+use crate::util::growth_tests::assert_count_grows_within;
 
 /// A transaction whose id is its own: one input naming `tag` and `n`, one output.
 pub(super) fn tx(tag: u8, n: u32) -> Transaction {
@@ -246,7 +248,10 @@ pub(super) fn compare(label: &str, target: &Beef, sources: &[Beef]) -> bool {
         .collect();
     target.bumps().is_empty()
         && target.txs().is_empty()
-        && one_pass_is_exact(&super::proof_fold::block_groups(sources), &entry_txids)
+        && one_pass_is_exact(
+            &super::proof_fold::block_groups(&sources.iter().collect::<Vec<_>>()),
+            &entry_txids,
+        )
 }
 
 /// `merge_beefs` answers as a loop of `merge_beef` over generated bundles:
@@ -666,7 +671,7 @@ fn an_entry_held_as_a_plain_pair_of_an_untrimmed_bump_is_merged_as_the_loop_merg
     let bi = b.merge_bump(block.path(4, true, false));
     b.merge_raw_tx(w.to_binary(), Some(bi)).unwrap();
     let mut forced = Beef::new();
-    for g in super::proof_fold::block_groups(&[a.clone(), b.clone()]) {
+    for g in super::proof_fold::block_groups(&[&a, &b]) {
         forced.merge_bump(MerklePath::combine_many_verified(&g));
     }
     let mut by_loop = Beef::new();
@@ -788,4 +793,326 @@ fn a_whole_path_whose_trim_drops_its_level_one_node_is_merged_as_the_loop_merges
             );
         }
     }
+}
+
+/// The per-proof `merge_beef`: its snapshot verdict, then the per-proof fold
+/// (`merge_judged`). The oracle `merge_beef` is held to, byte for byte and
+/// refusal for refusal.
+fn base_merge_beef(target: &mut Beef, other: &Beef) -> Result<(), String> {
+    let order = other.written_order();
+    other.snapshot_verdict(&order).map_err(|e| e.to_string())?;
+    target.merge_judged(other, &order);
+    Ok(())
+}
+
+/// Whether merging `sources` in order into `target` takes the one pass at its
+/// first step (an empty target whose first source passes the one-pass test),
+/// so the generated corpus is known to reach the fast path, not only the
+/// fallback that is the base path by construction.
+fn takes_the_one_pass(target: &Beef, sources: &[Beef]) -> bool {
+    let Some(first) = sources.first() else {
+        return false;
+    };
+    if !target.bumps().is_empty() || !target.txs().is_empty() {
+        return false;
+    }
+    let entry_txids: SeededHashSet<MerkleHash> = first
+        .txs()
+        .iter()
+        .map(|t| MerkleHash::of_txid(t.txid()))
+        .collect();
+    one_pass_is_exact(&super::proof_fold::block_groups(&[first]), &entry_txids)
+}
+
+/// `merge_beef` answers as the per-proof `merge_beef` (its snapshot
+/// verdict then the per-proof fold) on every generated bundle: the same
+/// refusal at each source, the same bytes and the same state (the entries in
+/// their written order with the BUMP index each writes, and the BUMPs) after
+/// a sequence of merges. Over 100,000 cases: a single bundle or a pair, into
+/// an empty target or one already holding something, in the order drawn and
+/// reversed, so overlapping and disjoint blocks, proofs that agree and that
+/// disagree, and proven and unproven mixes all reach the door both ways. The
+/// one pass and the per-proof fallback are both reached many times.
+#[test]
+fn merge_beef_answers_as_the_base_merge_beef_on_generated_bundles() {
+    let mut rng = StdRng::seed_from_u64(0x6d1228);
+    let (mut one_pass, mut fallback) = (0u64, 0u64);
+    let rows = |beef: &Beef| -> Vec<_> {
+        beef.txs()
+            .iter()
+            .map(|t| (t.txid(), t.bump_index_as_written()))
+            .collect::<Vec<_>>()
+    };
+    let bumps = |beef: &Beef| -> Vec<_> {
+        beef.bumps()
+            .iter()
+            .map(|b| b.to_binary().ok())
+            .collect::<Vec<_>>()
+    };
+    for case in 0..100_000u32 {
+        let pool: Vec<Transaction> = (0..rng.random_range(2..7)).map(|n| tx(0x51, n)).collect();
+        let blocks = blocks(&mut rng, &pool);
+        let mut sources: Vec<Beef> = (0..rng.random_range(1..=2))
+            .map(|_| source(&mut rng, &pool, &blocks))
+            .collect();
+        if rng.random_bool(0.5) {
+            sources.reverse();
+        }
+        // The target: mostly empty (the one-pass door), sometimes seeded so
+        // the second step merges into a non-empty target (the fallback).
+        let seed = if rng.random_bool(0.25) {
+            Some(source(&mut rng, &pool, &blocks))
+        } else {
+            None
+        };
+        let start = || {
+            let mut b = Beef::new();
+            if let Some(ref s) = seed {
+                drop(b.merge_beef(s)); // the same start for both sides
+            }
+            b
+        };
+
+        if takes_the_one_pass(&start(), &sources) {
+            one_pass += 1;
+        } else {
+            fallback += 1;
+        }
+
+        let mut fixed = start();
+        let fixed_answers: Vec<_> = sources
+            .iter()
+            .map(|s| fixed.merge_beef(s).map_err(|e| e.to_string()))
+            .collect();
+
+        let mut base = start();
+        let base_answers: Vec<_> = sources
+            .iter()
+            .map(|s| base_merge_beef(&mut base, s))
+            .collect();
+
+        assert_eq!(fixed_answers, base_answers, "case {case}: the refusals");
+        assert_eq!(
+            fixed.to_binary().map_err(|e| e.to_string()),
+            base.to_binary().map_err(|e| e.to_string()),
+            "case {case}: the bytes"
+        );
+        assert_eq!(rows(&fixed), rows(&base), "case {case}: the entries");
+        assert_eq!(bumps(&fixed), bumps(&base), "case {case}: the BUMPs");
+    }
+    assert!(one_pass >= 1_000, "the one pass reached: {one_pass}");
+    assert!(fallback >= 1_000, "the fallback reached: {fallback}");
+}
+
+/// `merge_beef` answers as the per-proof `merge_beef` on every BEEF the
+/// recorded vectors hold (`tests/support/beef_seeds_817.rs`), alone and beside
+/// the next, into an empty target: the same refusal, the same bytes and the
+/// same state. The recorded corpus through the door.
+#[test]
+fn merge_beef_answers_as_the_base_merge_beef_on_every_recorded_beef() {
+    let read: Vec<(String, Beef)> = seeds::seeds()
+        .into_iter()
+        .filter_map(|(name, bytes)| Beef::from_binary(&bytes).ok().map(|b| (name, b)))
+        .collect();
+    assert!(read.len() >= 300, "the recorded BEEFs read: {}", read.len());
+    let rows = |beef: &Beef| -> Vec<_> {
+        beef.txs()
+            .iter()
+            .map(|t| (t.txid(), t.bump_index_as_written()))
+            .collect::<Vec<_>>()
+    };
+    let bumps = |beef: &Beef| -> Vec<_> {
+        beef.bumps()
+            .iter()
+            .map(|b| b.to_binary().ok())
+            .collect::<Vec<_>>()
+    };
+    let check = |label: &str, sources: &[&Beef]| {
+        let mut fixed = Beef::new();
+        let fixed_ans: Vec<_> = sources
+            .iter()
+            .map(|s| fixed.merge_beef(s).map_err(|e| e.to_string()))
+            .collect();
+        let mut base = Beef::new();
+        let base_ans: Vec<_> = sources
+            .iter()
+            .map(|s| base_merge_beef(&mut base, s))
+            .collect();
+        assert_eq!(fixed_ans, base_ans, "{label}: the refusals");
+        assert_eq!(
+            fixed.to_binary().map_err(|e| e.to_string()),
+            base.to_binary().map_err(|e| e.to_string()),
+            "{label}: the bytes"
+        );
+        assert_eq!(rows(&fixed), rows(&base), "{label}: the entries");
+        assert_eq!(bumps(&fixed), bumps(&base), "{label}: the BUMPs");
+    };
+    for (k, (name, beef)) in read.iter().enumerate() {
+        check(name, &[beef]);
+        if let Some((_, next)) = read.get(k + 1) {
+            check(&format!("{name} and the next"), &[beef, next]);
+        }
+    }
+}
+
+// ---- the one-pass placement across blocks (the same-height different-root
+// case): the one-pass loops append each distinct group's compound directly
+// (`push_bump`), in step with the block count, the bytes the per-proof fold's.
+// The tests below hold that step and the byte-for-byte agreement. ----
+
+/// A single V2 BEEF holding `k` proofs, each at the SAME block height but a
+/// DISTINCT root (a 2-leaf one-level path, the first leaf a flagged txid, the
+/// second an arbitrary sibling chosen per `i`): the shape `Beef::from_binary`
+/// keeps a stranger's wire bundle in (each BUMP pushed, never combined, all one
+/// height). Assembled with `push_bump` (no fold) and round-tripped through the
+/// wire, so it is a parsed bundle.
+fn same_height_diff_root_bundle(k: usize) -> Beef {
+    let mut beef = Beef::new();
+    for i in 0..k as u64 {
+        let mut leaf0 = [0u8; 32];
+        leaf0[0] = 0x11;
+        leaf0[1..9].copy_from_slice(&i.to_le_bytes());
+        let mut sib = [0u8; 32];
+        sib[0] = 0x9a;
+        sib[1..9].copy_from_slice(&i.to_le_bytes());
+        let path = vec![vec![
+            MerklePathLeaf::new_txid(0, MerkleHash::from_display_bytes(leaf0).as_txid()),
+            MerklePathLeaf::new(1, MerkleHash::from_display_bytes(sib)),
+        ]];
+        beef.push_bump(MerklePath::new_unchecked(800_000, path).unwrap());
+    }
+    Beef::from_binary(&beef.to_binary().unwrap()).expect("a V2 bundle of same-height proofs parses")
+}
+
+/// A subject sweeping `k` coins, each parent proven at the SAME block height but
+/// a DISTINCT root: `to_beef` collects `k` proofs of `k` one-height "blocks" and
+/// places each compound. A `from_beef` of a crafted bundle then a `to_beef`
+fn same_height_diff_root_sweep(k: usize) -> Transaction {
+    let mut spend = Transaction::new();
+    for i in 0..k {
+        let mut p = Transaction::new();
+        p.inputs_mut().push(TransactionInput {
+            source_txid: Some("aa".repeat(32).parse().unwrap()),
+            source_output_index: i as u32,
+            ..Default::default()
+        });
+        p.outputs_mut().push(TransactionOutput::new(
+            1_000 + i as u64,
+            LockingScript::default(),
+        ));
+        let mut sib = [0u8; 32];
+        sib[0] = 0x9a;
+        sib[1..9].copy_from_slice(&(i as u64).to_le_bytes());
+        let path = vec![vec![
+            MerklePathLeaf::new_txid(0, p.txid()),
+            MerklePathLeaf::new(1, MerkleHash::from_display_bytes(sib)),
+        ]];
+        p.merkle_path = Some(MerklePath::new_unchecked(800_000, path).unwrap());
+        spend.inputs_mut().push(TransactionInput {
+            source_txid: Some(p.id().parse().unwrap()),
+            source_output_index: 0,
+            source_transaction: Some(Box::new(p)),
+            ..Default::default()
+        });
+    }
+    spend
+        .outputs_mut()
+        .push(TransactionOutput::new(500, LockingScript::default()));
+    spend
+}
+
+/// One `merge_beef` of a bundle holding many proofs of ONE block height but
+/// different roots folds them with work that grows in step with the block
+/// count, the bytes the per-proof fold's (`base_merge_beef`). Four times the
+/// blocks cost about four times the work. The work is the merkle pairs hashed,
+/// a count no host or load moves; the bound is eight.
+#[test]
+fn one_merge_beef_of_many_same_height_blocks_is_linear_in_the_block_count() {
+    const SMALL: usize = 512;
+    const BIG: usize = 2048; // four times SMALL
+
+    let pairs = |bundle: &Beef| {
+        let before = pairs_hashed();
+        let mut target = Beef::new();
+        target.merge_beef(bundle).unwrap();
+        assert_ne!(target.to_binary().unwrap(), <[u8; 0]>::default());
+        pairs_hashed() - before
+    };
+    let counts = (
+        pairs(&same_height_diff_root_bundle(SMALL)),
+        pairs(&same_height_diff_root_bundle(BIG)),
+    );
+
+    // The merge is correct and byte-for-byte the per-proof fold's: every proof
+    // its own BUMP (distinct roots), and the bytes, refusals and state equal
+    // `base_merge_beef` (the snapshot verdict then `merge_judged`).
+    for &k in &[1usize, 2, 7, 64, 300] {
+        let bundle = same_height_diff_root_bundle(k);
+        let mut fixed = Beef::new();
+        let fixed_answer = fixed.merge_beef(&bundle).map_err(|e| e.to_string());
+        let mut base = Beef::new();
+        let base_answer = base_merge_beef(&mut base, &bundle);
+        assert_eq!(fixed_answer, base_answer, "k={k}: the refusal");
+        assert_eq!(
+            fixed.to_binary().unwrap(),
+            base.to_binary().unwrap(),
+            "k={k}: same-height blocks merge byte for byte as the per-proof fold"
+        );
+        assert_eq!(fixed.bumps().len(), k, "k={k}: one BUMP per distinct root");
+    }
+
+    assert_count_grows_within(
+        "merge_beef of same-height different-root blocks, merkle pairs hashed at 512 and 2,048",
+        4,
+        8,
+        counts,
+    );
+}
+
+/// `to_beef` of a subject sweeping coins proven at ONE block height but
+/// different roots folds the ancestry with work that grows in step with the
+/// block count, the bytes the recursive walk's (`legacy_to_beef`), plain and
+/// atomic.
+#[test]
+fn to_beef_of_many_same_height_blocks_is_linear_in_the_block_count() {
+    const SMALL: usize = 512;
+    const BIG: usize = 2048; // four times SMALL
+
+    let pairs = |tx: &Transaction| {
+        let before = pairs_hashed();
+        assert_ne!(tx.to_beef(true).unwrap(), <[u8; 0]>::default());
+        pairs_hashed() - before
+    };
+    let counts = (
+        pairs(&same_height_diff_root_sweep(SMALL)),
+        pairs(&same_height_diff_root_sweep(BIG)),
+    );
+
+    // Byte-for-byte the recursive walk's, plain and atomic, and one BUMP per
+    // distinct root.
+    for &k in &[1usize, 2, 7, 64, 300] {
+        let tx = same_height_diff_root_sweep(k);
+        for atomic in [false, true] {
+            let new = if atomic {
+                tx.to_atomic_beef(true)
+            } else {
+                tx.to_beef(true)
+            };
+            let old = legacy_to_beef(&tx, true, atomic);
+            assert_eq!(
+                new.map_err(|e| e.to_string()),
+                old.map_err(|e| e.to_string()),
+                "k={k} atomic={atomic}: to_beef of same-height blocks equals the recursive walk"
+            );
+        }
+        let beef = Beef::from_binary(&tx.to_beef(true).unwrap()).unwrap();
+        assert_eq!(beef.bumps().len(), k, "k={k}: one BUMP per distinct root");
+    }
+
+    assert_count_grows_within(
+        "to_beef of a same-height different-root sweep, merkle pairs hashed at 512 and 2,048",
+        4,
+        8,
+        counts,
+    );
 }

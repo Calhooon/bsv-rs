@@ -47,16 +47,17 @@ impl Beef {
         allow(dead_code, reason = "used with `kvstore` alone")
     )]
     pub(crate) fn merge_beefs(&mut self, sources: &[Self]) -> Result<()> {
+        let refs: Vec<&Self> = sources.iter().collect();
         let mut orders: Vec<Vec<usize>> = Vec::with_capacity(sources.len());
         for (r, src) in sources.iter().enumerate() {
             let order = src.written_order();
             if let Err(refusal) = src.snapshot_verdict(&order) {
-                self.merge_judged_sources(sources.get(..r).unwrap_or_default(), &orders);
+                self.merge_judged_sources(refs.get(..r).unwrap_or_default(), &orders);
                 return Err(refusal);
             }
             orders.push(order);
         }
-        self.merge_judged_sources(sources, &orders);
+        self.merge_judged_sources(&refs, &orders);
         Ok(())
     }
 
@@ -75,8 +76,16 @@ impl Beef {
     }
 
     /// Sources each judged mergeable (their `written_order`s in `orders`),
-    /// merged in one pass where that is exact, else one at a time.
-    fn merge_judged_sources(&mut self, sources: &[Self], orders: &[Vec<usize>]) {
+    /// merged in one pass where that is exact, else one at a time. Shared by
+    /// the batch [`merge_beefs`](Self::merge_beefs) and the single-source
+    /// [`merge_beef`](Self::merge_beef) (a one-element slice), so one source
+    /// holding many proofs of one block folds in one pass too, the bytes and
+    /// the refusals the per-source loop's on every input.
+    pub(in crate::transaction) fn merge_judged_sources(
+        &mut self,
+        sources: &[&Self],
+        orders: &[Vec<usize>],
+    ) {
         let empty = self.bumps().is_empty() && self.txs().is_empty();
         if sources.is_empty() || !empty {
             for (src, order) in sources.iter().zip(orders) {
@@ -103,8 +112,13 @@ impl Beef {
             return;
         }
         self.mark_mutated();
+        // Each group is a distinct (block height, root) by `block_groups`, and
+        // the target is empty here (the `empty` guard above), so no group's
+        // compound combines with another's or with a held BUMP: appending it
+        // directly (`push_bump`) is byte-for-byte what the general merge
+        // (`merge_bump`) produces, and folds in step with the block count.
         for group in &groups {
-            self.merge_bump(MerklePath::combine_many_verified(group));
+            self.push_bump(MerklePath::combine_many_verified(group));
         }
         let bump_of = self.resolved_bump_leaves();
         for (src, order) in sources.iter().zip(orders) {
@@ -131,8 +145,14 @@ impl Beef {
     ) {
         if let Some(groups) = groups_by_proven_root(proofs) {
             if one_pass_is_exact(&groups, &SeededHashSet::default()) {
+                // Each group is a distinct (block height, root) by
+                // `groups_by_proven_root` and the beef is empty (a fresh
+                // `Beef::with_version`), so appending each group's compound
+                // directly (`push_bump`) is byte-for-byte what the general
+                // merge (`merge_bump`) produces (`to_beef`/`to_atomic_beef`,
+                // the same placement as the batch merge above).
                 for group in &groups {
-                    self.merge_bump(MerklePath::combine_many_verified(group));
+                    self.push_bump(MerklePath::combine_many_verified(group));
                 }
                 let bump_of = self.resolved_bump_leaves();
                 for ancestor in ancestors {
@@ -166,7 +186,7 @@ impl Beef {
 /// grouped by block height and computed root in the order first met, the
 /// groups `merge_bump` would combine; a BUMP whose root does not compute is a
 /// group of its own, as `merge_bump` appends it.
-pub(super) fn block_groups(sources: &[Beef]) -> Vec<Vec<MerklePath>> {
+pub(super) fn block_groups(sources: &[&Beef]) -> Vec<Vec<MerklePath>> {
     let mut groups: Vec<Vec<MerklePath>> = Vec::new();
     let mut by_root: SeededHashMap<(u32, MerkleHash), usize> = SeededHashMap::default();
     for bump in sources.iter().flat_map(|src| src.bumps().iter()) {
