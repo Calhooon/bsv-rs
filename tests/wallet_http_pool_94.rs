@@ -6,9 +6,9 @@
 //! that opened it, so two runtimes share none, on one thread or on two, and
 //! every call below that could be handed another runtime's connection runs
 //! under a time bound, so a wait is a failed test and never a hung one. The
-//! count is of connections the stub accepted, which the load of the host
-//! cannot move; each assertion on it is a bound with a margin, since a call
-//! may start before the pool has taken the last connection back. The store
+//! count is of connections the stub accepted; an assertion on it is a bound
+//! with a margin, since a call may start before the pool has taken the last
+//! connection back, or exact where the test waits until it has. The store
 //! of runtimes is the process's and keeps eight, so the tests here run one
 //! at a time ([`alone`]): side by side they would be more alive runtimes
 //! than the store keeps, each losing its client to the others and opening a
@@ -22,11 +22,12 @@
 use bsv_rs::wallet::substrates::{HttpWalletJson, HttpWalletWire};
 use bsv_rs::wallet::wire::{WalletCall, WalletWire};
 use futures::stream::{self, StreamExt};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[path = "support/wallet_stub_94.rs"]
 mod wallet_stub;
-use wallet_stub::{WalletStub, HEIGHT, HEIGHT_BODY};
+use wallet_stub::{Gate, WalletStub, HEIGHT, HEIGHT_BODY};
 
 /// The calls of the issue's exit test.
 const CALLS: usize = 1_000;
@@ -198,37 +199,80 @@ fn a_wallet_that_closes_each_connection_is_still_answered_94() {
     });
 }
 
+/// Waits until `runtime` holds only the tasks of a pool at rest: one a
+/// connection, the store's witness and the pool's idle timer. A connection
+/// not yet handed back is one task more, so at this count each of the
+/// `connections` is idle in the pool.
+async fn pool_at_rest(runtime: &tokio::runtime::Handle, stub: &WalletStub, connections: usize) {
+    let want = connections + 2;
+    let until = Instant::now() + Duration::from_secs(30);
+    while runtime.metrics().num_alive_tasks() != want {
+        assert!(
+            Instant::now() < until,
+            "{} tasks alive, {want} with {connections} connections at rest; {} connections opened",
+            runtime.metrics().num_alive_tasks(),
+            stub.connections()
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
 /// A runtime of several workers has one pool, whichever worker a call runs
-/// on: eight tasks in flight open at most a connection each, with the
-/// sequential margin, and not a pool a worker.
+/// on, and not a pool a worker: eight connections opened by calls of one
+/// worker serve eight calls at once from all four, 1,000 calls in all, and
+/// not one more is opened.
+///
+/// The count is exact because every eight calls start with the pool at rest.
+/// It is not a bound on eight tasks calling freely, for the pool promises
+/// none (#1912): a call that finds no idle connection starts one, and when it
+/// is handed another call's first, the one it started is finished in the
+/// background and pooled (hyper-util 0.1.22 `src/client/legacy/client.rs`,
+/// `one_connection_for`). While those are being finished the next call finds
+/// none idle and starts another, so on a loaded host eight tasks open as many
+/// as the scheduler lets them: 17 on a hosted runner, against a bound of 16.
 #[test]
 fn a_runtime_of_several_workers_has_one_pool_94() {
+    const WORKERS: usize = 4;
+    const EACH: usize = CONCURRENCY / WORKERS;
     let _alone = alone();
     let workers = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(4)
+        .worker_threads(WORKERS)
         .enable_all()
         .build()
         .unwrap();
+    let runtime = workers.handle().clone();
     workers.block_on(async {
-        let stub = WalletStub::height();
-        let mut tasks = Vec::new();
-        for _ in 0..CONCURRENCY {
+        let stub = WalletStub::height_once_in_hand(CONCURRENCY);
+        let calls = |n: usize| {
             let url = stub.url.clone();
-            tasks.push(tokio::spawn(async move {
-                for _ in 0..CALLS / CONCURRENCY {
-                    answered(&json_at(&url)).await;
-                }
-            }));
+            async move {
+                let calls = (0..n).map(|_| async { answered(&json_at(&url)).await });
+                futures::future::join_all(calls).await;
+            }
+        };
+        tokio::spawn(calls(CONCURRENCY)).await.unwrap();
+        for _ in 0..CALLS / CONCURRENCY {
+            pool_at_rest(&runtime, &stub, CONCURRENCY).await;
+            // Each task holds its worker until all four are held, so the
+            // calls of each start on a worker of their own.
+            let held = Gate::of(WORKERS);
+            let tasks: Vec<_> = (0..WORKERS)
+                .map(|_| {
+                    let (held, calls) = (Arc::clone(&held), calls(EACH));
+                    tokio::spawn(async move {
+                        held.arrive();
+                        calls.await;
+                    })
+                })
+                .collect();
+            for task in tasks {
+                task.await.unwrap();
+            }
         }
-        for task in tasks {
-            task.await.unwrap();
-        }
+        pool_at_rest(&runtime, &stub, CONCURRENCY).await;
         let opened = stub.connections();
         println!("four workers, {CALLS} calls, {CONCURRENCY} in flight: {opened} connection(s)");
-        assert!(
-            (1..=CONCURRENCY + BOUND).contains(&opened),
-            "{opened} connections"
-        );
+        assert_eq!(opened, CONCURRENCY);
     });
 }
 
