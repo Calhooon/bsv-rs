@@ -54,7 +54,7 @@ permissions:
 #   a queued group   the same four over the group's diff, and `dependents`, the 32-bit tests and
 #                    the fuzz corpus's replay, each skipping a group it has nothing to judge in
 #   a push to main,  the caches a pull request restores are saved again: the Test Suite, `lint`,
-#   the schedule     `checks`, the 32-bit tests, the fuzz targets and `semver`'s tool
+#   the schedule     both jobs of `checks`, the 32-bit tests, the fuzz targets and `semver`'s tool
 #   a dispatch (the  every test cell, Windows and macOS among them, the feature sets,
 #   week's, a hand's), `dependents`, `sibling` and `weekly checks` (the 32-bit tests are then
 #   a tag's call     features.yml's); a tag's call also replays the fuzz corpus
@@ -1684,8 +1684,12 @@ jobs:
             exit 1
           fi
 
+  # `checks` in two jobs side by side behind its one context, the Test Suite's form: `vectors`,
+  # this job, which runs the fixtures too on the build the vectors made, and the gates of
+  # `checks-gates`; `checks-verdict` reports the context. The release notes read the corpus line
+  # and the wasm32 line by these two jobs' names (front_pages.py)
   checks:
-    name: checks
+    name: vectors
     runs-on: ubuntu-latest
     permissions:
       contents: read # the checkout
@@ -1697,14 +1701,13 @@ jobs:
       # the specification's wire, merkle and chain corpora, read in place by tests/spec_corpora.rs,
       # and its transactions by tests/transaction_checks.rs
       BSV_SPEC_DIR: ${{ github.workspace }}/bsv-script-lean
-      # the compiler the combined wasm32 slice's probe is built with, by number (#1354): the
-      # number of `rustc -V` in the record of its ceiling in docs/wasm-budgets.json, so a new
-      # stable compiler leaves an unchanged tree green and the pin moves in the pull request that
-      # records the ceilings again
-      PROBE_TOOLCHAIN: '1.100.1'
+      # The Test Suite's settings, name for name, so its dependencies' build is restored here
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
     steps:
-      # the full history: secrets scans the line's history on a push, the scheduled run and a
-      # dispatch
+      # the full history: the plan reads the commits a group of the merge queue brings
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -1712,7 +1715,7 @@ jobs:
 
       # A docs-only pull request or group of the merge queue installs and builds nothing here:
       # every step after this plan carries `docs_only` or waits on `ready`, which carries it;
-      # `secrets` still scans its commits. Docs only is every changed path a *.md, with no
+      # `checks-gates` still scans its commits. Docs only is every changed path a *.md, with no
       # symbolic link or submodule in the change, no document a tracked link points at, none a
       # compilation reads (docs/compiled-documents.txt), no unit or doc test reached and none of
       # the binaries this workflow runs by `--test`. A file under docs/ that is not Markdown is
@@ -1827,6 +1830,170 @@ jobs:
             /corpus/wire/tsc.jsonl
             /docs/records/20261015-110609-s7-86-wire-views-s1-spec.jsonl
 
+      - name: Install Rust # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+
+      # the Test Suite's two steps: cargo reads a package's profile from a configuration file
+      # alone, so the cargo home's is written from the job's CARGO_DEPENDENCIES_TEST_OPT_LEVEL
+      - name: Make the cargo home
+        if: steps.plan.outputs.docs_only != 'true'
+        shell: bash
+        run: mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+
+      - name: Optimize the dependencies in the test profile
+        if: steps.plan.outputs.docs_only != 'true'
+        shell: bash
+        run: printf '[profile.test.package."*"]\nopt-level = %s\n' "$CARGO_DEPENDENCIES_TEST_OPT_LEVEL" >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+
+      # This library does not commit Cargo.lock. If a later lane supplies it, use that lock
+      # unchanged; otherwise lock this job's resolve, before the cache's key is taken: the key the
+      # Test Suite saves names the lockfile
+      - name: Resolve dependencies when no lock is committed
+        id: ready
+        if: steps.plan.outputs.docs_only != 'true'
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      # The Test Suite's build of the dependencies on every feature, which its unit tests save: two
+      # of the vectors' three commands build on it. Restored here and never saved, so these jobs
+      # keep no cache but `checks`
+      - name: Restore the dependencies' build
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+          shared-key: test-suite-all-features
+          cache-bin: "false"
+          save-if: "false"
+
+      # the conformance vectors as one named gate: the shared JSON under tests/vectors/, the
+      # ts-stack corpus, the node's own fixtures and the specification's corpora. The library and
+      # the tests at opt-level 1, as the unit tests on every feature: the corpora are judged by the
+      # same code, its debug assertions and overflow checks on, in a tenth of the time (136 s to
+      # 14 s on one host, for 21 s more of building). The Test Suite runs the library at 0
+      - name: vectors
+        id: vectors
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS vectors"; else echo "FAIL vectors"; fi' EXIT
+          test -f "$BSV_CONFORMANCE_DIR/META.json"
+          test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
+          test -f "$BSV_SPEC_DIR/docs/records/20261015-110609-s7-86-wire-views-s1-spec.jsonl"
+          cargo test --all-features --test chain_primitives --test chain_difficulty --test chain_encoding --test canonical_varint --test hash_stream --test hkdf_wycheproof --verbose
+          # `script_parse_on_cursor_601` here because its arm behind `internal-test-doors` (the
+          # cursor's own walk against the chunks) is built under no feature set of the Test Suite's
+          # integration steps. The two `*_two_readers_agree`
+          # because they read the corpus only when BSV_CONFORMANCE_DIR is set, which no step of the
+          # Test Suite does: without it they pass on fewer inputs
+          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --test script_parse_on_cursor_601 --test beef_two_readers_agree --test merkle_path_two_readers_agree --test spec_corpora --test transaction_checks --test old_coin_words_1850 --verbose -- --nocapture
+          # the script census and the node's fixtures once more on the shipped feature set:
+          # --all-features carries the test doors (`internal-test-doors`); this line judges
+          # them on the crate a consumer builds (#601 step 3)
+          cargo test --features "full,http" --test conformance_scripts --test script_vectors_tests --test conformance_node_words_1059 --verbose -- --nocapture
+
+      - name: fixtures
+        id: fixtures
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          BSV_FIXTURES_RECORD: "0"
+          CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS fixtures"; else echo "FAIL fixtures"; fi' EXIT
+          cargo test --features "full,http" --test fixtures_replay --locked
+          # the fuzz corpus regenerated and compared (#802): fuzz/corpus-gen's own source run
+          # into a temporary directory, every seed it writes checked in byte for byte, every
+          # other checked-in seed of a listed family, the counts per target with the empty
+          # seeds in; named here because a change to fuzz/corpus/, to the generator or to a
+          # vector reaches no module a pull request's Test Suite selects by
+          cargo test --features "full,http" --test fuzz_corpus_regenerates_802 --locked
+
+      - name: Every gate passed
+        if: ${{ !cancelled() }}
+        env:
+          DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
+          VERDICTS: |
+            ${{ steps.vectors.outcome }} vectors
+            ${{ steps.fixtures.outcome }} fixtures
+        run: |
+          # One line per gate, "<outcome> <gate>", no line skipped: the block's own final
+          # newline is cut, so a blank line, an empty outcome or an empty gate name is a FAIL
+          # naming its position, never a silent pass.
+          failed=()
+          pos=0
+          while IFS= read -r line; do
+            pos=$((pos + 1))
+            outcome=${line%% *}
+            gate=
+            case "$line" in *" "*) gate=${line#* } ;; esac
+            if [ -z "$gate" ]; then
+              echo "FAIL gate $pos (no gate name; outcome '${outcome}')"
+              failed+=("gate $pos (no name)")
+            elif [ "$outcome" = success ]; then
+              echo "PASS $gate"
+            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ]; then
+              echo "SKIP $gate (docs-only: nothing to build, #668)"
+            else
+              echo "FAIL $gate (gate $pos: ${outcome:-not run})"
+              failed+=("$gate")
+            fi
+          done <<< "${VERDICTS%$'\n'}"
+          if [ "${#failed[@]}" -ne 0 ]; then
+            echo "::error::vectors: ${#failed[@]} gate(s) failed: $(printf '%s, ' "${failed[@]}" | sed 's/, $//')"
+            exit 1
+          fi
+
+  checks-gates:
+    name: checks (gates)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # the checkout
+    env:
+      # the compiler the combined wasm32 slice's probe is built with, by number (#1354): the
+      # number of `rustc -V` in the record of its ceiling in docs/wasm-budgets.json, so a new
+      # stable compiler leaves an unchanged tree green and the pin moves in the pull request that
+      # records the ceilings again
+      PROBE_TOOLCHAIN: '1.100.1'
+    steps:
+      # the full history: secrets scans the line's history on a push, the scheduled run and a
+      # dispatch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A docs-only pull request or group of the merge queue installs and builds nothing here:
+      # every step after this plan carries `docs_only` or waits on `ready`, which carries it;
+      # `secrets` still scans its commits. Docs only is every changed path a *.md, with no
+      # symbolic link or submodule in the change, no document a tracked link points at, none a
+      # compilation reads (docs/compiled-documents.txt), no unit or doc test reached and none of
+      # the binaries this workflow runs by `--test`. A file under docs/ that is not Markdown is
+      # never docs only
+      - name: Plan whether the change is docs only
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+          # a group of the merge queue: the same rule over the group's own diff, every pull
+          # request queued in it; any other group, or a diff not read, is no docs-only change
+          if [ "$EVENT" = merge_group ]; then
+            python3 -B .github/scripts/affected_tests.py plan --group "$GROUP_BASE" "$GROUP_HEAD" --runs "$runs" --output "$RUNNER_TEMP/affected.json"
+            exit 0
+          fi
+          python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
+
       # the probe's compiler for the wasm32 (combined) step; the stable toolchain is installed
       # after it, so it is the default every other gate runs
       - name: Install the probe's toolchain # zizmor: ignore[superfluous-actions] the one pinned action that installs Rust, its toolchain input read by the tests
@@ -1856,43 +2023,6 @@ jobs:
         id: ready
         if: steps.plan.outputs.docs_only != 'true'
         run: test -f Cargo.lock || cargo generate-lockfile
-
-      # the conformance vectors as one named gate: the shared JSON under tests/vectors/, the
-      # ts-stack corpus, the node's own fixtures and the specification's corpora
-      - name: vectors
-        id: vectors
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: |
-          trap 'if [ $? -eq 0 ]; then echo "PASS vectors"; else echo "FAIL vectors"; fi' EXIT
-          test -f "$BSV_CONFORMANCE_DIR/META.json"
-          test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
-          test -f "$BSV_SPEC_DIR/docs/records/20261015-110609-s7-86-wire-views-s1-spec.jsonl"
-          cargo test --all-features --test chain_primitives --test chain_difficulty --test chain_encoding --test canonical_varint --test hash_stream --test hkdf_wycheproof --verbose
-          # `script_parse_on_cursor_601` here because its arm behind `internal-test-doors` (the
-          # cursor's own walk against the chunks) is built under no feature set of the Test Suite's
-          # integration steps. The two `*_two_readers_agree`
-          # because they read the corpus only when BSV_CONFORMANCE_DIR is set, which no step of the
-          # Test Suite does: without it they pass on fewer inputs
-          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --test script_parse_on_cursor_601 --test beef_two_readers_agree --test merkle_path_two_readers_agree --test spec_corpora --test transaction_checks --test old_coin_words_1850 --verbose -- --nocapture
-          # the script census and the node's fixtures once more on the shipped feature set:
-          # --all-features carries the test doors (`internal-test-doors`); this line judges
-          # them on the crate a consumer builds (#601 step 3)
-          cargo test --features "full,http" --test conformance_scripts --test script_vectors_tests --test conformance_node_words_1059 --verbose -- --nocapture
-
-      - name: fixtures
-        id: fixtures
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        env:
-          BSV_FIXTURES_RECORD: "0"
-        run: |
-          trap 'if [ $? -eq 0 ]; then echo "PASS fixtures"; else echo "FAIL fixtures"; fi' EXIT
-          cargo test --features "full,http" --test fixtures_replay --locked
-          # the fuzz corpus regenerated and compared (#802): fuzz/corpus-gen's own source run
-          # into a temporary directory, every seed it writes checked in byte for byte, every
-          # other checked-in seed of a listed family, the counts per target with the empty
-          # seeds in; named here because a change to fuzz/corpus/, to the generator or to a
-          # vector reaches no module a pull request's Test Suite selects by
-          cargo test --features "full,http" --test fuzz_corpus_regenerates_802 --locked
 
       # the secrets scan (bsv-stack-lean #140): gitleaks over the commits the event brings, the
       # values redacted, the locations printed; the findings judged not secrets are named by
@@ -1992,8 +2122,6 @@ jobs:
         env:
           DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
           VERDICTS: |
-            ${{ steps.vectors.outcome }} vectors
-            ${{ steps.fixtures.outcome }} fixtures
             ${{ steps.secrets.outcome }} secrets
             ${{ steps.wasm32.outcome }} wasm32 (combined)
             ${{ steps.msrv.outcome }} msrv
@@ -2022,6 +2150,27 @@ jobs:
           done <<< "${VERDICTS%$'\n'}"
           if [ "${#failed[@]}" -ne 0 ]; then
             echo "::error::checks: ${#failed[@]} gate(s) failed: $(printf '%s, ' "${failed[@]}" | sed 's/, $//')"
+            exit 1
+          fi
+
+  # The one context `checks` of the two jobs above: green only when both ended green (a red,
+  # cancelled or skipped one fails it), so the required context keeps its name and judges both
+  checks-verdict:
+    name: checks
+    needs: [checks, checks-gates]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Both parts of checks passed
+        env:
+          VECTORS: ${{ needs.checks.result }}
+          GATES: ${{ needs.checks-gates.result }}
+        run: |
+          echo "vectors: $VECTORS; gates: $GATES"
+          if [ "$VECTORS" != success ] || [ "$GATES" != success ]; then
+            echo "::error::a part of checks did not pass: vectors $VECTORS, gates $GATES"
             exit 1
           fi
 

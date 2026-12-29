@@ -45,6 +45,7 @@ also = [
   "test-integration/Plan the targets the change reaches",
   "lint/Plan whether the change is docs only",
   "checks/Plan whether the change is docs only",
+  "checks-gates/Plan whether the change is docs only",
   "semver/Plan whether the change is docs only",
 ]
 cargo = false
@@ -83,6 +84,7 @@ step = "Resolve dependencies when no lock is committed"
 also = [
   "test-integration/Resolve dependencies when no lock is committed",
   "checks/Resolve dependencies when no lock is committed",
+  "checks-gates/Resolve dependencies when no lock is committed",
   "lint/Resolve the lockfile",
 ]
 cargo = true
@@ -199,7 +201,7 @@ source = "ci"
 
 [[gate]]
 name = "secrets"
-job = "checks"
+job = "checks-gates"
 step = "Scan the commits the event brings"
 cargo = false
 source = "ci"
@@ -209,7 +211,7 @@ env = ["PR_BASE_SHA={base}", "GROUP_BASE_SHA="]
 
 [[gate]]
 name = "wasm32"
-job = "checks"
+job = "checks-gates"
 step = "wasm32 (combined)"
 cargo = true
 source = "ci"
@@ -217,7 +219,7 @@ needs = ["target wasm32-unknown-unknown"]
 
 [[gate]]
 name = "msrv"
-job = "checks"
+job = "checks-gates"
 step = "msrv"
 cargo = true
 source = "ci"
@@ -349,6 +351,26 @@ reason = "reads the result of `lint`'s two parts, which a hosted run alone has; 
 
 [[not-local]]
 job = "lint"
+step = "Every gate passed"
+reason = "reads the outcomes of the job's steps on the hosted runner; the tool prints its own line a gate"
+
+[[not-local]]
+job = "checks"
+step = "Make the cargo home"
+reason = "makes the hosted runner's cargo home; a contributor's is their own"
+
+[[not-local]]
+job = "checks"
+step = "Optimize the dependencies in the test profile"
+reason = "writes the hosted runner's cargo configuration for build speed; no verdict moves"
+
+[[not-local]]
+job = "checks-verdict"
+step = "Both parts of checks passed"
+reason = "reads the results of `checks` and `checks-gates`, which a hosted run alone has; each one's steps are gates here"
+
+[[not-local]]
+job = "checks-gates"
 step = "Every gate passed"
 reason = "reads the outcomes of the job's steps on the hosted runner; the tool prints its own line a gate"
 

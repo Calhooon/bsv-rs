@@ -1013,7 +1013,7 @@ class RecordOfThisTreeTests(unittest.TestCase):
                                    re.MULTILINE).group(1)
         wasm = {a[-1] for _, t, a, _ in affected.SUITE_BUILDS if t}
         self.assertEqual(wasm, {slice_features, "full,wasm"})
-        self.assertIn('--no-default-features --features "full,wasm"', jobs(CI_YML.read_text())["checks"])
+        self.assertIn('--no-default-features --features "full,wasm"', jobs(CI_YML.read_text())["checks-gates"])
 
     def test_the_record_is_in_the_tools_form_and_every_line_a_tracked_document(self):
         text = (self.ROOT / affected.RECORD).read_text()
@@ -1114,8 +1114,8 @@ class WorkflowKeyTests(unittest.TestCase):
                 self.assertIsNotNone(push, f"{name}: a plan step without its push branch")
                 found[name] = (job, push.group(1), PUSH_PATH.sub("", step, count=1))
         # the Test Suite's two parts each run the plan step
-        self.assertEqual(sorted(found), ["checks", "fuzz-corpus-sets", "lint", "semver", "test",
-                                         "test-integration"])
+        self.assertEqual(sorted(found), ["checks", "checks-gates", "fuzz-corpus-sets", "lint", "semver",
+                                         "test", "test-integration"])
         return found
 
     def test_the_suites_two_parts_run_one_plan_step(self):
@@ -1244,7 +1244,8 @@ class PlanStepRoutingTests(unittest.TestCase):
 
     def test_a_group_reaches_the_group_door_and_writes_no_whole_run_of_its_own(self):
         door = f"affected_tests.py plan --group {'a' * 40} {'b' * 40} --"
-        for name in ("test", "test-integration", "lint", "checks", "semver", "fuzz-corpus-sets"):
+        for name in ("test", "test-integration", "lint", "checks", "checks-gates", "semver",
+                     "fuzz-corpus-sets"):
             with self.subTest(job=name):
                 output, log = self.run_step(name, "merge_group")
                 self.assertIn(door, log)
@@ -1253,7 +1254,8 @@ class PlanStepRoutingTests(unittest.TestCase):
                 self.assertNotIn("whole=true", output)
 
     def test_a_push_writes_the_whole_run_and_plans_nothing(self):
-        for name in ("test", "test-integration", "lint", "checks", "semver", "fuzz-corpus-sets"):
+        for name in ("test", "test-integration", "lint", "checks", "checks-gates", "semver",
+                     "fuzz-corpus-sets"):
             with self.subTest(job=name):
                 output, log = self.run_step(name, "push")
                 self.assertNotIn("affected_tests.py plan", log)

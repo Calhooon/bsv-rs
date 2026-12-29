@@ -19,8 +19,8 @@ change"); the required checks it cannot run, `dependents`,
 
 [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs the checks a change waits for.
 A pull request is judged by the Test Suite on Linux, `lint` (formatting, Clippy, cargo-deny),
-`checks` (the vectors, the fixtures, the secrets scan, the combined wasm32 slice and the library
-on the minimum compiler, the number `Cargo.toml`'s `rust-version`, as steps), `semver` and
+`checks` (two jobs: the vectors and the fixtures; the secrets scan, the combined wasm32 slice and
+the library on the minimum compiler, the number `Cargo.toml`'s `rust-version`), `semver` and
 `sibling-judge`; the merge queue adds the pinned dependents and the 32-bit tests. Each gate step
 prints its own `PASS` or `FAIL` line and the job's last step names every gate that failed. The
 same file, dispatched each week and called by every tag, runs the other platforms, the feature
