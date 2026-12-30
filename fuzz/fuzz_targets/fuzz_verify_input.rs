@@ -18,9 +18,7 @@
 //! (the bytes with every such amount made 0 read by `from_binary`), which the
 //! door reads as the node's deserializer does and the default mode refuses in
 //! `from_binary`'s error at any index, before evaluation (#874);
-//! the prepared form answers what the one-shot answers;
-//! `SpendingTransactionRef` refuses the bytes the prepared form refuses, with
-//! its error, and answers what it answers (#1851); a refusal before
+//! the prepared form answers what the one-shot answers; a refusal before
 //! evaluation never reaches the interpreter (bytes refused: the one-shot's
 //! `Transaction` arm with the reader's error, whatever the index; an index
 //! past the inputs: `InputIndex`, whatever the scripts); a decline carries
@@ -30,8 +28,7 @@
 //! GHSA-fr33-7jw7-mwwh).
 use bsv_rs::script::ScriptFlags;
 use bsv_rs::transaction::{
-    verify_input, DefaultMode, InputRefusal, InputRules, SpendingTransaction,
-    SpendingTransactionRef, Transaction,
+    verify_input, DefaultMode, InputRefusal, InputRules, SpendingTransaction, Transaction,
 };
 use bsv_rs::Error;
 use libfuzzer_sys::fuzz_target;
@@ -119,11 +116,6 @@ fuzz_target!(|data: &[u8]| {
 
     let read = Transaction::from_binary(tx);
     let prepared = SpendingTransaction::from_bytes(tx);
-    let in_place = SpendingTransactionRef::from_bytes(tx);
-    assert_eq!(
-        in_place.as_ref().map(SpendingTransactionRef::input_count),
-        prepared.as_ref().map(SpendingTransaction::input_count)
-    );
     let Some(rules) = rules(mode, bits) else {
         // The word is refused when the rules are built: no input is judged.
         match (read, prepared) {
@@ -138,10 +130,6 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let once = verify_input(lock, amount, tx, index, &rules);
-    if let Ok(in_place) = in_place {
-        let answer = in_place.verify_input(index, lock, amount, &rules);
-        assert_eq!(answer, once);
-    }
     match (read, prepared) {
         (Err(reader), Err(door)) => {
             assert_eq!(reader, door);

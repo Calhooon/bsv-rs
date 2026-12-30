@@ -23,7 +23,7 @@ use crate::script::op::{OP_1, OP_IF, OP_PUSHDATA1, OP_PUSHDATA4, OP_RETURN};
 use crate::script::{LockingScript, Script, ScriptChunk, UnlockingScript};
 
 use super::program::{select_program_forced, Program};
-use super::{HeldTransaction, SpendRun};
+use super::SpendRun;
 
 /// The mode applied identically to both programs.
 #[derive(Clone, Copy)]
@@ -116,7 +116,7 @@ fn spend_of<'a>(
     };
     let transaction = Arc::new(TxSighashCache::new(version, vec![ours], Vec::new(), 0));
     SpendRun::from_parts(
-        HeldTransaction::Shared(transaction),
+        transaction,
         0,
         (Default::default(), 0),
         1000,

@@ -119,42 +119,6 @@ mod tests {
         );
     }
 
-    /// The digest the interpreter reads through `SpentTransaction` is the dispatched free
-    /// function's at every index and hash type; past the inputs it is the node's `one`
-    /// (`SignatureHashOriginal`) in both branches (#1908). The reference hashes such an index
-    /// (`docs/DIVERGENCES.md`).
-    #[cfg(feature = "script")]
-    #[test]
-    fn digest_of_an_index_past_the_inputs_is_the_node_one_not_absent_1908() {
-        use crate::primitives::bsv::sighash::SpentTransaction;
-        let tx = cache_test_tx(2, 3);
-        let cache = TxSighashCache::new(
-            tx.version,
-            tx.inputs.clone(),
-            tx.outputs.clone(),
-            tx.locktime,
-        );
-        let dispatched = |index, scope| {
-            compute_sighash_dispatched_for_signing(&SighashParams {
-                version: tx.version,
-                inputs: &tx.inputs,
-                outputs: &tx.outputs,
-                locktime: tx.locktime,
-                input_index: index,
-                subscript: &CACHE_TEST_LOCK,
-                satoshis: 7,
-                scope,
-            })
-        };
-        for index in [0, 1, 2, 7] {
-            for scope in 0u32..=0xff {
-                let read = SpentTransaction::digest(&cache, index, &CACHE_TEST_LOCK, 7, scope);
-                assert_eq!(read, dispatched(index, scope), "{index}, {scope:#04x}");
-                assert_eq!(read == SIGHASH_ONE, index >= 2, "{index}, {scope:#04x}");
-            }
-        }
-    }
-
     #[test]
     fn work_reservation_matches_serialized_hash_inputs_every_scope() {
         let tx = cache_test_tx(3, 2);

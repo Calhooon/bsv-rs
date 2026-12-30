@@ -37,9 +37,7 @@
 //! which `fuzz_websocket_upgrade` drives with no socket; and (#1328) the
 //! two `ls_identity` parsers on one lookup output, which
 //! `fuzz_identity_lookup_output` holds to each other; and (#514) the
-//! divide's step multiple, which `tests/number_div_peak_514.rs` measures; and (#1851)
-//! the digest of a transaction read in place, which `tests/conformance_node_words_1059.rs` holds
-//! to the node's fixtures.
+//! divide's step multiple, which `tests/number_div_peak_514.rs` measures.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -170,11 +168,6 @@ const DOORS: &[(&str, &str)] = &[
     ("src/transaction/beef/proof_fold.rs", "merge_beefs_for_fuzz"),
     ("src/transaction/beef/rows.rs", "with_rows_for_test"),
     ("src/transaction/beef_writable.rs", "merge_snapshot_oracle"),
-    (
-        "src/transaction/mod.rs",
-        "pub use spending_ref::digest_in_place_for_test;",
-    ),
-    ("src/transaction/spending_ref.rs", "digest_in_place_for_test"),
     (
         "src/transaction/transaction/fields.rs",
         "with_cached_bytes_for_test",

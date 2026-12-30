@@ -58,7 +58,6 @@ const SURFACE: &str = "docs/public-surface.txt";
 const OWNERS: &[&str] = &[
     "Transaction",
     "SpendingTransaction",
-    "SpendingTransactionRef",
     "Beef",
     "BeefTx",
     "MerklePath",
@@ -138,10 +137,6 @@ const SCRIPT_OFFSETS: &str = "reads the frame for each script's offset and lengt
 const SIGHASH_PARSE: &str = "the sighash module's own walk of the frame into `RawTransaction`, \
      its fields as bytes and no `Transaction`: `primitives` stands below `transaction` in the \
      module order and cannot call its reader";
-const IN_PLACE: &str = "reads the frame for where each field lies in the caller's bytes and \
-     builds no `Transaction`, which would copy every script; held to \
-     `SpendingTransaction::from_bytes` over every truncation and single-byte change of a set of \
-     transactions by `tests/spending_transaction_ref_1851.rs`";
 const ENTRY_READER: &str = "reads one entry of the frame itself (the format byte, the BUMP \
      index, the transaction through `Transaction::from_reader`); no BEEF reader calls it since \
      the whole reader became the stream's collect mode";
@@ -160,7 +155,6 @@ transaction      transaction/transaction/reader.rs     Transaction::from_reader 
 transaction      transaction/beef/parse_budget.rs      Transaction::from_binary_with_parse_budget     reads
 transaction      transaction/spending.rs               SpendingTransaction::from_bytes                reads
 transaction      transaction/judge.rs                  SpendingTransaction::from_plain_or_extended    reads
-transaction      transaction/spending_ref.rs           SpendingTransactionRef::from_bytes             doubled:IN_PLACE
 transaction      transaction/transaction/reader.rs     Transaction::parse_script_offsets              doubled:SCRIPT_OFFSETS
 transaction      primitives/bsv/sighash.rs             parse_transaction                              doubled:SIGHASH_PARSE
 transaction      transaction/transaction/writer.rs     Transaction::to_binary                         writes
@@ -305,7 +299,6 @@ fn reason(word: &str) -> &'static str {
         "JSON" => JSON,
         "SCRIPT_OFFSETS" => SCRIPT_OFFSETS,
         "SIGHASH_PARSE" => SIGHASH_PARSE,
-        "IN_PLACE" => IN_PLACE,
         "ENTRY_READER" => ENTRY_READER,
         "RAW_SCAN" => RAW_SCAN,
         "LOG" => LOG,
@@ -475,7 +468,6 @@ fn doors(surface: &str) -> Vec<Door> {
         let first = params.split(',').next().unwrap_or("").trim();
         let method = matches!(first, "self" | "&self" | "&mut self" | "mut self");
         let input = params.contains("&[u8]")
-            || (params.contains("&'") && params.contains(" [u8]"))
             || params.contains("&str")
             || params.contains("&mut Reader")
             || params.contains("Vec<u8>")
@@ -992,17 +984,5 @@ fn a_free_function_that_returns_a_parsed_frame_is_found_as_a_reader_1331() {
     assert!(
         found.iter().any(|d| d.name == "parse_frame" && d.reader),
         "a free function returning a FREE_RETURNS type is a reader door: {found:?}"
-    );
-}
-
-#[test]
-fn a_door_that_borrows_its_bytes_for_a_named_lifetime_is_found_as_a_reader_1851() {
-    let surface = "a.rs\timpl<'t> SpendingTransactionRef<'t>\t\tpub fn from_bytes(bytes: &'t [u8]) -> crate::Result<Self>\n";
-    let found = doors(surface);
-    assert!(
-        found
-            .iter()
-            .any(|d| d.name == "SpendingTransactionRef::from_bytes" && d.reader),
-        "{found:?}"
     );
 }

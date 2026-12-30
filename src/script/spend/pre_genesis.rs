@@ -248,11 +248,11 @@ impl SpendRun<'_> {
         }
         let sequence = self
             .transaction
-            .read()
-            .input(self.input_index)
+            .inputs()
+            .get(self.input_index)
             .map_or(SEQUENCE_FINAL, |input| input.sequence);
         let satisfied = if opcode == OP_NOP2 {
-            let lock_time = i64::from(self.transaction.read().locktime());
+            let lock_time = i64::from(self.transaction.locktime());
             (lock_time < LOCKTIME_THRESHOLD) == (operand < LOCKTIME_THRESHOLD)
                 && operand <= lock_time
                 && sequence != SEQUENCE_FINAL
@@ -260,7 +260,7 @@ impl SpendRun<'_> {
             true
         } else {
             let sequence = i64::from(sequence);
-            u32::from_ne_bytes(self.transaction.read().version().to_ne_bytes()) >= 2
+            u32::from_ne_bytes(self.transaction.version().to_ne_bytes()) >= 2
                 && sequence & DISABLE_FLAG == 0
                 && (operand & TYPE_FLAG) == (sequence & TYPE_FLAG)
                 && (operand & (TYPE_FLAG | MASK)) <= (sequence & (TYPE_FLAG | MASK))
@@ -427,7 +427,7 @@ mod driver {
                 );
             }
             let input = LentInput {
-                transaction: transaction.as_ref(),
+                transaction,
                 input_index,
                 source_satoshis,
                 locking,

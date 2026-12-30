@@ -206,9 +206,8 @@ mod tests {
             Arc::new(TxSighashCache::new(2, vec![ours], Vec::new(), 0))
         };
         let lent = |unlocking: &[u8], locking: &[u8]| {
-            let transaction = transaction(unlocking);
             let input = LentInput {
-                transaction: transaction.as_ref(),
+                transaction: &transaction(unlocking),
                 input_index: 0,
                 source_satoshis: 1000,
                 locking,

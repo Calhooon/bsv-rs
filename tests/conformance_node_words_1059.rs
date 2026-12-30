@@ -61,7 +61,7 @@ use serde_json::Value;
 
 use bsv_rs::block::ChainParams;
 use bsv_rs::primitives::bsv::sighash::{
-    compute_sighash_original_for_signing, parse_transaction, SighashParams, TxSighashCache,
+    compute_sighash_original_for_signing, parse_transaction, SighashParams,
 };
 use bsv_rs::primitives::hash::sha256;
 use bsv_rs::script::{
@@ -991,7 +991,6 @@ fn the_node_digest_fixtures_through_the_interpreters_dispatch_and_the_era_words_
     let mut failures = Vec::new();
     let mut regular_by_row = HashMap::new();
     let mut dispatch = (0usize, 0usize);
-    let mut through_caches = 0usize;
     for v in &vectors {
         let script = Script::from_binary(&v.script).unwrap();
         let regular = SigningContext::new(&v.raw_tx, v.input_index, 0, &script)
@@ -1011,26 +1010,6 @@ fn the_node_digest_fixtures_through_the_interpreters_dispatch_and_the_era_words_
         if original != v.original {
             failures.push(format!("row {}: original digest {}", v.row, original));
         }
-        // The caches the interpreter reads (#1851): the owned one, and the one that reads the
-        // bytes in place, in the builds that have its test door (the `vectors` gate's).
-        let owned = TxSighashCache::new(tx.version, tx.inputs, tx.outputs, tx.locktime);
-        let owned = owned.sighash_dispatched_for_signing(v.input_index, &v.script, 0, v.hash_type);
-        #[cfg(feature = "internal-test-doors")]
-        let in_place = bsv_rs::transaction::digest_in_place_for_test(
-            &v.raw_tx,
-            v.input_index,
-            &v.script,
-            0,
-            v.hash_type,
-        );
-        #[cfg(not(feature = "internal-test-doors"))]
-        let in_place = None;
-        let caches = [Some(owned), in_place];
-        let agree = caches
-            .into_iter()
-            .flatten()
-            .filter(|d| display(*d) == v.regular);
-        through_caches += agree.count();
         match &regular {
             Ok(r) if *r == v.regular => {}
             other => failures.push(format!("row {}: dispatched digest {:?}", v.row, other)),
@@ -1081,9 +1060,6 @@ fn the_node_digest_fixtures_through_the_interpreters_dispatch_and_the_era_words_
         failures.len()
     );
     assert!(failures.is_empty(), "digest failures: {failures:#?}");
-    let caches = 1 + usize::from(cfg!(feature = "internal-test-doors"));
-    println!("through {caches} caches: {through_caches} recorded digests");
-    assert_eq!(through_caches, caches * SIGHASH_VECTORS);
     println!("dispatch: bip143={} original={}", dispatch.0, dispatch.1);
     assert_eq!(vectors.len(), SIGHASH_VECTORS, "the fixture count moved");
     assert_eq!(dispatch, SIGHASH_DISPATCH_PINS, "the dispatch census moved");

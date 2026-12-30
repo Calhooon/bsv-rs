@@ -160,7 +160,7 @@ fn minimaldata_low_s_and_cleanstack_follow_the_word_and_the_gate() {
 // Rebuilt from the bytes: a script built from chunks whose bytes parse
 // otherwise (#661) is run as its bytes' parse here.
 fn params_of(s: &Spend) -> SpendParams {
-    let inputs = s.transaction.shared().inputs();
+    let inputs = s.transaction.inputs();
     let ours = &inputs[s.input_index];
     SpendParams {
         source_txid: s.source_txid,
@@ -174,11 +174,11 @@ fn params_of(s: &Spend) -> SpendParams {
             .filter(|(i, _)| *i != s.input_index)
             .map(|(_, other)| other.clone())
             .collect(),
-        outputs: s.transaction.shared().outputs().to_vec(),
+        outputs: s.transaction.outputs().to_vec(),
         input_index: s.input_index,
         unlocking_script: UnlockingScript::from_binary(&s.unlocking_bytes()).unwrap(),
         input_sequence: ours.sequence,
-        lock_time: s.transaction.shared().locktime(),
+        lock_time: s.transaction.locktime(),
         memory_limit: s.memory_limit,
         work_limit: None,
     }
