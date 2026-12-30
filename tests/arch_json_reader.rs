@@ -34,17 +34,8 @@
 //!    name. It refuses in the code of every file but the reader's and the
 //!    files of tests (`*_tests.rs`, `tests.rs`, each test-only by its own
 //!    opening `#![cfg(test)]` alone) these direct forms, and no others:
-//!    - a path through `serde_json` to one of its readers (`from_str`,
-//!      `from_slice`, `from_value`, `from_reader`, `from_trait`,
-//!      `Deserializer`, `StreamDeserializer`, the module `de`), at any depth
-//!      of the path, named in a `use` list nested to any depth, a glob of one
-//!      of its modules, the module `value` named itself, or the crate renamed
-//!      (`serde_json as`, `self as`);
-//!    - a response's own JSON reader, `.json()`, `.json::<T>()` or called by
-//!      its path (`Response::json(r)`) (a request's `.json(&body)` writes and
-//!      is not refused);
-//!    - `into_deserializer`, and a `Value` read from text by `FromStr` written
-//!      with `Value` in the call (`t.parse::<Value>()`, `Value::from_str(t)`,
+//!    - a `Value` read from text by `FromStr` written with `Value` in the
+//!      call (`t.parse::<Value>()`, `Value::from_str(t)`,
 //!      `<Value as FromStr>::from_str(t)`);
 //!    - a `deserialize` or `deserialize_<kind>` call, by method or by path,
 //!      with a turbofish or without, named as a function value
@@ -54,13 +45,9 @@
 //!      names `Deserializer`, or serde's `MapAccessDeserializer` or
 //!      `SeqAccessDeserializer` over an access).
 //!
-//!    In a test module inside a library file, where the lint is off, it
-//!    holds the spellings it reads: the JSON crate's name written out before
-//!    a path or a `use` list that reaches a reader as above, a reader's name
-//!    imported by `use`, the module `value` imported by its own name, a glob
-//!    and a rename, and the forms of the three items after the first. It
-//!    claims no path it cannot resolve there: a module of the JSON crate
-//!    imported by `self` in a list, then called through.
+//!    The functions the first hold names are the lint's alone (#1890): this
+//!    guard does not read them, so a test module inside a library file, where
+//!    the lint is off, may read its own JSON through `serde_json`.
 //!
 //! What neither the compiler's list nor this guard sees is a read reached
 //! through an indirection, of every kind: a name bound to the JSON crate's
@@ -68,10 +55,7 @@
 //! through a trait object or a function pointer, a generic helper handed the
 //! JSON crate's deserializer, a call a macro assembles from pieces, and code
 //! generated or included at build time; and a dependency's own function that
-//! reads JSON from text it is handed. In a test module inside a library
-//! file, where the lint is off, this guard does not see a reader called
-//! through a module imported by `self` in a list
-//! (`use serde_json::value::{self, RawValue};` then `value::from_value(v)`).
+//! reads JSON from text it is handed.
 //!
 //! Beside them, a pinned list: every hand-written `Deserialize` and every
 //! visitor's `visit_seq` under `src/` (`SEQ_READERS`, found by the same token
@@ -150,18 +134,6 @@ fn code_tokens(text: &str) -> Vec<Token<'_>> {
 /// The one reader.
 const READER: &str = "src/util/json.rs";
 
-/// `serde_json`'s readers, by the name a path or a `use` gives them.
-const READERS: &[&str] = &[
-    "from_str",
-    "from_slice",
-    "from_value",
-    "from_reader",
-    "from_trait",
-    "Deserializer",
-    "StreamDeserializer",
-    "de",
-];
-
 /// The tokens with each raw identifier (`r # name`) read as its name, so
 /// every rule below reads `r#deserialize` as `deserialize`.
 fn unraw<'a>(tokens: &[Token<'a>]) -> Vec<Token<'a>> {
@@ -183,61 +155,6 @@ fn unraw<'a>(tokens: &[Token<'a>]) -> Vec<Token<'a>> {
         }
     }
     out
-}
-
-/// Does the path or `use` tree that follows `serde_json ::` at `at` reach a
-/// reader: a reader's name at any depth of the path or of a nested list,
-/// the module `value` named itself (its `from_value` then called as
-/// `value::from_value`), a glob, or a rename (`self as`)? `end` is the end of
-/// the enclosing list, or the tokens' length for a path at the top.
-fn path_reads(tokens: &[Token<'_>], at: usize, end: usize) -> bool {
-    let top = end >= tokens.len();
-    let mut i = at;
-    while i < end {
-        let Some(token) = tokens.get(i) else {
-            return false;
-        };
-        let next = tokens.get(i + 1).map(|t| t.text);
-        if token.text == "{" {
-            // A nested list: read to its own close, then on to the next tree.
-            let close = arch_support::group_end(tokens, i).min(end);
-            if path_reads(tokens, i + 1, close.saturating_sub(1)) {
-                return true;
-            }
-            if top {
-                return false;
-            }
-            i = close;
-            continue;
-        }
-        if token.text == "," && !top {
-            i += 1;
-            continue;
-        }
-        let reads = READERS.contains(&token.text)
-            || token.text == "*"
-            || (token.text == "value" && next != Some("::"))
-            || (token.text == "self" && next == Some("as"));
-        if reads {
-            return true;
-        }
-        match next {
-            Some("::") => i += 2,
-            _ if top => return false,
-            _ => {
-                // Inside a list: skip to the next `,` at this depth.
-                let mut j = i + 1;
-                while j < end && tokens[j].text != "," {
-                    j = match tokens[j].text {
-                        "{" | "(" | "[" => arch_support::group_end(tokens, j),
-                        _ => j + 1,
-                    };
-                }
-                i = j;
-            }
-        }
-    }
-    false
 }
 
 /// The index past a turbofish (`:: < .. >`) at `at`, or `at` itself.
@@ -405,28 +322,6 @@ fn sites(tokens: &[Token<'_>], helpers: &[&str]) -> Vec<String> {
         let prev = at.checked_sub(1).map(|i| tokens[i].text);
         let next = tokens.get(at + 1).map(|t| t.text);
         let path_or_method = matches!(prev, Some("." | "::"));
-        // `serde_json :: <path reaching a reader>`, or `serde_json as`.
-        if token.text == "serde_json"
-            && (next == Some("as")
-                || (next == Some("::") && path_reads(tokens, at + 2, tokens.len())))
-        {
-            out.push(format!("{}: serde_json reader", token.line));
-        }
-        // `. json ( )`, `. json :: <`, or a path's `:: json (` / `:: json :: <`.
-        if token.text == "json"
-            && matches!(
-                (prev, next, tokens.get(at + 2).map(|t| t.text)),
-                (Some("."), Some("("), Some(")"))
-                    | (Some("." | "::"), Some("::"), Some("<"))
-                    | (Some("::"), Some("("), _)
-            )
-        {
-            out.push(format!("{}: a response's json reader", token.line));
-        }
-        // A value turned into a deserializer by hand.
-        if token.text == "into_deserializer" {
-            out.push(format!("{}: a value read by hand", token.line));
-        }
         // A `Value` read from text by `FromStr`: `t.parse::<Value>()`,
         // `Value::from_str(t)`, `<Value as FromStr>::from_str(t)`.
         let parse_value = token.text == "parse"
@@ -603,36 +498,11 @@ fn fixture_sites(text: &str) -> Vec<String> {
 #[test]
 fn the_guard_finds_each_form_it_names_1670() {
     let refused = [
-        "fn f() { let v: T = serde_json::from_str(t)?; }",
-        "fn f() { let v = serde_json::from_slice::<T>(b); }",
-        "fn f() { serde_json::from_value(v) }",
-        "fn f() { let d = serde_json::Deserializer::from_str(t); }",
-        "use serde_json::{from_str, Value};",
-        "use serde_json::from_slice;",
-        "use serde_json::de::Deserializer;",
-        "async fn f() { let v: T = response.json().await?; }",
-        "async fn f() { let v = response.json::<T>().await?; }",
-        "fn f() { serde_json::value::from_value(v) }",
-        "use serde_json::value::from_value;",
-        "use serde_json::value::{from_value as read, Value};",
-        "use serde_json::{value::{RawValue, from_value}, Value};",
-        "use serde_json::value;",
-        "use serde_json::*;",
-        "use serde_json::value::*;",
-        "use serde_json as sj;",
-        "extern crate serde_json as sj;",
-        "use serde_json::{self as sj, Value};",
-        "fn f() { serde_json::r#from_str(t) }",
-        "fn f() { r#serde_json::from_str(t) }",
-        "async fn f() { reqwest::Response::json(r).await }",
-        "async fn f() { Response::json::<T>(r).await }",
         "fn f(v: Value) { T::deserialize(v) }",
         "fn f(v: Value) { <T as Deserialize>::deserialize(v) }",
         "fn f(v: Value) { v.deserialize_any(visitor) }",
         "fn f(v: Value) { Deserializer::deserialize_map(v, visitor) }",
-        "fn f(v: Value) { T::deserialize(v.into_deserializer()) }",
         "fn de<'de, D: Deserializer<'de>>(d: D) { let v = Value::deserialize(d)?; T::deserialize(v) }",
-        "macro_rules! m { () => { serde_json::from_str(t) } }",
         // A turbofish, a raw identifier, a renamed import, a fully
         // qualified path and a function value of a deserialize.
         "fn f(v: Value) { T::deserialize::<serde_json::Value>(v) }",
@@ -644,13 +514,6 @@ fn the_guard_finds_each_form_it_names_1670() {
         "fn f(v: Vec<Value>) { v.into_iter().map(T::deserialize) }",
         "fn f(v: Value, s: S) { DeserializeSeed::deserialize(s, v) }",
         "fn f(v: Value, s: S) { s.deserialize(&v) }",
-        // A nested list of a `use`, to any depth, and a raw path.
-        "use serde_json::{value::{RawValue}, from_str};",
-        "use serde_json::{value::{map::{Map}, RawValue}, de::Read};",
-        "use serde_json::{value::{RawValue}, r#from_str};",
-        "fn f() { ::serde_json::r#from_value(v) }",
-        // A stream of values.
-        "fn f() { serde_json::Deserializer::from_str(t).into_iter::<T>() }",
         // A `Value` read from text by `FromStr`, then deserialized.
         "fn f() { let v = t.parse::<serde_json::Value>()?; }",
         "fn f() { let v = t.parse::<Value>()?; T::deserialize(v) }",
@@ -673,8 +536,8 @@ fn the_guard_finds_each_form_it_names_1670() {
         "fn f() { let v = serde_json::to_string(&x); let w = serde_json::Value::Null; }",
         "use serde_json::{json, Value};",
         "fn f() { request.json(&body) }",
-        "// serde_json::from_str(t)",
-        "const S: &str = \"serde_json::from_str\";",
+        "// Value::from_str(t)",
+        "const S: &str = \"Value::from_str(t)\";",
         "use serde_json::value::RawValue;",
         "use serde_json::{value::RawValue, Map, Value};",
         "fn f(x: &serde_json::value::Value) {}",
@@ -701,11 +564,11 @@ fn the_guard_finds_each_form_it_names_1670() {
 /// lints it.
 #[test]
 fn the_guard_reads_code_under_the_wasm32_cfg_1670() {
-    let text = "#[cfg(target_arch = \"wasm32\")] fn f(t: &str) -> T { serde_json::from_str(t).unwrap() }\n\
+    let text = "#[cfg(target_arch = \"wasm32\")] fn f(t: &str) -> Value { Value::from_str(t).unwrap() }\n\
                 #[cfg(not(target_arch = \"wasm32\"))] fn g(v: Value) -> T { T::deserialize::<Value>(v).unwrap() }";
     let found = fixture_sites(text);
     assert!(
-        found.contains(&"1: serde_json reader".to_owned()),
+        found.contains(&"1: a value read from text by FromStr".to_owned()),
         "{found:?}"
     );
     assert!(
@@ -747,28 +610,6 @@ fn every_reader_is_a_disallowed_method_1670() {
         }
     }
     assert_eq!(allowed, [READER], "the allowance of disallowed_methods");
-}
-
-/// The bound of what is held, as the header states it: a reader called
-/// through a module of the JSON crate imported by `self` in a list is not
-/// refused by this guard, in a test module inside a library file or outside
-/// one; outside a test module the lint holds it, by the item the path
-/// resolves to (`serde_json::from_value`), denied for the library as shipped
-/// alone. A change of this bound changes this test with it.
-#[test]
-fn a_module_imported_by_self_is_held_by_the_lint_alone_1673() {
-    let item = "use serde_json::value::{self, RawValue};\nfn f(v: Value) -> T {\n    value::from_value(v).unwrap()\n}";
-    let in_test = format!("#[cfg(test)]\nmod tests {{\n{item}\n}}");
-    assert_eq!(
-        fixture_sites(&in_test),
-        <[String; 0]>::default(),
-        "{in_test}"
-    );
-    assert_eq!(fixture_sites(item), <[String; 0]>::default(), "{item}");
-    let clippy = arch_support::read("clippy.toml");
-    assert!(clippy.contains("path = \"serde_json::from_value\""));
-    let lib = arch_support::read("src/lib.rs");
-    assert!(lib.contains("#![cfg_attr(not(test), deny(clippy::disallowed_methods))]"));
 }
 
 /// Every hand-written `Deserialize` and every visitor's `visit_seq` under
@@ -2581,12 +2422,12 @@ fn the_guard_refuses_each_habit_it_was_passed_by_1673() {
     // A file named as a file of tests that no `cfg` makes one.
     let named = with_file(
         "src/planted_tests.rs",
-        "pub fn read(text: &str) -> Held {\n    serde_json::from_str(text).unwrap()\n}",
+        "pub fn read(text: &str) -> Held {\n    Value::from_str(text).unwrap()\n}",
     );
     assert!(!is_test_file("src/planted_tests.rs", &named));
     assert_eq!(
         reader_rule_errors(&named).0,
-        ["src/planted_tests.rs:2: serde_json reader"]
+        ["src/planted_tests.rs:2: a value read from text by FromStr"]
     );
     let gated = with_file("src/planted_tests.rs", "#![cfg(test)]\nfn read() {}");
     assert!(is_test_file("src/planted_tests.rs", &gated));
@@ -2599,7 +2440,7 @@ fn the_guard_refuses_each_habit_it_was_passed_by_1673() {
     // line's `cfg` of any kind, test-only or not, is not the file's own: the
     // file is read as any file, its read refused; so is one whose sole
     // `#![cfg(test)]` is a nested module's.
-    let read = "serde_json::from_str::<Held>(text)";
+    let read = "Value::from_str(text)";
     for (gate, nested) in [
         ("#[cfg(test)]", false),
         ("#[cfg(test)]", true),
@@ -2624,7 +2465,9 @@ fn the_guard_refuses_each_habit_it_was_passed_by_1673() {
         let line = if nested { 4 } else { 1 };
         assert_eq!(
             reader_rule_errors(&sources).0,
-            [format!("src/planted_tests.rs:{line}: serde_json reader")],
+            [format!(
+                "src/planted_tests.rs:{line}: a value read from text by FromStr"
+            )],
             "{gate} {nested}"
         );
     }
@@ -2642,7 +2485,7 @@ fn the_guard_refuses_each_habit_it_was_passed_by_1673() {
     assert!(!is_test_file("src/overlay/p_tests.rs", &elsewhere));
     assert_eq!(
         reader_rule_errors(&elsewhere).0,
-        ["src/overlay/p_tests.rs:1: serde_json reader"]
+        ["src/overlay/p_tests.rs:1: a value read from text by FromStr"]
     );
     // A file named by a gated `#[path = ..]` line, with no inner attribute.
     let mut by_path = with_file(
@@ -2656,7 +2499,7 @@ fn the_guard_refuses_each_habit_it_was_passed_by_1673() {
     assert!(!is_test_file("src/planted_tests.rs", &by_path));
     assert_eq!(
         reader_rule_errors(&by_path).0,
-        ["src/planted_tests.rs:1: serde_json reader"]
+        ["src/planted_tests.rs:1: a value read from text by FromStr"]
     );
     // A listed file of tests whose own inner attribute is taken away, its
     // `mod` line still under `#[cfg(test)]`.
@@ -2686,10 +2529,10 @@ fn the_guard_refuses_each_habit_it_was_passed_by_1673() {
     }
     // An arm under `#[cfg(test)]` with a comparison in its guard is read,
     // and so is the arm after it.
-    let guarded = "fn f(x: u8, t: &str) -> u8 {\n    match x {\n        #[cfg(test)]\n        y if y < 1 => 0,\n        _ => serde_json::from_str(t).unwrap(),\n    }\n}";
+    let guarded = "fn f(x: u8, t: &str) -> u8 {\n    match x {\n        #[cfg(test)]\n        y if y < 1 => 0,\n        _ => Value::from_str(t).unwrap(),\n    }\n}";
     assert_eq!(
         fixture_sites(guarded),
-        ["5: serde_json reader"],
+        ["5: a value read from text by FromStr"],
         "{guarded}"
     );
     // Nothing under a false `cfg` is skipped, so no guess of where it ends
@@ -2698,24 +2541,24 @@ fn the_guard_refuses_each_habit_it_was_passed_by_1673() {
     // pointer's type, and an inline module of tests.
     for (text, found) in [
         (
-            "fn f(x: u8, t: &str) -> u8 {\n    match x {\n        #[cfg(test)]\n        m!() => 0,\n        _ => serde_json::from_str(t).unwrap(),\n    }\n}\nfn g(t: &str) -> u8 {\n    serde_json::from_str(t).unwrap()\n}",
-            &["5: serde_json reader", "9: serde_json reader"][..],
+            "fn f(x: u8, t: &str) -> u8 {\n    match x {\n        #[cfg(test)]\n        m!() => 0,\n        _ => Value::from_str(t).unwrap(),\n    }\n}\nfn g(t: &str) -> u8 {\n    Value::from_str(t).unwrap()\n}",
+            &["5: a value read from text by FromStr", "9: a value read from text by FromStr"][..],
         ),
         (
-            "fn f(x: u8, t: &str) -> u8 {\n    match x {\n        #[cfg(test)]\n        union => 0,\n        _ => serde_json::from_str(t).unwrap(),\n    }\n}\nfn g(t: &str) -> u8 {\n    serde_json::from_str(t).unwrap()\n}",
-            &["5: serde_json reader", "9: serde_json reader"],
+            "fn f(x: u8, t: &str) -> u8 {\n    match x {\n        #[cfg(test)]\n        union => 0,\n        _ => Value::from_str(t).unwrap(),\n    }\n}\nfn g(t: &str) -> u8 {\n    Value::from_str(t).unwrap()\n}",
+            &["5: a value read from text by FromStr", "9: a value read from text by FromStr"],
         ),
         (
-            "struct S {\n    #[cfg(test)]\n    union: u8,\n    b: u8,\n}\nfn g(t: &str) -> u8 {\n    serde_json::from_str(t).unwrap()\n}",
-            &["7: serde_json reader"],
+            "struct S {\n    #[cfg(test)]\n    union: u8,\n    b: u8,\n}\nfn g(t: &str) -> u8 {\n    Value::from_str(t).unwrap()\n}",
+            &["7: a value read from text by FromStr"],
         ),
         (
-            "enum E {\n    A(#[cfg(test)] fn() -> u8, u8),\n    B,\n}\nfn g(t: &str) -> u8 {\n    serde_json::from_str(t).unwrap()\n}",
-            &["6: serde_json reader"],
+            "enum E {\n    A(#[cfg(test)] fn() -> u8, u8),\n    B,\n}\nfn g(t: &str) -> u8 {\n    Value::from_str(t).unwrap()\n}",
+            &["6: a value read from text by FromStr"],
         ),
         (
-            "#[cfg(test)]\nmod t {\n    fn f(t: &str) -> u8 {\n        serde_json::from_str(t).unwrap()\n    }\n}",
-            &["4: serde_json reader"],
+            "#[cfg(test)]\nmod t {\n    fn f(t: &str) -> u8 {\n        Value::from_str(t).unwrap()\n    }\n}",
+            &["4: a value read from text by FromStr"],
         ),
     ] {
         assert_eq!(fixture_sites(text), found, "{text}");

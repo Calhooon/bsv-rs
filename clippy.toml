@@ -37,4 +37,24 @@ disallowed-methods = [
     { path = "serde_json::Deserializer::into_iter", reason = "read JSON through crate::util::json (#1670)" },
     { path = "serde::de::IntoDeserializer::into_deserializer", reason = "read a value through crate::util::json::from_value (#1670)" },
     { path = "reqwest::Response::json", reason = "read the body's text and then crate::util::json (#1670)", allow-invalid = true },
+    # The library reads no environment: configuration is the caller's to pass (#1890).
+    { path = "std::env::var", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::var_os", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::vars", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::vars_os", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::args", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::args_os", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::current_dir", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::set_current_dir", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::current_exe", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::temp_dir", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::home_dir", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::set_var", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::remove_var", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::split_paths", reason = "the environment belongs to the caller (#1890)" },
+    { path = "std::env::join_paths", reason = "the environment belongs to the caller (#1890)" },
+    # A text cut at an offset inside a character panics, and `clippy::string_slice` does not see
+    # these two (#1890).
+    { path = "str::split_at", reason = "cut a text with split_at_checked (#1890)" },
+    { path = "str::split_at_mut", reason = "cut a text with split_at_mut_checked (#1890)" },
 ]

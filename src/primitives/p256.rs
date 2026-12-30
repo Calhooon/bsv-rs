@@ -204,15 +204,15 @@ impl P256PrivateKey {
     /// Never for a valid key: the deterministic (RFC 6979) prehash signer
     /// answers `Ok` for every 32-byte hash. The trait's signature is fallible,
     /// and a `Result` here would change this public signature within 0.9.
-    #[allow(
-        clippy::expect_used,
-        reason = "#134: the RFC 6979 prehash signer answers Ok for every 32-byte hash; a Result here is a breaking change"
-    )]
     #[must_use]
     pub fn sign_hash(&self, hash: &[u8; 32]) -> P256Signature {
         // Use prehash signing (sign a hash directly). The RFC 6979 prehash
         // signer of the `ecdsa` crate returns `Ok` whatever the hash, so the
         // `expect` below is unreachable.
+        #[allow(
+            clippy::expect_used,
+            reason = "#134: the RFC 6979 prehash signer answers Ok for every 32-byte hash; a Result here is a breaking change"
+        )]
         let signature: P256EcdsaSignature = self.inner.sign_prehash(hash).expect("signing failed");
 
         let sig = P256Signature { inner: signature };

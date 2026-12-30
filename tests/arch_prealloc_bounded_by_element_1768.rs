@@ -19,8 +19,13 @@
 //! sizes its reservation through a heap-safe count helper. Rule C: no heap-safe
 //! helper is called with a `min` of `1` under `src/` (the one re-reader of an
 //! already-bounded internal buffer aside), so each reader passes the true least
-//! wire size of one element and the bytes-left bound stays tight. Read from the
-//! source, lexically (`arch_support`).
+//! wire size of one element and the bytes-left bound stays tight. Rule D: the
+//! number engine under `src/primitives/number/`, whose refused reservation is a
+//! `TryReserveError` its caller maps to a decline (#514), holds no run-time
+//! `assert!`, `assert_eq!` or `assert_ne!`; a `debug_assert!` and a `const`
+//! assertion stand. Its other panics are Clippy's to refuse (`Cargo.toml`,
+//! `src/lib.rs`), which has no lint for an assertion. Read from the source,
+//! lexically (`arch_support`).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -301,4 +306,50 @@ fn no_reader_treats_every_remaining_byte_as_one_element_1768() {
          as a possible element; pass the true least wire size of one element:\n{}",
         findings.join("\n")
     );
+}
+
+/// The lines of `tokens` that assert at run time: `assert!` (one that opens
+/// a constant's value, `const _: () = assert!(..)`, is the compiler's),
+/// `assert_eq!` and `assert_ne!`.
+fn run_time_asserts(tokens: &[arch_support::Token<'_>]) -> Vec<usize> {
+    (0..tokens.len())
+        .filter(|&at| {
+            !tokens[at].literal
+                && matches!(tokens[at].text, "assert" | "assert_eq" | "assert_ne")
+                && tokens.get(at + 1).is_some_and(|t| t.text == "!")
+                && !(tokens[at].text == "assert" && at > 0 && tokens[at - 1].text == "=")
+        })
+        .map(|at| tokens[at].line)
+        .collect()
+}
+
+#[test]
+fn the_number_engine_asserts_nothing_at_run_time_514() {
+    let mut read = 0;
+    let mut errors = Vec::new();
+    for source in arch_support::sources() {
+        if !source.path.starts_with("src/primitives/number/") || source.path.ends_with("_tests.rs")
+        {
+            continue;
+        }
+        read += 1;
+        for line in run_time_asserts(&source.tokens()) {
+            errors.push(format!("{}:{line}", source.path));
+        }
+    }
+    // the module, the engine and its four parts at least
+    assert!(read >= 6, "{read} engine files read");
+    assert!(
+        errors.is_empty(),
+        "a run-time assertion in the number engine, an abort on wasm32:\n{}",
+        errors.join("\n")
+    );
+
+    let planted =
+        "fn f(x: u8) {\n    assert!(x > 0);\n    assert_eq!(x, 1);\n    assert_ne!(x, 2);\n}\n";
+    let tokens = arch_support::code_tokens(planted, false);
+    assert_eq!(run_time_asserts(&tokens), [2, 3, 4]);
+    let spared = "const _: () = assert!(1 == 1);\nfn g(x: u8) {\n    debug_assert!(x > 0);\n    // assert!(false)\n    let _ = \"assert!()\";\n}\n";
+    let tokens = arch_support::code_tokens(spared, false);
+    assert!(run_time_asserts(&tokens).is_empty());
 }

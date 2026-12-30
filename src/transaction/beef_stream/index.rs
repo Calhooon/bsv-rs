@@ -246,6 +246,10 @@ impl BeefIndex {
         tip: Option<ChainTip>,
     ) -> Result<Folded, Stop> {
         match element {
+            #[allow(
+                clippy::unreachable,
+                reason = "#1320: the verifier folds a BUMP with its header answer, never here"
+            )]
             Element::Bump(_) => unreachable!("a BUMP is folded with its header answer"),
             Element::TxidOnly { offset, txid } => self.fold_txid_only(*offset, txid),
             Element::Tx {

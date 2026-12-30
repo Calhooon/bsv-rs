@@ -24,7 +24,7 @@
 //! `TryReserveError`: a refusal is an `Err` its caller maps to a decline,
 //! never an abort (on wasm32 a panic is an abort nobody can catch). No
 //! function here panics on any value: no `unwrap`, `expect`, `panic!` or
-//! run-time `assert!` (`tests/arch_number_engine_no_panic_514.rs`).
+//! run-time `assert!` (Clippy, and `tests/arch_prealloc_bounded_by_element_1768.rs`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 // `num-bigint`'s value and back: the unit tests' alone (the differential

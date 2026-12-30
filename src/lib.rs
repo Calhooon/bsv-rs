@@ -70,6 +70,13 @@
 // this attribute stays, as the crate root's attributes are a line of the
 // surface's text, which the lint's adoption leaves as it was.
 #![cfg_attr(not(test), deny(unreachable_pub))]
+// An index or a slice that can panic is refused in every file of the library (#1335, #1890):
+// a byte from outside is read by `get`. A site under an allowance is an entry, with its
+// reason, of `tests/indexing_allowed/`. The unit tests (`cfg(test)`) are outside the denial.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+// `unreachable!` panics as `panic!` does, which `Cargo.toml` denies (#1890): on wasm32 either
+// is an abort nobody can catch. A site that stands carries its allowance with its reason.
+#![cfg_attr(not(test), deny(clippy::unreachable))]
 
 // Error types (shared across modules)
 pub mod error;

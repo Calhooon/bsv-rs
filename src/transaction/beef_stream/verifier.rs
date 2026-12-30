@@ -356,6 +356,10 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     pub fn step(&mut self) -> std::io::Result<Progress> {
         match self.step_until(&mut || false)? {
             Timed::Progress(progress) => Ok(progress),
+            #[allow(
+                clippy::unreachable,
+                reason = "#1320: the budget closure above answers false, the one way to a pause"
+            )]
             Timed::Paused => unreachable!("a budget never spent never pauses"),
         }
     }

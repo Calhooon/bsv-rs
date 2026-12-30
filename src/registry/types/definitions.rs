@@ -320,22 +320,20 @@ pub fn deserialize_wallet_protocol(s: &str) -> crate::Result<WalletProtocol> {
         .as_u64()
         .ok_or_else(|| crate::Error::InvalidDefinitionData("Invalid security level".to_string()))?;
 
-    if security_level > 2 {
-        return Err(crate::Error::InvalidDefinitionData(
-            "Security level must be 0, 1, or 2".to_string(),
-        ));
-    }
-
-    let protocol = protocol
-        .as_str()
-        .ok_or_else(|| crate::Error::InvalidDefinitionData("Invalid protocol ID".to_string()))?;
-
     let sec_level = match security_level {
         0 => SecurityLevel::Silent,
         1 => SecurityLevel::App,
         2 => SecurityLevel::Counterparty,
-        _ => unreachable!(),
+        _ => {
+            return Err(crate::Error::InvalidDefinitionData(
+                "Security level must be 0, 1, or 2".to_string(),
+            ))
+        }
     };
+
+    let protocol = protocol
+        .as_str()
+        .ok_or_else(|| crate::Error::InvalidDefinitionData("Invalid protocol ID".to_string()))?;
 
     Ok(WalletProtocol::new(sec_level, protocol))
 }
