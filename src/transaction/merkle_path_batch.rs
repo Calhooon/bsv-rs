@@ -104,8 +104,12 @@ impl MerklePath {
     ///
     /// The result holds each node the paths hold, once, a transaction id
     /// flagged where any path flags it, and is trimmed as
-    /// [`trim`](Self::trim) trims. For paths that agree wherever they meet
-    /// these are the bytes of a fold of [`combine`](Self::combine) over them.
+    /// [`trim`](Self::trim) trims. Two forms of one node agree: a duplicate
+    /// marker at an odd offset and the bytes of the node on its left, the
+    /// padding of an odd level. The marker is kept, and on level 0 a flag on those
+    /// bytes goes to the left node, where the transaction stands. For paths that
+    /// agree wherever they meet these are the bytes of a fold of
+    /// [`combine`](Self::combine) over them.
     ///
     /// ```
     /// use bsv_rs::transaction::MerklePath;
@@ -133,8 +137,9 @@ impl MerklePath {
     /// paths of different block heights; for paths of different level counts
     /// (all four before any path is hashed); for a path whose root does not
     /// compute; for paths of different roots; for paths that disagree at an
-    /// offset of one level (unequal 32 bytes, or a duplicate marker against a
-    /// hash; a flag against the same bytes is no disagreement); and for a
+    /// offset of one level (unequal 32 bytes, or a duplicate marker against
+    /// bytes that are not its left node's, or at an even offset; a flag
+    /// against the same bytes is no disagreement); and for a
     /// result that would not prove every transaction they flag: one in which
     /// a level-0 hash does not climb to the paths' root, and one that
     /// [`compute_root`](Self::compute_root) refuses for a transaction an input
@@ -157,48 +162,21 @@ impl MerklePath {
         }
         // the paths of one block share the nodes near its root: each is hashed once
         let mut pairs = PairMemo::default();
-        let mut root = None;
-        let mut one_root = true;
+        let mut roots = Vec::with_capacity(paths.len());
         for path in paths {
             let Ok(computed) = path.compute_root_in(None, Some(&mut pairs)) else {
                 return Err(refused("Cannot combine a path whose root does not compute"));
             };
-            one_root &= *root.get_or_insert(computed) == computed;
+            roots.push(computed);
         }
-        if !one_root {
-            return Err(refused("Cannot combine paths with different roots"));
-        }
-        // Each level as a set keyed by offset: what it holds, and so what is
-        // answered, is the same whichever path is read first.
-        let mut levels = vec![BTreeMap::new(); tallest];
-        for path in paths {
-            for (level, leaves) in levels.iter_mut().zip(&path.path) {
-                for leaf in leaves {
-                    let held = level.entry(leaf.offset).or_insert_with(|| leaf.clone());
-                    if held.hash() != leaf.hash() {
-                        return Err(refused("Cannot combine paths that disagree at an offset"));
-                    }
-                    if leaf.is_txid() {
-                        held.node = leaf.node.clone();
-                    }
-                }
+        match roots.split_first() {
+            Some((root, rest)) if rest.iter().all(|other| other == root) => {
+                let combined = united(&paths.iter().collect::<Vec<_>>())?;
+                climbs_to(&combined, *root)?;
+                Ok(combined)
             }
+            _ => Err(refused("Cannot combine paths with different roots")),
         }
-        let path = levels.into_iter().map(|l| l.into_values().collect());
-        let mut combined = Self {
-            block_height: head.block_height,
-            path: path.collect(),
-        };
-        combined.trim();
-        // Level 0 keeps every transaction id a path flags, at its offset (the
-        // union holds it and a trim drops no flagged leaf), so the result
-        // proves them all where the climbs below answer the paths' root.
-        if climbed_root(&combined.path)? != root {
-            return Err(refused(
-                "Cannot combine paths into one that does not climb to their root",
-            ));
-        }
-        Ok(combined)
     }
 
     /// Folds many paths of one block into one compound path in a single pass,
@@ -276,7 +254,7 @@ impl MerklePath {
 /// where the leaf beside it is held and unflagged): that one lacks a node, so
 /// its group is refused, as `combine_many`'s `# Errors` say of a level-0 hash
 /// that does not climb, though `compute_root` accepts the result for every
-/// flag and a fold of `combine` answers it. Where `compute_root` climbs from an
+/// flag. Where `compute_root` climbs from an
 /// earlier leaf of the same bytes, that leaf has climbed here too.
 fn climbed_root(path: &[Vec<MerklePathLeaf>]) -> Result<Option<MerkleHash>> {
     let mut walker = RootWalker::shared(path);
@@ -299,6 +277,137 @@ fn climbed_root(path: &[Vec<MerklePathLeaf>]) -> Result<Option<MerkleHash>> {
     Ok(root)
 }
 
+/// The one union behind [`combine`](MerklePath::combine), `Beef::merge_bump` and
+/// [`combine_many`](MerklePath::combine_many): the nodes of paths of one block and one root,
+/// trimmed (#1863). The answer is one in every order of `paths`: each level is a set keyed by
+/// offset, and every rule reads the set.
+///
+/// - Equal bytes agree, and a transaction id flag on either is kept.
+/// - A duplicate marker at an odd offset says its node equals the one on its left: the padding of
+///   an odd level, where no transaction stands (SV Node v1.2.3 `src/consensus/merkle.cpp:122-130`,
+///   `:269-270`). It is one node with bytes equal to that left node, as the union holds or
+///   computes it and as the trimmed result reads it. The marker is kept, and on level 0 a
+///   transaction id flag on the bytes goes to the left node, where the transaction stands.
+/// - Anything else is a disagreement: one of the paths at least is wrong.
+///
+/// Each door asks [`climbs_to`] of the answer.
+pub(super) fn united(paths: &[&MerklePath]) -> Result<MerklePath> {
+    let disagree = || refused("Cannot combine paths that disagree at an offset");
+    let tallest = paths.iter().map(|p| p.path.len()).max().unwrap_or(0);
+    let mut levels = vec![BTreeMap::<u64, MerklePathLeaf>::new(); tallest];
+    // the leaves with bytes that met a marker, each with its level
+    let mut padding: Vec<(usize, MerklePathLeaf)> = Vec::new();
+    for path in paths {
+        for (h, (level, leaves)) in levels.iter_mut().zip(&path.path).enumerate() {
+            for leaf in leaves {
+                let held = level.entry(leaf.offset).or_insert_with(|| leaf.clone());
+                match (held.hash(), leaf.hash()) {
+                    (a, b) if a == b => {
+                        if leaf.is_txid() {
+                            held.node = leaf.node.clone();
+                        }
+                    }
+                    (None, _) => padding.push((h, leaf.clone())),
+                    (_, None) => padding.push((h, std::mem::replace(held, leaf.clone()))),
+                    _ => return Err(disagree()),
+                }
+            }
+        }
+    }
+    let path = levels.into_iter().map(|l| l.into_values().collect());
+    let mut united = MerklePath {
+        block_height: paths.first().map_or(0, |p| p.block_height),
+        path: path.collect(),
+    };
+    if padding.iter().any(|(_, leaf)| leaf.offset % 2 == 0)
+        || !reads_as_the_left_node(&united.path, &padding, false)
+    {
+        return Err(disagree());
+    }
+    if let Some(level) = united.path.first_mut() {
+        for (_, leaf) in padding.iter().filter(|(h, leaf)| *h == 0 && leaf.is_txid()) {
+            let left = level.binary_search_by_key(&(leaf.offset ^ 1), |l| l.offset);
+            if let Some(left) = left.ok().and_then(|i| level.get_mut(i)) {
+                left.node = leaf.node.clone();
+            }
+        }
+    }
+    united.trim();
+    // A trim drops a held node that the level below computes. Where the two differ, a marker
+    // would now copy other bytes than the ones it stands for, and a marker dropped with it
+    // would have hidden that its own node is another.
+    let (kept, dropped): (Vec<_>, Vec<_>) = padding
+        .into_iter()
+        .partition(|(h, leaf)| holds_marker(&united.path, *h, leaf.offset));
+    if !reads_as_the_left_node(&united.path, &kept, false)
+        || !reads_as_the_left_node(&united.path, &dropped, true)
+    {
+        return Err(disagree());
+    }
+    Ok(united)
+}
+
+/// The union of two paths that each compute `root`, for the doors that take two. One that flags
+/// no transaction proves none, and is answered as it is: a trim can leave it no level-0 leaf.
+pub(super) fn united_pair(
+    one: &MerklePath,
+    other: &MerklePath,
+    root: MerkleHash,
+) -> Result<MerklePath> {
+    let union = united(&[one, other])?;
+    let mut leaves = union.path.iter().take(1).flatten();
+    if leaves.any(MerklePathLeaf::is_txid) {
+        climbs_to(&union, root)?;
+    }
+    Ok(union)
+}
+
+/// Refuses a `union` in which a level-0 hash does not climb to `root`. Level 0 keeps every
+/// transaction id a united path flags, at its offset or its padding's left one (a trim drops no
+/// flagged leaf), so a union not refused proves them all.
+fn climbs_to(union: &MerklePath, root: MerkleHash) -> Result<()> {
+    if climbed_root(&union.path)? == Some(root) {
+        return Ok(());
+    }
+    Err(refused(
+        "Cannot combine paths into one that does not climb to their root",
+    ))
+}
+
+/// Whether the node on the left of each leaf of `padding` (its level, a leaf at an odd offset),
+/// held in `path` or computed from the level below, is that leaf's bytes. Of a marker the trim
+/// `dropped`, both nodes of the pair are asked, and one that `path` no longer reads says nothing.
+/// One walker: each node is found or computed once.
+fn reads_as_the_left_node(
+    path: &[Vec<MerklePathLeaf>],
+    padding: &[(usize, MerklePathLeaf)],
+    dropped: bool,
+) -> bool {
+    if padding.is_empty() {
+        return true;
+    }
+    let mut walker = RootWalker::new(path);
+    padding.iter().all(|(h, leaf)| {
+        let left = walker.sibling(*h, (*h, leaf.offset));
+        if !dropped {
+            return left.is_ok_and(|left| left == leaf.hash());
+        }
+        let own = walker.sibling(*h, (*h, leaf.offset ^ 1));
+        [left, own]
+            .iter()
+            .flatten()
+            .all(|node| *node == leaf.hash())
+    })
+}
+
+/// Whether `path`, each level sorted, holds a duplicate marker at `offset` of `level`.
+fn holds_marker(path: &[Vec<MerklePathLeaf>], level: usize, offset: u64) -> bool {
+    path.get(level).is_some_and(|leaves| {
+        let at = leaves.binary_search_by_key(&offset, |l| l.offset);
+        at.is_ok_and(|i| leaves.get(i).is_some_and(MerklePathLeaf::is_duplicate))
+    })
+}
+
 /// A refusal of a door above, in words that name no input.
 fn refused(why: &str) -> Error {
     Error::MerklePathError(why.to_string())
@@ -306,7 +415,7 @@ fn refused(why: &str) -> Error {
 
 /// Each offset of `level` to the slot of its earliest leaf, with room for
 /// `more` offsets beside them, so a union looks an offset up in constant time.
-pub(super) fn slots(level: &[MerklePathLeaf], more: usize) -> SeededHashMap<u64, usize> {
+fn slots(level: &[MerklePathLeaf], more: usize) -> SeededHashMap<u64, usize> {
     let mut at =
         SeededHashMap::with_capacity_and_hasher(level.len() + more, SeededState::default());
     for (i, leaf) in level.iter().enumerate() {
@@ -317,11 +426,11 @@ pub(super) fn slots(level: &[MerklePathLeaf], more: usize) -> SeededHashMap<u64,
 
 /// Unites `other_level` into `level`, whose slots `at` holds: the earliest leaf
 /// at an offset keeps its place and its hash, with the txid flag OR-ed (a
-/// held hash the other path flags is flagged; a held duplicate stays one, as
-/// it holds no bytes to flag and the roots agree, so the other's txid is its
-/// sibling's and level 0 still holds it), and a leaf at a new offset is
-/// appended, its slot recorded. The slots stay valid: leaves are only pushed.
-pub(super) fn unite(
+/// held hash the other path flags is flagged; a held duplicate has no bytes to
+/// flag, and [`combine_many_verified`](MerklePath::combine_many_verified)'s
+/// callers pass no group that holds one against bytes), and a leaf at a new
+/// offset is appended, its slot recorded. The slots stay valid: leaves are only pushed.
+fn unite(
     level: &mut Vec<MerklePathLeaf>,
     at: &mut SeededHashMap<u64, usize>,
     other_level: &[MerklePathLeaf],

@@ -43,7 +43,12 @@ impl Beef {
 
     /// Merges a `MerklePath` into this BEEF.
     ///
-    /// If a path with the same block height and root already exists, combines them.
+    /// Combines it into the first BUMP of the same block height and root that it
+    /// agrees with, by the rule of [`MerklePath::combine`]; where there is none,
+    /// appends it as a BUMP of its own. A pair whose union would not climb to
+    /// their root is kept apart in the same way, as any other disagreement. The
+    /// nodes held are the same whichever of two paths is merged first (#1863);
+    /// the index follows the order.
     ///
     /// This door judges nothing: a path whose root does not compute is
     /// appended as given, and no tracker is asked whether its root is a
@@ -64,26 +69,29 @@ impl Beef {
         // `#markMutated(false)` (`Beef.ts:690`): the bytes read are stale,
         // no sort is asked for (`push_bump`, `bump_mut` and `point_entry`
         // clear the wire mark and leave the sort mark).
-        // An existing bump of the same block height and root is combined:
-        // both roots are computed here, so the combine cannot fail
-        // (`combine_verified`; until #817 `combine`'s result was dropped
-        // after the same checks). Where the new BUMP's root does not compute
-        // it is appended, where the reference's `#findOrInsertBump` throws
-        // `computeRoot`'s error when a BUMP of its height is held
-        // (`Beef.ts:793-799`): a stated row, the readers and `verify` judging
-        // the BUMP (#817).
-        let root = bump.compute_root(None).ok();
-        let same = |existing: &MerklePath| {
-            existing.block_height == bump.block_height
-                && root.is_some()
-                && existing.compute_root(None).ok() == root
-        };
-        if let Some(i) = self.bumps().iter().position(same) {
-            if let Some(held) = self.bump_mut(i) {
-                held.combine_verified(&bump);
+        // Both roots are computed here, so a combine is refused only where
+        // the two paths disagree (#1863), at an offset or in a union that does
+        // not climb to the root: the held BUMP is then as it was, and the new
+        // one is kept beside it, nothing given lost.
+        // Where the new BUMP's root does not compute it is appended too,
+        // where the reference's `#findOrInsertBump` throws `computeRoot`'s
+        // error when a BUMP of its height is held (`Beef.ts:793-799`): a
+        // stated row, the readers and `verify` judging the BUMP (#817).
+        if let Ok(root) = bump.compute_root(None) {
+            let same = |existing: &MerklePath| {
+                existing.block_height == bump.block_height
+                    && existing.compute_root(None).is_ok_and(|own| own == root)
+            };
+            for i in 0..self.bumps().len() {
+                if !self.bumps().get(i).is_some_and(same) {
+                    continue;
+                }
+                let held = self.bump_mut(i);
+                if held.is_some_and(|held| held.combine_verified(&bump, root).is_ok()) {
+                    self.update_bump_indices(i);
+                    return i;
+                }
             }
-            self.update_bump_indices(i);
-            return i;
         }
 
         // Add as new bump
