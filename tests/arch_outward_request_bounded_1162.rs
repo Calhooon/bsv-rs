@@ -47,6 +47,8 @@
 //!  (3) the doors bounded before #1162 keep their per-request `.timeout(`
 //!      (the broadcasters, the trackers, the fee policy) or their
 //!      client-level one (the auth transport's client).
+//!  (4) the storage downloader reads a host's file body at one place
+//!      (`try_download`), chunk by chunk under its `max_download_bytes` (#1179).
 //!
 //! The overlay lookup resolver's `.next().await` (a `FuturesUnordered` of
 //! per-call-bounded futures) is listed as a known inbound site that is not a
@@ -877,5 +879,70 @@ fn the_retry_after_header_has_one_reader_98() {
     assert!(
         fault.contains("fault_class::retry_after_header(headers)"),
         "transport_fault::retry_after asks the one reader"
+    );
+}
+
+/// The body of `try_download` (and the impl close after it): from its `fn`
+/// header to the nearest column-0 `}` after it (the `impl` block's close; no
+/// column-0 `}` lies inside the method).
+fn try_download_region(downloader: &str) -> &str {
+    let start = downloader
+        .find("async fn try_download(")
+        .expect("try_download must exist in downloader.rs");
+    let rest = &downloader[start..];
+    let end = start
+        + rest
+            .find("\n}\n")
+            .expect("the impl block must close after try_download");
+    &downloader[start..end]
+}
+
+#[test]
+fn the_host_body_read_is_cap_guarded_1179() {
+    let downloader = read("storage/downloader.rs").expect("downloader.rs");
+    let region = try_download_region(&downloader);
+
+    // The declared-length pre-check: an over-declared body is refused before any
+    // read.
+    assert!(
+        region.contains(".content_length()"),
+        "try_download must pre-check the declared Content-Length against the cap"
+    );
+
+    // The per-chunk guard: a chunk that would carry the payload past the cap is
+    // refused BEFORE it is appended.
+    assert!(
+        region.contains("if chunk.len() > max - data.len()"),
+        "try_download must refuse a chunk that passes the cap before extending the buffer"
+    );
+
+    // The buffer is only ever extended inside that guarded loop (the one host
+    // body read), and only one streamed read exists in the whole file.
+    assert_eq!(
+        region.matches("data.extend_from_slice(&chunk)").count(),
+        1,
+        "try_download must extend the buffer exactly once, under the guard"
+    );
+    assert_eq!(
+        downloader.matches(".chunk()").count(),
+        1,
+        "`.chunk()` must appear exactly once in downloader.rs, inside the guarded try_download loop"
+    );
+
+    // ...and never a whole-body buffer that would read before the bound applies.
+    for forbidden in ["response.bytes()", "response.text()", "response.json()"] {
+        assert!(
+            !region.contains(forbidden),
+            "try_download must not read the whole body at once (`{forbidden}`); \
+             read it chunk by chunk under the cap"
+        );
+    }
+
+    // The cap is bound to the field (not a hard-coded literal at the read), and
+    // nothing a host or its advertisement declares raises it, as the reference
+    // reads every download under its flat bound (`StorageDownloader.ts:9`).
+    assert!(
+        region.contains("let max = self.max_download_bytes;"),
+        "the cap applied in try_download must be the configurable max_download_bytes field"
     );
 }

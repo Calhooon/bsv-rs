@@ -522,7 +522,7 @@ impl StorageDownloader {
             // Bound the host's body before buffering it: an over-declared
             // or over-streamed body is refused before the allocation it
             // would need (the one host-body read;
-            // `tests/arch_storage_download_bounded.rs`), under the flat
+            // `tests/arch_outward_request_bounded_1162.rs`), under the flat
             // cap whatever the file's advertisement declares, as the
             // reference reads every download (`StorageDownloader.ts:9`).
             let max = self.max_download_bytes;
@@ -619,7 +619,7 @@ fn over_the_cap(host: &str, max: usize) -> Error {
 
 /// Verify the downloaded bytes hash to the content the UHRP URL names, in the
 /// reference's words on a miss. Non-`reqwest`, so the one host-body read stays
-/// the bounded chunk loop above (`tests/arch_storage_download_bounded.rs`).
+/// the bounded chunk loop above (`tests/arch_outward_request_bounded_1162.rs`).
 #[cfg(feature = "http")]
 fn verify_content_hash(data: &[u8], expected_hash: &[u8; 32], host: &str) -> Result<()> {
     use sha2::{Digest, Sha256};
