@@ -113,7 +113,9 @@ fn assert_whole(case: Case, error: &Error, tx: &Transaction) {
 
 fn source(height: u32) -> Transaction {
     let mut tx = Transaction::new();
-    let mut input = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
+    // The outpoint carries the height so two sources at different heights name
+    // distinct coins (each source is one proven spender of its own coin).
+    let mut input = TransactionInput::new("aa".repeat(32).parse().unwrap(), height);
     input.set_unlocking_script(UnlockingScript::new());
     tx.add_input(input).unwrap();
     tx.add_output(TransactionOutput::new(

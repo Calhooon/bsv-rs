@@ -48,9 +48,14 @@ pub enum NotJudgedCause {
     },
     /// The proven coin was created before Genesis.
     ///
-    /// No door of this crate gives it: such a coin is judged under its own
-    /// word ([`ChainParams::word_for_input`](crate::block::ChainParams::word_for_input)).
-    /// It stays for a caller that matches it.
+    /// Given only under
+    /// [`ChainParams::with_pre_genesis_coins_not_judged`](crate::block::ChainParams::with_pre_genesis_coins_not_judged),
+    /// off by default, wherever chain parameters decide the coin's word:
+    /// [`ChainParams::word_for_input`](crate::block::ChainParams::word_for_input),
+    /// the stream verifiers, the whole-transaction verifier's entries with
+    /// chain parameters and `judge_against_coins`
+    /// ([`input_script_flags`](super::input_script_flags) gives its words).
+    /// Without the setting such a coin is judged under its own word.
     PreGenesisCoin {
         /// The coin's verified BUMP height.
         height: u32,

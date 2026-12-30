@@ -4,7 +4,7 @@
 //! is built through the index's door ([`super::door`]).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use crate::primitives::{bounded_capacity, Reader, Writer};
+use crate::primitives::{bounded_vec, Reader, Writer};
 
 use super::deferred::{missing_of, Deferred, HeldInput, HeldOutput, HeldSpends, HeldTx};
 use super::door::{Boxed, Ledger, One};
@@ -129,7 +129,7 @@ pub(super) fn read_held_inputs(
     r: &mut Reader<'_>,
 ) -> Result<(usize, Vec<HeldInput>), &'static str> {
     let n_inputs = count(r, 48)?;
-    let mut inputs = Vec::with_capacity(bounded_capacity(n_inputs, r.remaining(), 48));
+    let mut inputs = bounded_vec(n_inputs, r.remaining(), 48);
     for _ in 0..n_inputs {
         inputs.push(HeldInput {
             at: r.read_u64_le().map_err(underflow)?,
@@ -154,13 +154,13 @@ pub(super) fn read_held_spends(
         1 if spends => {
             let version = r.read_u32_le().map_err(underflow)?;
             let lock_time = r.read_u32_le().map_err(underflow)?;
-            let mut unlocking = Vec::with_capacity(bounded_capacity(n_inputs, r.remaining(), 1));
+            let mut unlocking = bounded_vec(n_inputs, r.remaining(), 1);
             for _ in 0..n_inputs {
                 let script = r.read_counted_bytes().map_err(underflow)?;
                 unlocking.push(Boxed::of(ledger, script).map_err(unbounded)?);
             }
             let n_outputs = count(r, 17)?;
-            let mut outputs = Vec::with_capacity(bounded_capacity(n_outputs, r.remaining(), 17));
+            let mut outputs = bounded_vec(n_outputs, r.remaining(), 17);
             let mut total = 0u64;
             for _ in 0..n_outputs {
                 let at = r.read_u64_le().map_err(underflow)?;

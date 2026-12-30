@@ -9,7 +9,7 @@
 
 use super::reader::{read_input, read_outputs};
 use super::{refuse_trailing, Transaction, EF_TRAILING_DATA};
-use crate::primitives::{bounded_capacity, Reader};
+use crate::primitives::{bounded_vec, Reader};
 use crate::script::LockingScript;
 use crate::transaction::amount::AmountRule;
 use crate::transaction::{TransactionInput, TransactionOutput};
@@ -61,7 +61,7 @@ impl Transaction {
         // count varint must never trigger a capacity-overflow / OOM abort before
         // any input is read. Each EF input is >= 50 bytes (txid 32 + vout 4 +
         // script len 1 + sequence 4 + source satoshis 8 + source script len 1).
-        let mut inputs = Vec::with_capacity(bounded_capacity(input_count, reader.remaining(), 50));
+        let mut inputs = bounded_vec(input_count, reader.remaining(), 50);
         for _ in 0..input_count {
             inputs.push(read_ef_input(&mut reader, amounts)?);
         }

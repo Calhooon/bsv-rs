@@ -726,21 +726,29 @@ fn test_beef_stream_memory_on_proven_transactions_with_many_inputs() {
     let inputs = (TXS * INPUTS) as f64;
     let per_input = (under_subject.saturating_sub(structure)) as f64 / inputs;
     println!("\n=== BEEF stream, {TXS} proven transactions of {INPUTS} inputs ===");
+    let per_input_scripts = (full.saturating_sub(structure)) as f64 / inputs;
     println!(
-        "  BEEF {} B; no subject: structure {structure} B, scripts {full} B; \
+        "  BEEF {} B; no subject: structure {structure} B, scripts {full} B \
+         ({per_input_scripts:.1} B per input above structure); \
          under a subject: {under_subject} B ({per_input:.1} B per input, its edge)",
         plain.len()
     );
-    // Without a subject: the element in hand (one transaction of INPUTS
-    // inputs) and a few entries per element, at any input count: well under
-    // the 32 bytes per input the set would cost.
+    // The structure pass checks no spend: the element in hand (one transaction
+    // of INPUTS inputs) and a few entries per element, at any input count,
+    // well under the 32 bytes per input a set would cost.
     let element = (raws[0].len() * 4) as u64;
-    for (name, bytes) in [("structure", structure), ("scripts", full)] {
-        assert!(
-            bytes < element + TXS as u64 * 2_048,
-            "{name}: {bytes} B with no subject"
-        );
-    }
+    assert!(
+        structure < element + TXS as u64 * 2_048,
+        "structure: {structure} B with no subject"
+    );
+    // The one-pass double-spend check remembers each coin spent whose maker is
+    // not a raw entry of the bundle, the memory it takes to refuse a second
+    // spend of one coin; here every parent is outside the BEEF, so the set
+    // holds one entry per input, a cost measured and bounded per input.
+    assert!(
+        (36.0..120.0).contains(&per_input_scripts),
+        "scripts: {per_input_scripts:.1} B per input above structure"
+    );
     // Under a subject: the edge's 32 bytes per input (in the transaction's
     // entry, no table slot of its own), bounded.
     assert!(

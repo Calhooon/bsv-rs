@@ -100,6 +100,11 @@ pub struct ChainParams {
     /// `consensus.nSubsidyHalvingInterval`: the blocks between two halvings of
     /// [`block_subsidy`](super::block_subsidy).
     pub subsidy_halving_interval: u32,
+    /// Whether a coin proven below [`Self::genesis_height`] is left not judged;
+    /// `false` in every constructor. This is no parameter of the node's and no
+    /// setting of the reference SDKs': see
+    /// [`Self::with_pre_genesis_coins_not_judged`].
+    pub pre_genesis_coins_not_judged: bool,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(ChainParams, bsv_rs::block::ChainParams);
@@ -218,6 +223,31 @@ impl ChainParams {
         self.subsidy_halving_interval = subsidy_halving_interval;
         self
     }
+
+    /// These parameters with a coin proven below the Genesis height left not
+    /// judged (`true`), or judged under its own word (`false`, the default).
+    ///
+    /// The setting holds wherever these parameters decide a coin's word: with
+    /// it on, `word_for_input` answers `NotJudgedCause::PreGenesisCoin` for
+    /// such a coin, `input_script_flags` refuses it in that cause's words, and
+    /// a verifier given these parameters leaves it not judged: neither valid
+    /// nor invalid, and the coin's scripts do not run. A door given no chain
+    /// parameters (the default mode, `verify_input`, a `Spend` whose word the
+    /// caller builds) owes its own height test. A coin with no proof is
+    /// unchanged: it never has a word from before Genesis, whatever its
+    /// ancestors' heights. The setting is an addition of this crate over the
+    /// reference SDKs.
+    /// ```
+    /// use bsv_rs::block::ChainParams;
+    /// assert!(!ChainParams::main().pre_genesis_coins_not_judged);
+    /// let params = ChainParams::main().with_pre_genesis_coins_not_judged(true);
+    /// assert!(params.pre_genesis_coins_not_judged);
+    /// ```
+    #[must_use]
+    pub fn with_pre_genesis_coins_not_judged(mut self, pre_genesis_coins_not_judged: bool) -> Self {
+        self.pre_genesis_coins_not_judged = pre_genesis_coins_not_judged;
+        self
+    }
 }
 
 impl ChainParams {
@@ -242,6 +272,7 @@ impl ChainParams {
             bip66_height: 363_725,
             csv_height: 419_328,
             subsidy_halving_interval: 210_000,
+            pre_genesis_coins_not_judged: false,
         }
     }
 
@@ -267,6 +298,7 @@ impl ChainParams {
             bip66_height: 330_776,
             csv_height: 770_112,
             subsidy_halving_interval: 210_000,
+            pre_genesis_coins_not_judged: false,
         }
     }
 
@@ -298,6 +330,7 @@ impl ChainParams {
             bip66_height: 1_251,
             csv_height: 576,
             subsidy_halving_interval: 150,
+            pre_genesis_coins_not_judged: false,
         }
     }
 

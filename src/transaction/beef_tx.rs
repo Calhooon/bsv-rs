@@ -519,8 +519,14 @@ impl BeefTx {
 
 /// The txids `tx`'s inputs name, each once, in input order.
 fn input_txids_of(tx: &Transaction) -> Vec<Txid> {
-    let mut seen = SeededHashSet::default();
-    let mut txids = Vec::new();
+    // At most one txid per input, and the inputs are parsed and in hand: the
+    // dedupe set and the list are each sized to that count once, so neither is
+    // grown toward it beside the parsed inputs.
+    let mut seen = SeededHashSet::with_capacity_and_hasher(
+        tx.inputs().len(),
+        crate::primitives::SeededState::default(),
+    );
+    let mut txids = Vec::with_capacity(tx.inputs().len());
     for input in tx.inputs() {
         // The txid the outpoint names: the input's own, else its linked
         // source's id (#869's third fold).

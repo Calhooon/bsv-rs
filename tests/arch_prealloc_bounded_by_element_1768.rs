@@ -1,73 +1,219 @@
-//! Every `bounded_capacity` call under `src/` sizes a pre-allocation by the
-//! element's minimum encoded size, never by the raw count of bytes left
+//! Every pre-allocation sized from an untrusted length prefix under `src/`
+//! routes through a heap-safe capacity helper, so its reservation stays within
+//! both the bytes left and a fixed heap budget whatever the declared count
 //! (bsv-rs#1768).
 //!
-//! `bounded_capacity(count, remaining, min)` reserves room for
-//! `min(count, remaining / min)` elements. Passing `min = 1` treats every
-//! remaining byte as a possible element, so a collection whose element needs
-//! several bytes on the wire reserves room far past what the bytes can hold. A
-//! reader instead passes the element's true minimum encoded size, or, where
-//! that minimum is a single byte, grows the collection from empty with
-//! `Vec::new()`. Any `bounded_capacity(_, _, 1)` under `src/` is a finding,
-//! save the enumerated allowlist, whose one entry reserves from a count already
-//! bounded to the bytes left when it was read. The list only shrinks. Read from
-//! the source, lexically (`arch_support`).
+//! `bounded_capacity(count, remaining, min)` returns a count bounded by
+//! `min(count, remaining / min)`. The heap-safe helpers `bounded_vec`,
+//! `bounded_capacity_for` and `bounded_capacity_for_map` return a count bounded
+//! by that and, in addition, by a fixed byte budget divided by the element
+//! size, so a `Vec::<T>::with_capacity` (or a map's `with_capacity_and_hasher`)
+//! of the result reserves on the order of that budget whatever the declared
+//! count. A reader sizes its reservation through one of these helpers.
 //!
-//! A reader can also bypass `bounded_capacity` entirely and reserve a
-//! collection straight from a declared count (`with_capacity(count)`,
-//! `with_capacity_and_hasher(count, ..)`). The second rule forbids that under
-//! `src/wallet/wire/`: every such call in a reader there sizes its reservation
-//! through `bounded_capacity` or grows from `Vec::new()`, so a declared count
-//! can never reserve room past what the bytes left can hold. The writer
-//! (`writer.rs`) builds an output buffer from a caller's own size hint, not
-//! from a frame's declared count, and is excluded; a `fn with_capacity`
-//! definition is not a call.
-//!
-//! The second rule scans the wallet-wire module alone. Readers reserve a
-//! collection by a declared frame count across the crate (the wallet-wire,
-//! sighash, transaction, BEEF-stream, overlay-lookup and auth-payload and
-//! auth-certificate readers), and every one of them outside this module
-//! already routes that reservation through `bounded_capacity`, so the opening
-//! rule holds its element size there. The wire module is where a reader
-//! instead reserved straight from a declared count, so the second rule holds
-//! this module total. Every other `with_capacity` under `src/` reserves from
-//! the length of an already-parsed collection, a fixed size, a caller's own
-//! element count, or an output buffer's size hint, never a declared frame
-//! count.
+//! Rule A: no CALL to the count-only `bounded_capacity` exists under `src/`
+//! (its one definition aside) — a reader reaches for a heap-safe helper. The
+//! raw helper stays public for external callers that pass an element-sized
+//! `min`, but this crate's own readers do not call it. Rule B: under
+//! `src/wallet/wire/`, every `with_capacity` / `with_capacity_and_hasher` call
+//! sizes its reservation through a heap-safe count helper. Rule C: no heap-safe
+//! helper is called with a `min` of `1` under `src/` (the one re-reader of an
+//! already-bounded internal buffer aside), so each reader passes the true least
+//! wire size of one element and the bytes-left bound stays tight. Read from the
+//! source, lexically (`arch_support`).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
 
-use std::collections::BTreeSet;
+/// The heap-safe count helpers a reservation may be sized through: each bounds
+/// the count by a fixed heap budget divided by the element size as well as by
+/// the bytes left.
+const SAFE_COUNT_HELPERS: &[&str] = &["bounded_capacity_for", "bounded_capacity_for_map"];
 
-/// The files allowed to pass `1` as `bounded_capacity`'s third argument, each
-/// with the reason its count is already bounded before it reserves. This list
-/// only shrinks.
-const ALLOWED: &[&str] = &[
-    // `n_inputs` is a held transaction's own input count, already bounded to
-    // the bytes left at 48 bytes an input when `read_held_inputs` read it; an
-    // internal deferred-buffer re-reader, not an external count, and each
-    // element's own minimum encoding is one byte.
-    "src/transaction/beef_stream/held_cursor.rs",
-];
-
-/// `file:line` of every `bounded_capacity(a, b, 1)` call in `source`: the
-/// identifier `bounded_capacity` followed by `(` whose third top-level
-/// argument is the single token `1`. The definition's third argument is
-/// `min_elem_bytes: usize`, several tokens, and never matches.
-fn byte_count_prealloc(source: &arch_support::Source) -> Vec<String> {
+/// `file:line` of every CALL to the count-only `bounded_capacity` in `source`,
+/// and the number of DEFINITIONS seen (`fn bounded_capacity(`, the positive
+/// control). A `use`/re-export writes `bounded_capacity,` or `bounded_capacity}`
+/// — no `(` follows — and never matches. The longer identifiers
+/// `bounded_capacity_for` and `bounded_capacity_for_map` are distinct tokens.
+fn raw_bounded_capacity_calls(source: &arch_support::Source) -> (Vec<String>, usize) {
     let tokens = source.tokens();
     let mut hits = Vec::new();
+    let mut defs = 0usize;
     for i in 0..tokens.len() {
         if tokens[i].text != "bounded_capacity" {
             continue;
         }
-        if tokens.get(i + 1).is_some_and(|t| t.text == "(") && third_argument_is_one(&tokens, i + 1)
-        {
+        if tokens.get(i + 1).is_none_or(|t| t.text != "(") {
+            continue; // a use/re-export, not a call or a definition
+        }
+        if i > 0 && tokens[i - 1].text == "fn" {
+            defs += 1; // the definition, not a call
+        } else {
             hits.push(format!("{}:{}", source.path, tokens[i].line));
         }
     }
-    hits
+    (hits, defs)
+}
+
+#[test]
+fn every_reader_prealloc_routes_through_a_heap_safe_helper_1768() {
+    let sources = arch_support::sources();
+
+    let mut findings = Vec::new();
+    let mut defs = 0usize;
+    for source in &sources {
+        if source.path.ends_with("_tests.rs") {
+            continue;
+        }
+        let (hits, d) = raw_bounded_capacity_calls(source);
+        findings.extend(hits);
+        defs += d;
+    }
+
+    // The matcher works: it finds the `fn bounded_capacity(` definition, so an
+    // empty finding list is a real result, not an empty scan.
+    assert!(
+        defs > 0,
+        "the scan found no `fn bounded_capacity(` definition; the matcher is broken"
+    );
+    assert!(
+        findings.is_empty(),
+        "a reader calls the count-only `bounded_capacity`; route its reservation through \
+         `bounded_vec`, `bounded_capacity_for` or `bounded_capacity_for_map`:\n{}",
+        findings.join("\n")
+    );
+}
+
+/// Files under this prefix read a wallet-wire frame; their collection
+/// reservations must route a declared count through a heap-safe helper.
+const WIRE_READERS: &str = "src/wallet/wire/";
+
+/// The one wire-module file that is a writer, not a reader: its `with_capacity`
+/// takes a caller's own size hint for an output buffer, not a frame's declared
+/// count, so it is excluded from the second rule.
+const WIRE_WRITER: &str = "src/wallet/wire/writer.rs";
+
+/// `file:line` of every `with_capacity`/`with_capacity_and_hasher` CALL in
+/// `source` whose opening argument is not a heap-safe count helper, and the
+/// number of calls that are routed through one (the positive control). A `fn`
+/// definition is not a call and is skipped.
+fn wire_bare_count_prealloc(source: &arch_support::Source) -> (Vec<String>, usize) {
+    let tokens = source.tokens();
+    let mut hits = Vec::new();
+    let mut routed = 0usize;
+    for i in 0..tokens.len() {
+        if !matches!(tokens[i].text, "with_capacity" | "with_capacity_and_hasher") {
+            continue;
+        }
+        if i > 0 && tokens[i - 1].text == "fn" {
+            continue; // a definition, not a call
+        }
+        if tokens.get(i + 1).is_none_or(|t| t.text != "(") {
+            continue; // not a call
+        }
+        if first_argument_is_safe_helper(&tokens, i + 1) {
+            routed += 1;
+        } else {
+            hits.push(format!("{}:{}", source.path, tokens[i].line));
+        }
+    }
+    (hits, routed)
+}
+
+/// Whether the call whose `(` is at `open` begins its argument list with a
+/// heap-safe count helper (a bare call `name(` or a turbofished `name::<`).
+fn first_argument_is_safe_helper(tokens: &[arch_support::Token<'_>], open: usize) -> bool {
+    tokens
+        .get(open + 1)
+        .is_some_and(|t| SAFE_COUNT_HELPERS.contains(&t.text))
+        && tokens
+            .get(open + 2)
+            .is_some_and(|t| matches!(t.text, "(" | "::"))
+}
+
+#[test]
+fn every_wire_reader_reservation_routes_through_the_element_size_helper_1793() {
+    let sources = arch_support::sources();
+
+    let mut findings = Vec::new();
+    let mut routed = 0usize;
+    for source in &sources {
+        if !source.path.starts_with(WIRE_READERS)
+            || source.path == WIRE_WRITER
+            || source.path.ends_with("_tests.rs")
+        {
+            continue;
+        }
+        let (hits, seen) = wire_bare_count_prealloc(source);
+        findings.extend(hits);
+        routed += seen;
+    }
+
+    // The matcher works: it sees the calls routed through a heap-safe helper,
+    // so an empty finding list is a real result, not an empty scan.
+    assert!(
+        routed > 0,
+        "the scan found no `with_capacity` routed through a heap-safe count helper in the wire \
+         readers; the matcher is broken"
+    );
+    assert!(
+        findings.is_empty(),
+        "a wire reader reserves a collection by a bare declared count; size it through \
+         `bounded_capacity_for`/`bounded_capacity_for_map(count, self.remaining(), min)`, or grow \
+         it from `Vec::new()`/`bounded_vec` where one element's least wire size is a single \
+         byte:\n{}",
+        findings.join("\n")
+    );
+}
+
+/// The heap-safe helpers whose `min_elem_bytes` argument must be the true least
+/// wire size of one element, never `1`: a `min` of `1` treats every remaining
+/// byte as a possible element, the loosest bytes-left bound. (Rule A already
+/// bars the count-only `bounded_capacity`.)
+const MIN_BOUNDED_HELPERS: &[&str] = &[
+    "bounded_vec",
+    "bounded_capacity_for",
+    "bounded_capacity_for_map",
+];
+
+/// The one file whose heap-safe call passes `min = 1` by design, with the
+/// reason its count is already bounded before it reserves. This list only
+/// shrinks.
+const MIN_ONE_ALLOWED: &[&str] = &[
+    // `n_inputs` is a held transaction's own input count, already bounded to
+    // the bytes left when `read_held_inputs` read it; an internal deferred-
+    // buffer re-reader, not an external count, and each unlocking script's own
+    // least wire size is a single byte.
+    "src/transaction/beef_stream/held_cursor.rs",
+];
+
+/// The index of the `(` that opens the argument list of the call whose helper
+/// name is at `name`, past an optional `::<...>` turbofish; `None` when no call
+/// follows (a `use`/re-export, or the `<T>` of a `fn` definition).
+fn helper_call_open(tokens: &[arch_support::Token<'_>], name: usize) -> Option<usize> {
+    let mut j = name + 1;
+    if tokens.get(j).is_some_and(|t| t.text == "::") {
+        j += 1;
+        if tokens.get(j).is_none_or(|t| t.text != "<") {
+            return None;
+        }
+        let mut depth = 0usize;
+        while let Some(t) = tokens.get(j) {
+            match t.text {
+                "<" => depth += 1,
+                ">" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        j += 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            j += 1;
+        }
+    }
+    tokens.get(j).filter(|t| t.text == "(").map(|_| j)
 }
 
 /// Whether the call whose `(` is at `open` has a third top-level argument that
@@ -103,122 +249,56 @@ fn third_argument_is_one(tokens: &[arch_support::Token<'_>], open: usize) -> boo
         .is_some_and(|arg| arg.len() == 1 && arg[0].text == "1")
 }
 
-#[test]
-fn every_prealloc_is_bounded_by_the_element_size_not_the_byte_count_1768() {
-    let sources = arch_support::sources();
-
-    let paths: BTreeSet<&str> = sources.iter().map(|s| s.path.as_str()).collect();
-    for allowed in ALLOWED {
-        assert!(
-            paths.contains(allowed),
-            "an allowlisted file is gone; the list is stale: {allowed}"
-        );
-    }
-
-    let mut findings = Vec::new();
-    let mut allowed_hits = 0usize;
-    for source in &sources {
-        if source.path.ends_with("_tests.rs") {
-            continue;
-        }
-        let hits = byte_count_prealloc(source);
-        if ALLOWED.contains(&source.path.as_str()) {
-            allowed_hits += hits.len();
-        } else {
-            findings.extend(hits);
-        }
-    }
-
-    // The matcher works: it finds the call in the allowlisted file, so an empty
-    // finding list is a real result, not an empty scan.
-    assert!(
-        allowed_hits > 0,
-        "the scan found no `bounded_capacity(_, _, 1)` call even in the allowlist; the matcher is broken"
-    );
-    assert!(
-        findings.is_empty(),
-        "a pre-allocation is bounded by the bytes left, not the element's minimum size; pass the \
-         element's minimum encoded size to `bounded_capacity`, or grow the collection from \
-         `Vec::new()` where that minimum is one byte, or add the file to ALLOWED with its reason:\n{}",
-        findings.join("\n")
-    );
-}
-
-/// Files under this prefix read a wallet-wire frame; their collection
-/// reservations must route a declared count through `bounded_capacity`.
-const WIRE_READERS: &str = "src/wallet/wire/";
-
-/// The one wire-module file that is a writer, not a reader: its `with_capacity`
-/// takes a caller's own size hint for an output buffer, not a frame's declared
-/// count, so it is excluded from the second rule.
-const WIRE_WRITER: &str = "src/wallet/wire/writer.rs";
-
-/// `file:line` of every `with_capacity`/`with_capacity_and_hasher` CALL in
-/// `source` whose opening argument is not a `bounded_capacity(..)` call, and the
-/// number of calls that are routed through it (the positive control). A `fn`
-/// definition is not a call and is skipped.
-fn wire_bare_count_prealloc(source: &arch_support::Source) -> (Vec<String>, usize) {
+/// `file:line` of every heap-safe helper CALL in `source` whose third argument
+/// is the single token `1`.
+fn helper_min_one_calls(source: &arch_support::Source) -> Vec<String> {
     let tokens = source.tokens();
     let mut hits = Vec::new();
-    let mut routed = 0usize;
     for i in 0..tokens.len() {
-        if !matches!(tokens[i].text, "with_capacity" | "with_capacity_and_hasher") {
+        if !MIN_BOUNDED_HELPERS.contains(&tokens[i].text) {
             continue;
         }
         if i > 0 && tokens[i - 1].text == "fn" {
             continue; // a definition, not a call
         }
-        if tokens.get(i + 1).is_none_or(|t| t.text != "(") {
-            continue; // not a call
-        }
-        if first_argument_is_bounded_capacity(&tokens, i + 1) {
-            routed += 1;
-        } else {
-            hits.push(format!("{}:{}", source.path, tokens[i].line));
+        if let Some(open) = helper_call_open(&tokens, i) {
+            if third_argument_is_one(&tokens, open) {
+                hits.push(format!("{}:{}", source.path, tokens[i].line));
+            }
         }
     }
-    (hits, routed)
-}
-
-/// Whether the call whose `(` is at `open` begins its argument list with a
-/// `bounded_capacity(` call.
-fn first_argument_is_bounded_capacity(tokens: &[arch_support::Token<'_>], open: usize) -> bool {
-    tokens
-        .get(open + 1)
-        .is_some_and(|t| t.text == "bounded_capacity")
-        && tokens.get(open + 2).is_some_and(|t| t.text == "(")
+    hits
 }
 
 #[test]
-fn every_wire_reader_reservation_routes_through_the_element_size_helper_1793() {
+fn no_reader_treats_every_remaining_byte_as_one_element_1768() {
     let sources = arch_support::sources();
 
     let mut findings = Vec::new();
-    let mut routed = 0usize;
+    let mut control = 0usize;
     for source in &sources {
-        if !source.path.starts_with(WIRE_READERS)
-            || source.path == WIRE_WRITER
-            || source.path.ends_with("_tests.rs")
-        {
+        if source.path.ends_with("_tests.rs") {
             continue;
         }
-        let (hits, seen) = wire_bare_count_prealloc(source);
+        let hits = helper_min_one_calls(source);
+        control += hits.len();
+        if MIN_ONE_ALLOWED.contains(&source.path.as_str()) {
+            continue;
+        }
         findings.extend(hits);
-        routed += seen;
     }
 
-    // The matcher works: it sees the calls that are routed through the helper,
-    // so an empty finding list is a real result, not an empty scan.
+    // The matcher works: it finds the one allowlisted `min = 1` call, so an
+    // empty finding list is a real result, not an empty scan.
     assert!(
-        routed > 0,
-        "the scan found no `with_capacity` routed through `bounded_capacity` in the wire readers; \
+        control > 0,
+        "the scan found no heap-safe helper call with `min = 1`, not even the allowlisted one; \
          the matcher is broken"
     );
     assert!(
         findings.is_empty(),
-        "a wire reader reserves a collection by a bare declared count; size it through \
-         `bounded_capacity(count, self.remaining(), min_elem_bytes)`, or grow it from \
-         `Vec::new()` where one element's least wire size is a single byte:\n{}",
+        "a reader sizes a heap-safe pre-allocation with `min = 1`, treating every remaining byte \
+         as a possible element; pass the true least wire size of one element:\n{}",
         findings.join("\n")
     );
 }

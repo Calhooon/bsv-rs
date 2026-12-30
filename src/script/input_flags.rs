@@ -25,9 +25,10 @@ use crate::block::ChainParams;
 /// in the node's words (`bitcoin-sv@879fc8b
 /// src/configscriptpolicy.cpp:310-321,353-364`), including public field overrides.
 /// A pre-Genesis spend is unsupported by this interpreter, and is refused
-/// explicitly rather than silently assigned a post-Genesis era. A coin from
-/// before Genesis is no refusal: its word is the spend's with both UTXO bits
-/// cleared.
+/// explicitly rather than silently assigned a post-Genesis era. A coin proven
+/// below the Genesis height has a word of its own, the spend's with both UTXO
+/// bits cleared; under [`ChainParams::with_pre_genesis_coins_not_judged`] it
+/// has none and is refused, after the refusals above.
 ///
 /// ```
 /// use bsv_rs::{block::ChainParams, script::{input_script_flags, ScriptFlags}};
@@ -61,6 +62,14 @@ pub(crate) fn checked_input_script_flags(
         height: spend_height,
         genesis_height: chain.genesis_height,
     })?;
+    if let Some(height) = source_proven_height {
+        if chain.pre_genesis_coins_not_judged && height < chain.genesis_height {
+            return Err(NotJudgedCause::PreGenesisCoin {
+                height,
+                genesis_height: chain.genesis_height,
+            });
+        }
+    }
     let source_height = source_proven_height.unwrap_or(spend_height);
     // `None`, a coin from before Genesis, carries neither marker.
     let source_era = era_at(source_height);
@@ -111,7 +120,10 @@ impl ChainParams {
     /// Returns [`NotJudgedCause`] in the existing order: a zero Genesis height,
     /// a zero Chronicle height, then a pre-Genesis spend. A coin below the
     /// Genesis height has a word of its own, the spend's without
-    /// `UTXO_AFTER_GENESIS` and `UTXO_AFTER_CHRONICLE`.
+    /// `UTXO_AFTER_GENESIS` and `UTXO_AFTER_CHRONICLE`; under
+    /// [`ChainParams::with_pre_genesis_coins_not_judged`] it has none, and is
+    /// [`NotJudgedCause::PreGenesisCoin`] after the three above. A
+    /// `source_height` of `None` is never that cause.
     /// Callers derive these `u32` heights before calling: an overflowing tip + 1
     /// is [`NotJudgedCause::TipHeightOverflow`]; an out-of-range wider source is
     /// [`NotJudgedCause::SourceHeightOverflow`]. These conversion refusals cannot

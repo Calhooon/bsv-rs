@@ -1,6 +1,6 @@
 [package]
 name = "bsv-rs"
-version = "0.12.1"
+version = "0.12.2"
 edition = "2021"
 # the lowest toolchain the library builds on from a consumer's fresh lock (`aes` 0.9.4 names 1.89):
 # msrv.yml checks that weekly and before a tag, ci.yml's `msrv` step the library on it (#1853)

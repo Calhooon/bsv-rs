@@ -5,7 +5,7 @@ use super::encoding::{WireReader, WireWriter};
 use super::result_validation::Binding;
 use super::transceiver::frame_error;
 use super::{WalletCall, WalletWire, WalletWireTransceiver};
-use crate::primitives::bounded_capacity;
+use crate::primitives::bounded_vec;
 use crate::primitives::{from_base64, from_hex};
 use crate::transaction::Txid;
 use crate::wallet::{
@@ -510,11 +510,11 @@ fn read_no_send_change(
     let no_send_change = if no_send_change_len == u64::MAX {
         None
     } else {
-        let mut outpoints = Vec::with_capacity(bounded_capacity(
+        let mut outpoints = bounded_vec(
             crate::primitives::saturating_usize(no_send_change_len),
             reader.remaining(),
             36,
-        ));
+        );
         for _ in 0..no_send_change_len {
             outpoints.push(reader.read_outpoint()?);
         }

@@ -2,7 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{refuse_trailing, ScriptOffset, ScriptOffsets, Transaction, TRAILING_DATA};
-use crate::primitives::{bounded_capacity, from_hex, Reader};
+use crate::primitives::{bounded_vec, from_hex, grow_bounded, Reader};
 use crate::script::{LockingScript, UnlockingScript};
 use crate::transaction::amount::AmountRule;
 use crate::transaction::{TransactionInput, TransactionOutput, Txid};
@@ -186,10 +186,13 @@ impl Transaction {
         let input_count = reader.read_count()?;
         // Each input is >= 41 bytes (txid 32 + vout 4 + script len 1 +
         // sequence 4); bound the pre-allocation so a bogus count varint cannot
-        // OOM-abort before any input is read.
-        let mut inputs = Vec::with_capacity(bounded_capacity(input_count, reader.remaining(), 41));
+        // OOM-abort before any input is read, then grow toward the real count
+        // so the capacity ends at the count, each reservation bounded by the
+        // bytes left and the heap budget.
+        let mut inputs = bounded_vec(input_count, reader.remaining(), 41);
 
         for _ in 0..input_count {
+            grow_bounded(&mut inputs, input_count, reader.remaining(), 41);
             inputs.push(read_input(reader)?);
         }
 
@@ -318,10 +321,12 @@ pub(super) fn read_outputs(
 ) -> Result<Vec<TransactionOutput>> {
     let count = reader.read_count()?;
     // Each output is >= 9 bytes (satoshis 8 + script len 1); bound the
-    // pre-allocation so a bogus count cannot OOM-abort before any read.
-    let mut outputs = Vec::with_capacity(bounded_capacity(count, reader.remaining(), 9));
+    // pre-allocation so a bogus count cannot OOM-abort before any read, then
+    // grow toward the real count so the capacity ends at the count.
+    let mut outputs = bounded_vec(count, reader.remaining(), 9);
 
     for _ in 0..count {
+        grow_bounded(&mut outputs, count, reader.remaining(), 9);
         let satoshis = amounts.read(reader)?;
         let script_len = reader.read_count()?;
         let script_bytes = reader.read_bytes(script_len)?;

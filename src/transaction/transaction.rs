@@ -302,8 +302,8 @@ impl Transaction {
     /// streaming reader's, which applies them against a chain tip
     /// ([`super::verify_stream`]). This default-mode door is the SDK's
     /// reference verdicts and does not apply them, so it keeps the answers it
-    /// gives today. Nor does it refuse a bundle whose two unproven transactions
-    /// spend one in-bundle output — the streaming reader does
+    /// gives today. Nor does it refuse a bundle that spends one non-coinbase
+    /// coin by two inputs — the streaming reader does
     /// ([`SpendRefusal::OutputNotAvailable`](super::beef_stream::SpendRefusal));
     /// a caller acting on this door's answer before a node's word keeps that
     /// cross-transaction check itself.

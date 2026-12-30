@@ -241,10 +241,13 @@ impl NodeFigures {
 }
 
 /// Which rules judge an input: the default mode or a node's word with its
-/// figures.
+/// figures. The default mode's second field records a coin a door has proved
+/// below the chain's Genesis height, set only by
+/// [`InputRules::with_coin_before_genesis`] on the crate's own height-proving
+/// doors; it is private, so no caller reaches the Genesis-era gate on its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Mode {
-    Default(DefaultMode),
+    Default(DefaultMode, bool),
     Word(ScriptFlags, NodeFigures),
 }
 
@@ -286,7 +289,7 @@ impl InputRules {
     #[must_use]
     pub const fn reference_default_with(mode: DefaultMode) -> Self {
         Self {
-            mode: Mode::Default(mode),
+            mode: Mode::Default(mode, false),
             memory_limit: None,
             work_limit: None,
         }
@@ -333,7 +336,7 @@ impl InputRules {
         Self {
             mode: match word {
                 Some(word) => Mode::Word(word, NodeFigures::new()),
-                None => Mode::Default(DefaultMode::new()),
+                None => Mode::Default(DefaultMode::new(), false),
             },
             memory_limit,
             work_limit,
@@ -348,6 +351,21 @@ impl InputRules {
     #[must_use]
     pub const fn with_memory_limit(mut self, bytes: usize) -> Self {
         self.memory_limit = Some(bytes);
+        self
+    }
+
+    /// Judge the input as the spend of a coin created before Genesis when
+    /// `before` is true and these rules are the default mode: any number of
+    /// `OP_ELSE` for one `OP_IF` is allowed, as the coin's era allows. A door
+    /// proving a coin below the chain's Genesis height sets it; under a word
+    /// the era is the word's, so this is a no-op there. Crate-visible: the
+    /// Genesis-era gate is reached only through this door, on the crate's own
+    /// height-proving default doors, never by a caller.
+    #[must_use]
+    pub(crate) fn with_coin_before_genesis(mut self, before: bool) -> Self {
+        if let Mode::Default(_, coin_before_genesis) = &mut self.mode {
+            *coin_before_genesis = before;
+        }
         self
     }
 
@@ -366,7 +384,7 @@ impl InputRules {
     pub const fn word(&self) -> Option<ScriptFlags> {
         match self.mode {
             Mode::Word(word, _) => Some(word),
-            Mode::Default(_) => None,
+            Mode::Default(..) => None,
         }
     }
 
@@ -375,7 +393,7 @@ impl InputRules {
     pub const fn node_figures(&self) -> Option<NodeFigures> {
         match self.mode {
             Mode::Word(_, figures) => Some(figures),
-            Mode::Default(_) => None,
+            Mode::Default(..) => None,
         }
     }
 
@@ -383,7 +401,7 @@ impl InputRules {
     #[must_use]
     pub const fn default_mode(&self) -> Option<DefaultMode> {
         match self.mode {
-            Mode::Default(mode) => Some(mode),
+            Mode::Default(mode, _) => Some(mode),
             Mode::Word(..) => None,
         }
     }
@@ -608,7 +626,7 @@ impl SpendingTransaction {
         source_satoshis: u64,
         rules: &InputRules,
     ) -> Result<InputVerified, InputRefusal> {
-        if let (Mode::Default(_), Some(refusal)) = (rules.mode, &self.reference_refusal) {
+        if let (Mode::Default(..), Some(refusal)) = (rules.mode, &self.reference_refusal) {
             return Err(InputRefusal::Transaction(refusal.clone()));
         }
         let inputs = self.input_count();
@@ -722,7 +740,7 @@ fn apply_mode(spend: &mut SpendRun<'_>, mode: Mode) {
             spend.set_stack_memory_consensus(figures.stack_memory_consensus);
             spend.set_script_num_length_policy(figures.script_num_length_policy);
         }
-        Mode::Default(mode) => {
+        Mode::Default(mode, coin_before_genesis) => {
             if let Some(require) = mode.require_push_only {
                 spend.set_require_push_only(require);
             }
@@ -731,6 +749,12 @@ fn apply_mode(spend: &mut SpendRun<'_>, mode: Mode) {
             }
             if let Some(after) = mode.utxo_after_chronicle {
                 spend.set_utxo_after_chronicle(after);
+            }
+            // A coin a door proved below Genesis is judged by its era for the
+            // Genesis-gated conditional rule: a second OP_ELSE for one OP_IF is
+            // allowed. The pre-Genesis re-check keeps this and adds its rules.
+            if coin_before_genesis {
+                spend.set_utxo_after_genesis(false);
             }
         }
     }

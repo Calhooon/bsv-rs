@@ -93,6 +93,30 @@ mod tests {
             shared.sighash_dispatched_for_signing(7, &CACHE_TEST_LOCK, 1, SIGHASH_ALL),
             SIGHASH_ONE
         );
+        // The BIP-143 digest past the inputs is the same out-of-range
+        // sentinel, and equals the free function's there: no input to index.
+        assert_eq!(
+            shared.sighash_dispatched_for_signing(
+                7,
+                &CACHE_TEST_LOCK,
+                1,
+                SIGHASH_ALL | SIGHASH_FORKID
+            ),
+            SIGHASH_ONE
+        );
+        assert_eq!(
+            compute_sighash_dispatched_for_signing(&SighashParams {
+                version: tx.version,
+                inputs: &tx.inputs,
+                outputs: &tx.outputs,
+                locktime: tx.locktime,
+                input_index: 7,
+                subscript: &CACHE_TEST_LOCK,
+                satoshis: 1,
+                scope: SIGHASH_ALL | SIGHASH_FORKID,
+            }),
+            SIGHASH_ONE
+        );
     }
 
     #[test]

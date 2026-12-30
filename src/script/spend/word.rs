@@ -46,6 +46,7 @@ impl SpendRun<'_> {
         self.chronicle_opcodes = utxo_after_chronicle;
         // A coin from before Genesis, its opcodes not yet counted.
         self.pre_genesis = (!flags.contains(ScriptFlags::UTXO_AFTER_GENESIS)).then_some(0);
+        self.utxo_after_genesis = flags.contains(ScriptFlags::UTXO_AFTER_GENESIS);
         self.flags = Some(flags);
     }
 
@@ -53,6 +54,18 @@ impl SpendRun<'_> {
     pub(crate) fn set_utxo_after_chronicle(&mut self, after: bool) {
         self.utxo_after_chronicle = after;
         self.chronicle_opcodes = after;
+    }
+
+    /// The spent coin's era for the Genesis-gated conditional rule: `false`
+    /// allows any number of `OP_ELSE` for one `OP_IF`, as a coin created
+    /// before Genesis is judged (`interpreter.cpp:827-830` gated on
+    /// `utxo_after_genesis`, `:411`).
+    #[cfg_attr(
+        not(feature = "transaction"),
+        allow(dead_code, reason = "used with `transaction` alone")
+    )]
+    pub(crate) fn set_utxo_after_genesis(&mut self, after: bool) {
+        self.utxo_after_genesis = after;
     }
 
     /// [`Spend::flags`].

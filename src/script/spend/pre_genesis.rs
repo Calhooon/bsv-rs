@@ -32,11 +32,13 @@
 //! `P2SH`.
 //!
 //! In the default mode the door runs this as a SECOND evaluation of an input its first
-//! evaluation (the default mode, unchanged) found valid
-//! ([`Spend::pre_genesis_refusal`]):
-//! the answer is valid only when both are, so an answer can only move from
-//! valid to refused, and only where these rules refuse. A refusal the first
-//! evaluation gives keeps its words. The second evaluation runs under the input
+//! evaluation found valid ([`Spend::pre_genesis_refusal`]). The first
+//! evaluation is the default mode with the Genesis-gated conditional rule
+//! judged by the coin's era (a second `OP_ELSE` for one `OP_IF` allowed, the
+//! `829` row of this table); the second evaluation adds the other rules above.
+//! The answer is valid only when both are, so an answer can only move from
+//! valid to refused, and only where these rules refuse.
+//! A refusal the first evaluation gives keeps its words. The second evaluation runs under the input
 //! budget left after the first (#1899), so a configured work budget holds both
 //! evaluations of an input, not the first alone; its own rules bound it besides
 //! (each script at most 10,000 bytes, at most 500 opcodes, elements of at most
@@ -98,6 +100,7 @@ impl SpendRun<'_> {
     pub(crate) fn set_pre_genesis(&mut self) {
         self.pre_genesis = Some(0);
         self.utxo_after_chronicle = false;
+        self.utxo_after_genesis = false;
         self.chronicle_opcodes = false;
     }
 

@@ -2,7 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::auth::compact_size;
-use crate::primitives::bounded_capacity;
+use crate::primitives::bounded_capacity_for;
 use crate::{Error, Result};
 
 // The request reader's caps, the reference's constants
@@ -454,7 +454,10 @@ fn header_count(declared: i64, remaining: usize) -> (usize, usize) {
     } else {
         0
     };
-    (count, bounded_capacity(count, remaining, 2))
+    (
+        count,
+        bounded_capacity_for::<(String, String)>(count, remaining, 2),
+    )
 }
 
 /// The body at `cursor` (varint length + bytes), the cursor moved past it:

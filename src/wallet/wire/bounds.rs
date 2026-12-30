@@ -4,7 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use super::{integer_refusal, refused, WireReader};
-use crate::primitives::{bounded_capacity, SeededIndexMap, SeededState};
+use crate::primitives::{bounded_capacity_for_map, SeededIndexMap, SeededState};
 use crate::wallet::{ListActionsResult, ListOutputsResult};
 use crate::Error;
 
@@ -117,7 +117,7 @@ impl WireReader<'_> {
     /// wire-record and certificate-field readers.
     pub(super) fn reserved_record_map(&self, count: usize) -> super::Record {
         SeededIndexMap::with_capacity_and_hasher(
-            bounded_capacity(count, self.remaining(), 3),
+            bounded_capacity_for_map::<String, String>(count, self.remaining(), 3),
             SeededState::default(),
         )
     }
