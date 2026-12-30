@@ -63,8 +63,8 @@ fixtures are read in place from a bitcoin-sv checkout (`$BSV_NODE_DIR`).
 commit that says why. A pin also means a fixed version or commit of another repository (the
 corpus's `ts-stack` commit, `tests/sibling/PIN`).
 
-**Ratchet.** A limit that may move one way alone: a file's ceiling of `unwrap` sites
-(`tests/arch_no_unwrap.rs`) may fall, a mutation floor (`docs/ratchets/tree.json`) may rise.
+**Ratchet.** A limit that may move one way alone: a mutation floor (`docs/ratchets/tree.json`)
+may rise.
 
 **Red before.** Every fix lands with a test that failed on the code before the fix (the test is
 red there, green after). The proof is a run of the new test on a copy of the tree with the fix
