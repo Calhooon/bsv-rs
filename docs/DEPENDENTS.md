@@ -127,13 +127,13 @@ otherwise.
 | bsv-wallet-toolbox-rs, beta line (the lock's row since 2026-12-05) | `beta` `926ffb69` (2026-12-15), read 2026-12-15 `[X]` | `0.9` in the root and in `fuzz/` `[X]` | no lock committed `[X]` | as above | as above | [D] Unknown | as above |
 | [bsv-overlay-cloudflare](https://github.com/Calhooon/bsv-overlay-cloudflare), crates `bsv-overlay-engine`, `bsv-overlay-discovery` and `bsv-overlay-cloudflare` | `main` `a2f8c7bc` (2026-11-28), read 2026-11-28 `[X]` | `0.8.12` in the root and in `workers/` (a caret requirement since `2c626f7c`, 2026-11-17; `=0.7.2` before) `[X]` | 0.8.13 (`Cargo.lock` and `workers/Cargo.lock`) `[X]` | default + `overlay`; overlay worker adds `wasm`, app-layer tests add `auth` | Native engine workspace and wasm32 worker workspace (`workers/Cargo.toml`, which `crates/overlay-cloudflare` and `crates/low-app-layer` name by `package.workspace`) | `[D]` 0.5.0 with worker 0.1.3 on 2026-10-13; current unknown | Stack keeper until named |
 | rust-message-box (the relay); not on crates.io's reverse-dependency list on 2026-11-12 | `main` `44a63204` (2026-10-21), read 2026-11-12 `[X]` | `=0.6.0` `[X]` | 0.6.0 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` (read at `44a63204` on 2026-11-29 `[X]`; not read on 2026-10-23 or 2026-11-10); `tests/load_gen/`, a native binary, asks default + `auth,wallet,http,primitives` `[X]` | wasm32 (`crate-type` `cdylib`, `rlib`) `[X]`; test selection not read | [D] Unknown | Stack keeper until named |
-| [bsv-middleware-rs](https://github.com/Calhooon/bsv-middleware-rs) | `main` `23ec7708` (2026-12-09), read 2026-12-17 `[X]` | `0.9.6` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction` | Native with consumer feature `axum`; library and integration tests, the whole selection since `4a99c088` (below) | [D] Unknown | Stack keeper until named |
+| [bsv-middleware-rs](https://github.com/Calhooon/bsv-middleware-rs) | `main` `cd7e27c0` (2026-12-30), read 2026-12-30 `[X]` | `0.9.15` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction` | Native with consumer feature `axum`; library and integration tests, the whole selection since `4a99c088` (below) | [D] Unknown | Stack keeper until named |
 | [chaintracks-cloudflare](https://github.com/Calhooon/chaintracks-cloudflare), crate `bsv-chaintracks-cloudflare` | `main` `05fe1b5d` (2026-12-09), read 2026-12-17 `[X]` | `0.9.3` `[X]` | 0.9.3 (`Cargo.lock`, committed since `413f9eec`, 2026-11-17) `[X]` | `block`, no defaults `[X]` | wasm32; native library and integration tests but two tests that assert the resolved version is 0.9.3 (below) | [D] Unknown | Stack keeper until named |
 | [bsv-tracker](https://github.com/Calhooon/bsv-tracker/blob/96a55b5be5af5b2eecc88d3ac2cf36edcb8ddd06/Cargo.toml) | `main` `96a55b5b` (2026-11-18), read 2026-11-28 `[X]` | `0.8.0` `[X]` | 0.8.13 (`Cargo.lock`) `[X]` | `transaction`, no defaults; wasm adds `wasm` | Native and wasm32; native library and integration tests | [D] Unknown | Stack keeper until named |
 | bsv-tracker, beta line | `beta` `3cfba165` (2026-11-04), read 2026-11-14 `[X]` | `=0.9.0-beta.7` `[X]` | 0.9.0-beta.7 (`Cargo.lock`) `[X]` | `transaction`, no defaults (read 2026-11-14 `[X]`) | not read | [D] Unknown | Stack keeper until named |
-| [bsv-wallet-infra-cloudflare](https://github.com/Calhooon/bsv-wallet-infra-cloudflare/blob/fb996354a5219d65b4694d762e39fed7d753347b/Cargo.toml), alias `bsv-sdk` | `main` `fb996354` (2026-12-21), read 2026-12-21 `[X]` | `0.9.8` `[X]` | 0.9.10 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library and integration tests, the whole selection since `208f7482` (below) | [D] Unknown | Stack keeper until named |
+| [bsv-wallet-infra-cloudflare](https://github.com/Calhooon/bsv-wallet-infra-cloudflare/blob/63432dd0d70e55ec1b28b1c039b5f595e9ce2df4/Cargo.toml), alias `bsv-sdk` | `main` `63432dd0` (2026-12-30), read 2026-12-30 `[X]` | `0.9.15` `[X]` | 0.9.15 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library and integration tests, the whole selection since `208f7482` (below) | [D] Unknown | Stack keeper until named |
 | [bsv-messagebox-cloudflare](https://github.com/Calhooon/bsv-messagebox-cloudflare/blob/9e9082e40171efe7a98e8effdc57aa2a7f4aaa1c/Cargo.toml) | `main` `9e9082e4` (2026-11-27), read 2026-11-28 `[X]` | `0.8.12` in the root, `0.8.1` in `tests/load_gen/` `[X]` | 0.8.12 (`Cargo.lock`, committed since 2026-11-17) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library tests; the integration suite's version guard asserts the resolved bsv-rs is 0.8.12 (0.8.3 at the revision locked until 2026-11-28) and is excluded, as any later patch fails it; `tests/load_gen` is a separate live client, excluded | [D] Unknown | Stack keeper until named |
-| [bsv-middleware-cloudflare](https://github.com/Calhooon/bsv-middleware-cloudflare/blob/d132d0016d0af65c8cbccba702fba9a05dd21def/Cargo.toml), alias `bsv-sdk`; crates `bsv-middleware-cloudflare` and `bsv-middleware-core` (the `core/` member) | `main` `d132d001` (2026-12-21), read 2026-12-21 `[X]` | `0.9.6` in the root, `0.9.5` in `core/` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction,wasm`; workspace `core` takes the same slice without `wasm` | wasm32 with consumer features `refund,d1-claims`; native workspace library and integration tests | [D] Unknown; see Zanaadu's historical embedded worker below | Stack keeper until named |
+| [bsv-middleware-cloudflare](https://github.com/Calhooon/bsv-middleware-cloudflare/blob/47497f80cf88ba6d297e42dfd914bf14a03ae079/Cargo.toml), alias `bsv-sdk`; crates `bsv-middleware-cloudflare` and `bsv-middleware-core` (the `core/` member) | `main` `47497f80` (2026-12-30), read 2026-12-30 `[X]` | `0.9.15` in the root and in `core/` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction,wasm`; workspace `core` takes the same slice without `wasm` | wasm32 with consumer features `refund,d1-claims`; native workspace library and integration tests | [D] Unknown; see Zanaadu's historical embedded worker below | Stack keeper until named |
 | [bsv-agent-template](https://github.com/Calhooon/bsv-agent-template/blob/b1dcbdbfa9d8beab6783dc515789f5690968f462/Cargo.toml), alias `bsv-sdk`; not on crates.io's reverse-dependency list on 2026-11-14 | `main` `b1dcbdbf` (2026-10-13; the linked commit, still the tip), read 2026-11-28 `[X]` | `0.6.0` `[X]` | 0.6.0 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32 | [D] Unknown | Stack keeper until named |
 | [bsv-storage-cloudflare](https://github.com/Calhooon/bsv-storage-cloudflare/blob/b5f569449b2cfaf975bfd49c85164d7805e87cfd/Cargo.toml) | `main` `b5f56944` (2026-11-18), read 2026-11-28 `[X]` | `0.8.13` in the root and in `tests/parity/` `[X]` | 0.8.13 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,script,overlay,wasm` (`overlay` new since 2026-11-14); parity member `auth,http,overlay` | wasm32 worker; native parity client is live and excluded | `[D]` 0.4.5 with worker 0.2.1 on 2026-10-13; current unknown | Stack keeper until named |
 
@@ -601,6 +601,44 @@ registry: 1,094 passed, 0 failed, 1 ignored). At `fb996354` it ended `PASS`:
 wasm32 check passed, tests 1,094 passed, 0 failed, 1 ignored (17 binaries),
 `tests/coin_era_doors.rs` 11 of 11, `tests/every_form.rs` 6 of 6 and
 `tests/beef_at_rest.rs` 18 of 18 in 10.54 s among them.
+
+## Three rows at their consumers' tips (2026-12-30)
+
+Three rows moved on 2026-12-30 to the tips of their consumers' `main` lines,
+each tip read that day with `gh api` (`repos/<owner>/<repo>/commits/main` and
+`compare/<old>...<new>`: each ahead of its old pin and none behind it), and the
+manifests the rows name read at those tips. Each tip is one commit that changes
+test code alone (a test fixture), on top of the consumer's line since the old
+pin:
+
+- `bsv-wallet-infra-cloudflare`: `63432dd0` (2026-12-30 17:53:02Z), nine commits
+  after `fb996354`
+  ([compare](https://github.com/Calhooon/bsv-wallet-infra-cloudflare/compare/fb996354a5219d65b4694d762e39fed7d753347b...63432dd0d70e55ec1b28b1c039b5f595e9ce2df4)).
+- `bsv-middleware-rs`: `cd7e27c0` (2026-12-30 17:52:53Z), four commits after
+  `23ec7708`
+  ([compare](https://github.com/Calhooon/bsv-middleware-rs/compare/23ec7708804b44698cb4ce9dd9a379d621846d9f...cd7e27c058c77d96001a813eea3e41374c3e576a)).
+- `bsv-middleware-cloudflare`: `47497f80` (2026-12-30 17:52:58Z), four commits
+  after `d132d001`
+  ([compare](https://github.com/Calhooon/bsv-middleware-cloudflare/compare/d132d0016d0af65c8cbccba702fba9a05dd21def...47497f80cf88ba6d297e42dfd914bf14a03ae079)).
+
+| Lock rows | Revision until 2026-12-30 | Revision since (the tip of `main`) | Lock at the tip | What moved |
+|---|---|---|---|---|
+| `bsv-wallet-infra-cloudflare` | `fb996354`, `0.9.8` | `63432dd0`, `0.9.15` | 0.9.15 | revision and requirement |
+| `bsv-middleware-rs` | `23ec7708`, `0.9.6` | `cd7e27c0`, `0.9.15` | none | revision and requirement |
+| `bsv-middleware-cloudflare` | `d132d001`, `0.9.6` | `47497f80`, `0.9.15` | none | revision and requirement |
+
+No manifest path, target, feature or argument of the three rows moved.
+
+Each was run that day at its new revision against this tree (0.9.17) with the
+moved lock, by `dependents.py run` as the workflow runs it (macOS arm64,
+rustc 1.100.1, `RUSTFLAGS=-Dwarnings`), each resolving to the path override
+(`VERIFIED ... -> bsv-rs 0.9.17 at PR tree`) and ending `PASS`:
+
+| Row | Checks | Tests: passed / failed / ignored |
+|---|---|---|
+| `bsv-wallet-infra-cloudflare` at `63432dd0` | wasm32, passed | 1,141 / 0 / 1 (18 binaries) |
+| `bsv-middleware-rs` at `cd7e27c0` | native, passed | 179 / 0 / 0 (10 binaries) |
+| `bsv-middleware-cloudflare` at `47497f80` | wasm32, passed | 799 / 0 / 5 (20 binaries) |
 
 ## How the checks work
 

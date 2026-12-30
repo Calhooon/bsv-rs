@@ -13,6 +13,9 @@
 # bsv-wallet-infra-cloudflare's row moved on 2026-12-21, to its `main` tip, one commit that maps a new
 # library cause and changes two test files
 # (docs/DEPENDENTS.md, "The wallet Worker's row at its coin era tests (2026-12-21)").
+# Three rows (bsv-wallet-infra-cloudflare, bsv-middleware-rs, bsv-middleware-cloudflare) moved on 2026-12-30,
+# each to its `main` tip, one commit that changes test code alone on top of the consumer's line since the
+# old pin, each asking 0.9.15 (docs/DEPENDENTS.md, "Three rows at their consumers' tips (2026-12-30)").
 # Three rows' revisions commit no Cargo.lock (the toolbox, bsv-middleware-rs, bsv-middleware-cloudflare):
 # the job resolves their graphs afresh on every run.
 # Version requirements belong to the consumers; this lock never widens one.
@@ -77,9 +80,9 @@ wasm_check_args = ["--workspace", "--lib"]
 id = "bsv-wallet-infra-cloudflare"
 repository = "Calhooon/bsv-wallet-infra-cloudflare"
 branch = "main"
-rev = "fb996354a5219d65b4694d762e39fed7d753347b"
+rev = "63432dd0d70e55ec1b28b1c039b5f595e9ce2df4"
 private = false
-requirement = "0.9.8"
+requirement = "0.9.15"
 sdk_features = ["auth", "wallet", "transaction", "wasm"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
@@ -125,9 +128,9 @@ test_args = ["--workspace", "--lib"]  # its integration suite's version guard (t
 id = "bsv-middleware-rs"
 repository = "Calhooon/bsv-middleware-rs"
 branch = "main"
-rev = "23ec7708804b44698cb4ce9dd9a379d621846d9f"
+rev = "cd7e27c058c77d96001a813eea3e41374c3e576a"
 private = false
-requirement = "0.9.6"
+requirement = "0.9.15"
 sdk_features = ["auth", "wallet", "transaction"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
@@ -140,9 +143,9 @@ test_args = ["--workspace", "--lib", "--tests"]
 id = "bsv-middleware-cloudflare"
 repository = "Calhooon/bsv-middleware-cloudflare"
 branch = "main"
-rev = "d132d0016d0af65c8cbccba702fba9a05dd21def"
+rev = "47497f80cf88ba6d297e42dfd914bf14a03ae079"
 private = false
-requirement = "0.9.6"
+requirement = "0.9.15"
 sdk_features = ["auth", "wallet", "transaction", "wasm"]
 sdk_default_features = true
 manifests = ["Cargo.toml"]
