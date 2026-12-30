@@ -617,7 +617,7 @@ impl MerklePath {
     /// transaction id or as a sibling hash.
     #[must_use]
     pub fn contains(&self, txid: Txid) -> bool {
-        self.index_of(txid).is_ok()
+        self.level0().iter().any(|leaf| leaf.holds(txid))
     }
 
     /// Returns true if this path contains the given txid, and marks the
