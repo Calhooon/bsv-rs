@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use super::program::select_program;
 use super::{
-    ScriptEvaluationError, ScriptFlags, Spend, SpendParams, SpendRun, TxInput, TxSighashCache,
-    TxSpendParams,
+    HeldTransaction, ScriptEvaluationError, ScriptFlags, Spend, SpendParams, SpendRun, TxInput,
+    TxSighashCache, TxSpendParams,
 };
+use crate::primitives::bsv::sighash::{SpentInput, SpentTransaction};
 
 // Where the run stands and how deep its stacks are, never a stack's bytes or a script:
 // a stack can hold up to the memory limit.
@@ -49,7 +50,7 @@ impl Spend {
             params.lock_time,
         ));
         let run = SpendRun::from_parts(
-            transaction,
+            HeldTransaction::Shared(transaction),
             params.input_index,
             (params.source_txid, params.source_output_index),
             params.source_satoshis,
@@ -71,10 +72,10 @@ impl Spend {
     ///
     /// `input_index` names no input of the transaction.
     pub fn with_transaction(params: TxSpendParams) -> crate::Result<Self> {
-        let input = input_of(&params.transaction, params.input_index)?;
-        let outpoint = (input.txid, input.output_index);
+        let input = input_of(params.transaction.as_ref(), params.input_index)?;
+        let outpoint = (*input.txid, input.output_index);
         let run = SpendRun::from_parts(
-            params.transaction,
+            HeldTransaction::Shared(params.transaction),
             params.input_index,
             outpoint,
             params.source_satoshis,
@@ -361,12 +362,14 @@ impl Spend {
 
 /// The input of `transaction` a spend names, or the refusal of an index that
 /// names none.
-pub(super) fn input_of(transaction: &TxSighashCache, index: usize) -> crate::Result<&TxInput> {
-    let inputs = transaction.inputs();
-    inputs.get(index).ok_or_else(|| {
+pub(super) fn input_of(
+    transaction: &dyn SpentTransaction,
+    index: usize,
+) -> crate::Result<SpentInput<'_>> {
+    transaction.input(index).ok_or_else(|| {
         crate::Error::ScriptExecutionError(format!(
             "input index {index} out of range (transaction has {} inputs)",
-            inputs.len()
+            transaction.input_count()
         ))
     })
 }
