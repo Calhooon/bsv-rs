@@ -1082,3 +1082,430 @@ async fn with_no_old_coin_the_stream_alone_refuses_whatever_the_setting_1910() {
         bundle.memory_takes(&chain).await;
     }
 }
+
+// --- A parent the bundle names by its txid alone. ---
+
+impl Bundle {
+    /// The in-memory entries refuse the bundle for a parent they hold no bytes
+    /// of, at each tip.
+    async fn memory_lacks_a_parent(&self, chain: &ChainParams) {
+        for tip in TIPS {
+            let answer = self.memory(chain, tip).await;
+            assert!(
+                matches!(&answer, Err(Error::TransactionError(text))
+                    if text.contains("is missing an associated source transaction")),
+                "in memory at {tip:?}: {answer:?}"
+            );
+        }
+    }
+}
+
+/// A parent proven below Genesis and written as its txid alone gives no output
+/// to judge: both paths refuse its spend, the setting off or on. Where its
+/// bytes follow its txid both paths judge the coin, and the setting leaves it.
+#[tokio::test]
+async fn a_txid_only_parent_below_genesis_is_not_judged_1910() {
+    let parent = coin(&ANY_COIN);
+    let child = spending(&parent, &ANY_COIN);
+    let stub = || BeefTx::from_txid(parent.txid());
+    let bumps = [bump(&parent, BELOW)];
+
+    let alone = bundle(&bumps, &[stub(), unindexed(&child)], &child);
+    for chain in [ChainParams::mainnet(), not_judging()] {
+        let refused = refuses(&child, SpendRefusal::ParentIsTxidOnly);
+        alone.stream_answers(&chain, refused).await;
+        alone.memory_lacks_a_parent(&chain).await;
+    }
+
+    let entries = [stub(), proven(&parent, 0), unindexed(&child)];
+    let held = bundle(&bumps, &entries, &child);
+    held.both_leave(&child, BELOW).await;
+}
+
+/// A parent written both ways in another order, where the two paths differ
+/// with the setting off too. The stream judges a spend by what it has read when
+/// the parent's first entry is in, the in-memory path by the parent's last
+/// entry: the path that has the txid alone refuses, the other judges.
+#[tokio::test]
+async fn a_parent_written_by_txid_and_in_full_each_path_reads_one_of_them_1910() {
+    let parent = coin(&ANY_COIN);
+    let child = spending(&parent, &ANY_COIN);
+    let stub = || BeefTx::from_txid(parent.txid());
+    let full = || proven(&parent, 0);
+    let bumps = [bump(&parent, BELOW)];
+    let settings = [ChainParams::mainnet(), not_judging()];
+
+    for entries in [
+        [full(), stub(), unindexed(&child)],
+        [full(), unindexed(&child), stub()],
+    ] {
+        let txid_last = bundle(&bumps, &entries, &child);
+        txid_last.stream_takes(&settings[0]).await;
+        txid_last.stream_leaves(&child, BELOW).await;
+        for chain in &settings {
+            txid_last.memory_lacks_a_parent(chain).await;
+        }
+    }
+    for entries in [
+        [stub(), unindexed(&child), full()],
+        [unindexed(&child), stub(), full()],
+    ] {
+        let spend_first = bundle(&bumps, &entries, &child);
+        for chain in &settings {
+            let refused = refuses(&child, SpendRefusal::ParentIsTxidOnly);
+            spend_first.stream_answers(chain, refused).await;
+        }
+        spend_first.memory_takes(&settings[0]).await;
+        spend_first.memory_leaves(&child, BELOW).await;
+    }
+}
+
+// --- The two paths over generated bundles. ---
+
+/// A seeded xorshift64*: the bundles replay from their seed.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) % n as u64) as usize
+    }
+    fn one_in(&mut self, n: usize) -> bool {
+        self.below(n) == 0
+    }
+}
+
+/// How a generated bundle holds a transaction.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// By the index of a BUMP that carries it.
+    Indexed,
+    /// With no index, its txid a leaf of a BUMP.
+    Leaf,
+    /// With no index, in no BUMP.
+    Unproven,
+}
+
+/// A transaction of a generated bundle.
+struct Node {
+    tx: Transaction,
+    held: Held,
+    /// The entries whose output each input spends, by position.
+    parents: Vec<usize>,
+    /// The height of the last BUMP that carries it.
+    height: Option<u32>,
+    /// Its outputs' lock is one an old coin's word refuses.
+    refusing: bool,
+}
+
+impl Node {
+    /// Its proof counts: a BUMP carries it and its length is not 64 bytes.
+    fn is_proven(&self) -> bool {
+        self.height.is_some() && self.tx.to_binary().len() != 64
+    }
+}
+
+/// A generated bundle: entry 0 on, each spending earlier ones, the last the
+/// subject and every other its ancestor.
+struct Generated {
+    nodes: Vec<Node>,
+    bundle: Bundle,
+    /// Which of [`SHAPES`] it holds.
+    shapes: [bool; 7],
+}
+
+/// The shapes #1910 names, each of a coin a spend in the bundle takes.
+const SHAPES: [&str; 7] = [
+    "a parent proven by its own index",
+    "a raw parent that is a leaf of a BUMP",
+    "a parent written by its txid too",
+    "a child written before its parent",
+    "two BUMPs of one parent",
+    "an unproven parent over a proven one",
+    "a parent of 64 bytes in a BUMP",
+];
+
+/// What this test says of a bundle, from its plan alone: the spends of coins
+/// proven below Genesis each path runs, as (the spender, its input).
+type Spends = Vec<(usize, usize)>;
+
+impl Generated {
+    fn new(rng: &mut Rng) -> Self {
+        let count = 2 + rng.below(6);
+        let mut nodes: Vec<Node> = Vec::new();
+        let mut bumps: Vec<MerklePath> = Vec::new();
+        let mut index_of: Vec<Option<usize>> = Vec::new();
+        let mut carriers: Vec<usize> = Vec::new();
+        // The outputs no input spends yet: each coin is spent at most once.
+        let mut unspent: Vec<(usize, u32)> = Vec::new();
+        for at in 0..count {
+            let last = at == count - 1;
+            let mut spends = Vec::new();
+            if last {
+                // The subject spends an output of each entry nothing spends.
+                for node in 0..at {
+                    if !nodes.iter().any(|n| n.parents.contains(&node)) {
+                        spends.push((node, 0));
+                    }
+                }
+            } else if at > 0 && !rng.one_in(3) {
+                for _ in 0..1 + rng.below(2) {
+                    if !unspent.is_empty() {
+                        spends.push(unspent.swap_remove(rng.below(unspent.len())));
+                    }
+                }
+            }
+            let parents: Vec<usize> = spends.iter().map(|(node, _)| *node).collect();
+            let held = match rng.below(4) {
+                _ if spends.is_empty() => Held::Indexed,
+                0 => Held::Indexed,
+                1 => Held::Leaf,
+                _ => Held::Unproven,
+            };
+            // One input and one output of a four-byte lock: 64 bytes.
+            let ambiguous = !last && spends.len() == 1 && rng.one_in(4);
+            let refusing = !ambiguous && rng.one_in(8);
+
+            let mut tx = Transaction::new();
+            let mut value = 0;
+            for (node, vout) in &spends {
+                let mut input = TransactionInput::new(nodes[*node].tx.txid(), *vout);
+                input.set_unlocking_script(UnlockingScript::new());
+                tx.add_input(input).unwrap();
+                value += nodes[*node].tx.outputs()[*vout as usize].satoshis.unwrap();
+            }
+            if spends.is_empty() {
+                let mut seed = rng.0.to_le_bytes().to_vec();
+                seed.push(at as u8);
+                let source = Txid::from_display_bytes(sha256(&seed));
+                let mut input = TransactionInput::new(source, 0);
+                input.set_unlocking_script(UnlockingScript::new());
+                tx.add_input(input).unwrap();
+                value = 40_000_000;
+            }
+            let lock = match (ambiguous, refusing) {
+                (true, _) => vec![0x51, 0x61, 0x61, 0x61],
+                (_, true) => old_coin_refuses(),
+                _ => ANY_COIN.to_vec(),
+            };
+            let outputs = if ambiguous { 1 } else { 3 };
+            for vout in 0..outputs {
+                tx.add_output(output(value / 4, &lock)).unwrap();
+                unspent.push((at, vout));
+            }
+            assert_eq!(ambiguous, tx.to_binary().len() == 64);
+
+            let mut height = None;
+            let mut index = None;
+            let before = bumps.len();
+            if held != Held::Unproven {
+                for _ in 0..1 + usize::from(rng.one_in(4)) {
+                    // One BUMP a height, as each root here is a txid.
+                    let nth = bumps.len() as u32;
+                    let of = match rng.below(8) {
+                        0 if nth == 0 => GENESIS - 1,
+                        1 if nth == 0 => GENESIS,
+                        0..=3 => BELOW + nth,
+                        _ => ABOVE + nth,
+                    };
+                    // The index names any BUMP that carries it, not the last.
+                    if index.is_none() || rng.one_in(2) {
+                        index = Some(bumps.len());
+                    }
+                    bumps.push(bump(&tx, of));
+                    height = Some(of);
+                }
+            }
+            carriers.push(bumps.len() - before);
+            index_of.push(index.filter(|_| held == Held::Indexed));
+            nodes.push(Node {
+                tx,
+                held,
+                parents,
+                height,
+                refusing,
+            });
+        }
+
+        let mut shapes = [false; 7];
+        for parent in nodes.iter().flat_map(|node| &node.parents) {
+            let (node, twice) = (&nodes[*parent], carriers[*parent] == 2);
+            let proven_above = node.parents.iter().any(|p| nodes[*p].is_proven());
+            shapes[0] |= node.held == Held::Indexed;
+            shapes[1] |= node.held == Held::Leaf;
+            shapes[4] |= twice;
+            shapes[5] |= node.held == Held::Unproven && proven_above;
+            shapes[6] |= node.height.is_some() && !node.is_proven();
+        }
+
+        let mut order: Vec<usize> = (0..count).collect();
+        let shuffled = rng.one_in(2);
+        if shuffled {
+            for at in (1..count).rev() {
+                order.swap(at, rng.below(at + 1));
+            }
+        }
+        let place = |of: usize| order.iter().position(|at| *at == of);
+        shapes[3] = (0..count).any(|at| nodes[at].parents.iter().any(|p| place(*p) > place(at)));
+        let mut entries = Vec::new();
+        for at in order.iter().copied() {
+            let node = &nodes[at];
+            // Its txid alone ahead of its bytes, where no spend waits for it:
+            // the test above holds the other orders.
+            if !shuffled && node.height.is_some() && rng.one_in(4) {
+                entries.push(BeefTx::from_txid(node.tx.txid()));
+                shapes[2] |= at != count - 1;
+            }
+            entries.push(BeefTx::from_tx(node.tx.clone(), index_of[at]));
+        }
+        let bundle = bundle(&bumps, &entries, &nodes[count - 1].tx);
+        Self {
+            nodes,
+            bundle,
+            shapes,
+        }
+    }
+
+    fn old_spends_of(&self, at: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let old = |parent: &Node| parent.is_proven() && parent.height < Some(GENESIS);
+        let parents = self.nodes[at].parents.iter().enumerate();
+        parents
+            .filter(move |(_, parent)| old(&self.nodes[**parent]))
+            .map(move |(input, _)| (at, input))
+    }
+
+    /// The stream runs the inputs of every entry that no index proves.
+    fn stream_spends(&self) -> Spends {
+        let runs = |node: &Node| node.held != Held::Indexed || !node.is_proven();
+        (0..self.nodes.len())
+            .filter(|at| runs(&self.nodes[*at]))
+            .flat_map(|at| self.old_spends_of(at))
+            .collect()
+    }
+
+    /// The in-memory path goes from the subject to its parents and stops at a
+    /// transaction a BUMP proves, its index written or not.
+    fn memory_spends(&self) -> Spends {
+        let (mut stack, mut seen) = (vec![self.nodes.len() - 1], Vec::new());
+        while let Some(at) = stack.pop() {
+            if !self.nodes[at].is_proven() && !seen.contains(&at) {
+                seen.push(at);
+                stack.extend(&self.nodes[at].parents);
+            }
+        }
+        seen.iter().flat_map(|at| self.old_spends_of(*at)).collect()
+    }
+
+    /// Whether an old coin of `spends` has the lock its word refuses.
+    fn refuses(&self, spends: &Spends) -> bool {
+        let coin = |(at, input): &(usize, usize)| self.nodes[*at].parents[*input];
+        spends.iter().any(|spend| self.nodes[coin(spend)].refusing)
+    }
+
+    /// The old coin's spend an answer names by its spender and input, where it
+    /// is one of `spends`, and the height of that coin.
+    fn named(
+        &self,
+        spends: &Spends,
+        input: usize,
+        is: impl Fn(&Transaction) -> bool,
+    ) -> Option<((usize, usize), NotJudgedCause)> {
+        let named = |spend: &&(usize, usize)| spend.1 == input && is(&self.nodes[spend.0].tx);
+        let spend = *spends.iter().find(named)?;
+        let coin = &self.nodes[self.nodes[spend.0].parents[input]];
+        Some((spend, pre_genesis(coin.height?)))
+    }
+}
+
+/// The two paths over generated bundles, the setting off and on. What each path
+/// runs is read from the bundle's plan, not from either answer: a path leaves a
+/// bundle where it runs the spend of an old coin and takes it where it runs
+/// none, so an answer that `docs/CONTRACTS.md` does not state fails here. The
+/// two differences it states of these bundles are counted: the stream alone
+/// runs such a spend, or both run several and each names the one it meets first.
+#[tokio::test]
+async fn the_two_paths_agree_over_generated_bundles_1910() {
+    const BUNDLES: usize = 3_000;
+    let (off, on) = (ChainParams::mainnet(), not_judging());
+    let mut rng = Rng(0x1910_1910_1910_1910);
+    let (mut both_take, mut both_leave, mut elsewhere, mut stream_alone) = (0, 0, 0, 0);
+    let (mut refused, mut shapes) = (0, [0; 7]);
+    for number in 0..BUNDLES {
+        let made = Generated::new(&mut rng);
+        for (count, held) in shapes.iter_mut().zip(made.shapes) {
+            *count += usize::from(held);
+        }
+        let (stream_runs, memory_runs) = (made.stream_spends(), made.memory_spends());
+        assert!(memory_runs.iter().all(|spend| stream_runs.contains(spend)));
+        let tip = TIPS[rng.below(2)];
+        let named = rng.one_in(2);
+
+        // Off: each path judges the coins it runs under their own word.
+        let stream = made.bundle.stream(&off, tip, named).await;
+        let script = |why: &SpendRefusal| matches!(why, SpendRefusal::Script(_));
+        let script = matches!(&stream, Verdict::SpendRefused { why, .. } if script(why));
+        let refuses = made.refuses(&stream_runs);
+        let answer = (stream.is_valid(), script);
+        assert_eq!(answer, (!refuses, refuses), "off, {number}: {stream:?}");
+        let memory = made.bundle.memory(&off, tip).await;
+        let refuses = made.refuses(&memory_runs);
+        let answer = (memory == Ok(true), refused_by_script(&memory));
+        assert_eq!(answer, (!refuses, refuses), "off, {number}: {memory:?}");
+        refused += usize::from(refuses);
+
+        // On: the spend each path leaves is one it runs, its coin's height named.
+        let stream = match made.bundle.stream(&on, tip, named).await {
+            Verdict::NotJudged {
+                txid, input, cause, ..
+            } => {
+                let left = made.named(&stream_runs, input as usize, |tx| tx.hash() == txid);
+                let (spend, expected) = left.expect("a spend the stream runs");
+                assert_eq!(cause, expected, "the stream, {number}");
+                Some(spend)
+            }
+            other => {
+                assert!(other.is_valid(), "the stream, {number}: {other:?}");
+                None
+            }
+        };
+        let memory = match made.bundle.memory(&on, tip).await {
+            Err(Error::TransactionNotJudged {
+                txid,
+                input_index,
+                cause,
+            }) => {
+                let left = made.named(&memory_runs, input_index, |tx| tx.txid() == *txid);
+                let (spend, expected) = left.expect("a spend the in-memory path runs");
+                assert_eq!(cause, expected, "in memory, {number}");
+                Some(spend)
+            }
+            other => {
+                assert_eq!(other, Ok(true), "in memory, {number}");
+                None
+            }
+        };
+        let runs = (!stream_runs.is_empty(), !memory_runs.is_empty());
+        assert_eq!((stream.is_some(), memory.is_some()), runs, "{number}");
+        match (stream, memory) {
+            (None, None) => both_take += 1,
+            (Some(one), Some(other)) if one == other => both_leave += 1,
+            (Some(_), Some(_)) => elsewhere += 1,
+            _ => stream_alone += 1,
+        }
+    }
+    println!(
+        "{BUNDLES} bundles: {both_take} both take, {both_leave} both leave at one spend; \
+         stated: {elsewhere} left at two spends, {stream_alone} the stream alone leaves; \
+         {refused} refused by both with the setting off"
+    );
+    // Every answer and every shape is reached often enough to mean something.
+    for reached in [both_take, both_leave, elsewhere, stream_alone, refused] {
+        assert!(reached >= BUNDLES / 50, "{reached}");
+    }
+    for (shape, reached) in SHAPES.iter().zip(shapes) {
+        println!("{reached} bundles hold {shape}");
+        assert!(reached >= BUNDLES / 50, "{shape}: {reached}");
+    }
+}
