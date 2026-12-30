@@ -519,7 +519,7 @@ impl SpendRun<'_> {
         // serialised once by the caller and read here; the dispatch walks it
         // whatever digest it builds.
         if self.work_limit.is_some() {
-            let (cost, midstates) = self.transaction.read().hashing_work(
+            let (cost, midstates) = self.transaction.hashing_work(
                 self.input_index,
                 script_bytes,
                 tx_sig.scope,
@@ -536,7 +536,7 @@ impl SpendRun<'_> {
             let floor = MIN_SIGNATURE_CHECK_WORK.max(script_bytes.len() as u64);
             self.charge_work(cost.max(floor))?;
         }
-        let sighash = self.transaction.read().digest(
+        let sighash = self.transaction.sighash_dispatched_for_signing(
             self.input_index,
             script_bytes,
             self.source_satoshis,

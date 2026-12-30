@@ -31,7 +31,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::primitives::bsv::sighash::{SpentTransaction, TxInput, TxOutput, TxSighashCache};
+use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
 use crate::script::flags::{DEFAULT_SCRIPT_NUM_LENGTH_POLICY, DEFAULT_STACK_MEMORY_USAGE_POLICY};
 use crate::script::p2sh_redeem::judge;
 use crate::script::spend::{LentInput, SpendRun};
@@ -626,52 +626,33 @@ impl SpendingTransaction {
         source_satoshis: u64,
         rules: &InputRules,
     ) -> Result<InputVerified, InputRefusal> {
-        verify_one(
-            self.transaction.as_ref(),
-            self.reference_refusal.as_ref(),
+        if let (Mode::Default(..), Some(refusal)) = (rules.mode, &self.reference_refusal) {
+            return Err(InputRefusal::Transaction(refusal.clone()));
+        }
+        let inputs = self.input_count();
+        let Some(input) = self.transaction.inputs().get(input_index) else {
+            return Err(InputRefusal::InputIndex {
+                index: input_index,
+                inputs,
+            });
+        };
+        // The work is counted whatever the rules carry: a budget of
+        // `u64::MAX` counts without bounding (the production paths call the
+        // core with their own rules, unchanged).
+        let counted = InputRules {
+            work_limit: Some(rules.work_limit.unwrap_or(u64::MAX)),
+            ..*rules
+        };
+        judge_input(
+            &self.transaction,
             input_index,
             locking_script,
+            &input.script,
             source_satoshis,
-            rules,
+            &counted,
         )
+        .result
     }
-}
-
-/// [`SpendingTransaction::verify_input`] of a transaction in either holding, with
-/// `from_binary`'s refusal of an amount, the default mode's (#874).
-pub(super) fn verify_one(
-    transaction: &dyn SpentTransaction,
-    reference_refusal: Option<&crate::Error>,
-    input_index: usize,
-    locking_script: &[u8],
-    source_satoshis: u64,
-    rules: &InputRules,
-) -> Result<InputVerified, InputRefusal> {
-    if let (Mode::Default(..), Some(refusal)) = (rules.mode, reference_refusal) {
-        return Err(InputRefusal::Transaction(refusal.clone()));
-    }
-    let Some(input) = transaction.input(input_index) else {
-        return Err(InputRefusal::InputIndex {
-            index: input_index,
-            inputs: transaction.input_count(),
-        });
-    };
-    // The work is counted whatever the rules carry: a budget of
-    // `u64::MAX` counts without bounding (the production paths call the
-    // core with their own rules, unchanged).
-    let counted = InputRules {
-        work_limit: Some(rules.work_limit.unwrap_or(u64::MAX)),
-        ..*rules
-    };
-    judge_input(
-        transaction,
-        input_index,
-        locking_script,
-        input.script,
-        source_satoshis,
-        &counted,
-    )
-    .result
 }
 
 /// Verifies input `input_index` of the transaction `spending_tx` against the output it spends.
@@ -719,7 +700,7 @@ pub(crate) struct Judged {
 /// `locking` and `unlocking` are lent by whoever holds them and read where
 /// they lie (#91): of a pushed element the stack's item is the one copy.
 pub(crate) fn judge_input(
-    transaction: &dyn SpentTransaction,
+    transaction: &Arc<TxSighashCache>,
     input_index: usize,
     locking: &[u8],
     unlocking: &[u8],
@@ -740,7 +721,7 @@ pub(crate) fn judge_input(
         return Judged {
             result: Err(InputRefusal::InputIndex {
                 index: input_index,
-                inputs: transaction.input_count(),
+                inputs: transaction.inputs().len(),
             }),
             work_spent: 0,
         };

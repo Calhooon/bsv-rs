@@ -600,11 +600,6 @@ const ROWS: &[(&str, &str, Class)] = &[
         Probed,
     ),
     (
-        "transaction/spending_ref.rs",
-        "SpendingTransactionRef::from_bytes",
-        Probed,
-    ),
-    (
         "transaction/transaction/beef_doors.rs",
         "Transaction::from_atomic_beef",
         Probed,
@@ -1196,8 +1191,7 @@ fn the_class_counts_are_pinned_843() {
 // all value 53 -> 55: the two hand-written `Deserialize` impls of
 // `auth/transports/socketio/codec.rs` (`DispatchHead`, `Strict`) are each
 // `AllValue(SERDE)`, framed by serde's reader as every other hand-written `Deserialize`.
-// probed 83 -> 84: `SpendingTransactionRef::from_bytes`, the reader in place (#1851).
-const CLASS_COUNTS: [usize; 5] = [84, 4, 55, 6, 24];
+const CLASS_COUNTS: [usize; 5] = [83, 4, 55, 6, 24];
 
 #[cfg(all(feature = "full", feature = "http"))]
 #[path = "support/reader_door_probes_843.rs"]

@@ -81,11 +81,6 @@ use crate::primitives::hash::sha256d;
 
 mod cache;
 mod dispatch;
-#[cfg(feature = "transaction")]
-mod in_place;
-mod sink;
-#[cfg(feature = "script")]
-mod spent;
 
 pub use cache::SighashCache;
 #[cfg(feature = "script")]
@@ -94,10 +89,6 @@ pub use dispatch::{
     build_sighash_preimage_original, compute_sighash_dispatched_for_signing,
     compute_sighash_original_for_signing, TxSighashCache,
 };
-#[cfg(feature = "transaction")]
-pub(crate) use in_place::{Placed, TxInPlace};
-#[cfg(feature = "script")]
-pub(crate) use spent::{SpentInput, SpentTransaction};
 
 // ============================================================================
 // SIGHASH Constants

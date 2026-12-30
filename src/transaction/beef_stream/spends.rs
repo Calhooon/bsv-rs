@@ -210,7 +210,7 @@ impl<T: TxFields> InputCheck<'_, T> {
         )
         .with_coin_before_genesis(self.before_genesis(source_height));
         let judged = judge_input(
-            shared.as_ref(),
+            shared,
             vin,
             &source.script,
             self.body.unlocking(vin),
@@ -298,7 +298,7 @@ impl<T: TxFields> InputCheck<'_, T> {
                 self.evaluation.work.input_limit(),
             );
             judge_input(
-                shared.as_ref(),
+                shared,
                 vin,
                 &source.script,
                 self.body.unlocking(vin),

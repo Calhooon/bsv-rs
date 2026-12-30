@@ -551,14 +551,7 @@ impl Evaluation<'_> {
                 .is_some_and(|height| u64::from(height) < self.genesis_height);
         let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit())
             .with_coin_before_genesis(before_genesis);
-        let judged = judge_input(
-            shared.as_ref(),
-            vin,
-            &lock,
-            &unlock,
-            source.satoshis,
-            &rules,
-        );
+        let judged = judge_input(shared, vin, &lock, &unlock, source.satoshis, &rules);
         let verified = match judged.result {
             Ok(verified) => verified,
             Err(refusal) => {
@@ -655,7 +648,7 @@ impl Evaluation<'_> {
             let rules =
                 InputRules::for_verifier(Some(word), self.memory_limit, self.work.input_limit());
             judge_input(
-                ctx.shared.as_ref(),
+                ctx.shared,
                 ctx.vin,
                 ctx.lock,
                 ctx.unlock,

@@ -254,7 +254,7 @@ fn der(r: &[u8; 32], s: &[u8; 32]) -> Vec<u8> {
 
 fn under_the_word(spend: &Generated, word: ScriptFlags) -> std::result::Result<(), String> {
     let input = LentInput {
-        transaction: spend.transaction.as_ref(),
+        transaction: &spend.transaction,
         input_index: 0,
         source_satoshis: COIN,
         locking: &spend.locking,

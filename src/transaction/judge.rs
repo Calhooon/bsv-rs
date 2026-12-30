@@ -28,7 +28,6 @@ use super::{
     CoinFacts, CoinOrigin, CoinsRefusal, NodeFigures, Transaction, TransactionRefusal, Txid,
 };
 use crate::block::ChainParams;
-use crate::primitives::bsv::sighash::SpentTransaction;
 use crate::primitives::sha256d;
 use crate::script::{NotJudgedCause, ScriptFlags, Word};
 
@@ -480,80 +479,67 @@ impl SpendingTransaction {
         coins: &[(CoinFacts, &[u8])],
         context: &SpendContext,
     ) -> Result<TransactionJudged, JudgeRefusal> {
-        judge_coins(
-            self.transaction.as_ref(),
-            self.carried.as_deref(),
-            coins,
-            context,
+        let inputs = self.transaction.inputs();
+        let outputs = self.transaction.outputs();
+        outputs_in_range(outputs.iter().map(|output| output.satoshis))
+            .map_err(JudgeRefusal::Outputs)?;
+        if coins.len() != inputs.len() {
+            return Err(JudgeRefusal::CoinCount {
+                coins: coins.len(),
+                inputs: inputs.len(),
+            });
+        }
+        if let Some(carried) = &self.carried {
+            let same = |(carried, (coin, locking)): (&CarriedCoin, &(CoinFacts, &[u8]))| {
+                let carried = carried.as_ref();
+                carried.is_some_and(|(satoshis, script)| {
+                    *satoshis == coin.satoshis && script.as_slice() == *locking
+                })
+            };
+            if let Some(input) = carried.iter().zip(coins).position(|pair| !same(pair)) {
+                return Err(JudgeRefusal::CarriedCoinDiffers { input });
+            }
+        }
+        for (input, (coin, _)) in coins.iter().enumerate() {
+            word_of(context, input, coin.origin)?;
+        }
+        let outpoints = inputs.iter().map(|input| (input.txid, input.output_index));
+        let amounts = outputs.iter().map(|output| Some(output.satoshis));
+        let confiscation = outputs
+            .first()
+            .is_some_and(|output| is_confiscation_script(&output.script));
+        let coin_of = |input: usize| coins.get(input).map(|(coin, _)| *coin);
+        let fee = inputs_against_coins(
+            outpoints,
+            amounts,
+            confiscation,
+            context.spend_height,
+            |input, _, _| coin_of(input),
         )
-    }
-}
-
-/// [`SpendingTransaction::judge_against_coins`] of a transaction in either holding, with the
-/// coins its extended bytes carry.
-pub(super) fn judge_coins(
-    transaction: &dyn SpentTransaction,
-    carried: Option<&[CarriedCoin]>,
-    coins: &[(CoinFacts, &[u8])],
-    context: &SpendContext,
-) -> Result<TransactionJudged, JudgeRefusal> {
-    let outputs = || (0..transaction.output_count()).filter_map(|at| transaction.output(at));
-    outputs_in_range(outputs().map(|(satoshis, _)| satoshis)).map_err(JudgeRefusal::Outputs)?;
-    let inputs = transaction.input_count();
-    if coins.len() != inputs {
-        return Err(JudgeRefusal::CoinCount {
-            coins: coins.len(),
-            inputs,
-        });
-    }
-    if let Some(carried) = carried {
-        let same = |(carried, (coin, locking)): (&CarriedCoin, &(CoinFacts, &[u8]))| {
-            let carried = carried.as_ref();
-            carried.is_some_and(|(satoshis, script)| {
-                *satoshis == coin.satoshis && script.as_slice() == *locking
-            })
-        };
-        if let Some(input) = carried.iter().zip(coins).position(|pair| !same(pair)) {
-            return Err(JudgeRefusal::CarriedCoinDiffers { input });
+        .map_err(JudgeRefusal::Coins)?;
+        let mut work_spent: u64 = 0;
+        for (input, (spends, (coin, locking))) in inputs.iter().zip(coins).enumerate() {
+            let word = word_of(context, input, coin.origin)?;
+            // what is left of the transaction's budget; with none, counted and not bounded
+            let left = context
+                .work_limit
+                .map_or(u64::MAX, |limit| limit.saturating_sub(work_spent));
+            let rules = InputRules::for_verifier(Some(word), context.memory_limit, Some(left));
+            let judged = judge_input(
+                &self.transaction,
+                input,
+                locking,
+                &spends.script,
+                coin.satoshis,
+                &rules,
+            );
+            work_spent = work_spent.saturating_add(judged.work_spent);
+            if let Err(refusal) = judged.result {
+                return Err(JudgeRefusal::Script { input, refusal });
+            }
         }
+        Ok(TransactionJudged { fee, work_spent })
     }
-    for (input, (coin, _)) in coins.iter().enumerate() {
-        word_of(context, input, coin.origin)?;
-    }
-    let inputs = || (0..inputs).filter_map(|at| transaction.input(at));
-    let coin_of = |input: usize| coins.get(input).map(|(coin, _)| *coin);
-    let fee = inputs_against_coins(
-        inputs().map(|input| (*input.txid, input.output_index)),
-        outputs().map(|(satoshis, _)| Some(satoshis)),
-        outputs()
-            .next()
-            .is_some_and(|(_, script)| is_confiscation_script(script)),
-        context.spend_height,
-        |input, _, _| coin_of(input),
-    )
-    .map_err(JudgeRefusal::Coins)?;
-    let mut work_spent: u64 = 0;
-    for (input, (spends, (coin, locking))) in inputs().zip(coins).enumerate() {
-        let word = word_of(context, input, coin.origin)?;
-        // what is left of the transaction's budget; with none, counted and not bounded
-        let left = context
-            .work_limit
-            .map_or(u64::MAX, |limit| limit.saturating_sub(work_spent));
-        let rules = InputRules::for_verifier(Some(word), context.memory_limit, Some(left));
-        let judged = judge_input(
-            transaction,
-            input,
-            locking,
-            spends.script,
-            coin.satoshis,
-            &rules,
-        );
-        work_spent = work_spent.saturating_add(judged.work_spent);
-        if let Err(refusal) = judged.result {
-            return Err(JudgeRefusal::Script { input, refusal });
-        }
-    }
-    Ok(TransactionJudged { fee, work_spent })
 }
 
 /// The money range of the outputs, the amounts loop of `CheckTransactionCommon`
