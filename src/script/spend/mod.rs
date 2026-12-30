@@ -134,7 +134,7 @@ use super::flags::{
 };
 use super::op::*;
 use super::{script_num::ScriptNum, LockingScript, Script, UnlockingScript};
-use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
+use crate::primitives::bsv::sighash::{SpentTransaction, TxInput, TxOutput, TxSighashCache};
 use std::fmt;
 use std::sync::Arc;
 
@@ -389,13 +389,43 @@ impl fmt::Debug for TxSpendParams {
 #[cfg(feature = "transaction")]
 #[derive(Clone, Copy)]
 pub(crate) struct LentInput<'a> {
-    pub(crate) transaction: &'a Arc<TxSighashCache>,
+    pub(crate) transaction: &'a dyn SpentTransaction,
     pub(crate) input_index: usize,
     pub(crate) source_satoshis: u64,
     pub(crate) locking: &'a [u8],
     pub(crate) unlocking: &'a [u8],
     pub(crate) memory_limit: Option<usize>,
     pub(crate) work_limit: Option<u64>,
+}
+
+/// The spending transaction as a run holds it: shared by the owning [`Spend`]s of its inputs, or
+/// lent for the run. The interpreter reads either through [`SpentTransaction`] alone.
+#[derive(Clone)]
+enum HeldTransaction<'a> {
+    Shared(Arc<TxSighashCache>),
+    #[cfg_attr(
+        not(feature = "transaction"),
+        allow(dead_code, reason = "used with `transaction` alone")
+    )]
+    Lent(&'a dyn SpentTransaction),
+}
+
+impl HeldTransaction<'_> {
+    fn read(&self) -> &dyn SpentTransaction {
+        match self {
+            Self::Shared(cache) => cache.as_ref(),
+            Self::Lent(transaction) => *transaction,
+        }
+    }
+
+    /// The cache an owning spend shares, whose lists a unit test rebuilds the spend from.
+    #[cfg(test)]
+    fn shared(&self) -> &TxSighashCache {
+        match self {
+            Self::Shared(cache) => cache,
+            Self::Lent(_) => panic!("lent, not shared"),
+        }
+    }
 }
 
 /// The Spend struct represents a spend action and validates it by executing
@@ -414,9 +444,9 @@ pub(crate) struct SpendRun<'a> {
     source_output_index: u32,
     source_satoshis: u64,
     transaction_version: i32,
-    /// The spending transaction and its sighash midstates, shared by the
-    /// spends of its inputs (one input list per transaction, not per input).
-    transaction: Arc<TxSighashCache>,
+    /// The spending transaction and its sighash midstates, which the spends of
+    /// its inputs share (one input list per transaction, not per input).
+    transaction: HeldTransaction<'a>,
     input_index: usize,
 
     // Execution state
@@ -555,9 +585,9 @@ impl<'a> SpendRun<'a> {
     pub(crate) fn lent(input: &LentInput<'a>) -> crate::Result<Self> {
         let ours = owner::input_of(input.transaction, input.input_index)?;
         Ok(Self::from_parts(
-            Arc::clone(input.transaction),
+            HeldTransaction::Lent(input.transaction),
             input.input_index,
-            (ours.txid, ours.output_index),
+            (*ours.txid, ours.output_index),
             input.source_satoshis,
             Program::lent(input.unlocking),
             Program::lent(input.locking),
@@ -586,7 +616,7 @@ impl<'a> SpendRun<'a> {
         reason = "each part of the spend is its own argument"
     )]
     fn from_parts(
-        transaction: Arc<TxSighashCache>,
+        transaction: HeldTransaction<'a>,
         input_index: usize,
         (source_txid, source_output_index): ([u8; 32], u32),
         source_satoshis: u64,
@@ -595,7 +625,7 @@ impl<'a> SpendRun<'a> {
         memory_limit: Option<usize>,
         work_limit: Option<u64>,
     ) -> Self {
-        let transaction_version = transaction.version();
+        let transaction_version = transaction.read().version();
         let mut spend = Self {
             source_txid,
             source_output_index,

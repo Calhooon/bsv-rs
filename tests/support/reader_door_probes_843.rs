@@ -22,7 +22,7 @@ use bsv_rs::script::Address;
 use bsv_rs::transaction::beef_stream::{Cursor, Hash32, Headers, StreamVerifier};
 use bsv_rs::transaction::{
     Beef, BeefLinkBudget, BeefLinkLimits, BeefParseBudget, BeefTx, InputRules, MerkleHash,
-    MerklePath, MerklePathLeaf, SpendingTransaction, Transaction, Txid,
+    MerklePath, MerklePathLeaf, SpendingTransaction, SpendingTransactionRef, Transaction, Txid,
 };
 use bsv_rs::wallet::{Counterparty, Outpoint};
 
@@ -607,6 +607,12 @@ pub(crate) fn run() -> Vec<Outcome> {
             "SpendingTransaction::from_bytes",
             &tx_bytes,
             |b| SpendingTransaction::from_bytes(b).is_ok(),
+        ),
+        bytes(
+            "transaction/spending_ref.rs",
+            "SpendingTransactionRef::from_bytes",
+            &tx_bytes,
+            |b| SpendingTransactionRef::from_bytes(b).is_ok(),
         ),
         bytes("transaction/spending.rs", "verify_input", &tx_bytes, |b| {
             // a verdict of either kind is a read; the bytes' refusal is its own arm

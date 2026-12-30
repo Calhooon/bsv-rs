@@ -125,6 +125,7 @@ pub(crate) mod proof_ambiguity;
 mod size;
 mod source_link;
 mod spending;
+mod spending_ref;
 #[allow(
     clippy::module_inception,
     reason = "`transaction::transaction::Transaction` is a public path"
@@ -189,6 +190,12 @@ pub use spending::{
     verify_input, DefaultMode, InputRefusal, InputRules, InputVerified, NodeFigures,
     SpendingTransaction,
 };
+/// The digest of a transaction read in place (#1851), for this crate's tests and fuzz crate
+/// alone; no part of the API.
+#[cfg(feature = "internal-test-doors")]
+#[doc(hidden)]
+pub use spending_ref::digest_in_place_for_test;
+pub use spending_ref::SpendingTransactionRef;
 pub use transaction::{
     ChangeDistribution, ScriptOffset, ScriptOffsets, Transaction, TransactionParts,
     TransactionPartsMut,
