@@ -564,7 +564,7 @@ impl BeefIndex {
     }
 
     /// `txid` is a raw entry of the index.
-    fn is_raw(&self, txid: &Hash32) -> bool {
+    pub(super) fn is_raw(&self, txid: &Hash32) -> bool {
         self.txs.get(txid).is_some_and(|e| e.raw)
     }
 
@@ -704,3 +704,97 @@ fn note_floor_read() {}
 
 #[cfg(not(test))]
 fn note_floor_step() {}
+
+impl BeefIndex {
+    /// A coin `body` spends is spent at most once across the bundle. The spent
+    /// set, read to refuse a coin's second spend, is updated before the outputs
+    /// a raw maker holds are let go: this entry's own coins the set holds leave
+    /// it; each non-coinbase spend of a coin whose maker is not a raw entry (one
+    /// pass) or any coin (two passes) is recorded; then the raw outputs go.
+    pub(super) fn spend_inputs<T: TxFields>(&mut self, txid: &Hash32, coinbase: bool, body: &T) {
+        let n_inputs = body.input_count();
+        if self.wanted.is_none() && !self.spent.is_empty() {
+            for vout in 0..body.output_count() {
+                if let Ok(v) = u32::try_from(vout) {
+                    self.spent.remove(&(*txid, v));
+                }
+            }
+        }
+        if !coinbase {
+            for i in 0..n_inputs {
+                let input = body.input(i);
+                if self.wanted.is_some() || !self.is_raw(&input.prev) {
+                    self.spent.insert((input.prev, input.vout));
+                }
+            }
+        }
+        for i in 0..n_inputs {
+            let input = body.input(i);
+            self.spend_output(&input.prev, input.vout);
+        }
+    }
+
+    /// Every non-coinbase coin a streamed bundle names is spent at most once
+    /// across the bundle, whatever the maker is (a raw entry of the bundle, a
+    /// txid-only entry, or external): a coin an earlier
+    /// input already spent is refused ([`SpendRefusal::OutputNotAvailable`]),
+    /// before the entry is built. In one pass a coin a raw entry of the bundle
+    /// makes is gone when that entry no longer holds the output; every other
+    /// coin, and in two passes every coin, is gone when the spent set holds it.
+    pub(super) fn check_proven_spends<T: TxFields>(
+        &self,
+        txid: &Hash32,
+        body: &T,
+    ) -> Result<(), Stop> {
+        for i in 0..body.input_count() {
+            let input = body.input(i);
+            let gone = if self.wanted.is_none() && self.is_raw(&input.prev) {
+                !self.output_available(&input.prev, input.vout)
+            } else {
+                self.spent.contains(&(input.prev, input.vout))
+            };
+            if gone {
+                return Err(Stop::Spend {
+                    offset: input.at,
+                    txid: *txid,
+                    input: u32::try_from(i).ok(),
+                    why: SpendRefusal::OutputNotAvailable { vout: input.vout },
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Output `vout` of `prev` is an output a raw entry of `prev` holds and no
+    /// entry has spent.
+    pub(super) fn output_available(&self, prev: &Hash32, vout: u32) -> bool {
+        self.txs
+            .get(prev)
+            .and_then(|parent| parent.outputs.as_ref())
+            .and_then(|outputs| outputs.get(vout as usize))
+            .and_then(Option::as_ref)
+            .is_some()
+    }
+
+    /// The output an input names is spent: dropped, and its table with it when
+    /// it was the last.
+    fn spend_output(&mut self, prev: &Hash32, vout: u32) {
+        if let Some(wanted) = self.wanted.as_mut() {
+            wanted.remove(&(*prev, vout));
+        }
+        let Some(parent) = self.txs.get_mut(prev) else {
+            return;
+        };
+        let Some(outputs) = parent.outputs.as_mut() else {
+            return;
+        };
+        if let Some(out) = outputs.get_mut(vout as usize).and_then(Option::take) {
+            self.held.spent(&out);
+            parent.live -= 1;
+        }
+        if parent.live == 0 {
+            self.held.table_dropped(outputs.len());
+            parent.outputs = None;
+        }
+    }
+}

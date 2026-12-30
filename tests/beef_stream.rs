@@ -3077,3 +3077,956 @@ fn the_stream_asks_its_source_for_sixteen_kib_at_a_time_817() {
         source.asked
     );
 }
+
+/// Each non-coinbase coin a streamed bundle names is spent by at most one
+/// input across the bundle; a second entry naming a spent coin is refused.
+#[test]
+fn a_coin_is_spent_at_most_once_across_a_streamed_bundle() {
+    // P creates coin O at vout 0. S spends O. A second entry S2 names O.
+    let parent = tx_with(&[([0xAA; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let p = txid(&parent);
+    let bump_p = bump_bytes(
+        800_000,
+        1,
+        &[vec![LeafSpec::Hash(0, p, true), LeafSpec::Dup(1)]],
+    );
+    let spender = tx_with(&[(p, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s = txid(&spender);
+    let bump_s = bump_bytes(
+        800_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s, true), LeafSpec::Dup(1)]],
+    );
+    let second = tx_with(&[(p, 0, &[])], &[(999, OP_TRUE)]);
+    let headers = HashMap::from([(800_000, root_of(&bump_p)), (800_001, root_of(&bump_s))]);
+
+    // One ordering of the bundle (P, S, S2): coin O is named by a second
+    // entry and refused.
+    let (bytes, _) = wire(
+        V1,
+        None,
+        &[bump_p.clone(), bump_s.clone()],
+        &[
+            Entry::Raw(parent.clone(), Some(0)),
+            Entry::Raw(spender.clone(), Some(1)),
+            Entry::Raw(second.clone(), None),
+        ],
+    );
+    assert!(
+        matches!(
+            scripts(&bytes, &headers),
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "maker-first: {:?}",
+        scripts(&bytes, &headers)
+    );
+
+    // This ordering of the same bundle names coin O by a second entry; it is
+    // refused.
+    let (bytes, _) = wire(
+        V1,
+        None,
+        &[bump_p, bump_s],
+        &[
+            Entry::Raw(spender, Some(1)),
+            Entry::Raw(parent, Some(0)),
+            Entry::Raw(second, None),
+        ],
+    );
+    assert!(
+        matches!(
+            scripts(&bytes, &headers),
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "spender-first: {:?}",
+        scripts(&bytes, &headers)
+    );
+}
+
+/// A non-coinbase coin is spent by at most one input when its maker's entry is
+/// unproven and reached through a proven ancestor of the bundle; a second entry
+/// naming that coin is refused.
+#[test]
+fn a_coin_from_an_unproven_maker_is_spent_at_most_once() {
+    // G: proven, creates G:0.
+    let grandparent = tx_with(&[([0xE1; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let g = txid(&grandparent);
+    let bump_g = bump_bytes(
+        802_000,
+        1,
+        &[vec![LeafSpec::Hash(0, g, true), LeafSpec::Dup(1)]],
+    );
+    // P: unproven, spends G:0, creates P:0.
+    let parent = tx_with(&[(g, 0, &[])], &[(900, OP_TRUE)]);
+    let p = txid(&parent);
+    // S: proven, spends P:0.
+    let spender = tx_with(&[(p, 0, &[])], &[(900, OP_TRUE)]);
+    let s = txid(&spender);
+    let bump_s = bump_bytes(
+        802_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s, true), LeafSpec::Dup(1)]],
+    );
+    // A second entry naming P:0.
+    let second = tx_with(&[(p, 0, &[])], &[(899, OP_TRUE)]);
+    let headers = HashMap::from([(802_000, root_of(&bump_g)), (802_001, root_of(&bump_s))]);
+
+    // One ordering of the bundle (G, P, S, S2): P:0 is named by a second
+    // entry and refused.
+    let (ctl, _) = wire(
+        V1,
+        None,
+        &[bump_g.clone(), bump_s.clone()],
+        &[
+            Entry::Raw(grandparent.clone(), Some(0)),
+            Entry::Raw(parent.clone(), None),
+            Entry::Raw(spender.clone(), Some(1)),
+            Entry::Raw(second.clone(), None),
+        ],
+    );
+    assert!(
+        matches!(
+            scripts(&ctl, &headers),
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "maker-first: {:?}",
+        scripts(&ctl, &headers)
+    );
+
+    // This ordering of the same bundle (S, G, P, S2) names P:0 by a second
+    // entry; it is refused.
+    let (bytes, _) = wire(
+        V1,
+        None,
+        &[bump_s, bump_g],
+        &[
+            Entry::Raw(spender, Some(0)),
+            Entry::Raw(grandparent, Some(1)),
+            Entry::Raw(parent, None),
+            Entry::Raw(second, None),
+        ],
+    );
+    assert!(
+        matches!(
+            scripts(&bytes, &headers),
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "spender-first: {:?}",
+        scripts(&bytes, &headers)
+    );
+}
+
+/// A cursor taken while a coin an entry spends is still outstanding carries
+/// that coin through its bytes, so a reading resumed from the cursor reaches
+/// the verdict the whole reading does: a later entry naming the same coin is
+/// refused whether the reading runs straight through or resumes from the
+/// cursor.
+#[test]
+fn a_cursor_carries_an_outstanding_spend_so_a_resume_refuses_the_reuse() {
+    // M creates M:0. S spends M:0. S2 names M:0. M's maker is a txid-only stub
+    // beside its raw body.
+    let maker = tx_with(&[([0xAB; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let m = txid(&maker);
+    let bump_m = bump_bytes(
+        803_000,
+        1,
+        &[vec![LeafSpec::Hash(0, m, true), LeafSpec::Dup(1)]],
+    );
+    let spender = tx_with(&[(m, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s = txid(&spender);
+    let bump_s = bump_bytes(
+        803_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s, true), LeafSpec::Dup(1)]],
+    );
+    let second = tx_with(&[(m, 0, &[])], &[(999, OP_TRUE)]);
+    let headers = HashMap::from([(803_000, root_of(&bump_m)), (803_001, root_of(&bump_s))]);
+
+    // S leads (bumps: S at 0, M at 1), then its maker M, then the reuse S2.
+    let (bytes, _) = wire(
+        V1,
+        None,
+        &[bump_s, bump_m],
+        &[
+            Entry::Raw(spender, Some(0)),
+            Entry::Raw(maker, Some(1)),
+            Entry::Raw(second, None),
+        ],
+    );
+    let whole = scripts(&bytes, &headers);
+    assert!(
+        matches!(
+            whole,
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "whole: {whole:?}"
+    );
+
+    // Every cursor equals its round trip; the cursor taken while M:0 is still
+    // outstanding opens with the BSC7 word, and a reading resumed from it
+    // reaches the whole reading's verdict.
+    let mut reader = StreamVerifier::new(bytes.as_slice(), &headers, None);
+    let mut carried = false;
+    let mut resumed_from_bsc7 = false;
+    while reader.step().unwrap() == Progress::Stepped {
+        let cursor = reader.cursor();
+        let stored = cursor.to_binary();
+        assert_eq!(
+            Cursor::from_binary(&stored).unwrap(),
+            cursor,
+            "a cursor equals its round trip"
+        );
+        if &stored[..4] == b"BSC7" {
+            carried = true;
+            let back = Cursor::from_binary(&stored).unwrap();
+            let rest = &bytes[back.offset() as usize..];
+            assert_eq!(
+                resume(back, rest, &headers).unwrap(),
+                whole,
+                "resumed verdict"
+            );
+            resumed_from_bsc7 = true;
+        }
+    }
+    assert!(carried, "a cursor carried the outstanding coin");
+    assert!(resumed_from_bsc7, "resumed from a BSC7 cursor");
+}
+
+/// A coin whose maker a txid-only stub names and a raw body creates is spent by
+/// at most one input: a second entry naming the coin is refused, and the
+/// one-pass and two-pass readers agree.
+#[test]
+fn a_coin_a_txid_only_stub_names_is_spent_at_most_once() {
+    let parent = tx_with(&[([0xC1; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let p = txid(&parent);
+    let bump_p = bump_bytes(
+        804_000,
+        1,
+        &[vec![LeafSpec::Hash(0, p, true), LeafSpec::Dup(1)]],
+    );
+    let spender = tx_with(&[(p, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s = txid(&spender);
+    let bump_s = bump_bytes(
+        804_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s, true), LeafSpec::Dup(1)]],
+    );
+    let second = tx_with(&[(p, 0, &[])], &[(999, OP_TRUE)]);
+    let headers = HashMap::from([(804_000, root_of(&bump_p)), (804_001, root_of(&bump_s))]);
+
+    // V2 entries: the stub of P, then S naming P:0, then P's raw body, then a
+    // later entry S2 naming P:0 again.
+    let (bytes, _) = wire(
+        V2,
+        None,
+        &[bump_p.clone(), bump_s.clone()],
+        &[
+            Entry::TxidOnly(p),
+            Entry::Raw(spender.clone(), Some(1)),
+            Entry::Raw(parent.clone(), Some(0)),
+            Entry::Raw(second, None),
+        ],
+    );
+    let one_pass = scripts(&bytes, &headers);
+    assert!(
+        matches!(
+            one_pass,
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "one-pass: {one_pass:?}"
+    );
+    let two_pass = verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap();
+    assert_eq!(two_pass, one_pass, "two-pass agrees with one-pass");
+
+    // Without the reuse the same bundle is valid: the refusal is the reuse,
+    // not the shape.
+    let (ctl, _) = wire(
+        V2,
+        None,
+        &[bump_p, bump_s],
+        &[
+            Entry::TxidOnly(p),
+            Entry::Raw(spender, Some(1)),
+            Entry::Raw(parent, Some(0)),
+        ],
+    );
+    assert!(
+        scripts(&ctl, &headers).is_valid(),
+        "control: {:?}",
+        scripts(&ctl, &headers)
+    );
+}
+
+/// The same holds under the atomic rule: an atomic subject that names a coin a
+/// stubbed maker's raw body creates by a second input is refused.
+#[test]
+fn a_coin_a_txid_only_stub_names_is_spent_at_most_once_under_the_atomic_rule() {
+    let parent = tx_with(&[([0xC2; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let p = txid(&parent);
+    let bump_p = bump_bytes(
+        805_000,
+        1,
+        &[vec![LeafSpec::Hash(0, p, true), LeafSpec::Dup(1)]],
+    );
+    let spender = tx_with(&[(p, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s = txid(&spender);
+    let bump_s = bump_bytes(
+        805_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s, true), LeafSpec::Dup(1)]],
+    );
+    // The subject names P:0 again and S:0, so it reaches every entry.
+    let second = tx_with(&[(p, 0, &[]), (s, 0, &[])], &[(999, OP_TRUE)]);
+    let s2 = txid(&second);
+    let headers = HashMap::from([(805_000, root_of(&bump_p)), (805_001, root_of(&bump_s))]);
+
+    let (bytes, _) = wire(
+        V2,
+        Some(s2),
+        &[bump_p, bump_s],
+        &[
+            Entry::TxidOnly(p),
+            Entry::Raw(spender, Some(1)),
+            Entry::Raw(parent, Some(0)),
+            Entry::Raw(second, None),
+        ],
+    );
+    let v = scripts(&bytes, &headers);
+    assert!(
+        matches!(
+            v,
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "atomic: {v:?}"
+    );
+}
+
+/// The one-pass and two-pass streaming readers reach the same verdict for a
+/// bundle in which one coin is named by two entries, whether its maker stands
+/// as a raw body alone or as a txid-only stub beside its raw body: for each
+/// permutation the one-pass verdict is valid iff the two-pass verdict is. The
+/// two-pass reader gathers each referenced outpoint in its opening pass and the
+/// one-pass reader folds each entry as it is read; both reach the same
+/// acceptance (a single decision in the shared fold settles every door, so
+/// this holds whatever the entry's form or place).
+#[test]
+fn one_pass_acceptance_matches_the_order_independent_two_pass_reader() {
+    fn permutations(n: usize) -> Vec<Vec<usize>> {
+        // Heap's algorithm.
+        let mut out = Vec::new();
+        let mut a: Vec<usize> = (0..n).collect();
+        let mut c = vec![0usize; n];
+        out.push(a.clone());
+        let mut i = 0;
+        while i < n {
+            if c[i] < i {
+                if i % 2 == 0 {
+                    a.swap(0, i);
+                } else {
+                    a.swap(c[i], i);
+                }
+                out.push(a.clone());
+                c[i] += 1;
+                i = 0;
+            } else {
+                c[i] = 0;
+                i += 1;
+            }
+        }
+        out
+    }
+
+    let maker = tx_with(&[([0xD1; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let m = txid(&maker);
+    let bump_m = bump_bytes(
+        806_000,
+        1,
+        &[vec![LeafSpec::Hash(0, m, true), LeafSpec::Dup(1)]],
+    );
+    let spender = tx_with(&[(m, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s = txid(&spender);
+    let bump_s = bump_bytes(
+        806_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s, true), LeafSpec::Dup(1)]],
+    );
+    let second = tx_with(&[(m, 0, &[])], &[(999, OP_TRUE)]);
+    let s2 = txid(&second);
+    let bump_s2 = bump_bytes(
+        806_002,
+        1,
+        &[vec![LeafSpec::Hash(0, s2, true), LeafSpec::Dup(1)]],
+    );
+    let headers = HashMap::from([
+        (806_000, root_of(&bump_m)),
+        (806_001, root_of(&bump_s)),
+        (806_002, root_of(&bump_s2)),
+    ]);
+    let bump_pair = [bump_m, bump_s];
+
+    // Two entry sets, each naming M:0 by a second entry beside its spender; the
+    // maker raw, or a txid-only stub beside its raw body. The control names it once.
+    let maker_raw = || Entry::Raw(maker.clone(), Some(0));
+    let maker_stub = || Entry::TxidOnly(m);
+    let spend = || Entry::Raw(spender.clone(), Some(1));
+    let reuse = || Entry::Raw(second.clone(), None);
+
+    // `reuse` is true for a set whose two entries name M:0: both readers refuse
+    // it in every order. `reuse` is false for a control with no second entry on
+    // M:0: both readers accept it in every order. The spender S is proven and
+    // the second entry S2 is unproven, so each set exercises both a proven and
+    // an unproven entry on M:0 whichever order they fold in.
+    let base_sets: Vec<(bool, Vec<Entry>)> = vec![
+        (true, vec![maker_raw(), spend(), reuse()]),
+        (true, vec![maker_stub(), maker_raw(), spend(), reuse()]),
+        (false, vec![maker_raw(), spend()]),
+        (false, vec![maker_stub(), maker_raw(), spend()]),
+    ];
+
+    let mut checked = 0usize;
+    for (reuse_set, set) in &base_sets {
+        for order in permutations(set.len()) {
+            let entries: Vec<Entry> = order.iter().map(|&i| set[i].clone()).collect();
+            let (bytes, _) = wire(V2, None, &bump_pair, &entries);
+            let one = scripts(&bytes, &headers);
+            let two = verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap();
+            assert_eq!(
+                one.is_valid(),
+                two.is_valid(),
+                "order {order:?} of a {}-entry set: one-pass {one:?} vs two-pass {two:?}",
+                set.len()
+            );
+            if *reuse_set {
+                assert!(
+                    !one.is_valid(),
+                    "order {order:?}: a set naming M:0 twice is valid: {one:?}"
+                );
+            } else {
+                assert!(one.is_valid(), "control order {order:?}: {one:?}");
+            }
+            checked += 1;
+        }
+    }
+    // A second spender of M:0, beside S, over M's raw body: both readers refuse
+    // the bundle in every order of the three entries, as they refuse the pair
+    // above.
+    let bumps_pp = [bump_pair[0].clone(), bump_pair[1].clone(), bump_s2];
+    let spend2 = || Entry::Raw(second.clone(), Some(2));
+    let proven_pair = [maker_raw(), spend(), spend2()];
+    for order in permutations(proven_pair.len()) {
+        let entries: Vec<Entry> = order.iter().map(|&i| proven_pair[i].clone()).collect();
+        let (bytes, _) = wire(V2, None, &bumps_pp, &entries);
+        let one = scripts(&bytes, &headers);
+        let two = verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap();
+        assert_eq!(
+            one.is_valid(),
+            two.is_valid(),
+            "proven pair order {order:?}: one-pass {one:?} vs two-pass {two:?}"
+        );
+        assert!(
+            !one.is_valid(),
+            "proven pair order {order:?}: two proven inputs name M:0: {one:?}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 44, "every ordering of the five sets checked");
+}
+
+/// A coin is spent by at most one input across the bundle: a coin an entry
+/// names that an earlier input already spent is refused
+/// (`SpendRefusal::OutputNotAvailable`). The coin's maker stands raw in the
+/// bundle; the entry that names the spent coin is refused, and the one-pass and
+/// two-pass readers agree.
+#[test]
+fn a_proven_entry_naming_an_already_spent_coin_is_refused() {
+    // P proven creates P:0; two entries name P:0 (an unproven S2 and a
+    // proven S) over P's raw body.
+    let parent = tx_with(&[([0x5A; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let p = txid(&parent);
+    let bump_p = bump_bytes(
+        806_000,
+        1,
+        &[vec![LeafSpec::Hash(0, p, true), LeafSpec::Dup(1)]],
+    );
+    let spender = tx_with(&[(p, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s = txid(&spender);
+    let bump_s = bump_bytes(
+        806_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s, true), LeafSpec::Dup(1)]],
+    );
+    let second = tx_with(&[(p, 0, &[])], &[(999, OP_TRUE)]);
+    let headers = HashMap::from([(806_000, root_of(&bump_p)), (806_001, root_of(&bump_s))]);
+
+    // Two orderings of the same bundle, each naming P:0 by a second entry
+    // beside the input that spends it.
+    for order in [
+        [
+            Entry::Raw(parent.clone(), Some(0)),
+            Entry::Raw(second.clone(), None),
+            Entry::Raw(spender.clone(), Some(1)),
+        ],
+        [
+            Entry::Raw(second, None),
+            Entry::Raw(parent.clone(), Some(0)),
+            Entry::Raw(spender.clone(), Some(1)),
+        ],
+    ] {
+        let (bytes, _) = wire(V1, None, &[bump_p.clone(), bump_s.clone()], &order);
+        let v = scripts(&bytes, &headers);
+        assert!(
+            matches!(
+                v,
+                Verdict::SpendRefused {
+                    why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                    ..
+                }
+            ),
+            "one-pass: {v:?}"
+        );
+        let two = verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap();
+        assert_eq!(two, v, "two-pass agrees");
+    }
+
+    // The control, the proven entry alone naming P:0, is valid: the refusal is
+    // the reuse, not the proven entry.
+    let (ctl, _) = wire(
+        V1,
+        None,
+        &[bump_p, bump_s],
+        &[Entry::Raw(parent, Some(0)), Entry::Raw(spender, Some(1))],
+    );
+    assert!(
+        scripts(&ctl, &headers).is_valid(),
+        "control: {:?}",
+        scripts(&ctl, &headers)
+    );
+}
+
+/// Under the atomic rule the inputs across a subject's graph resolve to
+/// distinct coins: one coin's spend stands for at most one entry, so when both
+/// a proven and an unproven entry name it the entry that folds second is
+/// refused (`SpendRefusal::OutputNotAvailable`), and the subject's graph holds
+/// one output of that coin.
+#[test]
+fn an_atomic_subject_resolves_each_coin_to_one_spend() {
+    // P proven -> P:0 (1,000). S proven spends P:0 -> S:0 (1,000). S2 unproven
+    // spends P:0 -> S2:0 (999). T unproven subject names S:0 and S2:0.
+    let parent = tx_with(&[([0x6B; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let p = txid(&parent);
+    let bump_p = bump_bytes(
+        807_000,
+        1,
+        &[vec![LeafSpec::Hash(0, p, true), LeafSpec::Dup(1)]],
+    );
+    let spender = tx_with(&[(p, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s = txid(&spender);
+    let bump_s = bump_bytes(
+        807_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s, true), LeafSpec::Dup(1)]],
+    );
+    let second = tx_with(&[(p, 0, &[])], &[(999, OP_TRUE)]);
+    let s2 = txid(&second);
+    let subject = tx_with(&[(s, 0, &[]), (s2, 0, &[])], &[(1_998, OP_TRUE)]);
+    let t = txid(&subject);
+    let headers = HashMap::from([(807_000, root_of(&bump_p)), (807_001, root_of(&bump_s))]);
+
+    let (bytes, _) = wire(
+        V2,
+        Some(t),
+        &[bump_p, bump_s],
+        &[
+            Entry::Raw(parent, Some(0)),
+            Entry::Raw(second, None),
+            Entry::Raw(spender, Some(1)),
+            Entry::Raw(subject, None),
+        ],
+    );
+    let v = scripts(&bytes, &headers);
+    assert!(
+        matches!(
+            v,
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "atomic one-pass: {v:?}"
+    );
+    // The two-pass reader gives the same refusal.
+    let two = verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap();
+    assert_eq!(two, v, "atomic two-pass agrees");
+    // Every cursor taken mid-read resumes to the same refusal.
+    let mut reader = StreamVerifier::new(bytes.as_slice(), &headers, None);
+    while reader.step().unwrap() == Progress::Stepped {
+        let stored = reader.cursor().to_binary();
+        assert_eq!(Cursor::from_binary(&stored).unwrap(), reader.cursor());
+        let back = Cursor::from_binary(&stored).unwrap();
+        let rest = &bytes[back.offset() as usize..];
+        assert_eq!(resume(back, rest, &headers).unwrap(), v, "atomic resume");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Two entries that each name one coin: the second is refused, however the
+// maker and the entries are placed.
+// ---------------------------------------------------------------------------
+
+/// A coin a raw entry of the bundle makes is spent at most once across the
+/// bundle: two entries that each name the coin leave the second refused
+/// (`SpendRefusal::OutputNotAvailable`) however the maker and the two entries
+/// are placed, and the one-pass and two-pass readers agree.
+#[test]
+fn two_proven_entries_naming_one_raw_coin_refuse_the_second() {
+    // P (proven) makes P:0; S1 and S2 are both proven and both name P:0.
+    let parent = tx_with(&[([0x7C; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let p = txid(&parent);
+    let bump_p = bump_bytes(
+        808_000,
+        1,
+        &[vec![LeafSpec::Hash(0, p, true), LeafSpec::Dup(1)]],
+    );
+    let s1 = tx_with(&[(p, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s1id = txid(&s1);
+    let bump_s1 = bump_bytes(
+        808_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s1id, true), LeafSpec::Dup(1)]],
+    );
+    let s2 = tx_with(&[(p, 0, &[])], &[(999, OP_TRUE)]);
+    let s2id = txid(&s2);
+    let bump_s2 = bump_bytes(
+        808_002,
+        1,
+        &[vec![LeafSpec::Hash(0, s2id, true), LeafSpec::Dup(1)]],
+    );
+    let headers = HashMap::from([
+        (808_000, root_of(&bump_p)),
+        (808_001, root_of(&bump_s1)),
+        (808_002, root_of(&bump_s2)),
+    ]);
+    let bumps = [bump_p.clone(), bump_s1.clone(), bump_s2];
+
+    // Maker ahead of both spenders; maker behind both spenders; a txid-only
+    // stub of the maker ahead of both, its raw body behind them. In each the
+    // second proven spender finds P:0 gone.
+    let orders: [Vec<Entry>; 3] = [
+        vec![
+            Entry::Raw(parent.clone(), Some(0)),
+            Entry::Raw(s1.clone(), Some(1)),
+            Entry::Raw(s2.clone(), Some(2)),
+        ],
+        vec![
+            Entry::Raw(s1.clone(), Some(1)),
+            Entry::Raw(s2.clone(), Some(2)),
+            Entry::Raw(parent.clone(), Some(0)),
+        ],
+        vec![
+            Entry::TxidOnly(p),
+            Entry::Raw(s1.clone(), Some(1)),
+            Entry::Raw(s2, Some(2)),
+            Entry::Raw(parent.clone(), Some(0)),
+        ],
+    ];
+    for order in &orders {
+        let version = if matches!(order[0], Entry::TxidOnly(_)) {
+            V2
+        } else {
+            V1
+        };
+        let (bytes, _) = wire(version, None, &bumps, order);
+        let one = scripts(&bytes, &headers);
+        assert!(
+            matches!(
+                one,
+                Verdict::SpendRefused {
+                    why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                    ..
+                }
+            ),
+            "one-pass: {one:?}"
+        );
+        let two = verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap();
+        assert_eq!(two, one, "two-pass agrees");
+    }
+
+    // An order that leaves P:0 outstanding at the cursor resumes to the same
+    // refusal from every cursor, including one taken while P:0 is still an
+    // outstanding spend (BSC7).
+    let (bytes, _) = wire(V1, None, &bumps, &orders[1]);
+    let whole = scripts(&bytes, &headers);
+    let mut reader = StreamVerifier::new(bytes.as_slice(), &headers, None);
+    let mut carried = false;
+    while reader.step().unwrap() == Progress::Stepped {
+        let stored = reader.cursor().to_binary();
+        assert_eq!(Cursor::from_binary(&stored).unwrap(), reader.cursor());
+        if &stored[..4] == b"BSC7" {
+            carried = true;
+            let back = Cursor::from_binary(&stored).unwrap();
+            let rest = &bytes[back.offset() as usize..];
+            assert_eq!(
+                resume(back, rest, &headers).unwrap(),
+                whole,
+                "resumed verdict"
+            );
+        }
+    }
+    assert!(carried, "a cursor carried the outstanding coin");
+
+    // Control: one proven spender of the raw coin is valid.
+    let (ctl, _) = wire(
+        V1,
+        None,
+        &[bump_p, bump_s1],
+        &[Entry::Raw(parent, Some(0)), Entry::Raw(s1, Some(1))],
+    );
+    assert!(
+        scripts(&ctl, &headers).is_valid(),
+        "control: {:?}",
+        scripts(&ctl, &headers)
+    );
+}
+
+/// A coin no entry of the bundle makes is spent at most once across the bundle
+/// too: two proven entries that each spend the same external coin leave the
+/// second refused (`SpendRefusal::OutputNotAvailable`), in the one-pass and
+/// two-pass readers, while one proven spender of the coin is valid.
+#[test]
+fn two_proven_entries_spending_one_external_coin_refuse_the_second() {
+    // E:0 is external: no entry of the BEEF makes it.
+    let e = [0x9E; 32];
+    let s1 = tx_with(&[(e, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s1id = txid(&s1);
+    let bump_s1 = bump_bytes(
+        809_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s1id, true), LeafSpec::Dup(1)]],
+    );
+    let s2 = tx_with(&[(e, 0, &[])], &[(999, OP_TRUE)]);
+    let s2id = txid(&s2);
+    let bump_s2 = bump_bytes(
+        809_002,
+        1,
+        &[vec![LeafSpec::Hash(0, s2id, true), LeafSpec::Dup(1)]],
+    );
+    let headers = HashMap::from([(809_001, root_of(&bump_s1)), (809_002, root_of(&bump_s2))]);
+
+    let (bytes, _) = wire(
+        V1,
+        None,
+        &[bump_s1.clone(), bump_s2],
+        &[Entry::Raw(s1.clone(), Some(0)), Entry::Raw(s2, Some(1))],
+    );
+    let one = scripts(&bytes, &headers);
+    assert!(
+        matches!(
+            one,
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "one-pass: {one:?}"
+    );
+    let two = verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap();
+    assert_eq!(two, one, "two-pass agrees");
+
+    // Control: one proven spender of the external coin is valid.
+    let (ctl, _) = wire(V1, None, &[bump_s1], &[Entry::Raw(s1, Some(0))]);
+    assert!(
+        scripts(&ctl, &headers).is_valid(),
+        "control: {:?}",
+        scripts(&ctl, &headers)
+    );
+}
+
+/// Under the atomic rule two proven entries that each name one coin resolve to
+/// one spend of it: the subject names both, the entry that folds second is
+/// refused (`SpendRefusal::OutputNotAvailable`), in the one-pass and two-pass
+/// readers.
+#[test]
+fn an_atomic_subject_over_two_proven_spends_of_one_coin_is_refused() {
+    let parent = tx_with(&[([0xAC; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let p = txid(&parent);
+    let bump_p = bump_bytes(
+        810_000,
+        1,
+        &[vec![LeafSpec::Hash(0, p, true), LeafSpec::Dup(1)]],
+    );
+    let s1 = tx_with(&[(p, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s1id = txid(&s1);
+    let bump_s1 = bump_bytes(
+        810_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s1id, true), LeafSpec::Dup(1)]],
+    );
+    let s2 = tx_with(&[(p, 0, &[])], &[(999, OP_TRUE)]);
+    let s2id = txid(&s2);
+    let bump_s2 = bump_bytes(
+        810_002,
+        1,
+        &[vec![LeafSpec::Hash(0, s2id, true), LeafSpec::Dup(1)]],
+    );
+    let subject = tx_with(&[(s1id, 0, &[]), (s2id, 0, &[])], &[(1_999, OP_TRUE)]);
+    let t = txid(&subject);
+    let headers = HashMap::from([
+        (810_000, root_of(&bump_p)),
+        (810_001, root_of(&bump_s1)),
+        (810_002, root_of(&bump_s2)),
+    ]);
+
+    let (bytes, _) = wire(
+        V2,
+        Some(t),
+        &[bump_p, bump_s1, bump_s2],
+        &[
+            Entry::Raw(s1, Some(1)),
+            Entry::Raw(s2, Some(2)),
+            Entry::Raw(parent, Some(0)),
+            Entry::Raw(subject, None),
+        ],
+    );
+    let one = scripts(&bytes, &headers);
+    assert!(
+        matches!(
+            one,
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "atomic one-pass: {one:?}"
+    );
+    let two = verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap();
+    assert_eq!(two, one, "two-pass agrees");
+}
+
+/// Two distinct proven coinbases share the null outpoint and name no prior
+/// coin, so both are accepted (`Verdict::Valid`): a coinbase is exempt from the
+/// single-spend check, in the one-pass and two-pass readers.
+#[test]
+fn two_proven_coinbases_sharing_the_null_outpoint_are_accepted() {
+    let cb1 = tx_with(&[([0; 32], u32::MAX, &[])], &[(1_000, OP_TRUE)]);
+    let c1 = txid(&cb1);
+    let bump_c1 = bump_bytes(
+        811_000,
+        1,
+        &[vec![LeafSpec::Hash(0, c1, true), LeafSpec::Dup(1)]],
+    );
+    let cb2 = tx_with(&[([0; 32], u32::MAX, &[])], &[(999, OP_TRUE)]);
+    let c2 = txid(&cb2);
+    let bump_c2 = bump_bytes(
+        811_001,
+        1,
+        &[vec![LeafSpec::Hash(0, c2, true), LeafSpec::Dup(1)]],
+    );
+    let headers = HashMap::from([(811_000, root_of(&bump_c1)), (811_001, root_of(&bump_c2))]);
+
+    let (bytes, _) = wire(
+        V1,
+        None,
+        &[bump_c1, bump_c2],
+        &[Entry::Raw(cb1, Some(0)), Entry::Raw(cb2, Some(1))],
+    );
+    let one = scripts(&bytes, &headers);
+    assert!(one.is_valid(), "one-pass: {one:?}");
+    let two = verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap();
+    assert_eq!(two, one, "two-pass agrees");
+    // A coinbase records no coin, so every cursor keeps the empty-set magic
+    // BSC6 and never BSC7.
+    let mut reader = StreamVerifier::new(bytes.as_slice(), &headers, None);
+    while reader.step().unwrap() == Progress::Stepped {
+        let stored = reader.cursor().to_binary();
+        assert_eq!(
+            &stored[..4],
+            b"BSC6",
+            "a coinbase leaves the spent set empty"
+        );
+        assert_eq!(Cursor::from_binary(&stored).unwrap(), reader.cursor());
+    }
+}
+
+/// The asynchronous reader gives the same refusal on two proven entries that
+/// name one coin a raw entry of the bundle makes.
+#[tokio::test]
+async fn the_async_reader_refuses_a_second_proven_spend_of_one_coin() {
+    let parent = tx_with(&[([0x3D; 32], 0, &[])], &[(1_000, OP_TRUE)]);
+    let p = txid(&parent);
+    let bump_p = bump_bytes(
+        812_000,
+        1,
+        &[vec![LeafSpec::Hash(0, p, true), LeafSpec::Dup(1)]],
+    );
+    let s1 = tx_with(&[(p, 0, &[])], &[(1_000, OP_TRUE)]);
+    let s1id = txid(&s1);
+    let bump_s1 = bump_bytes(
+        812_001,
+        1,
+        &[vec![LeafSpec::Hash(0, s1id, true), LeafSpec::Dup(1)]],
+    );
+    let s2 = tx_with(&[(p, 0, &[])], &[(999, OP_TRUE)]);
+    let s2id = txid(&s2);
+    let bump_s2 = bump_bytes(
+        812_002,
+        1,
+        &[vec![LeafSpec::Hash(0, s2id, true), LeafSpec::Dup(1)]],
+    );
+    let (bytes, _) = wire(
+        V1,
+        None,
+        &[bump_p.clone(), bump_s1.clone(), bump_s2.clone()],
+        &[
+            Entry::Raw(s1, Some(1)),
+            Entry::Raw(s2, Some(2)),
+            Entry::Raw(parent, Some(0)),
+        ],
+    );
+    let mut tracker = MockChainTracker::new(900_000);
+    tracker.add_root(812_000, display_hex(&root_of(&bump_p)));
+    tracker.add_root(812_001, display_hex(&root_of(&bump_s1)));
+    tracker.add_root(812_002, display_hex(&root_of(&bump_s2)));
+    let expected = verify_stream(bytes.as_slice(), &tracker, None).unwrap();
+    assert!(
+        matches!(
+            expected,
+            Verdict::SpendRefused {
+                why: SpendRefusal::OutputNotAvailable { vout: 0 },
+                ..
+            }
+        ),
+        "sync: {expected:?}"
+    );
+    for size in [1, 33, 4096] {
+        let mut source = Chunks {
+            bytes: bytes.clone(),
+            at: 0,
+            size,
+        };
+        let got = verify_stream_async(&mut source, &tracker, None)
+            .await
+            .unwrap();
+        assert_eq!(got, expected, "chunks of {size}");
+    }
+}

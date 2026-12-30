@@ -55,7 +55,20 @@ fn p2pk() -> LockingScript {
 fn parent(lock: LockingScript, proven: Option<u32>) -> Transaction {
     let mut source = Transaction::new();
     let mut input = if proven.is_some() {
-        TransactionInput::new("aa".repeat(32).parse().unwrap(), 0)
+        // Each proven parent names a distinct external coin, derived from the
+        // parent's lock and height, so no two parents share an outpoint. The
+        // coin's identity is a don't-care for the era rules here (a proven
+        // entry's input script is not executed, and the coin's era is its BUMP
+        // height), so a distinct placeholder changes nothing those rules
+        // observe.
+        let coin = {
+            let mut t = Transaction::new();
+            t.set_lock_time(proven.unwrap_or(0));
+            t.add_output(TransactionOutput::new(0, lock.clone()))
+                .unwrap();
+            t.id().parse().unwrap()
+        };
+        TransactionInput::new(coin, 0)
     } else {
         TransactionInput::with_source_transaction(
             parent(LockingScript::from_hex("51").unwrap(), Some(GENESIS)),

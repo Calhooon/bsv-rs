@@ -18,6 +18,8 @@ use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionO
 mod coinbase;
 // The held set at the cursor's and the index's doors (#817's complete run).
 mod held;
+// The cross-bundle single-spend rule carried on a resume cursor (BSC7).
+mod bsc7;
 
 const HEIGHT: u64 = 1_000;
 const LATER: u64 = 1_001;
@@ -578,7 +580,9 @@ fn a_many_entry_cursors_bytes_are_pinned_so_each_sort_of_its_writer_holds() {
     // txids, the txids proven again, the transactions, their edges and the
     // outputs wanted), each set a table whose order is the process key's: a
     // writer that dropped one sort writes these entries in an order that
-    // differs from run to run, and the digest below is the sorted bytes'.
+    // differs from run to run, and the digest below is the sorted bytes'. The
+    // folded bundle leaves one coin an entry spent whose maker is not of it, so
+    // the cursor opens with the BSC7 word and carries that coin.
     let (parent, child) = parent_and_child();
     let bytes = beef(
         &[bump(&parent, HEIGHT)],
@@ -602,7 +606,7 @@ fn a_many_entry_cursors_bytes_are_pinned_so_each_sort_of_its_writer_holds() {
     let written = cursor.to_binary();
     assert_eq!(
         to_hex(&crate::primitives::sha256(&written)),
-        "4181866d64568a862503a083030832d2f1170497822ad40f62a651211fbf791b",
+        "46185fe5cc6ef52e233439e6b5f265322854c55bf4539de7dd030e12d3d44042",
         "the cursor's bytes ({} of them) are not the sorted writer's",
         written.len()
     );

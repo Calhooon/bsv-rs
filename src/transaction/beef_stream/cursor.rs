@@ -28,6 +28,13 @@ const CURSOR_MAGIC_BSC2: &[u8; 4] = b"BSC2";
 /// entry, so their last raw transaction answers [`RawProof::NotRecorded`](super::cursor_tip::RawProof::NotRecorded) and
 /// they name no subject. An earlier version refuses BSC6 at its leading word.
 const CURSOR_MAGIC_BSC6: &[u8; 4] = b"BSC6";
+/// BSC6's body with the set of coins the folded entries have spent
+/// ([`BeefIndex`]'s `spent`) after the transactions, by outpoint strictly
+/// ascending. This version writes it only when that set is not empty, so a
+/// cursor whose set is empty keeps BSC6's bytes; a cursor an earlier version
+/// wrote (BSC2 to BSC6) reads here with an empty set. An earlier version
+/// refuses BSC7 at its leading word.
+const CURSOR_MAGIC_BSC7: &[u8; 4] = b"BSC7";
 
 impl Cursor {
     /// The elements read.
@@ -60,7 +67,7 @@ impl Cursor {
     /// by their layout; the layout is a version's own and a later version may
     /// change it. Equal states give equal bytes.
     ///
-    /// This version writes one magic, BSC6: the verified coinbase heights, the
+    /// This version writes BSC6: the verified coinbase heights, the
     /// inputs counted and the edges the atomic walk follows (each raw
     /// transaction's prevs, by txid strictly ascending), the last raw
     /// transaction's serialized length and fold-time proof word after its
@@ -71,13 +78,17 @@ impl Cursor {
     /// bytes) and one for the charged work: its bit 0 the current
     /// transaction's (its hash and `u64` total), its bit 1 the stream's `u64`
     /// total, written only when nonzero (#1724; a version before it refuses
-    /// a cursor carrying it at that byte). Work limits remain local
-    /// configuration and are never serialized.
+    /// a cursor carrying it at that byte). It writes BSC7 instead, with the set
+    /// of coins the folded entries have spent whose maker is not a raw entry of
+    /// the bundle (by outpoint strictly ascending, ahead of the edges so the
+    /// rest of the layout is BSC6's), only when that set is not empty. Work
+    /// limits remain local configuration and are never serialized.
     /// [`from_binary`](Self::from_binary) reads a cursor an earlier version
-    /// wrote (BSC2, BSC3, BSC4, BSC5); a BSC2 cursor reads as BSC3 with no edge
-    /// for a transaction read before it (the walk reaches less, so it only
-    /// refuses more, never accepts wrongly), and BSC1 is refused (restart its
-    /// reading). An earlier version refuses BSC6 at its leading word. A
+    /// wrote (BSC2, BSC3, BSC4, BSC5, BSC6); a BSC2 cursor reads as BSC3 with no
+    /// edge for a transaction read before it (the walk reaches less, so it only
+    /// refuses more, never accepts wrongly), a cursor before BSC7 reads with an
+    /// empty spent set, and BSC1 is refused (restart its reading). An earlier
+    /// version refuses BSC7 at its leading word. A
     /// transaction's flags byte this writes is 0 or 2;
     /// [`from_binary`](Self::from_binary) refuses any other.
     /// A paused cursor appends the transaction and the input reached.
@@ -85,7 +96,7 @@ impl Cursor {
         let mut w = Writer::new();
         let held = &self.index.deferred.held;
         let metered = self.index.script_work.txid.is_some();
-        w.write_bytes(CURSOR_MAGIC_BSC6);
+        w.write_bytes(self.leading_magic());
         w.write_u8(u8::from(self.index.check_spends));
         put_hash(&mut w, self.subject.as_ref());
         w.write_u64_le(self.frame.pos);
@@ -110,6 +121,7 @@ impl Cursor {
         cursor_tip::write_entry(&mut w, index.subject_entry.as_ref());
         Self::write_index_proofs(&mut w, index);
         Self::write_index_txs(&mut w, index);
+        Self::write_spent(&mut w, index);
         Self::write_index_edges(&mut w, index);
         // BSC6 carries the held set and the metered work by explicit presence
         // bytes (the magic no longer tells them apart): the held transactions
@@ -139,12 +151,21 @@ impl Cursor {
         w.into_bytes()
     }
 
+    /// The leading magic: BSC7 while coins are outstanding, else BSC6.
+    fn leading_magic(&self) -> &'static [u8; 4] {
+        if self.index.spent.is_empty() {
+            CURSOR_MAGIC_BSC6
+        } else {
+            CURSOR_MAGIC_BSC7
+        }
+    }
+
     /// A cursor from its bytes. These bytes are this crate's own versioned format and are OPAQUE: a
     /// caller reads the cursor through its typed words ([`Cursor::tip`] and the rest), never by
-    /// their layout. A BSC6 (and the earlier BSC3, BSC4, BSC5) transaction's flags byte is 0 or 2,
+    /// their layout. A BSC7 (and the earlier BSC3, BSC4, BSC5, BSC6) transaction's flags byte is 0 or 2,
     /// the raw bit; any other value is refused. A cursor an earlier version wrote reads here and
     /// resumes; its last raw transaction answers [`TipProof::NotRecorded`](super::TipProof::NotRecorded) where a proof carries
-    /// it. A field whose use could index, cast, sum or vouch for a proof and that holds a value
+    /// it, and a cursor before BSC7 reads with an empty spent set. A field whose use could index, cast, sum or vouch for a proof and that holds a value
     /// this crate's writer never writes is refused before any use, as `BeefError("not a cursor:
     /// ...")`; past the bytes left, a retained output's script length is [`crate::Error::ReaderUnderflow`]
     /// and a held transaction's is `BeefError("not a cursor: bytes cut short")`, on every target.
@@ -157,7 +178,7 @@ impl Cursor {
     /// when the bytes end inside any other field.
     pub fn from_binary(bin: &[u8]) -> crate::Result<Self> {
         let mut r = Reader::new(bin);
-        let (bsc3, bsc4, metered, bsc6) = Self::read_magic(&mut r)?;
+        let (bsc3, bsc4, metered, bsc6, bsc7) = Self::read_magic(&mut r)?;
         let (check_spends, subject, frame_subject, frame) = Self::read_frame(&mut r)?;
 
         let mut index = BeefIndex::with_spend_checks(check_spends);
@@ -174,6 +195,10 @@ impl Cursor {
         };
         Self::read_index_proofs(&mut r, &mut index)?;
         Self::read_index_txs(&mut r, &mut index, bsc3, bsc6)?;
+        // BSC7 alone carries the spent set here, ahead of the edges.
+        if bsc7 {
+            Self::read_spent(&mut r, &mut index)?;
+        }
         Self::read_index_edges(&mut r, &mut index, bsc3)?;
         // The proven floors are derived, never written: found again in one pass.
         index.rebuild_floors();
@@ -208,17 +233,19 @@ impl Cursor {
         })
     }
 
-    /// The magic, as what it says of the layout: BSC3 or later, BSC4, BSC5 (metered), BSC6.
-    fn read_magic(r: &mut Reader<'_>) -> crate::Result<(bool, bool, bool, bool)> {
-        let (bsc3, bsc4, metered, bsc6) = match r.read_bytes(4)? {
-            magic if magic == CURSOR_MAGIC_BSC6 => (true, false, false, true),
-            magic if magic == CURSOR_MAGIC_BSC5 => (true, true, true, false),
-            magic if magic == CURSOR_MAGIC_BSC4 => (true, true, false, false),
-            magic if magic == CURSOR_MAGIC => (true, false, false, false),
-            magic if magic == CURSOR_MAGIC_BSC2 => (false, false, false, false),
+    /// The magic, as what it says of the layout: BSC3 or later, BSC4, BSC5
+    /// (metered), BSC6, BSC7 (spent set, BSC6's layout otherwise).
+    fn read_magic(r: &mut Reader<'_>) -> crate::Result<(bool, bool, bool, bool, bool)> {
+        let (bsc3, bsc4, metered, bsc6, bsc7) = match r.read_bytes(4)? {
+            magic if magic == CURSOR_MAGIC_BSC7 => (true, false, false, true, true),
+            magic if magic == CURSOR_MAGIC_BSC6 => (true, false, false, true, false),
+            magic if magic == CURSOR_MAGIC_BSC5 => (true, true, true, false, false),
+            magic if magic == CURSOR_MAGIC_BSC4 => (true, true, false, false, false),
+            magic if magic == CURSOR_MAGIC => (true, false, false, false, false),
+            magic if magic == CURSOR_MAGIC_BSC2 => (false, false, false, false, false),
             _ => return Err(bad("the leading word")),
         };
-        Ok((bsc3, bsc4, metered, bsc6))
+        Ok((bsc3, bsc4, metered, bsc6, bsc7))
     }
 
     /// The mode byte, the caller's subject, the frame's subject and the decoder's frame.
@@ -391,6 +418,44 @@ impl Cursor {
             }
             _ => return Err(bad("a presence byte")),
         };
+        Ok(())
+    }
+
+    /// The coins the folded entries have spent, where a BSC7 cursor carries
+    /// them, by outpoint. The writer carries this set only when the mode byte is 1,
+    /// only when it is not empty (a BSC6 cursor otherwise), and by outpoint
+    /// strictly ascending; a shape it never writes is refused before any use.
+    /// Two such shapes are named before the outpoint is held: a coinbase null
+    /// outpoint (`[0; 32]:u32::MAX`), since a coinbase names no prior coin, and
+    /// a coin a raw entry of the bundle still holds unspent, whose spent state
+    /// travels through that output and never through this set. The set only
+    /// ever adds refusals (a coin it holds is refused a second spend), so a
+    /// cursor read with the set as written cannot accept a spend the live
+    /// reader refuses.
+    fn read_spent(r: &mut Reader<'_>, index: &mut BeefIndex) -> crate::Result<()> {
+        if !index.check_spends {
+            return Err(bad("a spent set under a structure-only cursor"));
+        }
+        let count = r.read_var_int()?;
+        if count == 0 {
+            return Err(bad("an empty spent set"));
+        }
+        let mut previous: Option<(Hash32, u32)> = None;
+        for _ in 0..count {
+            let txid = hash(r)?;
+            let outpoint = (txid, r.read_u32_le()?);
+            if previous.is_some_and(|p| p >= outpoint) {
+                return Err(bad("spent coins out of order"));
+            }
+            if outpoint == ([0; 32], u32::MAX) {
+                return Err(bad("a coinbase null outpoint in the spent set"));
+            }
+            if index.output_available(&outpoint.0, outpoint.1) {
+                return Err(bad("a spent coin a raw entry of the bundle still holds"));
+            }
+            previous = Some(outpoint);
+            index.spent.insert(outpoint);
+        }
         Ok(())
     }
 
@@ -589,6 +654,23 @@ impl Cursor {
                     w.write_u32_le(*vout);
                 }
             }
+        }
+    }
+
+    /// The coins the folded entries have spent, by outpoint strictly
+    /// ascending, as [`Cursor::to_binary`] writes them ahead of the edges so
+    /// BSC6's trailing layout is unchanged (BSC7 only; an empty set writes
+    /// nothing).
+    fn write_spent(w: &mut Writer, index: &BeefIndex) {
+        if index.spent.is_empty() {
+            return;
+        }
+        let mut spent: Vec<&(Hash32, u32)> = index.spent.iter().collect();
+        spent.sort_unstable();
+        w.write_var_int(spent.len() as u64);
+        for (txid, vout) in spent {
+            w.write_bytes(txid);
+            w.write_u32_le(*vout);
         }
     }
 }

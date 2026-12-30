@@ -103,6 +103,8 @@ SURFACE_HOMES = {
 # A file of a surface's home that no set measures, and why: each holds no code a mutant
 # can reach outside a test.
 OUTSIDE_SETS = {
+    "src/transaction/beef_stream/cursor_ranges_tests/bsc7.rs":
+        "tests: a child module of the test-only `cursor_ranges_tests`",
     "src/transaction/beef_stream/cursor_ranges_tests/coinbase.rs":
         "tests: a child module of the test-only `cursor_ranges_tests`",
     "src/transaction/beef_stream/cursor_ranges_tests/held.rs":

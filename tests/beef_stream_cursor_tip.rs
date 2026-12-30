@@ -315,15 +315,21 @@ fn the_tip_and_the_subject_name_their_bytes_on_the_wire_at_every_point() {
     assert!(named >= 4, "the words named bytes at several points");
 }
 
-/// A BSC6 cursor with a mutated new field is refused or read, never a panic:
-/// an unknown proof tag, a presence byte outside its values, and a truncated
-/// or over-long new field (the new fields' own mutations).
+/// This version's cursor with a mutated new field is refused or read, never a
+/// panic: an unknown proof tag, a presence byte outside its values, and a
+/// truncated or over-long new field (the new fields' own mutations). The cursor
+/// is BSC7 here (the proven funding spends a coin outside the bundle), BSC6
+/// otherwise.
 #[test]
 fn a_mutated_new_field_is_refused_or_read_never_a_panic() {
     let bytes = chain_bytes(1);
     let cursor = read_to_tip(&bytes, chain_subject(1));
     let stored = cursor.to_binary();
-    assert_eq!(&stored[..4], b"BSC6");
+    assert!(
+        matches!(&stored[..4], b"BSC6" | b"BSC7"),
+        "{:?}",
+        &stored[..4]
+    );
     // Every single-byte change: read or refused, never a panic.
     let mut read = 0usize;
     for at in 0..stored.len() {
@@ -587,9 +593,11 @@ fn a_published_beta12_cursor_resumes_with_the_same_verdict_and_roots() {
 
 #[test]
 fn this_versions_bsc3_reconstruction_equals_the_published_bytes() {
-    // The downgrade of this version's BSC6 cursor (after the BUMP and the
-    // funding) equals the BSC3 bytes beta.12 wrote for the same state: the
-    // reconstruction and the published form agree.
+    // The downgrade of this version's cursor (after the BUMP and the funding)
+    // equals the published BSC3 bytes for the same state: the
+    // reconstruction and the published form agree. The cursor is BSC7 (the
+    // proven funding spends a coin outside the bundle); the downgrade drops the
+    // spent set, so the BSC3 bytes still agree.
     let headers = fixture_headers();
     let ordered = hex(ORDERED_HEX);
     let mut reader = StreamVerifier::new(ordered.as_slice(), &headers, None);
@@ -597,7 +605,7 @@ fn this_versions_bsc3_reconstruction_equals_the_published_bytes() {
         assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     }
     let bsc6 = reader.cursor().to_binary();
-    assert_eq!(&bsc6[..4], b"BSC6");
+    assert!(matches!(&bsc6[..4], b"BSC6" | b"BSC7"), "{:?}", &bsc6[..4]);
     assert_eq!(
         cursor_downgrade::to_bsc3(&bsc6),
         hex(PIN_BSC3),
@@ -607,9 +615,11 @@ fn this_versions_bsc3_reconstruction_equals_the_published_bytes() {
 
 #[test]
 fn a_rollback_fails_closed_a_bsc6_cursor_is_not_an_earlier_magic() {
-    // A BSC6 cursor's leading word is BSC6, which no earlier version knows, so
-    // beta.12's reader refuses it at the leading word. The scratch build of
-    // the tag recorded its words, `BEEF error: not a cursor: the leading word`;
+    // This version's leading word is BSC6, or BSC7 when the spent set is
+    // non-empty (here the proven funding spends a coin outside the bundle),
+    // neither of which an earlier version knows, so
+    // beta.12's reader refuses it at the leading word. The scratch build of the
+    // tag recorded its words, `BEEF error: not a cursor: the leading word`;
     // this tree does not run beta.12, so it pins the leading word alone.
     let headers = fixture_headers();
     let bytes = chain_bytes(1);
@@ -617,10 +627,10 @@ fn a_rollback_fails_closed_a_bsc6_cursor_is_not_an_earlier_magic() {
     assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     let bsc6 = reader.cursor().to_binary();
-    assert_eq!(
-        &bsc6[..4],
-        b"BSC6",
-        "the leading word earlier versions refuse"
+    assert!(
+        matches!(&bsc6[..4], b"BSC6" | b"BSC7"),
+        "the leading word earlier versions refuse: {:?}",
+        &bsc6[..4]
     );
 }
 

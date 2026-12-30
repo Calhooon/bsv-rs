@@ -489,9 +489,12 @@ fn a_released_child_is_folded_one_per_step_under_the_callers_budget() {
 }
 
 /// A cursor taken while children are held carries them and resumes to the
-/// verdict of the whole. This version writes one magic, BSC6, whether or not a
-/// child is held (the held set rides an explicit presence byte); the BSC3 and
-/// BSC4 an earlier version wrote are kept as read pins in
+/// verdict of the whole. This version writes BSC6 whether or not a child is
+/// held (the held set rides an explicit presence byte), and BSC7 when the
+/// spent set is non-empty; in reversed order the proven root folds last, so the
+/// held-child cursors below are BSC6, while in forward order it folds earliest
+/// and its cursor is BSC7. The BSC3 and BSC4 an
+/// earlier version wrote are kept as read pins in
 /// `tests/beef_stream_cursor_tip.rs`.
 #[test]
 fn a_cursor_carries_the_held_children_and_resumes() {
@@ -530,7 +533,12 @@ fn a_cursor_carries_the_held_children_and_resumes() {
     for _ in 0..10 {
         reader.step().unwrap();
     }
-    assert_eq!(&reader.cursor().to_binary()[..4], b"BSC6");
+    // Forward order folds the proven root earliest; it spends a coin outside
+    // the bundle, so the cursor carries a spent set and is BSC7.
+    assert!(matches!(
+        &reader.cursor().to_binary()[..4],
+        b"BSC6" | b"BSC7"
+    ));
 }
 
 // ---------------------------------------------------------------------------

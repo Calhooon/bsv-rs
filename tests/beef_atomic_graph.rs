@@ -335,9 +335,11 @@ fn a_raw_unproven_ancestor_after_its_proven_descendant_is_accepted() {
 
 #[test]
 fn a_cursor_carries_the_edges_the_walk_needs() {
-    // The stream walks the subject's graph at the end over the edges it kept
-    // (BSC6 carries them): a cursor between the proven `P` and its raw ancestor
-    // `A` holds `P`'s edge to `A`, and the resumed reading accepts, at every `k`.
+    // The stream walks the subject's graph at the end over the edges it kept:
+    // a cursor between the proven `P` and its raw ancestor `A` holds `P`'s edge
+    // to `A`, and the resumed reading accepts, at every `k`. A cursor is BSC6,
+    // or BSC7 when the spent set is non-empty (here the proven sources spend
+    // coins outside the bundle).
     let graph = Graph::build();
     let roots = graph.roots();
     let order: Vec<&Node> = ["Z", "V", "P", "W", "A", "C", "S"]
@@ -364,7 +366,11 @@ fn a_cursor_carries_the_edges_the_walk_needs() {
                 assert!(matches!(reader.step().unwrap(), Progress::Stepped));
             }
             let stored = reader.cursor().to_binary();
-            assert_eq!(&stored[..4], b"BSC6");
+            assert!(
+                matches!(&stored[..4], b"BSC6" | b"BSC7"),
+                "{:?}",
+                &stored[..4]
+            );
             let cursor = Cursor::from_binary(&stored).unwrap();
             assert_eq!(cursor.to_binary(), stored);
             let rest = &bytes[cursor.offset() as usize..];
@@ -790,11 +796,14 @@ fn proven_with_inputs(inputs: usize, atomic: bool) -> (Vec<u8>, HashMap<u64, Has
 
 #[test]
 fn the_edges_are_kept_only_under_a_subject() {
-    // Without a subject nothing walks what a transaction's inputs name: the
-    // cursor after a proven transaction holds its three entries (BUMP,
-    // level-0 txid, transaction) in both modes, at any input count. Under a
-    // subject (the prefix's, or the caller's) each input is one more entry,
-    // an edge of 32 bytes in the cursor, and `entries` counts it.
+    // Without a subject nothing walks what a transaction's inputs name, so no
+    // edge is kept and `entries` stays three (BUMP, level-0 txid,
+    // transaction) at any input count. Under a subject (the prefix's, or the
+    // caller's) each input is one more entry, an edge of 32 bytes in the
+    // cursor, and `entries` counts it. With `scripts = true`, the cursor also
+    // carries each coin spent whose maker is not a raw entry of the bundle;
+    // every input here names a coin outside the bundle, so that cursor grows
+    // with the input count whether or not a subject is set.
     const INPUTS: usize = 10_000;
     for scripts in [false, true] {
         for (atomic, named) in [(false, false), (true, false), (false, true)] {
@@ -818,7 +827,14 @@ fn the_edges_are_kept_only_under_a_subject() {
             if atomic || named {
                 assert_eq!(cursor.index().entries(), 3 + INPUTS as u64);
                 assert!(size > 32 * INPUTS, "{size} B");
+            } else if scripts {
+                // No edge is kept (entries stays three), but the spend check
+                // holds each coin the proven transaction spent, so the cursor
+                // grows with the input count.
+                assert_eq!(cursor.index().entries(), 3);
+                assert!(size > 32 * INPUTS, "{size} B");
             } else {
+                // With `scripts = false`, the cursor holds the three entries alone and stays small.
                 assert_eq!(cursor.index().entries(), 3);
                 assert!(size < 1_024, "{size} B");
             }

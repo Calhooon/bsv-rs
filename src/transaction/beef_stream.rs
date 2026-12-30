@@ -667,6 +667,8 @@ pub struct BeefIndex {
     /// The transactions read ahead of a parent, held until it arrives
     /// (bsv-rs#240).
     deferred: Deferred,
+    /// Outpoints the folded entries have spent, read to refuse a second spend of a coin ([`BeefIndex::check_proven_spends`]); carried on a BSC7 cursor ([`Cursor::to_binary`]).
+    spent: SeededHashSet<(Hash32, u32)>,
     /// The retained outputs, their bytes and the edges, counted at each
     /// change of `txs` (#91). Derived; never stored.
     held: held::Held,

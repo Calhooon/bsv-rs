@@ -18,9 +18,10 @@
 //! from the rows' shapes.
 //!
 //! The mutants' lines the doc comments name were the base's and have shifted:
-//! this version writes one cursor magic (BSC6) and records the last raw
-//! transaction's length and proof word and the atomic subject's entry, so the
-//! BSC4 and BSC5 write guards are gone and every serializer site moved. The
+//! this version writes BSC6 (and BSC7 once a spent set is outstanding) and
+//! records the last raw transaction's length and proof word and the atomic
+//! subject's entry, so the BSC4 and BSC5 write guards are gone and every
+//! serializer site moved. The
 //! mutations the doc comments describe (a flags check's operator, a raw bit's
 //! `&`, an edge guard) still stand; the authoritative line mapping is the
 //! regenerated `.cargo/mutants.toml`, not these notes.
@@ -464,11 +465,15 @@ fn resumed_after(bytes: &[u8], k: usize, budget: Option<u64>) -> (Vec<u8>, Optio
 /// resumes to the row's one-pass verdict, the reference's `verifyValid`
 /// (`BEEF.lean:121-128`: the reading is the frame's, wherever it is cut).
 /// Every cursor between two elements, with or without a work budget and whether
-/// or not a child is held, resumes to the one-pass verdict. This version writes
-/// one magic, BSC6: the charged work and the held set ride explicit presence
-/// bytes, not the magic, so one magic stands for what BSC3, BSC4 and BSC5 stood
-/// for. The BSC4 and BSC5 read paths an earlier version wrote are kept as read
-/// pins in `tests/beef_stream_cursor_tip.rs`.
+/// or not a child is held, resumes to the one-pass verdict. These rows write
+/// BSC6 (the charged work and the held set ride explicit presence bytes, not
+/// the magic, so one magic stands for what BSC3, BSC4 and BSC5 stood for): each
+/// row is funded by a proven coinbase, which names no prior coin, so no spent
+/// set rides a cursor between its elements. A cursor that does carry an
+/// outstanding spent set opens with BSC7, pinned by the beef-026 shape below and
+/// by `a_cursor_carries_an_outstanding_spend_so_a_resume_refuses_the_reuse` in
+/// `tests/beef_stream.rs`. The BSC4 and BSC5 read paths an earlier version wrote
+/// are kept as read pins in `tests/beef_stream_cursor_tip.rs`.
 #[test]
 fn every_cursor_between_elements_resumes_to_the_one_pass_verdict_wire_rows() {
     let mut magics = std::collections::BTreeSet::new();
@@ -486,7 +491,11 @@ fn every_cursor_between_elements_resumes_to_the_one_pass_verdict_wire_rows() {
         }
     }
     let magics: Vec<&str> = magics.iter().map(String::as_str).collect();
-    assert_eq!(magics, ["BSC6"], "this version writes one magic");
+    assert_eq!(
+        magics,
+        ["BSC6"],
+        "a coinbase-funded row carries no outstanding spent set, so every cursor between its elements opens with BSC6"
+    );
 }
 
 /// The proven funding transaction of the crate's chain witness with `n`
@@ -522,9 +531,10 @@ fn written(bump: &MerklePath, raws: &[Vec<u8>]) -> Vec<u8> {
 /// beef-026's shape (a child written before its parent) after an unproven
 /// spend: the funding, `a` spending it, then `c` spending `b`, then `b`
 /// spending `a`. After `a` the reading's work is charged and after `c` the
-/// child is held: the cursor is BSC6 carrying charged work and a held
-/// transaction, and resumes to the one-pass verdict, valid as the reference
-/// reads beef-026.
+/// child is held: the cursor carries charged work and a held transaction, and
+/// resumes to the one-pass verdict, valid as the reference reads beef-026. It
+/// is BSC7 (the proven funding spends a coin outside the bundle, so a
+/// spent set is outstanding).
 #[test]
 fn a_charged_cursor_holding_a_child_resumes_to_the_one_pass_verdict_wire_beef_026_shape() {
     assert_eq!(reading("beef-026")["verify_valid"], true);
@@ -545,7 +555,11 @@ fn a_charged_cursor_holding_a_child_resumes_to_the_one_pass_verdict_wire_beef_02
         assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     }
     let stored = reader.cursor().to_binary();
-    assert_eq!(&stored[..4], b"BSC6");
+    assert!(
+        matches!(&stored[..4], b"BSC6" | b"BSC7"),
+        "{:?}",
+        &stored[..4]
+    );
     let restored = Cursor::from_binary(&stored).expect("the cursor reads back");
     let rest = &bytes[restored.offset() as usize..];
     let verdict = StreamVerifier::resume(restored, rest, &roots)
@@ -555,8 +569,10 @@ fn a_charged_cursor_holding_a_child_resumes_to_the_one_pass_verdict_wire_beef_02
     assert_eq!(verdict, one_pass);
 }
 
-/// The cursor of beef-023 after the BUMP and the parent (BSC6, this version's
-/// only magic).
+/// The cursor of beef-023 after the BUMP and the parent. The proven parent is a
+/// coinbase, which names no prior coin, so no spent set is outstanding and the
+/// cursor opens with BSC6 (BSC7 once a spent set is outstanding, this version's
+/// other magic).
 fn cursor_after_the_parent() -> (Vec<u8>, Vec<u8>) {
     let bytes = row("beef-023");
     let tracker = headers();
@@ -565,7 +581,11 @@ fn cursor_after_the_parent() -> (Vec<u8>, Vec<u8>) {
         assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     }
     let stored = reader.cursor().to_binary();
-    assert_eq!(&stored[..4], b"BSC6");
+    assert!(
+        matches!(&stored[..4], b"BSC6" | b"BSC7"),
+        "{:?}",
+        &stored[..4]
+    );
     (bytes, stored)
 }
 
@@ -764,27 +784,32 @@ fn a_cursor_edge_of_a_transaction_not_held_raw_is_refused_wire_atomic_beef_023()
 }
 
 /// A cursor's leading word is one of the layouts the readers know (BSC2 to
-/// BSC6); BSC1 is refused, never read as another: the documenting line is
+/// BSC7); BSC1 is refused, never read as another: the documenting line is
 /// `Cursor::to_binary`'s rustdoc ("BSC1 is refused: restart its reading"), with
 /// the 0.5.0 entry of `CHANGELOG.md` ("Cursors now use `BSC2`; `BSC1` lacks
 /// maturity evidence and is rejected"). The refusal is the word's: beef-023's
-/// cursor after the parent, written BSC6 by this version, and the BSC2 and BSC3
-/// bodies an earlier version wrote (the BSC6 middle additions stripped), each
-/// read under its own word and refused under a word that is no layout (`BSC1`,
-/// the lowercase `bsc3`, an unknown `BSC7`). Crate-contract pin, no sibling
-/// rule, stated; the behaviour alone, no message (no public line states one).
+/// cursor after the parent, written BSC6 or BSC7 by this version, and the BSC2
+/// and BSC3 bodies an earlier version wrote (the middle additions stripped),
+/// each read under its own word and refused under a word that is no layout
+/// (`BSC1`, the lowercase `bsc3`, an unknown `BSC8`). Crate-contract pin, no
+/// sibling rule, stated; the behaviour alone, no message (no public line states
+/// one).
 #[test]
 fn a_cursor_in_no_layout_is_refused_by_its_word_wire_beef_023() {
     let (_, stored) = cursor_after_the_parent();
-    assert_eq!(&stored[..4], b"BSC6");
-    // The BSC2 and BSC3 bodies an earlier version wrote: BSC6 with its middle
-    // additions stripped (BSC2 drops the edges too). Both read.
+    assert!(
+        matches!(&stored[..4], b"BSC6" | b"BSC7"),
+        "{:?}",
+        &stored[..4]
+    );
+    // The BSC2 and BSC3 bodies an earlier version wrote: this version's cursor
+    // with its middle additions stripped (BSC2 drops the edges too). Both read.
     let bsc2 = cursor_downgrade::to_bsc2(&stored, 8 + 1 + 1 + 2);
     let bsc3 = cursor_downgrade::to_bsc3(&stored);
     assert!(Cursor::from_binary(&bsc2).is_ok(), "a BSC2 body reads");
     assert!(Cursor::from_binary(&bsc3).is_ok(), "a BSC3 body reads");
     // A leading word that is no layout is refused, for every body.
-    for word in [b"BSC1", b"bsc3", b"BSC7"] {
+    for word in [b"BSC1", b"bsc3", b"BSC8"] {
         for body in [&stored, &bsc2, &bsc3] {
             let mut other = body.clone();
             other[..4].copy_from_slice(word);

@@ -54,6 +54,7 @@ impl BeefIndex {
             floors_kept: check_spends,
             wanted: None,
             deferred: Deferred::default(),
+            spent: SeededHashSet::default(),
             held: Held::default(),
         }
     }
@@ -412,10 +413,11 @@ impl BeefIndex {
                 {
                     return Ok(Folded::Paused(next));
                 }
-            }
-            for i in 0..n_inputs {
-                let input = body.input(i);
-                self.spend_output(&input.prev, input.vout);
+            } else if !coinbase {
+                // Every non-coinbase coin is spent by at most one input across
+                // the bundle: a coin an earlier input already spent is refused
+                // before the entry is built. A coinbase names no prior coin.
+                self.check_proven_spends(txid, body)?;
             }
         }
         self.inputs = self.inputs.saturating_add(n_inputs as u64);
@@ -428,6 +430,12 @@ impl BeefIndex {
             self.retained_of(offset, txid, bump_index, coinbase, body, seen)?;
         let (set_aside, new) = self.marks_of(offset, txid, bump_index, body);
         self.write_entry(offset, txid, prevs, coinbase_height, outputs, set_aside);
+        // The spent set is updated after the entry is built, so the entry's own
+        // outputs a coin was already spent against are not kept
+        // ([`retained_of`](Self::retained_of)'s `keep`), then let go of the set.
+        if self.check_spends && !seen {
+            self.spend_inputs(txid, coinbase, body);
+        }
         self.note_raw(
             txid,
             offset,
@@ -454,9 +462,16 @@ impl BeefIndex {
         body: &T,
         seen: bool,
     ) -> Result<(RetainedOutputs, Option<u64>), Stop> {
-        let keep = |vout: usize| match &self.wanted {
-            Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
-            None => true,
+        let keep = |vout: usize| {
+            // A coin an earlier input of the bundle already spent is never
+            // kept: its spent state stands without the output.
+            if u32::try_from(vout).is_ok_and(|v| self.spent.contains(&(*txid, v))) {
+                return false;
+            }
+            match &self.wanted {
+                Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
+                None => true,
+            }
         };
         let outputs = (self.check_spends && !seen)
             .then(|| {
@@ -642,28 +657,6 @@ impl BeefIndex {
                 Some((*txid, self.earliest_spender_of(txid), self.is_entered(txid)))
             }
             _ => None,
-        }
-    }
-
-    /// The output an input names is spent: dropped, and its table with it
-    /// when it was the last.
-    fn spend_output(&mut self, prev: &Hash32, vout: u32) {
-        if let Some(wanted) = self.wanted.as_mut() {
-            wanted.remove(&(*prev, vout));
-        }
-        let Some(parent) = self.txs.get_mut(prev) else {
-            return;
-        };
-        let Some(outputs) = parent.outputs.as_mut() else {
-            return;
-        };
-        if let Some(out) = outputs.get_mut(vout as usize).and_then(Option::take) {
-            self.held.spent(&out);
-            parent.live -= 1;
-        }
-        if parent.live == 0 {
-            self.held.table_dropped(outputs.len());
-            parent.outputs = None;
         }
     }
 
