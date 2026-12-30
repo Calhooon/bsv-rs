@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.17] - 2026-12-30
+
+### Changed: a streamed BEEF spends each non-coinbase coin by at most one input
+
+- The three streaming BEEF readers share one fold that holds each non-coinbase coin a streamed BEEF names to at most one spending input across the whole bundle: a coin an earlier input of the bundle already spent is refused as `SpendRefusal::OutputNotAvailable`. The fold records each spent coin no raw entry of the bundle has yet materialized — an external coin, or one a txid-only entry names — and settles it against the raw entry that makes it; the memory this costs is bounded by the index's ledger. A resumed reading carries the recorded coins on its cursor, under the magic `BSC7` when the set is non-empty and `BSC6` when it is empty; the cursor reader refuses a spent set its writer never writes — an empty set, a coin out of ascending order, a coinbase null outpoint, or a coin a raw entry of the bundle still holds unspent — before it is used. A coinbase names no coin. No `tests/vectors/` or `tests/sibling/` file changes.
+
+Migration: none.
+
 ## [0.9.16] - 2026-12-28
 
 ### Security: a work budget charges a signature check, `OP_ROLL`, `OP_IFDUP` and a pre-Genesis coin's second evaluation for what they do (#1899)
