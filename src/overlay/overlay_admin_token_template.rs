@@ -199,10 +199,6 @@ pub fn decode_and_verify_overlay_admin_token(
 ///     "tm_mytopic",
 /// );
 /// ```
-#[allow(
-    clippy::expect_used,
-    reason = "#134: the BRC-42 derivation fails only on a zero child scalar, by chance; a Result here is a breaking change"
-)]
 #[must_use]
 pub fn create_signed_overlay_admin_token(
     root_key: &PrivateKey,
@@ -220,6 +216,10 @@ pub fn create_signed_overlay_admin_token(
     // Signing key: BRC-42 derive(counterparty=Anyone). Invariant: the
     // protocol, its security level and the key ID are the module's valid
     // constants, so this refuses only a zero child scalar.
+    #[allow(
+        clippy::expect_used,
+        reason = "#134: the BRC-42 derivation fails only on a zero child scalar, by chance; a Result here is a breaking change"
+    )]
     let signing_priv = deriver
         .derive_private_key(
             &wallet_protocol,

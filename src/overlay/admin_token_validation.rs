@@ -78,7 +78,7 @@ fn positive_measurement(value: &str) -> bool {
     let digits = value
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(value.len());
-    let (number, unit) = value.split_at(digits);
+    let (number, unit) = value.split_at_checked(digits).unwrap_or((value, ""));
     let number_ok = regex::Regex::new(r"^\d+(?:\.\d+)?$").is_ok_and(|re| re.is_match(number));
     let unit_ok = unit.is_empty()
         || regex::Regex::new(r"^[a-zA-Z][a-zA-Z0-9/_-]*$").is_ok_and(|re| re.is_match(unit));

@@ -44,7 +44,7 @@ pub(crate) fn split_id_run(rest: &str) -> (&str, &str) {
     let end = rest
         .find(|c: char| !(c.is_ascii_digit() || is_js_white_space(c)))
         .unwrap_or(rest.len());
-    rest.split_at(end)
+    rest.split_at_checked(end).unwrap_or((rest, ""))
 }
 
 /// The id a run names, as the reference's `Number(run)` reads it.

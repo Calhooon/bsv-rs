@@ -57,7 +57,9 @@ fn date_time_parses(value: &str) -> bool {
     let (clock, zone) = if let Some(clock) = time.strip_suffix('Z') {
         (clock, None)
     } else {
-        let (clock, zone) = time.split_at(time.len() - 6);
+        let Some((clock, zone)) = time.split_at_checked(time.len() - 6) else {
+            return false;
+        };
         (clock, Some(zone))
     };
     if let Some(zone) = zone {

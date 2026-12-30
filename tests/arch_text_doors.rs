@@ -1,9 +1,8 @@
 //! The table of `text_doors_any_string.rs` follows the source: every public
 //! function under `src/` with a `&str` parameter (`Option<&str>` among them)
 //! is a row of that file's family property, or is listed here with the reason
-//! it cuts no text; and every `.split_at(` of the crate is counted here per
-//! file, an offset `clippy::string_slice` does not see (a new one is read for
-//! whether it can fall inside a character before its count moves).
+//! it cuts no text. A `str` cut by `split_at` or `split_at_mut` is Clippy's to
+//! refuse (`clippy.toml`, `disallowed-methods`, #1890).
 //!
 //! The byte-offset `str` index sites are counted by the census command
 //! `cargo clippy --lib --features full,http,websocket -- -A clippy::all
@@ -167,45 +166,6 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         SENDS,
     ),
     ("wallet/wire/writer.rs", "write_signed_var_int", NAMES),
-];
-
-/// `.split_at(` per file of `src/`, each read: an offset from `find` or a
-/// count of ASCII bytes (an edge by construction), or a cut of bytes or of
-/// a `Vec`.
-const SPLIT_AT: &[(&str, usize)] = &[
-    // at a `find`: an edge
-    ("auth/transports/socketio/packet_rules.rs", 1),
-    // an HMAC's bytes
-    ("compat/bip32.rs", 2),
-    // a wordlist's bytes, at an LF
-    ("compat/bip39/wordlists/mod.rs", 2),
-    // an ECIES envelope's bytes, at its MAC and its key
-    ("compat/ecies.rs", 3),
-    // bytes, at `valid_up_to`
-    ("identity/client_record_lenient.rs", 1),
-    // at a `find`: an edge
-    ("overlay/admin_token_validation.rs", 1),
-    // a digit's eight little-endian bytes, at its chunk's length: no text
-    ("primitives/bignum_engine.rs", 1),
-    // two splits of a slice of limbs at the shorter run's length (the add and
-    // subtract runs, Karatsuba's difference of halves), no text
-    ("primitives/number/large/mul.rs", 2),
-    // a split of a slice of limbs (the transform's split above its longest
-    // length), no text
-    ("primitives/number/large/ntt.rs", 1),
-    // a ciphertext's bytes
-    ("primitives/symmetric.rs", 1),
-    // a `Vec` of fields
-    ("registry/token.rs", 1),
-    // a reader's bytes
-    ("transaction/beef_stream/decoder.rs", 1),
-    // at a `find` of an ASCII byte or the text's end: an edge (the fourth,
-    // `secret_parts`' split of a URL's authority from its tail, #1671)
-    ("util/debug_redact.rs", 3),
-    // a compiled table's bytes
-    ("wallet/collation.rs", 4),
-    // six ASCII bytes checked first
-    ("wallet/substrates/result_values/timestamp.rs", 1),
 ];
 
 /// A crate file's text, `\r\n` read as `\n`, comments and the insides of
@@ -500,25 +460,6 @@ fn every_public_door_that_takes_text_is_a_row_of_the_family_table_or_cuts_no_tex
     assert!(
         stale.is_empty(),
         "listed here, not found in src/: {stale:#?}"
-    );
-}
-
-#[test]
-fn every_split_at_of_the_crate_is_counted_and_read() {
-    let mut found: BTreeMap<String, usize> = BTreeMap::new();
-    for (file, code) in crate_files() {
-        let count = code.matches(".split_at(").count();
-        if count > 0 {
-            found.insert(file, count);
-        }
-    }
-    let listed: BTreeMap<String, usize> = SPLIT_AT
-        .iter()
-        .map(|(file, count)| (file.to_string(), *count))
-        .collect();
-    assert_eq!(
-        found, listed,
-        "a `.split_at(` moved: read whether its offset can fall inside a character, then its count"
     );
 }
 

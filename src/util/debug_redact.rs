@@ -450,7 +450,7 @@ fn redacted_url(text: &str) -> Option<String> {
         return None;
     }
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (authority, tail) = rest.split_at(end);
+    let (authority, tail) = rest.split_at_checked(end)?;
     let (userinfo, host_port) = match authority.rfind('@') {
         Some(at) => (true, &authority[at + 1..]),
         None => (false, authority),
@@ -486,7 +486,7 @@ fn redacted_form(
         return None;
     }
     let path_end = tail.find(['?', '#']).unwrap_or(tail.len());
-    let (path, after) = tail.split_at(path_end);
+    let (path, after) = tail.split_at_checked(path_end)?;
     let mut out = format!("{scheme}://");
     if userinfo {
         out.push_str("<redacted>@");
@@ -514,7 +514,7 @@ fn redacted_form(
 fn split_host_port(text: &str) -> Option<(&str, &str)> {
     if text.starts_with('[') {
         let close = text.find(']')?;
-        let (host, rest) = text.split_at(close + 1);
+        let (host, rest) = text.split_at_checked(close + 1)?;
         return match rest.strip_prefix(':') {
             Some(port) => Some((host, port)),
             None if rest.is_empty() => Some((host, "")),

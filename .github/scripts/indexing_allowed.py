@@ -77,8 +77,8 @@ expansion, their span and their call being one; a site that takes the place of a
 under the same item name of a file, the count unchanged (two functions of one name in a
 file share an entry); code kept from a Clippy run by other means than the word the search
 reads (a `cfg` the build script sets when it reads a Clippy run's environment; the word
-with a comment before what ends it); that a file denies the lint (the modules' own tests
-hold that). The item is named by the nearest line above the site, indented less than it,
+with a comment before what ends it); that the library denies the lint (one line of
+`src/lib.rs`). The item is named by the nearest line above the site, indented less than it,
 that opens a `fn`, a `const`, a `static` or a `macro_rules!`: a name for a reader, and the
 judgement does not rest on it, since every site is counted under some name of its file.
 """

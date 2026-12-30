@@ -80,9 +80,9 @@ handler, which is what `num-bigint`'s own vectors reach), so the engine adds no 
 infallible methods is handed to that same handler) and no refusal (no operand length the engine
 declines; above a transform's longest length it splits, section 1.1). The property tests of
 section 3.2 run through `BigNumber`'s public operations as one of their paths at every length
-class, and an architecture test over `src/primitives/number/` refuses `panic!`, `unwrap`,
-`expect` and a run-time `assert!` (a `debug_assert!` and the `const` assertions of section 3.3
-stand) in the engine's non-test code; the cost of the four at
+class; the crate's lints refuse `panic!`, `unwrap` and `expect` in the engine's non-test code, and
+`tests/arch_prealloc_bounded_by_element_1768.rs` a run-time `assert!` (a `debug_assert!` and the
+`const` assertions of section 3.3 stand); the cost of the four at
 the large sizes (the radix texts' quadratic basecase above all) is measured by the third pull
 request, not assumed.
 
@@ -468,7 +468,7 @@ interpreter, under the flag, can reach after each step.
 **Built so far.** L1: `src/primitives/number/large.rs` and its three parts (`large/bytes.rs`,
 `large/text.rs`, `large/bridge.rs`), proven by `src/primitives/number/large_tests.rs`, the
 interpreter's decline at each number site under an allocator ceiling
-(`src/script/spend/num_int_tests.rs`) and `tests/arch_number_engine_no_panic_514.rs`.
+(`src/script/spend/num_int_tests.rs`) and `tests/arch_prealloc_bounded_by_element_1768.rs`.
 L2: `src/primitives/number/large/mul.rs` (the basecase, Karatsuba, the unbalanced form and the
 squares; no Toom-3 rung, the sweep keeping none; the thresholds and their run in
 [`sweep-514-l2.md`](sweep-514-l2.md)), proven by `src/primitives/number/large/mul_tests.rs` and
