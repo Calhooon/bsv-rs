@@ -1,0 +1,135 @@
+{
+ "spec": "spec@387dab35",
+ "note": "Recorded block-path verdicts of the judge (bsv-script-lean bsvs eval, spec@387dab35; bitcoin-sv v1.2.3 6504a3af) for a one-input no-signature spend of a coin at coin_height, spent at 981900. Read where the judge is absent. SCRIPT_ERR_ dropped; genesis_height is mainnet's.",
+ "genesis_height": 620538,
+ "cases": [
+  {
+   "group": "before",
+   "lock": "0063006751670068",
+   "unlock": "",
+   "version": 1,
+   "coin_height": 620537,
+   "block": "valid"
+  },
+  {
+   "group": "at",
+   "lock": "0063006751670068",
+   "unlock": "",
+   "version": 1,
+   "coin_height": 620538,
+   "block": "UNBALANCED_CONDITIONAL"
+  },
+  {
+   "group": "before",
+   "lock": "0063006751670068",
+   "unlock": "",
+   "version": 2,
+   "coin_height": 620537,
+   "block": "valid"
+  },
+  {
+   "group": "at",
+   "lock": "0063006751670068",
+   "unlock": "",
+   "version": 2,
+   "coin_height": 620538,
+   "block": "UNBALANCED_CONDITIONAL"
+  },
+  {
+   "group": "before",
+   "lock": "0063006751670068",
+   "unlock": "51",
+   "version": 2,
+   "coin_height": 620537,
+   "block": "valid"
+  },
+  {
+   "group": "at",
+   "lock": "0063006751670068",
+   "unlock": "51",
+   "version": 2,
+   "coin_height": 620538,
+   "block": "UNBALANCED_CONDITIONAL"
+  },
+  {
+   "group": "before",
+   "lock": "7551",
+   "unlock": "0063006751670068",
+   "version": 2,
+   "coin_height": 620537,
+   "block": "valid"
+  },
+  {
+   "group": "at",
+   "lock": "7551",
+   "unlock": "0063006751670068",
+   "version": 2,
+   "coin_height": 620538,
+   "block": "UNBALANCED_CONDITIONAL"
+  },
+  {
+   "group": "before",
+   "lock": "61",
+   "unlock": "0063006751670068",
+   "version": 2,
+   "coin_height": 620537,
+   "block": "valid"
+  },
+  {
+   "group": "at",
+   "lock": "61",
+   "unlock": "0063006751670068",
+   "version": 2,
+   "coin_height": 620538,
+   "block": "UNBALANCED_CONDITIONAL"
+  },
+  {
+   "group": "before",
+   "lock": "7551",
+   "unlock": "006300675167006851",
+   "version": 2,
+   "coin_height": 620537,
+   "block": "valid"
+  },
+  {
+   "group": "at",
+   "lock": "7551",
+   "unlock": "006300675167006851",
+   "version": 2,
+   "coin_height": 620538,
+   "block": "UNBALANCED_CONDITIONAL"
+  },
+  {
+   "group": "before",
+   "lock": "61",
+   "unlock": "006300675167006851",
+   "version": 2,
+   "coin_height": 620537,
+   "block": "valid"
+  },
+  {
+   "group": "at",
+   "lock": "61",
+   "unlock": "006300675167006851",
+   "version": 2,
+   "coin_height": 620538,
+   "block": "UNBALANCED_CONDITIONAL"
+  },
+  {
+   "group": "control",
+   "lock": "5163516a6700675168",
+   "unlock": "",
+   "version": 2,
+   "coin_height": 620537,
+   "block": "OP_RETURN"
+  },
+  {
+   "group": "control",
+   "lock": "0063006751678d0068",
+   "unlock": "",
+   "version": 2,
+   "coin_height": 620537,
+   "block": "DISABLED_OPCODE"
+  }
+ ]
+}

@@ -104,10 +104,15 @@ impl BeefIndex {
                     Some(_) => again += 1,
                 }
             }
-            let txids = self
+            let mut txids = self
                 .proven
                 .cost(first)
                 .beside(self.proven_again.cost(again));
+            if self.check_spends {
+                // A repeat also enters `proven_last` (the last-carrier read),
+                // at most one new entry per `again`.
+                txids = txids.beside(self.proven_last.cost(again));
+            }
             let cost = self.bumps.cost(1).then(txids);
             (self.ledger.judge_cost(cost)).map_err(|over| declined(bump.offset, over))?;
         }
@@ -125,7 +130,8 @@ impl BeefIndex {
                 Some(earliest) if *earliest != position => self
                     .proven_again
                     .put(&mut self.ledger, (*txid, position))
-                    .map(drop),
+                    .map(drop)
+                    .and_then(|()| self.note_later_carrier(*txid, position)),
                 Some(_) => Ok(()),
             };
             // Judged above as one: nothing past it is asked.

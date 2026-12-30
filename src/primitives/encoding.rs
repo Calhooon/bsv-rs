@@ -69,6 +69,9 @@ mod text_tests;
 #[cfg(any(feature = "block", feature = "compat"))]
 pub(crate) use reader::fixed_bytes;
 pub use reader::{bounded_capacity, Reader};
+pub(crate) use reader::{
+    bounded_capacity_for, bounded_capacity_for_map, bounded_vec, grow_bounded,
+};
 pub use writer::{
     from_var_int, to_var_int, to_var_int_base128, var_int_base128_len, var_int_len, Writer,
     MAX_COMPACT_SIZE,

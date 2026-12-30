@@ -185,6 +185,121 @@ fn a_cursor_whose_later_proven_position_is_not_later_or_names_no_bump_is_refused
     }
 }
 
+/// Runs the streaming verifier to its verdict on the bytes.
+fn verdict_of(bytes: &[u8], headers: &SeededHashMap<u64, Hash32>) -> Verdict {
+    let mut reader = StreamVerifier::new(bytes, headers, None);
+    loop {
+        if let Progress::Verdict(verdict) = reader.step().unwrap() {
+            return verdict;
+        }
+    }
+}
+
+/// The streaming verifier reads a proven source's coin height from the LAST
+/// BUMP that carries the txid (its written position), as `Beef::find_bump`,
+/// the in-memory `Transaction::verify` and the TypeScript SDK's `findBump`
+/// take it (`ts-stack@4d0ea63c8` `Beef.ts:570-586`); go-sdk's `FindBump`/
+/// `FindBumpByHash` take the first (`go-sdk@2ca481c` `transaction/beef.go:620-630`).
+/// The body carries one txid at two heights
+/// with both roots supplied: `proven` holds the earliest carrier (position 0,
+/// HEIGHT) and `proven_again` the later (position 1, LATER), so the coin
+/// height is LATER, the last carrier's, which this test expects.
+#[test]
+fn the_stream_reads_a_coin_height_from_the_last_carrier() {
+    let (cursor, txid) = last_with_proofs();
+    assert_eq!(cursor.index.proven_source_height(&txid), Some(LATER));
+}
+
+/// A path the coin-height rule does not take is still root-checked: a body
+/// carrying one txid at two heights, with only the LAST path's root supplied,
+/// is refused on the first (unsupplied) path's root, the same refusal
+/// whichever carrier the coin height reads; the whole-body root check holds
+/// for every supplied path.
+#[test]
+fn a_path_the_coin_height_does_not_take_is_still_root_checked() {
+    let (parent, _) = parent_and_child();
+    let bytes = beef(&[bump(&parent, HEIGHT), bump(&parent, LATER)], &[]);
+    // Only the last path's root (LATER) is carried; the earlier one is not.
+    let headers = headers(&[(&parent, LATER)]);
+    let verdict = verdict_of(&bytes, &headers);
+    let Verdict::Invalid { reason, .. } = verdict else {
+        panic!("expected Invalid, got {verdict:?}");
+    };
+    assert_eq!(
+        reason,
+        Reason::RootNotCarried {
+            height: HEIGHT,
+            root: parent.hash(),
+        }
+    );
+}
+
+/// ONE body this crate's stream writer builds — one txid (a raw proven
+/// entry) carried by two BUMPs, the earlier at HEIGHT (position zero) and the
+/// later at LATER (position one) — handed to every door that reads a proof by
+/// txid. Each takes the LAST carrier (position one, LATER):
+/// `Beef::find_bump_index`/`find_bump`, the link door
+/// `find_atomic_transaction`, and the streaming verifier's proven-source coin
+/// height. The streaming door reads the last carrier (LATER), as the other
+/// by-txid doors do, so every door answers `Some(LATER)`.
+#[test]
+fn every_by_txid_proof_door_takes_the_last_bump_when_two_prove_one_txid() {
+    use crate::transaction::Beef;
+    let (parent, _) = parent_and_child();
+    let txid = parent.txid();
+    let bytes = beef(
+        &[bump(&parent, HEIGHT), bump(&parent, LATER)],
+        &[(&parent, Some(0))],
+    );
+
+    // The in-memory by-txid doors take the last carrier.
+    let bundle = Beef::from_binary(&bytes).unwrap();
+    assert_eq!(bundle.find_bump_index(txid), Some(1), "find_bump_index");
+    assert_eq!(
+        bundle.find_bump(txid).map(|b| b.block_height),
+        Some(LATER as u32),
+        "find_bump",
+    );
+    let linked = bundle
+        .find_atomic_transaction(txid)
+        .unwrap()
+        .expect("the link door returns the subject");
+    assert_eq!(
+        linked.merkle_path.as_ref().map(|p| p.block_height),
+        Some(LATER as u32),
+        "the link door attaches the last BUMP",
+    );
+
+    // The streaming door's proven-source coin height takes the last carrier too.
+    let headers = headers(&[(&parent, HEIGHT), (&parent, LATER)]);
+    let seen = cursors(&bytes, &headers, false);
+    let index = &seen.last().unwrap().index;
+    assert_eq!(
+        index.proven_source_height(&parent.hash()),
+        Some(LATER),
+        "the streaming verifier's proven-source coin height",
+    );
+}
+
+/// The last-carrier read stays O(1) and correct over many later carriers of
+/// one txid: a txid carried by its earliest BUMP and several later ones reads
+/// the greatest position, from `proven_last`, with no scan of `proven_again`.
+#[test]
+fn the_last_carrier_read_is_the_greatest_of_many_carriers() {
+    let (parent, _) = parent_and_child();
+    let heights: Vec<u64> = (HEIGHT..HEIGHT + 5).collect();
+    let bumps: Vec<Vec<u8>> = heights.iter().map(|h| bump(&parent, *h)).collect();
+    let bytes = beef(&bumps, &[(&parent, Some(0))]);
+    let header_pairs: Vec<(&Transaction, u64)> = heights.iter().map(|h| (&parent, *h)).collect();
+    let headers = headers(&header_pairs);
+    let seen = cursors(&bytes, &headers, false);
+    let index = &seen.last().unwrap().index;
+    assert_eq!(
+        index.proven_source_height(&parent.hash()),
+        heights.last().copied(),
+    );
+}
+
 fn held_cursors() -> (Vec<Cursor>, Transaction, Transaction) {
     let (parent, child) = parent_and_child();
     let bytes = beef(
@@ -562,7 +677,9 @@ fn a_many_entry_cursors_bytes_are_pinned_so_each_sort_of_its_writer_holds() {
     // txids, the txids proven again, the transactions, their edges and the
     // outputs wanted), each set a table whose order is the process key's: a
     // writer that dropped one sort writes these entries in an order that
-    // differs from run to run, and the digest below is the sorted bytes'.
+    // differs from run to run, and the digest below is the sorted bytes'. The
+    // folded bundle leaves one coin an entry spent whose maker is not of
+    // it, so the cursor opens with the BSC7 word and carries that coin.
     let (parent, child) = parent_and_child();
     let bytes = beef(
         &[bump(&parent, HEIGHT)],
@@ -586,7 +703,7 @@ fn a_many_entry_cursors_bytes_are_pinned_so_each_sort_of_its_writer_holds() {
     let written = cursor.to_binary();
     assert_eq!(
         to_hex(&crate::primitives::sha256(&written)),
-        "4181866d64568a862503a083030832d2f1170497822ad40f62a651211fbf791b",
+        "46185fe5cc6ef52e233439e6b5f265322854c55bf4539de7dd030e12d3d44042",
         "the cursor's bytes ({} of them) are not the sorted writer's",
         written.len()
     );
@@ -644,4 +761,165 @@ fn the_work_presence_bits_are_one_bit_each_and_share_none_1724() {
         assert_eq!(back.index.script_work.txid, changed.index.script_work.txid);
         assert_eq!(back.index.script_work.stream, total);
     }
+}
+
+/// A valid `BSC7` cursor: a spender of a two-output maker folds before the
+/// maker, so both coins are outstanding. Returns the cursor, the byte position
+/// of its spent region in the bytes its writer produces, and that region's
+/// bytes (the count varint and the two outpoints). The position is the one at
+/// which removing the region's bytes reproduces a `BSC6` cursor of the same
+/// state (its set emptied), so a coincidental match of the region's bytes
+/// elsewhere (the edges carry the same outpoints) is not taken.
+fn bsc7_cursor() -> (Cursor, usize, Vec<u8>) {
+    let (maker, spender) = parent_and_child();
+    let bumps = [bump(&spender, HEIGHT), bump(&maker, LATER)];
+    let bytes = beef(&bumps, &[(&spender, Some(0)), (&maker, Some(1))]);
+    let hdrs = headers(&[(&spender, HEIGHT), (&maker, LATER)]);
+    let seen = cursors(&bytes, &hdrs, true);
+    let cursor = seen
+        .into_iter()
+        .find(|c| c.to_binary()[..4] == *b"BSC7")
+        .expect("a BSC7 cursor while both coins are outstanding");
+    assert_eq!(reread(&cursor).unwrap().to_binary(), cursor.to_binary());
+    let full = cursor.to_binary();
+    // The bytes the writer puts for the set: the count, then each outpoint by
+    // txid and little-endian vout, by outpoint ascending (`write_spent`).
+    let mut coins: Vec<(Hash32, u32)> = cursor.index.spent.iter().copied().collect();
+    assert_eq!(coins.len(), 2, "two coins outstanding");
+    coins.sort_unstable();
+    let mut section = vec![coins.len() as u8];
+    for (txid, vout) in &coins {
+        section.extend_from_slice(txid);
+        section.extend_from_slice(&vout.to_le_bytes());
+    }
+    // The same cursor with the set emptied writes BSC6 and no region.
+    let mut emptied = cursor.clone();
+    for coin in &coins {
+        emptied.index.spent.remove(coin);
+    }
+    let empty = emptied.to_binary();
+    assert_eq!(empty[..4], *b"BSC6", "an emptied set writes BSC6");
+    assert_eq!(
+        full.len() - empty.len(),
+        section.len(),
+        "the region's length"
+    );
+    // The one position whose removal reproduces the emptied bytes (past the
+    // magic the two differ only by the region).
+    let at = (4..=full.len() - section.len())
+        .find(|&p| {
+            full[p..p + section.len()] == section[..] && {
+                let mut spliced = full[..p].to_vec();
+                spliced.extend_from_slice(&full[p + section.len()..]);
+                spliced[4..] == empty[4..]
+            }
+        })
+        .expect("the spent region");
+    (cursor, at, section)
+}
+
+#[test]
+fn a_cursor_claiming_a_spent_set_under_a_structure_only_mode_is_refused() {
+    // The set is recorded only under spend checks; the writer never writes it
+    // beside the mode byte `0`.
+    let (cursor, _, _) = bsc7_cursor();
+    assert!(reread(&cursor).is_ok());
+    let mut changed = cursor;
+    changed.index.check_spends = false;
+    // The writer keeps BSC7 (a coin is outstanding) and writes mode byte `0`.
+    assert_eq!(changed.to_binary()[..4], *b"BSC7");
+    assert_eq!(
+        reread(&changed).unwrap_err(),
+        not_a_cursor("a spent set under a structure-only cursor")
+    );
+}
+
+#[test]
+fn a_cursor_whose_spent_set_is_empty_is_refused() {
+    // The writer carries the set only when it is not empty (a BSC6 cursor
+    // otherwise); a BSC7 count of zero is a shape it never writes.
+    let (cursor, at, section) = bsc7_cursor();
+    let full = cursor.to_binary();
+    assert!(Cursor::from_binary(&full).is_ok());
+    // Replace [count = 2][two outpoints] with [count = 0].
+    let mut blob = full[..at].to_vec();
+    blob.push(0x00);
+    blob.extend_from_slice(&full[at + section.len()..]);
+    assert_eq!(
+        Cursor::from_binary(&blob).unwrap_err(),
+        not_a_cursor("an empty spent set")
+    );
+}
+
+#[test]
+fn a_cursor_whose_spent_coins_are_not_ascending_is_refused() {
+    // The writer sorts the set strictly ascending by outpoint; a descending
+    // pair, and a repeat, are shapes it never writes.
+    let (cursor, at, section) = bsc7_cursor();
+    let full = cursor.to_binary();
+    assert_eq!(
+        section.len(),
+        1 + 2 * (32 + 4),
+        "the count and two 36-byte outpoints"
+    );
+    assert_eq!(section[0], 0x02, "two coins, a one-byte count");
+    let first = section[1..1 + 36].to_vec();
+    let second = section[1 + 36..1 + 72].to_vec();
+    assert!(first < second, "the writer wrote them ascending");
+    for pair in [[&second, &first], [&first, &first]] {
+        let mut blob = full[..=at].to_vec();
+        blob.extend_from_slice(pair[0]);
+        blob.extend_from_slice(pair[1]);
+        blob.extend_from_slice(&full[at + section.len()..]);
+        assert_eq!(
+            Cursor::from_binary(&blob).unwrap_err(),
+            not_a_cursor("spent coins out of order")
+        );
+    }
+}
+
+/// The spent region of a BSC7 cursor rewritten to hold one outpoint, with the
+/// rest of the cursor's bytes unchanged.
+fn with_one_spent_coin(txid: &[u8; 32], vout: u32) -> Vec<u8> {
+    let (cursor, at, section) = bsc7_cursor();
+    let full = cursor.to_binary();
+    assert!(Cursor::from_binary(&full).is_ok());
+    let mut region = vec![0x01u8];
+    region.extend_from_slice(txid);
+    region.extend_from_slice(&vout.to_le_bytes());
+    let mut blob = full[..at].to_vec();
+    blob.extend_from_slice(&region);
+    blob.extend_from_slice(&full[at + section.len()..]);
+    blob
+}
+
+#[test]
+fn a_cursor_whose_spent_set_names_a_coinbase_null_outpoint_is_refused() {
+    // A coinbase names no prior coin, so the writer never records its null
+    // outpoint (`[0; 32]:u32::MAX`) as a coin a folded entry spent.
+    let blob = with_one_spent_coin(&[0; 32], u32::MAX);
+    assert_eq!(
+        Cursor::from_binary(&blob).unwrap_err(),
+        not_a_cursor("a coinbase null outpoint in the spent set")
+    );
+}
+
+#[test]
+fn a_cursor_naming_a_coin_a_raw_entry_still_holds_as_spent_is_refused() {
+    // A coin a raw entry of the bundle still holds unspent carries its spent
+    // state through that output; the writer never records it in this set. At
+    // the BSC7 pause the spender has folded as a raw entry and still holds its
+    // own output 0, so that outpoint is a coin the set must never name.
+    let (_maker, spender) = parent_and_child();
+    let held = spender.hash();
+    let (cursor, _, _) = bsc7_cursor();
+    assert!(
+        cursor.index.output_available(&held, 0),
+        "the spender's own output 0 is held by its raw entry"
+    );
+    let blob = with_one_spent_coin(&held, 0);
+    assert_eq!(
+        Cursor::from_binary(&blob).unwrap_err(),
+        not_a_cursor("a spent coin a raw entry of the bundle still holds")
+    );
 }

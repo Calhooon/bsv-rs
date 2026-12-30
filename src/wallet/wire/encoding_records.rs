@@ -3,7 +3,7 @@
 
 use super::encoding::NIL_SENTINEL;
 use super::WireReader;
-use crate::primitives::{bounded_capacity, to_base64};
+use crate::primitives::{bounded_vec, to_base64};
 use crate::wallet::types::{
     BasketInsertion, IdentityCertificate, IdentityCertifier, InternalizeOutput, WalletAction,
     WalletActionInput, WalletActionOutput, WalletCertificate, WalletOutput, WalletPayment,
@@ -339,11 +339,11 @@ impl WireReader<'_> {
         } else {
             // An input begins with a 33-byte source outpoint (a 32-byte txid
             // and an index varint of one byte at least).
-            let mut inputs = Vec::with_capacity(bounded_capacity(
+            let mut inputs = bounded_vec(
                 crate::primitives::saturating_usize(inputs_count),
                 self.remaining(),
                 33,
-            ));
+            );
             for _ in 0..inputs_count {
                 inputs.push(self.read_wallet_action_input()?);
             }
@@ -356,11 +356,11 @@ impl WireReader<'_> {
             None
         } else {
             // An output is eight fields, each a read of one byte at least.
-            let mut outputs = Vec::with_capacity(bounded_capacity(
+            let mut outputs = bounded_vec(
                 crate::primitives::saturating_usize(outputs_count),
                 self.remaining(),
                 8,
-            ));
+            );
             for _ in 0..outputs_count {
                 outputs.push(self.read_wallet_action_output()?);
             }

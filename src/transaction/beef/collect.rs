@@ -239,14 +239,20 @@ fn collect_element(
             // and the txid it hashed from them (its hash is theirs, not a
             // serialization's, and computed once): the decoder's hash is
             // the txid in wire order. The parse does not cache a second whole
-            // copy of these bytes (`from_binary_uncached`), and the one copy
-            // kept is shrunk to the transaction's length, where the decoder's
-            // growing buffer leaves spare capacity: the entry holds the
-            // serialization once, as the `from_reader` path does (bsv-rs#1607).
-            let tx = Transaction::from_binary_uncached(&body.raw)?;
-            let txid = Txid::from_wire_bytes(txid);
+            // copy of these bytes (`from_binary_uncached`).
             let mut raw = body.raw;
+            // The decoder's structured input and output lists are not read on
+            // this path: the transaction is read again from the bytes below.
+            // They are released, and the one copy kept is shrunk to the
+            // transaction's length (the decoder's growing buffer leaves spare
+            // capacity), before that read, so neither sits on the heap beside
+            // the structures the re-read grows: the entry holds the
+            // serialization once, as the `from_reader` path does (bsv-rs#1607).
+            drop(body.inputs);
+            drop(body.outputs);
             raw.shrink_to_fit();
+            let tx = Transaction::from_binary_uncached(&raw)?;
+            let txid = Txid::from_wire_bytes(txid);
             txs.push(BeefTx::from_parts(tx, raw, bump_index).with_txid(txid));
         }
         // A txid-only entry's 32 bytes on the wire, in wire order.

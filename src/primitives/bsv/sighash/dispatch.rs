@@ -220,14 +220,17 @@ impl TxSighashCache {
     /// scope without the CHRONICLE bit, the original digest otherwise (whose
     /// serialization covers every input, as the reference's does).
     ///
-    /// # Panics
-    ///
-    /// Under the BIP-143 digest, if `input_index` is out of range (the
-    /// contract of [`build_sighash_preimage`](super::build_sighash_preimage)).
-    #[allow(
-        clippy::panic,
-        reason = "#134: the documented `# Panics` contract; a Result here is a breaking change"
-    )]
+    /// An `input_index` at or past the number of inputs names no input: the
+    /// digest is then the out-of-range sentinel `SIGHASH_ONE`, in both
+    /// branches. The original branch already answers it
+    /// ([`compute_sighash_original_for_signing`], the node's
+    /// `SignatureHashOriginal`, `interpreter.cpp:2089-2092`); the BIP-143
+    /// branch answers it alike here, where the node's `SignatureHashBIP143`
+    /// has no range guard and is never reached with such an index. A `CHECKSIG`
+    /// verifies the signature against `SIGHASH_ONE`: one signed over it verifies,
+    /// one over any other digest fails, a verdict never an abort (the signing-side
+    /// [`build_sighash_preimage`](super::build_sighash_preimage) keeps its own
+    /// documented panic for callers that build their own transaction).
     pub fn sighash_dispatched_for_signing(
         &self,
         input_index: usize,
@@ -248,11 +251,7 @@ impl TxSighashCache {
             });
         }
         let Some(input) = self.inputs.get(input_index) else {
-            panic!(
-                "input index {} out of range (transaction has {} inputs)",
-                input_index,
-                self.inputs.len()
-            )
+            return SIGHASH_ONE;
         };
         let midstates = [
             self.hash_prevouts(scope),
@@ -289,9 +288,20 @@ pub(super) const SIGHASH_ONE: [u8; 32] = {
 /// It is the BIP143 digest when the scope carries the FORKID bit and not the
 /// CHRONICLE bit, the original digest otherwise (`interpreter.cpp:2118-2123`).
 /// Internal byte order, as [`compute_sighash_for_signing`].
+///
+/// An `input_index` at or past the number of inputs is the out-of-range
+/// sentinel `SIGHASH_ONE` in both branches, equal to
+/// [`TxSighashCache::sighash_dispatched_for_signing`]: the original branch
+/// already answers it (the node's `SignatureHashOriginal`), and the BIP143
+/// branch answers it alike here. The
+/// lower-level [`compute_sighash_for_signing`] keeps its own documented panic
+/// for a caller that builds its own in-range transaction.
 #[must_use]
 pub fn compute_sighash_dispatched_for_signing(params: &SighashParams<'_>) -> [u8; 32] {
     if (params.scope & SIGHASH_FORKID) != 0 && (params.scope & SIGHASH_CHRONICLE) == 0 {
+        if params.input_index >= params.inputs.len() {
+            return SIGHASH_ONE;
+        }
         compute_sighash_for_signing(params)
     } else {
         compute_sighash_original_for_signing(params)

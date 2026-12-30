@@ -61,6 +61,13 @@ pub use encoding::{
     from_var_int, to_base58, to_base58_check, to_base64, to_hex, to_utf8_bytes, to_var_int,
     to_var_int_base128, var_int_base128_len, var_int_len, Reader, Writer, MAX_COMPACT_SIZE,
 };
+#[allow(
+    unused_imports,
+    reason = "each helper is used only by the wire readers of its feature slice"
+)]
+pub(crate) use encoding::{
+    bounded_capacity_for, bounded_capacity_for_map, bounded_vec, grow_bounded,
+};
 pub use hash::{
     hash160, hkdf_sha256, hkdf_sha256_expand, hkdf_sha256_extract, hkdf_sha512, hkdf_sha512_expand,
     hkdf_sha512_extract, pbkdf2_sha512, ripemd160, sha1, sha1_hmac, sha256, sha256_hmac, sha256d,

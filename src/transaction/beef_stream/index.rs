@@ -19,7 +19,7 @@ use super::memory_budget::exact_sum;
 use super::spends::{refuse_confiscation, refuse_non_final, refuse_p2sh_output};
 use super::{
     check_transaction, BeefIndex, ChainTip, Element, Folded, Hash32, Headers, Matured, Reason,
-    Referenced, Refusal, Retained, Stop, TxEntry,
+    Referenced, Refusal, Retained, SpendRefusal, Stop, TxEntry,
 };
 
 /// A transaction's unspent outputs by index, as its entry holds them.
@@ -43,6 +43,7 @@ impl BeefIndex {
             bumps: List::new(),
             proven: Table::default(),
             proven_again: Set::default(),
+            proven_last: Table::default(),
             txs: Table::default(),
             last_raw: None,
             last_raw_repeat: None,
@@ -57,6 +58,7 @@ impl BeefIndex {
             floors_kept: check_spends,
             wanted: None,
             deferred: Deferred::default(),
+            spent: Set::default(),
             held: Held::default(),
             ledger: Ledger::default(),
         }
@@ -409,13 +411,13 @@ impl BeefIndex {
         // What the fold makes, its entry's parts ahead, judged as one before
         // any of it is made (#91): a decline leaves the index as it was.
         if self.ledger.limited() {
-            let cost =
-                (self.entry_cost(txid, body, seen)).then(self.rest_of_fold(txid, body, seen, new));
+            let cost = (self.entry_cost(txid, body, seen))
+                .then(self.rest_of_fold(txid, coinbase, body, seen, new));
             (self.ledger.judge_cost(cost)).map_err(|over| declined(offset, over))?;
         }
         if SPENDS {
             let spends = self.judge_spends(
-                offset, txid, bump_index, body, from, spent, evaluation, tip, seen,
+                offset, txid, bump_index, coinbase, body, from, spent, evaluation, tip, seen,
             );
             if let Some(next) = spends? {
                 return Ok(Folded::Paused(next));
@@ -434,7 +436,7 @@ impl BeefIndex {
             (self.deferred.wake(&mut self.ledger, txid)).map_err(|over| declined(offset, over))?;
         }
         if SPENDS && self.check_spends && !seen {
-            self.spend_inputs(body)
+            self.spend_inputs(txid, coinbase, body)
                 .map_err(|over| declined(offset, over))?;
         }
         self.note_raw(
@@ -447,12 +449,46 @@ impl BeefIndex {
         Ok(Folded::In)
     }
 
-    /// The outpoints `body` spends are no longer wanted, and the set keeps
-    /// the least room that holds the rest, with no bound too, as a set read
-    /// back from a cursor's bytes holds them (#91); then the outputs it
-    /// spends are let go.
-    fn spend_inputs<T: TxFields>(&mut self, body: &T) -> Result<(), Over> {
+    /// A coin `body` spends is spent at most once across the bundle, in the
+    /// order that holds the reader's bytes to a cursor's at this step's end
+    /// (#91). The set the double-spend check reads is updated FIRST, then the
+    /// outpoints no longer wanted, then the outputs a raw maker holds are let
+    /// go LAST (a release never precedes an allocation here):
+    ///
+    /// 1. In one pass this entry's own coins the set holds leave it (its
+    ///    outputs carry the spent state onward); then each non-coinbase spend
+    ///    of a coin whose maker is not a raw entry (in one pass) or any coin
+    ///    (in two passes) is recorded; then the set settles to its least room,
+    ///    as a set read back from a cursor's bytes holds it.
+    /// 2. The outpoints a two-pass reader still waited for are no longer
+    ///    wanted; that set settles likewise.
+    /// 3. The outputs a raw entry of the maker holds are let go.
+    #[allow(clippy::cast_possible_truncation, reason = "output index fits u32")]
+    fn spend_inputs<T: TxFields>(
+        &mut self,
+        txid: &Hash32,
+        coinbase: bool,
+        body: &T,
+    ) -> Result<(), Over> {
         let n_inputs = body.input_count();
+        if self.wanted.is_none() && !self.spent.is_empty() {
+            for vout in 0..body.output_count() {
+                self.spent.remove(&(*txid, vout as u32));
+            }
+        }
+        if !coinbase {
+            for i in 0..n_inputs {
+                let (prev, vout) = {
+                    let input = body.input(i);
+                    (input.prev, input.vout)
+                };
+                if self.wanted.is_some() || !self.is_raw(&prev) {
+                    let BeefIndex { ledger, spent, .. } = &mut *self;
+                    spent.put(ledger, (prev, vout))?;
+                }
+            }
+        }
+        self.spent.settle(&mut self.ledger)?;
         if let Some(wanted) = self.wanted.as_mut() {
             for i in 0..n_inputs {
                 let input = body.input(i);
@@ -461,8 +497,11 @@ impl BeefIndex {
             wanted.settle(&mut self.ledger)?;
         }
         for i in 0..n_inputs {
-            let input = body.input(i);
-            self.spend_output(&input.prev, input.vout);
+            let (prev, vout) = {
+                let input = body.input(i);
+                (input.prev, input.vout)
+            };
+            self.spend_output(&prev, vout);
         }
         Ok(())
     }
@@ -479,6 +518,7 @@ impl BeefIndex {
         offset: u64,
         txid: &Hash32,
         bump_index: Option<u64>,
+        coinbase: bool,
         body: &T,
         from: u32,
         spent: &mut dyn FnMut() -> bool,
@@ -486,7 +526,17 @@ impl BeefIndex {
         tip: Option<ChainTip>,
         seen: bool,
     ) -> Result<Option<u32>, Stop> {
-        if !self.check_spends || seen || bump_index.is_some() {
+        if !self.check_spends || seen {
+            return Ok(None);
+        }
+        if bump_index.is_some() {
+            // Every non-coinbase coin is spent at most once across the bundle,
+            // whatever an entry's proof: a coin an earlier input of the bundle
+            // already spent is refused here, before the entry is built. A
+            // coinbase names no prior coin.
+            if !coinbase {
+                self.check_proven_spends(txid, body)?;
+            }
             return Ok(None);
         }
         // the confiscation form first, so a confiscation transaction declines
@@ -496,6 +546,45 @@ impl BeefIndex {
         refuse_p2sh_output(txid, body, evaluation, tip)?;
         refuse_non_final(offset, txid, body.input_count(), body, tip)?;
         self.check_spends_of(offset, txid, body, from, spent, evaluation, tip)
+    }
+
+    /// Every non-coinbase coin a proven entry names is spent at most once
+    /// across the bundle, whatever the maker's own proof and whatever the maker
+    /// is (a raw entry of the bundle, a txid-only entry, or external): a coin an
+    /// earlier input already spent is refused (`SpendRefusal::OutputNotAvailable`),
+    /// before the entry is built. In one pass a coin a raw entry of the bundle
+    /// makes is gone when that entry no longer holds the output; every other
+    /// coin, and in two passes every coin, is gone when the spent set holds it.
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
+    fn check_proven_spends<T: TxFields>(&self, txid: &Hash32, body: &T) -> Result<(), Stop> {
+        for i in 0..body.input_count() {
+            let input = body.input(i);
+            let gone = if self.wanted.is_none() && self.is_raw(&input.prev) {
+                !self.output_available(&input.prev, input.vout)
+            } else {
+                self.spent.contains(&(input.prev, input.vout))
+            };
+            if gone {
+                return Err(Stop::Spend {
+                    offset: input.at,
+                    txid: *txid,
+                    input: Some(i as u32),
+                    why: SpendRefusal::OutputNotAvailable { vout: input.vout },
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Output `vout` of `prev` is an output a raw entry of `prev` holds and no
+    /// entry has spent.
+    pub(super) fn output_available(&self, prev: &Hash32, vout: u32) -> bool {
+        self.txs
+            .get(prev)
+            .and_then(|parent| parent.outputs.as_ref())
+            .and_then(|outputs| outputs.get(vout as usize))
+            .and_then(Option::as_ref)
+            .is_some()
     }
 
     /// What the entry of `body` holds ([`build_entry`](Self::build_entry)),
@@ -510,7 +599,7 @@ impl BeefIndex {
         };
         let wanted = self.wanted.as_ref();
         let mut outputs = (0..body.output_count())
-            .filter(|&vout| kept(wanted, txid, vout))
+            .filter(|&vout| kept(wanted, &self.spent, txid, vout))
             .peekable();
         if !self.check_spends || seen || outputs.peek().is_none() {
             return Cost::bytes(prevs);
@@ -527,14 +616,51 @@ impl BeefIndex {
     /// at once its inputs spend them. The memory of its spend check is the
     /// interpreter's, not the index's, and is not counted here. Read under a
     /// limit alone.
-    fn rest_of_fold<T: TxFields>(&self, txid: &Hash32, body: &T, seen: bool, new: bool) -> Cost {
-        // In the order the fold makes them.
+    fn rest_of_fold<T: TxFields>(
+        &self,
+        txid: &Hash32,
+        coinbase: bool,
+        body: &T,
+        seen: bool,
+        new: bool,
+    ) -> Cost {
+        // In the order the fold makes them ([`spend_inputs`](Self::spend_inputs)):
+        // the table of transactions, then the spent set, then the wanted set.
         let mut cost = Cost::default();
         let spends = self.check_spends && !seen;
         if new {
             cost = cost
                 .then(self.txs.cost(1))
                 .then(self.deferred.wake_cost(txid));
+        }
+        if spends {
+            // The set lets go this entry's own coins it holds (one pass),
+            // records each spend it keeps that is new to it (a non-coinbase
+            // input whose maker is not this entry and not a raw entry in one
+            // pass, any such input in two passes), and settles to its least
+            // room.
+            let removed = if self.wanted.is_none() {
+                (0..body.output_count())
+                    .filter(|&vout| {
+                        u32::try_from(vout).is_ok_and(|v| self.spent.contains(&(*txid, v)))
+                    })
+                    .count()
+            } else {
+                0
+            };
+            let inserted = if coinbase {
+                0
+            } else {
+                (0..body.input_count())
+                    .map(|i| body.input(i))
+                    .filter(|input| {
+                        (self.wanted.is_some()
+                            || (input.prev != *txid && !self.is_raw(&input.prev)))
+                            && !self.spent.contains(&(input.prev, input.vout))
+                    })
+                    .count()
+            };
+            cost = cost.then(self.spent.cost_after(removed, inserted));
         }
         if let (Some(wanted), true) = (&self.wanted, spends) {
             let spent = (0..body.input_count())
@@ -565,7 +691,8 @@ impl BeefIndex {
         };
         let n_outputs = body.output_count();
         let wanted = self.wanted.as_ref();
-        let keep = |vout: usize| kept(wanted, txid, vout);
+        let spent = &self.spent;
+        let keep = |vout: usize| kept(wanted, spent, txid, vout);
         if !self.check_spends || seen || !(0..n_outputs).any(keep) {
             return Ok((prevs, None));
         }
@@ -746,8 +873,17 @@ impl BeefIndex {
 }
 
 /// Whether output `vout` of `txid` is kept for a later spend: every output,
-/// unless an earlier pass named the outputs worth keeping (`wanted`).
-fn kept(wanted: Option<&Set<(Hash32, u32)>>, txid: &Hash32, vout: usize) -> bool {
+/// unless an earlier pass named the outputs worth keeping (`wanted`); an output
+/// an earlier entry already spent (`spent`) is never kept.
+fn kept(
+    wanted: Option<&Set<(Hash32, u32)>>,
+    spent: &Set<(Hash32, u32)>,
+    txid: &Hash32,
+    vout: usize,
+) -> bool {
+    if u32::try_from(vout).is_ok_and(|v| spent.contains(&(*txid, v))) {
+        return false;
+    }
     match wanted {
         Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
         None => true,

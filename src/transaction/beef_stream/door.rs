@@ -694,9 +694,41 @@ impl<K: Eq + Hash> Set<K> {
         self.set.remove(value)
     }
 
+    /// Whether the set holds `value`.
+    pub(super) fn contains(&self, value: &K) -> bool {
+        self.set.contains(value)
+    }
+
     /// What `more` new values put one at a time cost.
     pub(super) fn cost(&self, more: usize) -> Cost {
         hashed_cost::<K>(self.room.0, self.set.len(), more)
+    }
+
+    /// What a step costs that takes `removed` held values out (free, the room
+    /// kept), then puts `inserted` new ones in, then settles to the least
+    /// room that holds the rest: the puts grown from the room at the length
+    /// left after the removals, then the settle's new table held beside the
+    /// old. This is the sequence a fold runs for the spent set (the coins it
+    /// also makes let go, each new coin recorded, the set settled), so a fold
+    /// that nets no growth costs nothing.
+    pub(super) fn cost_after(&self, removed: usize, inserted: usize) -> Cost {
+        let len = self.set.len().saturating_sub(removed);
+        let put = hashed_cost::<K>(self.room.0, len, inserted);
+        // The room the one-at-a-time puts leave (doubling from the current
+        // room, as [`hashed_cost`] and [`Set::put`] grow it).
+        let want = len.saturating_add(inserted);
+        let mut buckets = self.room.0;
+        while capacity_of(buckets) < want {
+            buckets = buckets.saturating_mul(2).max(4);
+        }
+        // The settle rebuilds the set at its least room when that is smaller,
+        // the new table held beside the old while it is made.
+        let least = least_buckets(want);
+        if least != 0 && least < buckets {
+            put.then(Cost::transient(table_bytes::<K>(least)))
+        } else {
+            put
+        }
     }
 
     /// What [`settle`](Self::settle) costs once `removed` values more are

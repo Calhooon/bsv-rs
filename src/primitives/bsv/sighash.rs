@@ -76,7 +76,7 @@
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::error::{Error, Result};
-use crate::primitives::encoding::{bounded_capacity, var_int_len, Reader, Writer};
+use crate::primitives::encoding::{bounded_vec, var_int_len, Reader, Writer};
 use crate::primitives::hash::sha256d;
 
 mod cache;
@@ -227,7 +227,7 @@ fn read_inputs(reader: &mut Reader<'_>) -> Result<Vec<TxInput>> {
     let count = reader.read_count()?;
     // Each input is >= 41 bytes (txid 32 + vout 4 + script len 1 + sequence 4);
     // bound the pre-allocation so a bogus count varint cannot OOM-abort here.
-    let mut inputs = Vec::with_capacity(bounded_capacity(count, reader.remaining(), 41));
+    let mut inputs = bounded_vec(count, reader.remaining(), 41);
 
     for _ in 0..count {
         // Previous transaction ID (32 bytes)
@@ -262,7 +262,7 @@ fn read_outputs(reader: &mut Reader<'_>) -> Result<Vec<TxOutput>> {
     let output_count = reader.read_count()?;
     // Each output is >= 9 bytes (satoshis 8 + script len 1); bound the
     // pre-allocation so a bogus count cannot OOM-abort before any read.
-    let mut outputs = Vec::with_capacity(bounded_capacity(output_count, reader.remaining(), 9));
+    let mut outputs = bounded_vec(output_count, reader.remaining(), 9);
 
     for _ in 0..output_count {
         // Value (8 bytes LE)

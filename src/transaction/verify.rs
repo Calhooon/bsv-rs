@@ -541,7 +541,16 @@ impl Evaluation<'_> {
         if let Some((spend_word, straddle)) = self.across_eras(tx, vin, source, flags, floors)? {
             return self.input_across_eras(&ctx, spend_word, straddle);
         }
-        let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit());
+        // In the default mode a coin a BUMP proves below the chain's Genesis
+        // height is judged by its era: the first evaluation allows any number
+        // of OP_ELSE for one OP_IF, which the pre-Genesis re-check keeps
+        // (`default_mode_pre_genesis`).
+        let before_genesis = self.chain.is_none()
+            && source
+                .height
+                .is_some_and(|height| u64::from(height) < self.genesis_height);
+        let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit())
+            .with_coin_before_genesis(before_genesis);
         let judged = judge_input(shared, vin, &lock, &unlock, source.satoshis, &rules);
         let verified = match judged.result {
             Ok(verified) => verified,

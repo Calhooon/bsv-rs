@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-30
+
+### Fixed: the height-proving default doors judge a coin before Genesis by its era for the conditional rule
+
+- `Transaction::verify` (and `verify_with_work_budget`, `verify_with_work_budgets`) and the streaming readers (`verify_stream`, `verify_stream_two_pass`, `StreamVerifier`, `AsyncStreamVerifier`) judge a coin a BUMP proves below the chain's Genesis height by its era: a coin created before Genesis may hold any number of `OP_ELSE` for one `OP_IF`, a coin from Genesis on at most one. The refusal (`SCRIPT_ERR_UNBALANCED_CONDITIONAL`) is gated on the coin's era, the node's `utxo_after_genesis` (bitcoin-sv v1.2.3 `6504a3af` `src/script/interpreter.cpp:827-830`, read at `:411`; `conditional_tracker.cpp:51-55`).
+- The gate is a field of the interpreter, set from a word's `UTXO_AFTER_GENESIS` bit under a word and taken as after Genesis in the default mode; the crate's own height-proving default doors clear it for a coin they prove below the chain's Genesis height. No public item carries it: `Spend` without a word and the one-input door (`verify_input`), given no coin height, take a coin as after Genesis, and a caller judging a coin from before Genesis names its era through a word (`InputRules::under` without `UTXO_AFTER_GENESIS`, #1850).
+- `tests/script_pre_genesis_else_witness.rs` pins it against the judge (`bsv-script-lean` `spec@387dab35`): the conditional is valid on the block path for a coin below mainnet's Genesis height at versions 1 and 2, and `SCRIPT_ERR_UNBALANCED_CONDITIONAL` for the same coin at Genesis height or above.
+
+Migration: none.
+
+### Changed: the streaming verifier reads a proven source's coin height from the last BUMP that carries it
+
+The streaming BEEF verifier (`StreamVerifier`, `verify_stream`) now reads a proven source's coin height from the **last** BUMP that carries its txid at level 0 (its greatest written position), as `Beef::find_bump`/`find_bump_index` and the in-memory `Transaction::verify` take it (`src/transaction/beef_stream/spends.rs`, `proven_source_position`), and as the TypeScript SDK's `findBump` does (`ts-stack@4d0ea63c8` `Beef.ts:570-586`). Every reader that resolves a proof by txid takes the last carrier, so this door is consistent with them and follows the reference (rule 1). A reader that honours an entry's own written BUMP index — `to_binary_atomic`, and the maturity-height read `matured` — does not pick a path and is unchanged; both SDKs honour an explicit index in some readers too (the TypeScript SDK's `toBinaryAtomic`/`#mergeBumpEntry`/`#tryToValidateBumpIndex`, go-sdk's `FindAtomicTransactionByHash`). They differ on the by-txid pick — the TypeScript SDK's `findBump` takes the last, go-sdk's `FindBump`/`FindBumpByHash` the first (`go-sdk@2ca481c` `transaction/beef.go:620-630`) — and on the proof-attachment door, where the TypeScript SDK's `findAtomicTransaction` ignores a written index and takes the last and go-sdk's `FindAtomicTransactionByHash` honours it (`transaction/beef.go:703-711`). The read is O(1): a `proven_last` cache (derived, not serialized, empty for every honest bundle) holds the greatest later position, so moving to the last adds no per-input scan of the re-proven set. A bundle that carries two BUMPs for one txid is unreachable in honest operation — a txid confirms in at most one main-chain block — and a whole-body reader refuses a bundle still carrying a stale BUMP whose root the supplied headers do not carry, whichever carrier the height reads, so no honest verdict depends on the choice. `docs/CONTRACTS.md` now states which reader takes which BUMP and that re-pointing an entry (`set_bump_index`) and dropping a superseded BUMP (`retain_bumps`) after a reorganisation is the caller's duty, since the merge keeps both; `docs/DIVERGENCES.md` carries the row.
+
+Migration: none.
+
+### Tests: the count of a several-worker runtime's wallet connections is exact (#1912)
+
+- **What changed.** `a_runtime_of_several_workers_has_one_pool_94` (`tests/wallet_http_pool_94.rs`) opens eight connections with calls of one worker, then makes 1,000 calls, eight at once from all four workers, each eight starting once every connection is idle in the pool, and asserts that not one more is opened. It asserted that eight tasks calling freely open at most 16. No library code changes.
+- **Why.** The pool promises no such bound, and two hosted runs read 17. A call that finds no idle connection starts one; when it is handed another call's first, the one it started is finished in the background and pooled (`hyper-util` 0.1.22, `one_connection_for`). While those are being finished the next call finds none idle and starts another, so the count under free calls is the scheduler's: with those background connects delayed by 20 ms in a scratch copy, the old test read 27 to 31. What the crate promises is one pool a runtime, and that is what the test now counts: a client a call, or a client a worker, fails it.
+
+### Changed: wire pre-allocations are sized through heap-safe capacity helpers (#1768)
+
+- A reader that reserves a collection from a length prefix read off the wire sizes the reservation through `bounded_vec`, `bounded_capacity_for` or `bounded_capacity_for_map`. Each bounds the count by the bytes left and by a fixed heap budget of one mebibyte divided by the element size, so a `Vec::with_capacity` (or a map's `with_capacity_and_hasher`) of the result reserves on the order of that budget whatever the declared count; a larger honest collection is not refused for its size, the read loop grows it past the hint as the real elements arrive, so no verdict, error text or wire byte turns on the budget. `bounded_capacity` keeps its public signature and now states the caller's duty for sizing a `with_capacity` from its count (`docs/CONTRACTS.md` carries it too). `tests/arch_prealloc_bounded_by_element_1768.rs` holds that no reader under `src/` calls `bounded_capacity`, that every `with_capacity` under `src/wallet/wire/` routes through a heap-safe helper, and that no heap-safe helper is sized with a `min` of one outside the one allowlisted internal re-reader.
+- A reader that grows such a collection past the fixed-budget pre-allocation now grows it toward the real element count with `grow_bounded` rather than by a push-grown `Vec`'s doubling: once the pre-allocation is full it reserves exactly the elements still to read, bounded again by the bytes left and the one-mebibyte budget, so the capacity ends at the count rather than at up to twice it, and no single reservation passes the budget. The transaction reader's input and output loops grow this way (`src/transaction/transaction/reader.rs`), so the whole-BEEF collect path's re-read holds the input and output structs at the count, not at a doubling cap above it; the opt-in parse-heap bound (#1609: an admitted parse's real peak heap is at most about twice its smallest admitting budget) is kept for every honest size and shape of a many-input transaction, not only the one size the point test measures. `tests/beef_parse_budget_heap_sweep_1609.rs` pins that bound across a sweep of sizes and shapes, and a `grow_bounded` unit test (`#1768`) pins that its reservations stay within the bytes left and the budget whatever the count. The point test `beef_parse_budget_input_heavy_heap_1609.rs` and the #1609 budget model are unchanged.
+- A transaction of 100,000 inputs now parses in about 3.8 ms where 0.12.1 took about 2.3 ms; a transaction of two inputs is unchanged within one percent.
+
+Migration: none.
+
+### Changed: a streamed BEEF spends each non-coinbase coin by at most one input
+
+- The three streaming BEEF readers share one fold that holds each non-coinbase coin a streamed BEEF names to at most one spending input across the whole bundle: a coin an earlier input of the bundle already spent is refused as `SpendRefusal::OutputNotAvailable`, following the node. The fold records each spent coin no raw entry of the bundle has yet materialized — an external coin, or one a txid-only entry names — and settles it against the raw entry that makes it; the memory this costs is bounded by the index's ledger. A resumed reading carries the recorded coins on its cursor, under the magic `BSC7` when the set is non-empty and `BSC6` when it is empty; the cursor reader refuses a spent set its writer never writes — an empty set, a coin out of ascending order, a coinbase null outpoint, or a coin a raw entry of the bundle still holds unspent — before it is used. A coinbase names no coin. No `tests/vectors/` or `tests/sibling/` file changes.
+
+Migration: none.
+
+### Changed: the dispatched signing digest returns the out-of-range sentinel in both branches
+
+- `TxSighashCache::sighash_dispatched_for_signing` and `compute_sighash_dispatched_for_signing` now return the out-of-range sentinel (`SIGHASH_ONE`, the node's `SignatureHashOriginal` answer for an input index past the inputs) in the BIP-143 branch as well as the original branch, so the two dispatch doors agree for an index that names no input. A `CHECKSIG` whose `input_index` names no input then verifies the signature against `SIGHASH_ONE`: a signature signed over `SIGHASH_ONE` verifies and one signed over any other digest leaves a false stack top, a verdict never an abort, exactly as the original-digest branch already gave. No digest changes for an in-range index and no public signature changes.
+
+Migration: none.
+
+### Added: a setting that leaves a coin made before Genesis not judged (#1910)
+
+- `ChainParams::with_pre_genesis_coins_not_judged(true)` (the field `pre_genesis_coins_not_judged`), off by default, holds wherever these chain parameters decide a coin's word: for a coin proven below the Genesis height `ChainParams::word_for_input` answers `NotJudgedCause::PreGenesisCoin { height, genesis_height }`, `input_script_flags` refuses it in that cause's words, and the streaming readers, `Transaction::verify_with_chain_params` and its budgeted forms, and `SpendingTransaction::judge_against_coins` leave it not judged. The height is the one the verifier itself reads for the coin, so a caller that keeps such coins back walks no bundle of its own. An unproven coin is judged as before. With the setting off no answer moves. A door given no chain parameters (the default mode, `verify_input`, a `Spend` whose word the caller builds) owes its own height test. The streaming readers and the in-memory path walk a bundle in different orders and can answer differently under the setting; `docs/CONTRACTS.md` states each shape.
+- Parity: an addition of this crate; the reference SDKs have no such setting.
+
+Migration: none.
+
 ## [0.12.1] - 2026-12-29
 
 ### Security: `Transaction::verify` applies a reference structure check it was missing (GHSA-f5h8-5jjr-qmc6)

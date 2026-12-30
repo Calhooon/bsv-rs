@@ -8,33 +8,131 @@ use crate::error::{Error, Result};
 // Binary Reader
 // ============================================================================
 
-/// Computes a safe pre-allocation capacity for a collection whose element
-/// count was read from untrusted input.
+/// The most heap a wire reader reserves up front for one collection before it
+/// reads a single element: a hint, never a limit. One mebibyte comfortably
+/// holds every collection this crate's readers pre-size for honest input
+/// (tens of thousands of elements of any wire type) with room to spare, and is
+/// a small fraction of a 128 MiB Cloudflare Worker's heap. A collection whose
+/// honest element count exceeds it is not refused: the read loop grows it as
+/// the real elements arrive.
+const PREALLOC_BYTE_CEIL: usize = 1 << 20;
+
+/// Computes a pre-allocation capacity for a collection whose element count was
+/// read from input.
 ///
-/// A malicious length prefix — e.g. a `0xFE`/`0xFF` varint decoding to
-/// billions — makes `Vec::with_capacity(count)` abort the process with a
-/// capacity-overflow / OOM panic *before a single element is read*. That is a
-/// trivially cheap denial-of-service against any streaming parser (and on
-/// `wasm32`, where `usize` is 32-bit and the build is `panic = abort`, it is
-/// unrecoverable — `.ok()` cannot catch it).
+/// The returned count is `min(count, remaining / min_elem_bytes)`: a declared
+/// count larger than the bytes left could hold is clamped to what they could
+/// hold. `min_elem_bytes` is clamped to a minimum of 1 to avoid division by
+/// zero; pass the true minimum encoded size of one element for the tightest
+/// bound.
 ///
-/// Bounding the hint by the number of bytes still available (`remaining`)
-/// divided by the smallest possible encoded size of one element
-/// (`min_elem_bytes`) makes the pre-allocation impossible to inflate past what
-/// the buffer could ever actually contain.
+/// # A caller's duty
 ///
-/// This only affects the *capacity hint*: the element read loop still returns
+/// This returns an element *count*, not a reservation size.
+/// `Vec::<T>::with_capacity(n)` reserves `n * size_of::<T>()` bytes at once,
+/// which is larger than the count whenever `size_of::<T>()` exceeds
+/// `min_elem_bytes`. So a caller that sizes a `Vec::<T>::with_capacity` or a
+/// map's `with_capacity_and_hasher` from this count must cap it so the reserved
+/// bytes stay within a modest fixed budget, and grow the collection as elements
+/// are read: the capacity is a hint, not the collection's final size. Capping
+/// the reserved bytes by a fixed budget such as one mebibyte holds the
+/// reservation to that budget on every target width while refusing no input.
+///
+/// This only affects the capacity hint: the element read loop still returns
 /// `Err` the instant the buffer is exhausted, so the parse result is unchanged
-/// for both valid and invalid input. For valid input `count <= remaining /
-/// min_elem_bytes` always holds (each element consumes at least
-/// `min_elem_bytes`), so the hint equals `count` and no reallocation occurs.
-///
-/// `min_elem_bytes` is clamped to a minimum of 1 to avoid division by zero;
-/// pass the true minimum encoded size of one element for the tightest bound.
+/// for every input.
 #[inline]
 #[must_use]
 pub fn bounded_capacity(count: usize, remaining: usize, min_elem_bytes: usize) -> usize {
     count.min(remaining / min_elem_bytes.max(1))
+}
+
+/// A pre-allocation count for `Vec<T>` read from untrusted input, bounded by
+/// the bytes remaining ([`bounded_capacity`]) and by a fixed heap budget
+/// ([`PREALLOC_BYTE_CEIL`]) divided by `size_of::<T>()`, so a
+/// `Vec::<T>::with_capacity` of the result reserves at most that budget
+/// whatever the declared count. A larger honest collection is not refused: the
+/// read loop grows it past the hint as the real elements arrive.
+#[inline]
+#[must_use]
+pub(crate) fn bounded_capacity_for<T>(
+    count: usize,
+    remaining: usize,
+    min_elem_bytes: usize,
+) -> usize {
+    let by_wire = count.min(remaining / min_elem_bytes.max(1));
+    let by_budget = PREALLOC_BYTE_CEIL / size_of::<T>().max(1);
+    by_wire.min(by_budget)
+}
+
+/// A `Vec<T>` pre-sized for a length prefix read from untrusted input, through
+/// [`bounded_capacity_for`] so its `with_capacity` reserves at most
+/// [`PREALLOC_BYTE_CEIL`] whatever the declared count.
+#[inline]
+pub(crate) fn bounded_vec<T>(count: usize, remaining: usize, min_elem_bytes: usize) -> Vec<T> {
+    Vec::with_capacity(bounded_capacity_for::<T>(count, remaining, min_elem_bytes))
+}
+
+/// Grow `v` toward a known `count` of elements being read from input, without
+/// the doubling overshoot a push-grown `Vec` holds.
+///
+/// Called before each `push` once the read loop has filled the fixed-budget
+/// pre-allocation [`bounded_vec`] made: while `v` has spare capacity it does
+/// nothing, and when `v` is full it reserves exactly the elements still to read
+/// ([`bounded_capacity_for`], so no single reservation passes
+/// [`PREALLOC_BYTE_CEIL`] and none is larger than the bytes left can back). The
+/// elements already read have each consumed their wire bytes, so reserving the
+/// rest against the bytes that remain is as safe as the first pre-allocation
+/// was, and the capacity ends at the real count rather than at up to twice it
+/// (the doubling cap a push-grown `Vec` would sit on). A count the bytes cannot
+/// back grows no faster than those bytes allow, as the read loop still returns
+/// `Err` the instant the buffer is exhausted.
+#[inline]
+#[cfg_attr(
+    not(feature = "transaction"),
+    allow(
+        dead_code,
+        reason = "the transaction readers grow their input and output Vecs with it"
+    )
+)]
+pub(crate) fn grow_bounded<T>(
+    v: &mut Vec<T>,
+    count: usize,
+    remaining: usize,
+    min_elem_bytes: usize,
+) {
+    if v.len() < v.capacity() {
+        return;
+    }
+    let more = bounded_capacity_for::<T>(count.saturating_sub(v.len()), remaining, min_elem_bytes);
+    v.reserve_exact(more.max(1));
+}
+
+/// A pre-allocation count for a hash map (`IndexMap`/`HashMap`) keyed from an
+/// untrusted count, bounded like [`bounded_capacity_for`] but sizing one stored
+/// slot as twice a `(hash, key, value)` triple. That cover absorbs the hash
+/// word, the bucket index and the load-factor rounding whichever such map
+/// allocates, so the entry store and the index together reserve on the order of
+/// [`PREALLOC_BYTE_CEIL`], and always within `isize::MAX`, whatever the declared
+/// count. A larger honest map is not refused: it grows past the hint as the
+/// real entries arrive.
+#[inline]
+#[must_use]
+#[cfg_attr(
+    not(feature = "wallet"),
+    allow(
+        dead_code,
+        reason = "the wallet-wire and certificate-field readers use it"
+    )
+)]
+pub(crate) fn bounded_capacity_for_map<K, V>(
+    count: usize,
+    remaining: usize,
+    min_elem_bytes: usize,
+) -> usize {
+    let by_wire = count.min(remaining / min_elem_bytes.max(1));
+    let per_slot = size_of::<(u64, K, V)>().saturating_mul(2).max(1);
+    by_wire.min(PREALLOC_BYTE_CEIL / per_slot)
 }
 
 /// `bytes` as a fixed-size array; `InvalidDataLength` when its length is not `N`.

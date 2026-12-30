@@ -487,6 +487,13 @@ pub(crate) struct SpendRun<'a> {
     /// bit, overridden by the setter. Version > 1 unsigned by default,
     /// where no number length limit applies (Spend.ts:393-401).
     utxo_after_chronicle: bool,
+    /// The spent coin was created after Genesis: the node's `utxo_after_genesis`
+    /// (`IsUtxoAfterGenesis`, `interpreter.cpp:411`), the gate a second
+    /// `OP_ELSE` for one `OP_IF` is refused under (`interpreter.cpp:827-830`).
+    /// `true` by default (the TypeScript mode takes every coin as after
+    /// Genesis); a word sets it from `UTXO_AFTER_GENESIS`, and a coin a door
+    /// proves below the chain's Genesis height clears it.
+    utxo_after_genesis: bool,
     /// All ten Chronicle opcodes: on at every version by default, as in
     /// Spend.ts:792-803, :827-858 (#397); under a word, `UTXO_AFTER_CHRONICLE`.
     /// With the gate off, 0xb3-0xb7 are NOPs and the other five are refused.
@@ -628,6 +635,7 @@ impl<'a> SpendRun<'a> {
             discourage_upgradable_nops: false,
             flags: None,
             utxo_after_chronicle: relaxed_by_default(transaction_version),
+            utxo_after_genesis: true,
             chronicle_opcodes: true,
             script_num_length_policy: DEFAULT_SCRIPT_NUM_LENGTH_POLICY,
             stack_memory_policy: DEFAULT_STACK_MEMORY_USAGE_POLICY,

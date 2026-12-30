@@ -625,6 +625,7 @@ block/params.rs	impl ChainParams		pub fn with_no_retargeting(mut self, no_retarg
 block/params.rs	impl ChainParams		pub fn with_pow_limit(mut self, pow_limit: U256) -> Self
 block/params.rs	impl ChainParams		pub fn with_pow_target_spacing(mut self, pow_target_spacing: i64) -> Self
 block/params.rs	impl ChainParams		pub fn with_pow_target_timespan(mut self, pow_target_timespan: i64) -> Self
+block/params.rs	impl ChainParams		pub fn with_pre_genesis_coins_not_judged(mut self, pre_genesis_coins_not_judged: bool) -> Self
 block/params.rs	impl ChainParams		pub fn with_subsidy_halving_interval(mut self, subsidy_halving_interval: u32) -> Self
 block/params.rs	struct ChainParams		pub allow_min_difficulty_blocks: bool
 block/params.rs	struct ChainParams		pub bip34_height: u32
@@ -638,6 +639,7 @@ block/params.rs	struct ChainParams		pub no_retargeting: bool
 block/params.rs	struct ChainParams		pub pow_limit: U256
 block/params.rs	struct ChainParams		pub pow_target_spacing: i64
 block/params.rs	struct ChainParams		pub pow_target_timespan: i64
+block/params.rs	struct ChainParams		pub pre_genesis_coins_not_judged: bool
 block/params.rs	struct ChainParams		pub subsidy_halving_interval: u32
 block/subsidy.rs			pub fn block_subsidy(height: u32, params: &ChainParams) -> u64
 block/target.rs			pub const POW_LIMIT_MAIN: U256

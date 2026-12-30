@@ -164,7 +164,7 @@ pub(super) fn parse_binary_lookup_response(
     options: &LookupRequestOptions,
     budget: &BeefParseBudget,
 ) -> Result<LookupAnswer> {
-    use crate::primitives::{bounded_capacity, Reader};
+    use crate::primitives::{bounded_vec, Reader};
 
     let mut reader = Reader::new(data);
 
@@ -180,7 +180,7 @@ pub(super) fn parse_binary_lookup_response(
 
     // Each outpoint is >= 34 bytes (txid 32 + vout varint 1 + context len 1);
     // bound the pre-allocation so a bogus count cannot OOM-abort before any read.
-    let mut outpoints = Vec::with_capacity(bounded_capacity(n_outpoints, reader.remaining(), 34));
+    let mut outpoints = bounded_vec(n_outpoints, reader.remaining(), 34);
 
     read_outpoints(&mut reader, n_outpoints, &mut outpoints)?;
 

@@ -7,7 +7,9 @@
 
 use super::{counterparty_codes, status_codes};
 use crate::primitives::encoding::{Reader, Writer};
-use crate::primitives::{bounded_capacity, to_hex, PublicKey, SeededIndexMap, SeededState};
+use crate::primitives::{
+    bounded_capacity_for_map, bounded_vec, to_hex, PublicKey, SeededIndexMap, SeededState,
+};
 use crate::wallet::types::{
     ActionStatus, Counterparty, Outpoint, Protocol, QueryMode, SecurityLevel, SendWithResult,
     SendWithResultStatus, SignActionSpend,
@@ -386,7 +388,7 @@ impl WireReader<'_> {
         count: u64,
     ) -> Result<SeededIndexMap<String, String>, Error> {
         let mut map = SeededIndexMap::with_capacity_and_hasher(
-            bounded_capacity(
+            bounded_capacity_for_map::<String, String>(
                 crate::primitives::saturating_usize(count),
                 self.remaining(),
                 2,
@@ -467,11 +469,11 @@ impl WireReader<'_> {
         }
 
         // A SendWithResult is a 32-byte txid and a one-byte status: 33 bytes.
-        let mut results = Vec::with_capacity(bounded_capacity(
+        let mut results = bounded_vec(
             crate::primitives::saturating_usize(count),
             self.remaining(),
             33,
-        ));
+        );
         for _ in 0..count {
             results.push(self.read_send_with_result()?);
         }
@@ -514,7 +516,7 @@ impl WireReader<'_> {
         let count = self.read_request_count("signAction spends")?;
         // Each entry is an index varint, a script length varint and a sequence
         // varint at least: three bytes.
-        let mut spends = HashMap::with_capacity(bounded_capacity(
+        let mut spends = HashMap::with_capacity(bounded_capacity_for_map::<u32, SignActionSpend>(
             crate::primitives::saturating_usize(count),
             self.remaining(),
             3,

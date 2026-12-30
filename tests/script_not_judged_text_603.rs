@@ -38,7 +38,7 @@ fn every_not_judged_cause_renders_its_own_sentence_603() {
     let mut zero_chronicle = ChainParams::mainnet();
     zero_chronicle.chronicle_height = 0;
     let cases = [
-        // No door gives this cause since #1850; its sentence stays.
+        // Given under `with_pre_genesis_coins_not_judged` alone (#1910).
         (
             NotJudgedCause::PreGenesisCoin {
                 height: GENESIS - 1,

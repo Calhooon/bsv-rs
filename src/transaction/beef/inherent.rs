@@ -373,8 +373,8 @@ impl Beef {
     /// (bsv-stack-lean NL-8 W5).
     ///
     /// This applies none of the node's mining checks and does not refuse a
-    /// bundle whose two unproven transactions spend one in-bundle output; the
-    /// streaming reader does ([`SpendRefusal::OutputNotAvailable`](crate::transaction::beef_stream::SpendRefusal)),
+    /// bundle that spends one non-coinbase coin by two inputs; the streaming
+    /// reader does ([`SpendRefusal::OutputNotAvailable`](crate::transaction::beef_stream::SpendRefusal)),
     /// so a caller acting on this answer before a node's word keeps that
     /// cross-transaction check itself.
     #[allow(

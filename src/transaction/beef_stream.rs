@@ -655,6 +655,17 @@ pub struct BeefIndex {
     proven: door::Table<Hash32, u64>,
     /// A txid carried again by a later BUMP.
     proven_again: door::Set<(Hash32, u64)>,
+    /// For a txid carried by more than one BUMP, the greatest position in
+    /// [`proven_again`](Self::proven_again): the LAST carrier the
+    /// proven-source coin-height read takes, in O(1) with no scan of the set
+    /// ([`note_later_carrier`](Self::note_later_carrier)). Kept only when the
+    /// index checks spends (the read's only caller), beside `proven_again`
+    /// wherever a pair enters it (the fold and a cursor load), and empty for
+    /// every honest bundle (a txid confirms in at most one main-chain block).
+    /// Counted in the ledger ([`held_bytes`](Self::held_bytes)) and bounded by
+    /// `proven_again`; not serialized (a resume rebuilds it) and not in
+    /// [`spec_size`](Self::spec_size), as the Lean model has no such table.
+    proven_last: door::Table<Hash32, u64>,
     txs: door::Table<Hash32, TxEntry>,
     /// The last raw transaction: its txid, offset, serialized length and the
     /// verifier's fold-time proof decision (the one reading of the
@@ -694,6 +705,16 @@ pub struct BeefIndex {
     /// The transactions read ahead of a parent, held until it arrives
     /// (bsv-rs#240).
     deferred: Deferred,
+    /// Outpoints the folded entries of the BEEF have spent, read to refuse a
+    /// second spend of one coin ([`BeefIndex::judge_spends`] and its proven
+    /// arm). In one pass it holds a spend whose maker is not a raw entry of the
+    /// BEEF — a coin no raw entry carries, such as an external coin or one a
+    /// txid-only entry makes — because a raw maker's own output carries the
+    /// spent state; an entry's own coins leave the set as it folds. In two
+    /// passes it holds every spend. A coin a raw entry of the BEEF makes is
+    /// spent at most once through that output; metered through the ledger.
+    /// Carried on a cursor by the BSC7 magic ([`Cursor::to_binary`]).
+    spent: door::Set<(Hash32, u32)>,
     /// The retained outputs, their bytes and the edges, counted at each
     /// change of `txs` (#91). Derived; never stored.
     held: held::Held,

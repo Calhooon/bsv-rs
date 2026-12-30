@@ -146,9 +146,12 @@ impl SpendRun<'_> {
         if self.conditionals.is_empty() {
             return Err(self.error("OP_ELSE requires a preceeding OP_IF."));
         }
-        // One OP_ELSE per OP_IF after Genesis (conditional_tracker.cpp:51-55,
-        // interpreter.cpp:829-831); any number for a coin from before it.
-        if self.conditionals.has_else() && !self.pre_genesis() {
+        // A second OP_ELSE for one OP_IF is refused only for a coin created
+        // after Genesis: the node gates SCRIPT_ERR_UNBALANCED_CONDITIONAL on
+        // `utxo_after_genesis` (interpreter.cpp:827-830, read at :411;
+        // conditional_tracker.cpp:51-55). A coin from before Genesis allows
+        // any number.
+        if self.conditionals.has_else() && self.utxo_after_genesis {
             return Err(self
                 .error("OP_ELSE may only be used once for each OP_IF or OP_NOTIF after Genesis."));
         }

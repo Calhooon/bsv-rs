@@ -5,7 +5,7 @@
 
 use super::bounds;
 use crate::auth::compact_size;
-use crate::primitives::{bounded_capacity, PublicKey, SeededIndexMap, SeededState};
+use crate::primitives::{bounded_capacity_for_map, PublicKey, SeededIndexMap, SeededState};
 use crate::wallet::types::Outpoint;
 use crate::wallet::wire::{
     certificate_field_value_refusal, read_txid, MAX_CERTIFICATE_FIELD_VALUE_BYTES,
@@ -75,7 +75,7 @@ fn read_fields(reader: &mut BinaryReader<'_>) -> Result<SeededIndexMap<String, S
     bounds::require_field_count(field_count, reader.remaining())?;
     let field_count = crate::primitives::saturating_usize(field_count);
     let mut fields: SeededIndexMap<String, String> = SeededIndexMap::with_capacity_and_hasher(
-        bounded_capacity(field_count, reader.remaining(), 3),
+        bounded_capacity_for_map::<String, String>(field_count, reader.remaining(), 3),
         SeededState::default(),
     );
     for _ in 0..field_count {

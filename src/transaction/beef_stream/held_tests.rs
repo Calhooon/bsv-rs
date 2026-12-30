@@ -228,8 +228,10 @@ fn held_bytes_walked(index: &BeefIndex) -> u64 {
     index.bumps.walked()
         + index.proven.walked()
         + index.proven_again.walked()
+        + index.proven_last.walked()
         + index.txs.walked()
         + index.wanted.walked()
+        + index.spent.walked()
         + index.deferred.bytes_walked().1
 }
 
@@ -645,5 +647,131 @@ fn a_clone_of_a_readers_index_answers_no_decline_91() {
         // The reader the clone was taken from keeps its limit.
         let verdict = reader.run().unwrap();
         assert!(verdict.is_decline(), "{limit}: {verdict:?}");
+    }
+}
+
+/// A spender that records several coins against a maker the bundle makes,
+/// the maker folded after the spender: the maker's fold lets those coins go
+/// and the set settles to its least room, so the reader's held bytes equal a
+/// cursor round trip's at every step, the set's shrink included (#91).
+fn spender_before_maker(k: u32) -> (Vec<u8>, SeededHashMap<u64, Hash32>) {
+    let mut maker = Transaction::new();
+    maker
+        .add_input(TransactionInput::new(Transaction::new().txid(), 0))
+        .unwrap();
+    for _ in 0..k {
+        // A non-trivial locking script so the maker's fold sets the held peak,
+        // and the spent set's shrink at that fold is read against a real figure.
+        maker
+            .add_output(TransactionOutput::new(1_000, locking(500)))
+            .unwrap();
+    }
+    let mut spender = Transaction::new();
+    for v in 0..k {
+        spender.add_input(spend(&maker, v)).unwrap();
+    }
+    spender
+        .add_output(TransactionOutput::new(500, locking(0)))
+        .unwrap();
+    let bump_s = MerklePath::from_coinbase_txid(spender.txid(), HEIGHT as u32);
+    let bump_m = MerklePath::from_coinbase_txid(maker.txid(), HEIGHT as u32 + 1);
+    let headers = [(HEIGHT, spender.hash()), (HEIGHT + 1, maker.hash())]
+        .into_iter()
+        .collect();
+    let mut w = Writer::new();
+    w.write_u32_le(BEEF_V2);
+    w.write_var_int(2);
+    w.write_bytes(&bump_s.to_binary().unwrap());
+    w.write_bytes(&bump_m.to_binary().unwrap());
+    w.write_var_int(2);
+    w.write_u8(1);
+    w.write_var_int(0);
+    w.write_bytes(&spender.to_binary());
+    w.write_u8(1);
+    w.write_var_int(1);
+    w.write_bytes(&maker.to_binary());
+    (w.into_bytes(), headers)
+}
+
+#[test]
+fn a_shrinking_spent_set_holds_the_figure_of_its_reader_at_every_step_91() {
+    let (bytes, headers) = spender_before_maker(5);
+    for two_pass in [false, true] {
+        let mut reader = if two_pass {
+            StreamVerifier::retaining(
+                bytes.as_slice(),
+                &headers,
+                None,
+                referenced_outpoints(bytes.as_slice()).unwrap(),
+            )
+        } else {
+            StreamVerifier::new(bytes.as_slice(), &headers, None)
+        }
+        .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(u64::MAX)));
+        let verdict = loop {
+            match reader.step().unwrap() {
+                Progress::Stepped => {}
+                Progress::Verdict(verdict) => break verdict,
+            }
+            let back = Cursor::from_binary(&reader.cursor().to_binary()).unwrap();
+            assert_eq!(
+                back.index.held_bytes(),
+                reader.index().held_bytes(),
+                "two_pass {two_pass}: a reader and its cursor round trip hold the same bytes"
+            );
+        };
+        assert!(verdict.is_valid(), "two_pass {two_pass}: {verdict:?}");
+    }
+}
+
+#[test]
+fn a_reader_does_not_decline_at_the_unbounded_peak_of_a_shrinking_spent_set_91() {
+    let (bytes, headers) = spender_before_maker(5);
+    for two_pass in [false, true] {
+        // The unbounded peak.
+        let mut peak = 0;
+        let mut reader = if two_pass {
+            StreamVerifier::retaining(
+                bytes.as_slice(),
+                &headers,
+                None,
+                referenced_outpoints(bytes.as_slice()).unwrap(),
+            )
+        } else {
+            StreamVerifier::new(bytes.as_slice(), &headers, None)
+        }
+        .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(u64::MAX)));
+        loop {
+            match reader.step().unwrap() {
+                Progress::Stepped => peak = peak.max(reader.index().held_peak_bytes()),
+                Progress::Verdict(verdict) => {
+                    assert!(verdict.is_valid(), "two_pass {two_pass}: {verdict:?}");
+                    peak = peak.max(reader.index().held_peak_bytes());
+                    break;
+                }
+            }
+        }
+        // At a bound equal to the unbounded peak the reader must not decline.
+        let mut reader = if two_pass {
+            StreamVerifier::retaining(
+                bytes.as_slice(),
+                &headers,
+                None,
+                referenced_outpoints(bytes.as_slice()).unwrap(),
+            )
+        } else {
+            StreamVerifier::new(bytes.as_slice(), &headers, None)
+        }
+        .with_stream_memory_budget(StreamMemoryBudget::new().with_index_bytes(Some(peak)));
+        let verdict = loop {
+            match reader.step().unwrap() {
+                Progress::Stepped => {}
+                Progress::Verdict(verdict) => break verdict,
+            }
+        };
+        assert!(
+            verdict.is_valid(),
+            "two_pass {two_pass}: a reader at a bound equal to its own peak must not decline: {verdict:?}"
+        );
     }
 }

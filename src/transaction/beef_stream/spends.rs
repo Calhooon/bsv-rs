@@ -14,6 +14,7 @@ use crate::transaction::verification_flags::{
 
 use super::budget::WorkSpent;
 use super::deferred::HeldInput;
+use super::door::Over;
 use super::{
     BeefIndex, ChainTip, Evaluation, Hash32, Matured, MiningCheck, Retained, SpendRefusal, Stop,
     TxFields, MAX_MONEY,
@@ -199,11 +200,15 @@ impl<T: TxFields> InputCheck<'_, T> {
         if let Some(era) = self.across_eras(index, &prev, vin, input, source_height, flags)? {
             return self.judge_interval(vin, input, source, shared, work, era);
         }
+        // In the default mode a coin a BUMP proves below the chain's Genesis
+        // height is judged by its era: the first evaluation allows any number
+        // of OP_ELSE for one OP_IF, which the pre-Genesis re-check keeps.
         let rules = InputRules::for_verifier(
             flags,
             self.evaluation.memory,
             self.evaluation.work.input_limit(),
-        );
+        )
+        .with_coin_before_genesis(self.before_genesis(source_height));
         let judged = judge_input(
             shared,
             vin,
@@ -673,7 +678,7 @@ impl BeefIndex {
     }
 
     /// `txid` is a raw entry of the index.
-    fn is_raw(&self, txid: &Hash32) -> bool {
+    pub(super) fn is_raw(&self, txid: &Hash32) -> bool {
         self.txs.get(txid).is_some_and(|e| e.raw)
     }
 
@@ -732,15 +737,60 @@ impl BeefIndex {
     }
 
     /// The position of the BUMP that proves `txid`, under the rule of
-    /// [`proven_source_height`](Self::proven_source_height).
+    /// [`proven_source_height`](Self::proven_source_height): the LAST BUMP that
+    /// carries `txid` at level 0 (its greatest written position), as
+    /// `Beef::find_bump` and the in-memory `Transaction::verify` take it, so
+    /// that this crate's by-txid proof reads all pick one path the same way
+    /// (`docs/CONTRACTS.md`). `proven` holds the earliest carrier; the greater
+    /// later position, when one exists, is read in O(1) from
+    /// [`proven_last`](Self::proven_last), never a scan of `proven_again`. A
+    /// body carrying two BUMPs for one txid is unreachable honestly (a txid
+    /// confirms in at most one main-chain block) and is refused on the stale
+    /// BUMP's uncarried root whichever height this picks, so the choice cannot
+    /// flip an honest verdict.
     fn proven_source_position(&self, txid: &Hash32) -> Option<u64> {
         if self.source_set_aside(txid) {
             return None;
         }
-        self.proven
+        let earliest = self.proven.get(txid).copied()?;
+        // A `proven_last` entry is always a real later carrier of `txid`, so a
+        // missing or stale one only reverts toward the earliest carrier and
+        // never names a BUMP that does not carry `txid`; `bump_height` below
+        // validates the position regardless.
+        let last = self
+            .proven_last
             .get(txid)
-            .copied()
-            .filter(|p| self.bump_height(*p).is_some())
+            .map_or(earliest, |later| earliest.max(*later));
+        Some(last).filter(|p| self.bump_height(*p).is_some())
+    }
+
+    /// Records `position` as a later carrier of `txid` for the O(1)
+    /// last-carrier read of
+    /// [`proven_source_position`](Self::proven_source_position). Called
+    /// wherever a pair enters [`proven_again`](Self::proven_again) — the fold
+    /// ([`fold_bump_bounded`](Self::fold_bump_bounded)) and a cursor load
+    /// (`read_index_proofs`). Kept only when the index checks spends (the
+    /// read's only caller), so the structure reader holds no such table; the
+    /// entry is grown through the ledger (`held_bytes` counts it) and keeps
+    /// the greatest position whatever the order a pair arrives in. The fold
+    /// judges its cost as one with the other tables' before any is grown.
+    pub(super) fn note_later_carrier(&mut self, txid: Hash32, position: u64) -> Result<(), Over> {
+        if !self.check_spends {
+            return Ok(());
+        }
+        if self
+            .proven_last
+            .get(&txid)
+            .is_none_or(|held| position > *held)
+        {
+            let Self {
+                ledger,
+                proven_last,
+                ..
+            } = self;
+            proven_last.put(ledger, txid, position)?;
+        }
+        Ok(())
     }
 
     /// A proven source's BUMP height, or `None` when it is unproven or its
