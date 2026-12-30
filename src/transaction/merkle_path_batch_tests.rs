@@ -133,8 +133,8 @@ fn the_batch_folds_a_compound_first_path_as_the_fold_does() {
 }
 
 /// `combine_many_verified` extends a first path shorter than a later one to the later
-/// one's levels, and holds each node of both (built by hand; no two whole paths
-/// of one root differ in height). Red on a `combine_many_verified` that does not add the
+/// one's levels, and holds each node of both (`one_pass_is_exact` passes no
+/// two of one block that differ in height). Red on a `combine_many_verified` that does not add the
 /// levels. `combine_verified` refuses the pair: a leaf of the shorter path climbs past its root.
 #[test]
 fn combine_many_verified_extends_a_shorter_first_path_and_combine_verified_refuses_it() {

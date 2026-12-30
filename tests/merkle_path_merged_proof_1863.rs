@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: a failed unwrap is the test failing
 
 use bsv_rs::block::{merkle_parent, merkle_root};
-use bsv_rs::transaction::{Beef, MerkleHash, MerklePath, MerklePathLeaf, Txid};
+use bsv_rs::transaction::{Beef, MerkleHash, MerklePath, MerklePathLeaf, MockChainTracker, Txid};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use std::collections::BTreeMap;
@@ -135,21 +135,241 @@ fn a_union_whose_transactions_do_not_climb_to_the_root_is_refused() {
     assert_eq!(answer_of_many(&[one, honest]), Err(NO_CLIMB.to_string()));
 }
 
-/// Two paths that hold a whole level 0 and nothing above it: a trim drops the pair neither
-/// flags, and the node above it stands in neither path. Each keeps its proof apart.
+/// The whole level 0 of a block, `own` flagged, and nothing above it.
+fn level_0_alone(block: &[Bytes], own: &[u64]) -> MerklePath {
+    let leaves = (0..).zip(block).map(|(at, id)| match own.contains(&at) {
+        true => flagged(at, *id),
+        false => plain(at, *id),
+    });
+    let mut path = MerklePath::from_leaves(800_000, block, own).unwrap();
+    path.path.iter_mut().for_each(Vec::clear);
+    path.path[0] = leaves.collect();
+    path
+}
+
+/// The one answer of the doors to true proofs in every order: `combine_many`'s, that of a fold of
+/// `combine`, of a loop of `merge_bump`, and of one BEEF of them merged into an empty one.
+fn answer_of_every_door(paths: &[MerklePath]) -> MerklePath {
+    let whole = MerklePath::combine_many(paths).unwrap();
+    assert_eq!(answer_of_many(paths), Ok(whole.path.clone()));
+    let reads = |path: &MerklePath| MerklePath::from_binary(&path.to_binary().unwrap()).is_ok();
+    // a reader computes a node from level 0 alone, so it does not take every path given by hand
+    let read = paths.iter().all(reads);
+    assert!(reads(&whole) || !read, "a reader takes the union");
+    let mut order = paths.to_vec();
+    for turn in 0..2 * paths.len() {
+        if turn == paths.len() {
+            order.reverse();
+        }
+        order.rotate_left(1);
+        let mut fold = order[0].clone();
+        let mut looped = Beef::new();
+        let mut bytes = vec![0x02, 0x00, 0xbe, 0xef, u8::try_from(paths.len()).unwrap()];
+        for path in &order {
+            fold.combine(path).unwrap();
+            looped.merge_bump(path.clone());
+            bytes.extend(path.to_binary().unwrap());
+        }
+        bytes.push(0);
+        assert_eq!(fold.path, whole.path, "a fold of combine");
+        assert_eq!(looped.bumps().len(), 1, "a loop of merge_bump");
+        assert_eq!(looped.bumps()[0].path, whole.path, "a loop of merge_bump");
+        if read {
+            let mut batch = Beef::new();
+            let source = Beef::from_binary(&bytes).unwrap();
+            batch.merge_beef(&source).unwrap();
+            assert_eq!(batch.bumps().len(), 1, "one BEEF of them");
+            assert_eq!(batch.bumps()[0].path, whole.path, "one BEEF of them");
+        }
+    }
+    let root = paths[0].compute_root(None).unwrap();
+    for txid in paths.iter().flat_map(MerklePath::txids) {
+        assert_eq!(whole.compute_root(Some(txid)).unwrap(), root);
+    }
+    whole
+}
+
+/// Two paths that hold a whole level 0 and nothing above it: the node above the pair neither
+/// flags stands in neither path. The union gives that node in the pair's place, as the block's
+/// own proof of the two does.
 #[test]
-fn a_union_that_lost_a_node_a_proof_reads_is_refused() {
+fn a_union_gives_the_node_a_proof_computed_from_a_pair_it_drops() {
     let block = [[1; 32], [2; 32], [3; 32], [4; 32]];
-    let whole = |own: u64| {
-        let mut path = proof(
-            &block,
-            &[own],
-            &[(0, plain(2, [3; 32])), (0, plain(3, [4; 32]))],
-        );
-        path.path[1].clear();
+    let pair = [level_0_alone(&block, &[0]), level_0_alone(&block, &[1])];
+    let both = proof(&block, &[0, 1], &[]);
+    assert_eq!(answer(&pair[0], &pair[1]), Ok(both.path.clone()));
+    assert_eq!(answer_of_every_door(&pair).path, both.path);
+    let [one, other] = pair;
+    let third = proof(&block, &[1], &[]);
+    assert_eq!(answer_of_every_door(&[one, other, third]).path, both.path);
+
+    // a node two levels above its transactions, one of the pairs under it given and one not
+    let (block, levels) = (eight(), tree(eight()));
+    let mut deep = level_0_alone(&block, &[0]);
+    deep.path[0].truncate(6);
+    deep.path[1] = vec![plain(3, levels[1][3])];
+    let both = proof(&block, &[0, 1], &[(1, plain(3, levels[1][3]))]);
+    let doors = answer_of_every_door(&[deep, level_0_alone(&block, &[1]), both.clone()]);
+    assert_eq!(doors.path, both.path);
+}
+
+/// A path merged with itself is itself, and merged into a BEEF again and again is one BUMP.
+#[test]
+fn a_path_merged_with_itself_is_itself() {
+    let mut paths = Vec::new();
+    for size in 2..=9u8 {
+        let block: Vec<Bytes> = (1..=size).map(|i| [i; 32]).collect();
+        let last = u64::from(size) - 1;
+        paths.push(proof(&block, &[0], &[]));
+        paths.push(proof(&block, &[0, last], &[]));
+        if size.is_power_of_two() {
+            paths.push(level_0_alone(&block, &[0]));
+            paths.push(level_0_alone(&block, &[1, last]));
+        }
+    }
+    for path in &paths {
+        let merged = answer_of_every_door(&[path.clone(), path.clone()]);
+        assert_eq!(merged.path, path.path);
+    }
+
+    // a step of its climb reads as a transaction: `combine` refuses it, and it is one BUMP still
+    let step = step_pair();
+    let path = proof(&[step[0], step[1], [3; 32], [4; 32]], &[0], &[]);
+    assert!(combined(&path, &path).is_err());
+    paths.push(path);
+    for path in &paths {
+        let mut beef = Beef::new();
+        for _ in 0..4 {
+            assert_eq!(beef.merge_bump(path.clone()), 0);
+        }
+        assert_eq!(beef.bumps().len(), 1);
+        assert_eq!(beef.bumps()[0].path, path.path);
+    }
+}
+
+/// The two halves of a 64-byte transaction (BRC-240's), the ids of two leaves beside each other.
+fn step_pair() -> [Bytes; 2] {
+    let halves = bsv_rs::primitives::from_hex(T64).unwrap();
+    [&halves[..32], &halves[32..]].map(|half| half.try_into().unwrap())
+}
+
+const T64: &str =
+    "40787e2b013ab07cad586de9433539ffc6c8d5710e46c423fe7a1dad88ad694fcb93d10fb7000000000451515151ffffffff01a0860100000000000000000000";
+
+/// Two true proofs of one transaction, a level's padding a marker in one and its bytes in the
+/// other, its left node computed from a pair neither flags. The trim drops the pair, and the
+/// union gives the node in its place, so the marker still stands for those bytes: a third proof
+/// that holds them alone agrees too.
+#[test]
+fn a_marker_whose_left_node_the_trim_drops_is_no_disagreement() {
+    let block: Vec<Bytes> = (1u8..=6).map(|i| [i; 32]).collect();
+    let levels = tree(block.clone());
+    let with = |pad: MerklePathLeaf| {
+        let pair = [(0, plain(4, block[4])), (0, plain(5, block[5]))];
+        let [left, right] = pair;
+        proof(&block, &[0], &[left, right, (1, pad)])
+    };
+    let marked = with(padding(3));
+    let written = with(plain(3, levels[1][2]));
+    let kept = proof(
+        &block,
+        &[0],
+        &[(1, plain(2, levels[1][2])), (1, padding(3))],
+    );
+    assert_eq!(answer(&marked, &written), Ok(kept.path.clone()));
+    let alone = proof(&block, &[0], &[(1, plain(3, levels[1][2]))]);
+    for paths in [
+        vec![marked.clone(), written.clone()],
+        vec![marked, written, alone],
+    ] {
+        assert_eq!(answer_of_every_door(&paths).path, kept.path);
+    }
+}
+
+/// A marker in a pair one path does not flag goes with the pair when a merge drops it, so it does
+/// not choose the form of the padding for a path merged after; and a flag on the padding's bytes
+/// goes to the transaction they copy, a marker met or not.
+#[test]
+fn the_form_of_a_padding_does_not_follow_the_order_of_the_merges() {
+    let block: Vec<Bytes> = (1u8..=5).map(|i| [i; 32]).collect();
+    let levels = tree(block.clone());
+    let first = proof(&block, &[0], &[]);
+    let pair = proof(&block, &[0], &[(0, plain(4, block[4])), (0, padding(5))]);
+    let last = |leaf: MerklePathLeaf, copy: MerklePathLeaf| {
+        let mut path = proof(&block, &[4], &[(1, plain(0, levels[1][0]))]);
+        path.path[0] = vec![leaf, copy];
         path
     };
-    assert_eq!(answer(&whole(0), &whole(1)), Err(NO_CLIMB.to_string()));
+    let written = last(flagged(4, block[4]), plain(5, block[4]));
+    let bytes = proof(&block, &[0, 4], &[]);
+    let mut kept = bytes.path.clone();
+    kept[0].retain(|leaf| leaf.offset != 5);
+    kept[0].push(plain(5, block[4]));
+    let doors = answer_of_every_door(&[pair.clone(), first.clone(), written.clone()]);
+    assert_eq!(doors.path, kept);
+
+    let copied = last(plain(4, block[4]), flagged(5, block[4]));
+    for paths in [
+        vec![pair, first.clone(), copied.clone()],
+        vec![written, first, copied],
+    ] {
+        assert_eq!(answer_of_every_door(&paths).path, bytes.path);
+    }
+}
+
+/// Up to four true proofs of one block in any form (level 0 whole or not, a node above given or
+/// computed, a padding a marker or its bytes, the bytes at times flagged): every door gives one
+/// path in every order.
+#[test]
+fn every_group_of_true_proofs_is_one_path_at_every_door() {
+    let mut rng = StdRng::seed_from_u64(0x1863_0d00);
+    for _ in 0..3_000 {
+        let size = rng.random_range(2..=12);
+        let block: Vec<Bytes> = (0..size).map(|_| rng.random()).collect();
+        let levels = tree(block.clone());
+        let count = rng.random_range(2..=4);
+        let mut paths = (0..count)
+            .map(|_| true_proof(&mut rng, &block, &levels))
+            .collect::<Vec<_>>();
+        if let (true, false, Some(last)) = (size % 2 == 1, rng.random_range(0..4) > 0, block.last())
+        {
+            let copy = paths[0].path[0].last_mut().unwrap();
+            if copy.offset == size && copy.hash().is_some() {
+                *copy = flagged(size, *last);
+            }
+        }
+        answer_of_every_door(&paths);
+    }
+}
+
+/// A true proof of one or two transactions, each node its climbs read given, or computed from
+/// the level below, down to level 0.
+fn true_proof(rng: &mut StdRng, block: &[Bytes], levels: &[Vec<Bytes>]) -> MerklePath {
+    let some = |rng: &mut StdRng| rng.random_range(0..block.len() as u64);
+    let own = [some(rng), some(rng)];
+    let mut path = proof(block, &own, &[]);
+    for level in (0..path.path.len()).rev() {
+        for leaf in path.path[level].clone() {
+            let at = leaf.offset;
+            let nodes = &levels[level];
+            if leaf.is_duplicate() {
+                if rng.random() {
+                    put(&mut path, level, plain(at, nodes[at as usize - 1]));
+                }
+                continue;
+            }
+            let below = level.checked_sub(1).map(|below| (below, &levels[below]));
+            let Some((below, under)) = below.filter(|_| rng.random()) else {
+                continue;
+            };
+            path.path[level].retain(|held| held.offset != at || rng.random_range(0..4) == 0);
+            put(&mut path, below, plain(2 * at, under[2 * at as usize]));
+            let right = under.get(2 * at as usize + 1);
+            let right = right.map_or(padding(2 * at + 1), |node| plain(2 * at + 1, *node));
+            put(&mut path, below, right);
+        }
+    }
+    path
 }
 
 /// The double of 2^63 is no offset of the level below: a marker just past it has no node on its
@@ -201,6 +421,33 @@ fn a_flag_above_level_0_does_not_move_to_the_left_node() {
     }
 }
 
+/// A path of 65 levels, built by hand, whose climb reads a node at the last 64-bit offset of
+/// level 1: its double is past 64 bits, so no node stands below it. `compute_root` and `verify`
+/// refuse it; they paired two leaves of level 0 that no tree has there. One level less has a root.
+#[tokio::test]
+async fn an_offset_whose_double_is_past_64_bits_has_no_node_below() {
+    let mut path = vec![vec![flagged(0, [1; 32]), plain(1, [2; 32])]];
+    path[0].extend([plain(u64::MAX - 1, [3; 32]), plain(u64::MAX, [4; 32])]);
+    path.extend((1..64).map(|level| {
+        let left = (1u64 << (64 - level)).wrapping_mul(2).wrapping_sub(2);
+        vec![plain(1, [5; 32]), plain(left, [6; 32])]
+    }));
+    path.push(Vec::new());
+    let tall = MerklePath {
+        block_height: 800_000,
+        path,
+    };
+    let txid = Txid::from_wire_bytes([1; 32]);
+    let refusal = "Missing hash at height 1, offset 18446744073709551615";
+    for named in [None, Some(txid)] {
+        let answer = tall.compute_root(named).unwrap_err().to_string();
+        assert!(answer.contains(refusal), "{answer}");
+    }
+    let tracker = MockChainTracker::always_valid(u32::MAX);
+    let answer = tall.verify(txid, &tracker).await.unwrap_err().to_string();
+    assert!(answer.contains(refusal), "{answer}");
+}
+
 /// The node of `path` at `offset` of `level`, held or computed from the level below: this file's
 /// own reading, `None` where the path has none.
 fn read(path: &[Vec<MerklePathLeaf>], level: usize, offset: u64) -> Option<Bytes> {
@@ -240,20 +487,12 @@ fn markers_met(paths: &[MerklePath]) -> Vec<Met> {
         .collect()
 }
 
-/// Whether `result` reads each marker that met bytes as those bytes: held, by the node on its
-/// left; dropped by the trim, by whichever of the two nodes it still has.
+/// Whether `result` reads each marker that met bytes as those bytes, by whichever of the two nodes
+/// it still has: one whose left node the trim dropped with the pair under it says nothing.
 fn stands_for_its_bytes(result: &[Vec<MerklePathLeaf>], met: &[Met]) -> bool {
     met.iter().all(|&(level, offset, bytes)| {
-        let left = read(result, level, offset ^ 1);
-        let held = result[level].iter().any(|leaf| leaf.offset == offset);
-        let own = || read(result, level, offset);
-        let dropped = || {
-            [left, own()]
-                .into_iter()
-                .flatten()
-                .all(|node| node == bytes)
-        };
-        offset % 2 == 1 && if held { left == Some(bytes) } else { dropped() }
+        let nodes = [offset ^ 1, offset].map(|at| read(result, level, at));
+        offset % 2 == 1 && nodes.into_iter().flatten().all(|node| node == bytes)
     })
 }
 
@@ -383,10 +622,13 @@ impl Asked {
             let apart = vec![&first.path, &second.path];
             let alike = match &answer {
                 Ok(result) => (index, held) == (0, vec![result]),
+                Err(_) if first.path == second.path => (index, held) == (0, vec![&first.path]),
                 Err(_) => (index, held) == (1, apart),
             };
             self.doors_differ += usize::from(!alike);
-            if let [bump] = beef.bumps() {
+            // a path no union proves, held once where it is given twice
+            let as_given = answer.is_err() && first.path == second.path;
+            if let ([bump], false) = (beef.bumps(), as_given) {
                 self.judge(block, root, &bump.path, &met);
             }
             if let Ok(result) = &answer {

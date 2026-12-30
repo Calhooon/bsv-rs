@@ -144,6 +144,12 @@ pub(crate) struct Survey {
     positions_asked: usize,
     positions_refused: usize,
     positions_wrong: usize,
+    /// Pairs `combine_many` answers and `combine` refuses, or the other way about.
+    many_verdict_differs: usize,
+    /// Pairs one BEEF holds apart, merged into an empty one: asked, and answered otherwise than
+    /// a `merge_bump` of each.
+    batches: usize,
+    batch_differs: usize,
     repeated_run_hidden: usize,
     /// Pairs refused in both orders for a root that does not compute, in the words of the path
     /// asked first: each names the node its own path lacks.
@@ -154,13 +160,18 @@ pub(crate) struct Survey {
     merge_bump_unkept: usize,
 }
 
-const KINDS: usize = 18;
+const KINDS: usize = 21;
 
-/// Kinds below this one hold two proofs of one honest block, written with the node's own values.
-const HONEST_KINDS: usize = 5;
+/// Whether `kind` holds two proofs of one honest block, written with the node's own values.
+fn honest(kind: usize) -> bool {
+    matches!(kind, 0..=4 | 18 | 19)
+}
 
 /// A pair of paths of `block`, `kind` naming how they differ.
 fn pair(rng: &mut StdRng, block: &Block, kind: usize) -> (MerklePath, MerklePath) {
+    if kind >= 18 {
+        return pair_of_whole_level_0(rng, block, kind);
+    }
     let size = block.size();
     let width = 1u64 << block.height();
     let some = |rng: &mut StdRng, below: u64| -> Vec<u64> {
@@ -308,6 +319,73 @@ fn pair(rng: &mut StdRng, block: &Block, kind: usize) -> (MerklePath, MerklePath
     }
 }
 
+/// Pairs in which a node is computed from transactions neither path flags, and a pair of paths
+/// of different level counts.
+fn pair_of_whole_level_0(rng: &mut StdRng, block: &Block, kind: usize) -> (MerklePath, MerklePath) {
+    let size = block.size();
+    let own = [rng.random_range(0..size), rng.random_range(0..size)];
+    // the proof with the whole of level 0, and nothing above it but what `kept` keeps
+    let whole = |at: u64, marked: bool, kept: &dyn Fn(usize, u64) -> bool| {
+        let mut path = block.path(&[at], || marked).path;
+        for (offset, bytes) in (0..).zip(&block.0[0]) {
+            if path[0].iter().all(|leaf| leaf.offset != offset) {
+                path[0].push(node(offset, *bytes));
+            }
+        }
+        for (h, level) in path.iter_mut().enumerate().skip(1) {
+            level.retain(|leaf| leaf.is_duplicate() || kept(h, leaf.offset));
+        }
+        raw(path)
+    };
+    // the offset of each level's padding, where it has one
+    let pads: Vec<Option<u64>> = (block.0.iter())
+        .map(|nodes| Some(nodes.len() as u64).filter(|len| len % 2 == 1))
+        .collect();
+    match kind {
+        // the padding of every level, a marker against its bytes, its left node in neither path
+        18 => {
+            let left = |h: usize, offset: u64| pads[h] == Some(offset + 1);
+            let kept = |h: usize, offset: u64| !left(h, offset);
+            let (mut one, mut other) = (whole(own[0], true, &kept), whole(own[1], false, &kept));
+            for (h, pad) in pads.iter().enumerate().take(block.height()) {
+                let Some(pad) = *pad else { continue };
+                one.path[h].retain(|leaf| leaf.offset != pad);
+                one.path[h].push(marker(pad));
+                other.path[h].retain(|leaf| leaf.offset != pad);
+                other.path[h].push(node(pad, block.at(h, pad)));
+            }
+            (raw(one.path), raw(other.path))
+        }
+        // a path of level 0 alone (and the markers of the levels above), beside itself, another
+        // such path or a proof
+        19 => {
+            let only = |at: u64| {
+                let mut path = whole(at, true, &|_, _| false);
+                for (h, pad) in pads.iter().enumerate().take(block.height()) {
+                    path.path[h].retain(|leaf| !leaf.is_duplicate());
+                    path.path[h].extend(pad.map(marker));
+                }
+                raw(path.path)
+            };
+            let one = only(own[0]);
+            let other = match rng.random_range(0..3) {
+                0 => one.clone(),
+                1 => only(own[1]),
+                _ => block.path(&[own[1]], || rng.random()),
+            };
+            (one, other)
+        }
+        // the proof of a node of a level above, written as a transaction of a shorter tree
+        _ => {
+            let up = rng.random_range(0..block.height());
+            let shorter = Block(block.0[up..].to_vec());
+            let at = rng.random_range(0..shorter.size());
+            let one = block.path(&[own[0]], || rng.random());
+            (one, shorter.path(&[at], || rng.random()))
+        }
+    }
+}
+
 /// `one` combined with `other`: the nodes, or the refusal's words; and whether a refusal left the
 /// receiver as it was.
 fn combine(one: &MerklePath, other: &MerklePath) -> (Result<MerklePath, String>, bool) {
@@ -336,6 +414,18 @@ fn merged(paths: &[&MerklePath]) -> Beef {
         beef.merge_bump(path.clone());
     }
     beef
+}
+
+/// `paths` held apart by one BEEF as a reader gives it, that BEEF merged into an empty one.
+fn batch(paths: &[&MerklePath]) -> Option<Beef> {
+    let mut bytes = vec![0x02, 0x00, 0xbe, 0xef, paths.len() as u8];
+    for path in paths {
+        bytes.extend(path.to_binary().unwrap());
+    }
+    bytes.push(0);
+    let mut beef = Beef::new();
+    beef.merge_beef(&Beef::from_binary(&bytes).ok()?).unwrap();
+    Some(beef)
 }
 
 /// The bytes of each BUMP, as a set: the index of a BUMP follows the order of arrival.
@@ -389,6 +479,7 @@ impl Survey {
             &mut self.combine_many_orders_differ,
             nodes(&many) != nodes(&other_order),
         );
+        count(&mut self.many_verdict_differs, ab.is_ok() != many.is_ok());
         if let (Ok(_), Ok(_)) = (&ab, &many) {
             count(&mut self.ok_differs, nodes(&ab) != nodes(&many));
         }
@@ -398,12 +489,20 @@ impl Survey {
             bumps(&beef) != bumps(&reversed),
         );
         count(&mut self.appended, beef.bumps().len() == 2);
+        if let Some(batch) = batch(&[one, other]) {
+            self.batches += 1;
+            let held = |beef: &Beef| -> Vec<_> {
+                let bumps = beef.bumps().iter();
+                bumps.map(|bump| bump.path.clone()).collect()
+            };
+            count(&mut self.batch_differs, held(&batch) != held(&beef));
+        }
         match &ab {
             Ok(_) => self.combined += 1,
             Err(words) if words == DISAGREE => self.disagreed += 1,
             Err(_) => self.refused_otherwise += 1,
         }
-        if kind < HONEST_KINDS {
+        if honest(kind) {
             self.honest += 1;
             let forms = |path: &MerklePath| path.path.iter().flatten().any(|l| l.is_duplicate());
             count(&mut self.honest_mixed, forms(one) != forms(other));
@@ -411,7 +510,10 @@ impl Survey {
             count(&mut self.honest_refused, refused);
         }
         let results = [&ab, &many].into_iter().filter_map(|r| r.as_ref().ok());
-        for path in results.chain(beef.bumps()).chain(reversed.bumps()) {
+        // the shorter tree of the last kind has no place in the block for what it flags
+        let placed = |_: &&MerklePath| kind + 1 < KINDS;
+        let merged = results.chain(beef.bumps()).chain(reversed.bumps());
+        for path in merged.filter(placed) {
             self.ask_positions(block, path);
         }
         let whole = |path: &MerklePath| MerklePath::from_binary(&path.to_binary().unwrap()).is_ok();
@@ -448,18 +550,18 @@ pub(crate) fn survey(seed: u64, pairs: usize) -> Survey {
     survey
 }
 
-/// 9,000 generated pairs, eighteen kinds: both orders of a pair have one answer at each door, a
+/// 10,500 generated pairs, twenty-one kinds: both orders of a pair have one answer at each door, a
 /// refusal changes nothing, two honest proofs are never refused, and no merged path places a
 /// transaction where the block does not have it. The kinds are each met, and so is each answer.
 #[test]
 fn both_orders_of_a_pair_have_one_answer_at_the_three_doors() {
-    let asked = survey(0x1863_0000, 9_000);
+    let asked = survey(0x1863_0000, 10_500);
     println!("{asked:#?}");
     assert!(asked.by_kind.iter().all(|&pairs| pairs == 500));
     assert!(asked.combined >= 2_000 && asked.disagreed >= 2_000 && asked.appended >= 2_000);
     assert!(asked.honest_mixed >= 500 && asked.positions_asked >= 50_000);
     let refused = asked.disagreed + asked.refused_otherwise;
-    assert_eq!((asked.pairs, asked.combined + refused), (9_000, 9_000));
+    assert_eq!((asked.pairs, asked.combined + refused), (10_500, 10_500));
     let orders = [
         asked.combine_orders_differ,
         asked.merge_bump_orders_differ,
@@ -467,6 +569,13 @@ fn both_orders_of_a_pair_have_one_answer_at_the_three_doors() {
     ];
     assert_eq!(orders, [0; 3], "pairs whose orders differ, by door");
     assert_eq!(asked.ok_differs, 0, "combine and combine_many, both Ok");
+    assert_eq!(asked.many_verdict_differs, 0, "their verdicts");
+    assert!(
+        asked.batches >= 5_000,
+        "read as one BEEF: {}",
+        asked.batches
+    );
+    assert_eq!(asked.batch_differs, 0, "the batch and the loop");
     assert_eq!(asked.refused_receiver_changed, 0);
     assert_eq!(asked.honest_refused, 0);
     assert_eq!((asked.positions_wrong, asked.repeated_run_hidden), (0, 0));

@@ -48,7 +48,8 @@ impl Beef {
     /// appends it as a BUMP of its own. A pair whose union would not climb to
     /// their root is kept apart in the same way, as any other disagreement. The
     /// nodes held are the same whichever of two paths is merged first (#1863);
-    /// the index follows the order.
+    /// the index follows the order. A path this BEEF holds already is never
+    /// held twice.
     ///
     /// This door judges nothing: a path whose root does not compute is
     /// appended as given, and no tracker is asked whether its root is a
@@ -86,8 +87,11 @@ impl Beef {
                 if !self.bumps().get(i).is_some_and(same) {
                     continue;
                 }
-                let held = self.bump_mut(i);
-                if held.is_some_and(|held| held.combine_verified(&bump, root).is_ok()) {
+                // A path the BEEF holds already is no second BUMP, whatever it proves.
+                let joins = |held: &mut MerklePath| {
+                    held.combine_verified(&bump, root).is_ok() || held.path == bump.path
+                };
+                if self.bump_mut(i).is_some_and(joins) {
                     self.update_bump_indices(i);
                     return i;
                 }

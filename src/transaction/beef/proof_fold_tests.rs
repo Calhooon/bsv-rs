@@ -698,9 +698,9 @@ fn an_entry_held_as_a_plain_pair_of_an_untrimmed_bump_is_merged_as_the_loop_merg
 /// and the leaves at 1, 2 and 3 plain, level 1 nothing and level 2 the node
 /// at 1, so the node at level 1 offset 1 is computed from the plain pair at
 /// 2 and 3, which a trim drops. The reader takes the path as written. The
-/// loop's combine with a later proof of the block trims the compound and so
-/// keeps the block's later proofs apart; a one pass that took the path as
-/// foldable would fold all three. Both doors fall back here: `merge_beefs`
+/// loop's combine with a later proof of the block gives that node in the
+/// pair's place, so the three are one BUMP (kept apart until #1863). Both
+/// doors fall back here: `merge_beefs`
 /// answers as the loop and `to_beef`/`to_atomic_beef` as the recursive walk,
 /// in each of the six orders of the three parents. Red on a
 /// `one_pass_is_exact` without its trim check.
@@ -750,11 +750,7 @@ fn a_whole_path_whose_trim_drops_its_level_one_node_is_merged_as_the_loop_merges
     ));
     let mut by_loop = Beef::new();
     by_loop.merge_beefs_by_loop(&[a, b, c]).unwrap();
-    assert_eq!(
-        by_loop.bumps().len(),
-        2,
-        "the loop keeps the later proofs apart"
-    );
+    assert_eq!(by_loop.bumps().len(), 1, "true proofs of one block (#1863)");
 
     let all = [
         (&x, untrimmed),

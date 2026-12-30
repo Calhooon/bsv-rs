@@ -493,10 +493,16 @@ impl MerklePath {
     /// [`combine_many`](Self::combine_many). A node both paths hold at one
     /// offset is held once, a [`MerkleNode::Txid`] where either flags it. A
     /// duplicate marker at an odd offset and the bytes of the node on its left
-    /// are one node, the padding of an odd level: the marker is kept, and on
+    /// are one node, the padding of an odd level: the marker is kept (on level 0
+    /// where a path flags the transaction on its left beside it), and on
     /// level 0 a flag on those bytes goes to the left node, where the
     /// transaction stands. Any other difference is a disagreement. A union that
     /// flags no transaction proves none, and is answered as it is.
+    ///
+    /// The result is trimmed as [`trim`](Self::trim) trims, and holds each node
+    /// that a transaction's climb computes from a pair the trim drops: two true
+    /// proofs of one block always combine, and a path combined with itself is
+    /// itself.
     ///
     /// # Arguments
     ///
