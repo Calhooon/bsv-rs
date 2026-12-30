@@ -8,7 +8,7 @@
 
 use super::merkle_node::MerkleNode;
 use super::merkle_path::{tree_height_error, MerklePath, MerklePathLeaf, MAX_TREE_HEIGHT};
-use super::merkle_path_walk::{PairMemo, RootWalker};
+use super::merkle_path_walk::{hash_pair, PairMemo, RootWalker};
 use super::{MerkleHash, Txid};
 use crate::block::merkle::to_parents;
 use crate::primitives::{to_index, Hash32, SeededHashMap, SeededHashSet, SeededState};
@@ -106,9 +106,11 @@ impl MerklePath {
     /// flagged where any path flags it, and is trimmed as
     /// [`trim`](Self::trim) trims. A node that a transaction's climb computes from
     /// a pair the trim drops is held in the pair's place, so the proofs of one
-    /// block always unite. Two forms of one node agree: a duplicate
+    /// block unite. Two forms of one node agree: a duplicate
     /// marker at an odd offset and the bytes of the node on its left, the
-    /// padding of an odd level. The marker is kept; on level 0 only where a path
+    /// padding of an odd level. Where no path holds or computes that left node,
+    /// as after a [`trim`](Self::trim), a node above that the bytes climb to
+    /// proves them. The marker is kept; on level 0 only where a path
     /// flags the transaction on its left beside it, and a flag on those
     /// bytes goes to that transaction. For true proofs of one block
     /// these are the bytes of a fold of [`combine`](Self::combine) over them, in
@@ -141,7 +143,8 @@ impl MerklePath {
     /// (all four before any path is hashed); for a path whose root does not
     /// compute; for paths of different roots; for paths that disagree at an
     /// offset of one level (unequal 32 bytes, or a duplicate marker against
-    /// bytes that are not its left node's, or at an even offset; a flag
+    /// bytes that are not its left node's, or that neither a left node nor a
+    /// node above proves, or at an even offset; a flag
     /// against the same bytes is no disagreement); and for a
     /// result that would not prove every transaction they flag: one in which
     /// a level-0 hash does not climb to the paths' root, and one that
@@ -291,7 +294,8 @@ pub(in crate::transaction) fn climbed_root(
 /// - A duplicate marker at an odd offset says its node equals the one on its left: the padding of
 ///   an odd level, where no transaction stands (SV Node v1.2.3 `src/consensus/merkle.cpp:122-130`,
 ///   `:269-270`). It is one node with bytes equal to that left node, as the union holds or
-///   computes it and as the trimmed result reads it. The marker is kept; on level 0 [`pad`] says
+///   computes it, or, where it does neither, as a node above proves it
+///   ([`left_nodes_proved_above`]), and as the trimmed result reads it. The marker is kept; on level 0 [`pad`] says
 ///   which form stands, and a transaction id flag goes to the left node, where the transaction is.
 /// - Anything else is a disagreement: one of the paths at least is wrong.
 ///
@@ -326,6 +330,13 @@ pub(super) fn united(paths: &[&MerklePath]) -> Result<MerklePath> {
         block_height: paths.first().map_or(0, |p| p.block_height),
         path: path.collect(),
     };
+    for (height, left) in left_nodes_proved_above(&united.path, &padding) {
+        if let Some(level) = united.path.get_mut(height) {
+            if let Err(at) = level.binary_search_by_key(&left.offset, |held| held.offset) {
+                level.insert(at, left);
+            }
+        }
+    }
     if padding.iter().any(|(_, leaf)| leaf.offset % 2 == 0)
         || !reads_as_the_left_node(&united.path, &padding, false)
     {
@@ -489,6 +500,59 @@ fn given(path: &[Vec<MerklePathLeaf>], read: Vec<(usize, u64)>) -> Vec<(usize, M
         Some((height, MerklePathLeaf::new(offset, node)))
     };
     read.into_iter().filter_map(leaf).collect()
+}
+
+/// The node on the left of each leaf of `padding` that `path` neither holds nor computes, and that
+/// a node above proves. A trim drops an unflagged pair, and with it the node a kept marker copies;
+/// the first node `path` gives above the marker commits to that node still. Where the leaf's bytes,
+/// paired with themselves, climb to it, they are the left node's; where they do not, or no node
+/// above is given that they climb to, nothing is said, and the marker and the bytes disagree.
+///
+/// Linear in the leaves: a climb goes up past a node `path` does not give, beside one it does, so
+/// no two climbs pass one node.
+fn left_nodes_proved_above(
+    path: &[Vec<MerklePathLeaf>],
+    padding: &[(usize, MerklePathLeaf)],
+) -> Vec<(usize, MerklePathLeaf)> {
+    if padding.is_empty() {
+        return Vec::new();
+    }
+    let mut walker = RootWalker::new(path);
+    let mut proved = Vec::new();
+    for (height, leaf) in padding.iter().filter(|(_, leaf)| leaf.offset % 2 == 1) {
+        let Some(own) = leaf.hash() else { continue };
+        let left = leaf.offset ^ 1;
+        let missing = walker.sibling(*height, (*height, leaf.offset)).is_err();
+        if missing && climbs_to_a_given_node(&mut walker, path.len(), (*height, left), own) {
+            proved.push((*height, MerklePathLeaf::new(left, own)));
+        }
+    }
+    proved
+}
+
+/// Whether `node`, put at its level and offset `at`, climbs to the first node above it that the
+/// walker's path, of `levels` levels, holds or computes.
+fn climbs_to_a_given_node(
+    walker: &mut RootWalker<'_>,
+    levels: usize,
+    at: (usize, u64),
+    mut node: MerkleHash,
+) -> bool {
+    let (from, mut offset) = at;
+    for height in from..levels.saturating_sub(1) {
+        node = match (walker.sibling(height, (height, offset)), offset % 2) {
+            (Ok(None), 0) => hash_pair(node, node),
+            (Ok(Some(right)), 0) => hash_pair(node, right),
+            (Ok(Some(left)), _) => hash_pair(left, node),
+            (Ok(None) | Err(_), _) => return false,
+        };
+        offset >>= 1;
+        let above = height + 1;
+        if let Ok(given) = walker.sibling(above, (above, offset ^ 1)) {
+            return given == Some(node);
+        }
+    }
+    false
 }
 
 /// Whether the node on the left of each leaf of `padding` (its level, a leaf at an odd offset),

@@ -8,7 +8,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: a failed unwrap is the test failing
 
 use bsv_rs::block::{merkle_parent, merkle_root};
-use bsv_rs::transaction::{Beef, MerkleHash, MerklePath, MerklePathLeaf, MockChainTracker, Txid};
+use bsv_rs::script::LockingScript;
+use bsv_rs::transaction::{
+    Beef, MerkleHash, MerklePath, MerklePathLeaf, MockChainTracker, Transaction, TransactionInput,
+    TransactionOutput, Txid,
+};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use std::collections::BTreeMap;
@@ -213,6 +217,27 @@ fn a_union_gives_the_node_a_proof_computed_from_a_pair_it_drops() {
     assert_eq!(doors.path, both.path);
 }
 
+/// Two paths that agree, each with nodes 2 and 3 of level 1 written out in place of the node above
+/// them: the union, which computed that node, holds it too, one correct node more than before.
+#[test]
+fn a_union_of_two_paths_that_write_out_a_pair_holds_the_node_above_it() {
+    let (block, levels) = (eight(), tree(eight()));
+    let with = |at: u64| {
+        let whole = (4..8).map(|i| (0, plain(i, block[i as usize])));
+        let pair = [2, 3].map(|i| (1, plain(i, levels[1][i as usize])));
+        let mut path = proof(&block, &[at], &whole.chain(pair).collect::<Vec<_>>());
+        path.path[2].clear();
+        path
+    };
+    let union = answer(&with(0), &with(1)).unwrap();
+    let above_level_0 = [
+        [1, 2, 3].map(|i| plain(i, levels[1][i as usize])).to_vec(),
+        vec![plain(1, levels[2][1])],
+    ];
+    assert_eq!(union[0].len(), 2);
+    assert_eq!(union[1..], above_level_0);
+}
+
 /// A path merged with itself is itself, and merged into a BEEF again and again is one BUMP.
 #[test]
 fn a_path_merged_with_itself_is_itself() {
@@ -286,6 +311,98 @@ fn a_marker_whose_left_node_the_trim_drops_is_no_disagreement() {
     }
 }
 
+/// The proof of the first two of a block's transactions as the public `trim` leaves it: `pads`, each
+/// a level and its padding, beside the pairs of level 0 from `from` on, which nothing flags. The trim
+/// drops the pairs and, with them, each padding's left node.
+fn trimmed_first_two(block: &[Bytes], from: u64, pads: &[(usize, MerklePathLeaf)]) -> MerklePath {
+    let mut more = pads.to_vec();
+    more.extend(
+        (from..)
+            .zip(&block[from as usize..])
+            .map(|(at, id)| (0, plain(at, *id))),
+    );
+    let mut path = proof(block, &[0], &more);
+    path.trim();
+    assert_eq!(path.path[0].len(), 2, "the trim drops the pairs");
+    MerklePath::from_binary(&path.to_binary().unwrap()).unwrap()
+}
+
+/// Two true proofs, a padding a marker in one and its bytes in the other, whose left node the
+/// public `trim` took from both: the node above the pair proves the bytes, so the two unite, and so
+/// does each order of them and a third proof, at every door.
+#[test]
+fn a_marker_is_its_bytes_where_the_node_above_proves_them() {
+    let block: Vec<Bytes> = (1u8..=6).map(|i| [i; 32]).collect();
+    let node = tree(block.clone())[1][2];
+    let marked = trimmed_first_two(&block, 4, &[(1, padding(3))]);
+    let written = trimmed_first_two(&block, 4, &[(1, plain(3, node))]);
+    for path in [&marked, &written] {
+        let offsets: Vec<u64> = path.path[1].iter().map(|leaf| leaf.offset).collect();
+        assert_eq!(offsets, [1, 3], "no left node");
+    }
+    let kept = proof(&block, &[0], &[(1, plain(2, node)), (1, padding(3))]);
+    assert_eq!(answer(&marked, &written), Ok(kept.path.clone()));
+    let pair = [marked.clone(), written.clone()];
+    assert_eq!(answer_of_every_door(&pair).path, kept.path);
+
+    // three true proofs, the third giving the left node or computing it: all six orders
+    let fifth = proof(&block, &[4], &[]);
+    let given = proof(&block, &[0], &[(1, plain(2, node))]);
+    for third in [fifth, given] {
+        answer_of_every_door(&[marked.clone(), written.clone(), third]);
+    }
+}
+
+/// The node above a padding's pair can be the left node of a padding itself, gone with it: the
+/// next node above proves the bytes of both.
+#[test]
+fn a_marker_is_its_bytes_where_a_node_further_up_proves_them() {
+    let block: Vec<Bytes> = (1u8..=10).map(|i| [i; 32]).collect();
+    let levels = tree(block.clone());
+    let (low, high) = (levels[1][4], levels[2][2]);
+    let with = |low, high| trimmed_first_two(&block, 8, &[(1, low), (2, high)]);
+    let paths = [
+        with(padding(5), padding(3)),
+        with(plain(5, low), padding(3)),
+        with(plain(5, low), plain(3, high)),
+        proof(&block, &[8], &[]),
+    ];
+    for one in &paths {
+        for other in &paths {
+            answer_of_every_door(&[one.clone(), other.clone()]);
+        }
+    }
+    answer_of_every_door(&paths[..3]);
+    answer_of_every_door(&paths);
+}
+
+/// Where the node above does not prove the bytes, or no node above is given that could, a marker
+/// whose left node no path gives is still a disagreement.
+#[test]
+fn a_marker_whose_bytes_no_node_above_proves_is_refused() {
+    let refused = |marked: &MerklePath, written: &MerklePath| {
+        assert_eq!(answer(marked, written), Err(DISAGREE.to_string()));
+        let pair = [marked.clone(), written.clone()];
+        assert_eq!(answer_of_many(&pair), Err(DISAGREE.to_string()));
+    };
+    // the node above is another node's parent
+    let six: Vec<Bytes> = (1u8..=6).map(|i| [i; 32]).collect();
+    let marked = trimmed_first_two(&six, 4, &[(1, padding(3))]);
+    refused(
+        &marked,
+        &trimmed_first_two(&six, 4, &[(1, plain(3, [0xee; 32]))]),
+    );
+    // the same a level further up
+    let ten: Vec<Bytes> = (1u8..=10).map(|i| [i; 32]).collect();
+    let with = |low| trimmed_first_two(&ten, 8, &[(1, low), (2, padding(3))]);
+    refused(&with(padding(5)), &with(plain(5, [0xee; 32])));
+    // the block's own bytes, the node above them and the one beside it in neither path
+    let fourteen: Vec<Bytes> = (1u8..=14).map(|i| [i; 32]).collect();
+    let own = tree(fourteen.clone())[1][6];
+    let with = |low| trimmed_first_two(&fourteen, 8, &[(1, low)]);
+    refused(&with(padding(7)), &with(plain(7, own)));
+}
+
 /// A marker in a pair one path does not flag goes with the pair when a merge drops it, so it does
 /// not choose the form of the padding for a path merged after; and a flag on the padding's bytes
 /// goes to the transaction they copy, a marker met or not.
@@ -318,18 +435,22 @@ fn the_form_of_a_padding_does_not_follow_the_order_of_the_merges() {
 }
 
 /// Up to four true proofs of one block in any form (level 0 whole or not, a node above given or
-/// computed, a padding a marker or its bytes, the bytes at times flagged): every door gives one
-/// path in every order.
+/// computed, a padding a marker or its bytes, the bytes at times flagged, a third of them as the
+/// public `trim` leaves them): every door gives one path in every order.
 #[test]
 fn every_group_of_true_proofs_is_one_path_at_every_door() {
     let mut rng = StdRng::seed_from_u64(0x1863_0d00);
-    for _ in 0..3_000 {
+    let (mut trimmed_paths, mut proved_above) = (0, 0);
+    for _ in 0..4_000 {
         let size = rng.random_range(2..=12);
         let block: Vec<Bytes> = (0..size).map(|_| rng.random()).collect();
         let levels = tree(block.clone());
         let count = rng.random_range(2..=4);
         let mut paths = (0..count)
-            .map(|_| true_proof(&mut rng, &block, &levels))
+            .map(|_| match rng.random_range(0..5) {
+                0..=2 => proof_with_every_padding(&mut rng, &block, &levels),
+                _ => true_proof(&mut rng, &block, &levels),
+            })
             .collect::<Vec<_>>();
         if let (true, false, Some(last)) = (size % 2 == 1, rng.random_range(0..4) > 0, block.last())
         {
@@ -338,8 +459,74 @@ fn every_group_of_true_proofs_is_one_path_at_every_door() {
                 *copy = flagged(size, *last);
             }
         }
+        trimmed_paths += trim_some(&mut rng, &mut paths);
+        proved_above += usize::from(meets_a_marker_without_its_left_node(&paths));
         answer_of_every_door(&paths);
     }
+    println!("trimmed paths {trimmed_paths}, groups a node above proves {proved_above}");
+    assert!(trimmed_paths >= 500 && proved_above >= 10);
+}
+
+/// Trims a third of `paths` as the public `trim` does, one whose proofs the trim keeps, and counts
+/// those it changed.
+fn trim_some(rng: &mut StdRng, paths: &mut [MerklePath]) -> usize {
+    let mut changed = 0;
+    for path in paths {
+        if rng.random_range(0..3) != 0 {
+            continue;
+        }
+        let mut trimmed = path.clone();
+        trimmed.trim();
+        let asked = path.txids().into_iter().map(Some).chain([None]);
+        let roots = |path: &MerklePath| {
+            let root = |named| path.compute_root(named).ok();
+            asked.clone().map(root).collect::<Vec<_>>()
+        };
+        if trimmed.path != path.path && roots(&trimmed) == roots(path) {
+            *path = trimmed;
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// Whether a marker of `paths` meets bytes where no path holds or computes the node on its left.
+fn meets_a_marker_without_its_left_node(paths: &[MerklePath]) -> bool {
+    let mut held: Levels = vec![Vec::new(); paths[0].path.len()];
+    for path in paths {
+        for (level, leaves) in held.iter_mut().zip(&path.path) {
+            level.extend(leaves.iter().cloned());
+        }
+    }
+    let met = markers_met(paths);
+    met.iter()
+        .any(|&(level, offset, _)| read(&held, level, offset ^ 1).is_none())
+}
+
+/// A true proof of one transaction with the whole of level 0 and the padding of each odd level,
+/// a marker or its bytes: a trim leaves the paddings without their left nodes.
+fn proof_with_every_padding(
+    rng: &mut StdRng,
+    block: &[Bytes],
+    levels: &[Vec<Bytes>],
+) -> MerklePath {
+    let own = rng.random_range(0..block.len() as u64);
+    let mut path = proof(block, &[own], &[]);
+    for (at, id) in (0..).zip(block).filter(|&(at, _)| at != own) {
+        put(&mut path, 0, plain(at, *id));
+    }
+    for (level, nodes) in levels.iter().enumerate().take(path.path.len()) {
+        let (pad, last) = (nodes.len() as u64, *nodes.last().unwrap());
+        if pad % 2 == 1 {
+            let leaf = if rng.random() {
+                padding(pad)
+            } else {
+                plain(pad, last)
+            };
+            put(&mut path, level, leaf);
+        }
+    }
+    path
 }
 
 /// A true proof of one or two transactions, each node its climbs read given, or computed from
@@ -422,11 +609,16 @@ fn a_flag_above_level_0_does_not_move_to_the_left_node() {
 }
 
 /// A path of 65 levels, built by hand, whose climb reads a node at the last 64-bit offset of
-/// level 1: its double is past 64 bits, so no node stands below it. `compute_root` and `verify`
-/// refuse it; they paired two leaves of level 0 that no tree has there. One level less has a root.
+/// level 1: its double is past 64 bits, so no node stands below it. `compute_root`, `verify` and
+/// `position_of` refuse it, and `Transaction::verify` a transaction that carries it; they paired two leaves of level 0 that no tree has there. One level less has a root.
 #[tokio::test]
 async fn an_offset_whose_double_is_past_64_bits_has_no_node_below() {
-    let mut path = vec![vec![flagged(0, [1; 32]), plain(1, [2; 32])]];
+    let spent = TransactionInput::new(Txid::from_wire_bytes([9; 32]), 0);
+    let paid = TransactionOutput::new(1, LockingScript::from_binary(&[0x51]).unwrap());
+    let mut tx = Transaction::with_params(1, vec![spent], vec![paid], 0);
+    let txid = tx.txid();
+    let own = *txid.as_wire_bytes();
+    let mut path = vec![vec![flagged(0, own), plain(1, [2; 32])]];
     path[0].extend([plain(u64::MAX - 1, [3; 32]), plain(u64::MAX, [4; 32])]);
     path.extend((1..64).map(|level| {
         let left = (1u64 << (64 - level)).wrapping_mul(2).wrapping_sub(2);
@@ -437,7 +629,6 @@ async fn an_offset_whose_double_is_past_64_bits_has_no_node_below() {
         block_height: 800_000,
         path,
     };
-    let txid = Txid::from_wire_bytes([1; 32]);
     let refusal = "Missing hash at height 1, offset 18446744073709551615";
     for named in [None, Some(txid)] {
         let answer = tall.compute_root(named).unwrap_err().to_string();
@@ -445,6 +636,13 @@ async fn an_offset_whose_double_is_past_64_bits_has_no_node_below() {
     }
     let tracker = MockChainTracker::always_valid(u32::MAX);
     let answer = tall.verify(txid, &tracker).await.unwrap_err().to_string();
+    assert!(answer.contains(refusal), "{answer}");
+    let any = MerkleHash::from_wire_bytes([0; 32]);
+    let answer = tall.position_of(txid, any).unwrap_err().to_string();
+    assert!(answer.contains(refusal), "{answer}");
+    tx.merkle_path = Some(tall);
+    let answer = tx.verify(&tracker, None, None).await;
+    let answer = answer.unwrap_err().to_string();
     assert!(answer.contains(refusal), "{answer}");
 }
 
@@ -512,6 +710,13 @@ pub(crate) struct Asked {
     orders_differ: usize,
     receiver_changed: usize,
     doors_differ: usize,
+    /// Paths written as the public `trim` leaves them.
+    trimmed_paths: usize,
+    /// Groups a reader takes as one BEEF, and those whose merge is not the loop's.
+    batches: usize,
+    batch_differs: usize,
+    /// Transactions a path proved and the merge does not, or the merge flags and no path did.
+    proof_lost_or_gained: usize,
     root_wrong: usize,
     place_wrong: usize,
     marker_wrong: usize,
@@ -522,6 +727,8 @@ impl Asked {
         self.orders_differ
             + self.receiver_changed
             + self.doors_differ
+            + self.batch_differs
+            + self.proof_lost_or_gained
             + self.root_wrong
             + self.place_wrong
             + self.marker_wrong
@@ -555,6 +762,7 @@ impl Asked {
             panic!("a generated path computes a root");
         };
         self.ask_many(block, root, paths);
+        self.ask_loop(root, paths);
         self.ask_pair(block, root, &paths[0], &paths[1]);
     }
 
@@ -596,6 +804,48 @@ impl Asked {
                 self.judge(block, root, &result, &markers_met(paths));
             }
             Err(_) => self.refused += 1,
+        }
+    }
+
+    /// The loop of `merge_bump` over the group: the batch of one BEEF gives the same BUMPs, and
+    /// each transaction a path proves is proved still, and no other flagged.
+    fn ask_loop(&mut self, root: MerkleHash, paths: &[MerklePath]) {
+        let mut looped = Beef::new();
+        let mut bytes = vec![0x02, 0x00, 0xbe, 0xef, u8::try_from(paths.len()).unwrap()];
+        for path in paths {
+            looped.merge_bump(path.clone());
+            bytes.extend(path.to_binary().unwrap());
+        }
+        bytes.push(0);
+        if let Ok(source) = Beef::from_binary(&bytes) {
+            let mut batch = Beef::new();
+            batch.merge_beef(&source).unwrap();
+            let held = |beef: &Beef| -> Vec<Levels> {
+                beef.bumps().iter().map(|bump| bump.path.clone()).collect()
+            };
+            self.batches += 1;
+            self.batch_differs += usize::from(held(&batch) != held(&looped));
+        }
+        let proves =
+            |path: &MerklePath, txid| path.compute_root(Some(txid)).is_ok_and(|to| to == root);
+        let given: Vec<Txid> = paths.iter().flat_map(MerklePath::txids).collect();
+        for path in paths {
+            for txid in path.txids().into_iter().filter(|&txid| proves(path, txid)) {
+                let kept = looped.bumps().iter().any(|bump| proves(bump, txid));
+                self.proof_lost_or_gained += usize::from(!kept);
+            }
+        }
+        let many = MerklePath::combine_many(paths).ok();
+        for path in looped.bumps().iter().chain(&many) {
+            let gained = path
+                .txids()
+                .into_iter()
+                .filter(|txid| !given.contains(txid));
+            self.proof_lost_or_gained += gained.count();
+        }
+        if let Some(many) = many {
+            let lost = given.iter().filter(|&&txid| !proves(&many, txid));
+            self.proof_lost_or_gained += lost.count();
         }
     }
 
@@ -726,7 +976,8 @@ pub(crate) fn survey(seed: u64, groups: usize) -> Asked {
     for _ in 0..groups {
         let size = rng.random_range(2..=9);
         let block: Vec<Bytes> = (0..size).map(|_| rng.random()).collect();
-        let paths = group(&mut rng, &block);
+        let mut paths = group(&mut rng, &block);
+        asked.trimmed_paths += trim_some(&mut rng, &mut paths);
         asked.ask(&block, &paths);
     }
     asked
@@ -746,4 +997,8 @@ fn every_ok_of_a_merge_is_one_result_that_proves_what_it_flags() {
         asked.met_under_the_trim,
     ];
     assert!(met.iter().all(|&groups| groups >= 20), "{met:?}");
+    assert!(
+        asked.trimmed_paths >= 200 && asked.batches >= 1_000,
+        "{asked:#?}"
+    );
 }

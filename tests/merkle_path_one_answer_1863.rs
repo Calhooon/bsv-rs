@@ -128,6 +128,8 @@ impl Block {
 #[derive(Debug, Default)]
 pub(crate) struct Survey {
     pairs: usize,
+    /// Paths written as the public `trim` leaves them.
+    trimmed_paths: usize,
     by_kind: [usize; KINDS],
     combine_orders_differ: usize,
     merge_bump_orders_differ: usize,
@@ -141,6 +143,10 @@ pub(crate) struct Survey {
     honest: usize,
     honest_mixed: usize,
     honest_refused: usize,
+    /// Honest pairs with a marker beside the proofs whose bytes nothing in either path proves, and
+    /// those a door unites all the same.
+    honest_unproven: usize,
+    honest_unproven_united: usize,
     positions_asked: usize,
     positions_refused: usize,
     positions_wrong: usize,
@@ -444,6 +450,58 @@ fn proves(path: &MerklePath, txid: Txid, root: MerkleHash) -> bool {
         .is_ok_and(|computed| computed == root)
 }
 
+/// The node at `offset` of `level` that `path` holds or computes: this file's own reading.
+fn read(path: &[Vec<MerklePathLeaf>], level: usize, offset: u64) -> Option<Bytes> {
+    let mut held = path.get(level)?.iter().filter(|leaf| leaf.offset == offset);
+    if let Some(hash) = held.find_map(MerklePathLeaf::hash) {
+        return Some(*hash.as_wire_bytes());
+    }
+    let (below, left) = (level.checked_sub(1)?, offset.checked_mul(2)?);
+    let first = read(path, below, left)?;
+    let marked = |leaf: &MerklePathLeaf| leaf.offset == left + 1 && leaf.is_duplicate();
+    match path[below].iter().any(marked) {
+        true => Some(merkle_parent(&first, &first)),
+        false => Some(merkle_parent(&first, &read(path, below, left + 1)?)),
+    }
+}
+
+/// Whether the two paths of one honest block prove the bytes of each padding one writes as a marker
+/// and the other as bytes: by its left node, or by the first node given above it that they climb to.
+fn proves_every_padding(one: &MerklePath, other: &MerklePath) -> bool {
+    let mut both = one.path.clone();
+    for (level, leaves) in both.iter_mut().zip(&other.path) {
+        level.extend(leaves.iter().cloned());
+    }
+    let proved = |(level, leaf): (usize, &MerklePathLeaf)| {
+        let marked = both[level]
+            .iter()
+            .any(|held| held.offset == leaf.offset && held.is_duplicate());
+        let (mut node, mut at) = match leaf.hash() {
+            Some(hash) if marked => (*hash.as_wire_bytes(), leaf.offset ^ 1),
+            _ => return true,
+        };
+        for h in level..both.len() {
+            if let Some(given) = read(&both, h, at) {
+                return given == node;
+            }
+            let marked = both[h]
+                .iter()
+                .any(|held| held.offset == at ^ 1 && held.is_duplicate());
+            node = match read(&both, h, at ^ 1) {
+                _ if marked => merkle_parent(&node, &node),
+                Some(right) if at % 2 == 0 => merkle_parent(&node, &right),
+                Some(left) => merkle_parent(&left, &node),
+                None => return false,
+            };
+            at >>= 1;
+        }
+        false
+    };
+    let leaves = (0..).zip(&both);
+    let mut leaves = leaves.flat_map(|(h, level)| level.iter().map(move |leaf| (h, leaf)));
+    leaves.all(proved)
+}
+
 impl Survey {
     /// Every transaction `path` flags, asked its place: the block's, or a refusal.
     fn ask_positions(&mut self, block: &Block, path: &MerklePath) {
@@ -507,7 +565,12 @@ impl Survey {
             let forms = |path: &MerklePath| path.path.iter().flatten().any(|l| l.is_duplicate());
             count(&mut self.honest_mixed, forms(one) != forms(other));
             let refused = ab.is_err() || many.is_err() || beef.bumps().len() != 1;
-            count(&mut self.honest_refused, refused);
+            if proves_every_padding(one, other) {
+                count(&mut self.honest_refused, refused);
+            } else {
+                self.honest_unproven += 1;
+                count(&mut self.honest_unproven_united, ab.is_ok() || many.is_ok());
+            }
         }
         let results = [&ab, &many].into_iter().filter_map(|r| r.as_ref().ok());
         // the shorter tree of the last kind has no place in the block for what it flags
@@ -544,7 +607,20 @@ pub(crate) fn survey(seed: u64, pairs: usize) -> Survey {
         };
         let block = Block::random(&mut rng, size as usize);
         let kind = i % KINDS;
-        let (one, other) = pair(&mut rng, &block, kind);
+        let (mut one, mut other) = pair(&mut rng, &block, kind);
+        for path in [&mut one, &mut other] {
+            // as the public `trim` leaves it, where each transaction it flags still climbs
+            let mut trimmed = path.clone();
+            trimmed.trim();
+            let root = |path: &MerklePath, named| path.compute_root(named).ok();
+            let asked = path.txids().into_iter().map(Some).chain([None]);
+            let kept = asked.map(|named| root(&trimmed, named) == root(path, named));
+            let kept = kept.reduce(|all, one| all && one).unwrap();
+            if rng.random_range(0..3) == 0 && kept && trimmed.path != path.path {
+                *path = trimmed;
+                survey.trimmed_paths += 1;
+            }
+        }
         survey.ask(&block, kind, &one, &other);
     }
     survey
@@ -559,6 +635,7 @@ fn both_orders_of_a_pair_have_one_answer_at_the_three_doors() {
     println!("{asked:#?}");
     assert!(asked.by_kind.iter().all(|&pairs| pairs == 500));
     assert!(asked.combined >= 2_000 && asked.disagreed >= 2_000 && asked.appended >= 2_000);
+    assert!(asked.trimmed_paths >= 500);
     assert!(asked.honest_mixed >= 500 && asked.positions_asked >= 50_000);
     let refused = asked.disagreed + asked.refused_otherwise;
     assert_eq!((asked.pairs, asked.combined + refused), (10_500, 10_500));
@@ -578,6 +655,7 @@ fn both_orders_of_a_pair_have_one_answer_at_the_three_doors() {
     assert_eq!(asked.batch_differs, 0, "the batch and the loop");
     assert_eq!(asked.refused_receiver_changed, 0);
     assert_eq!(asked.honest_refused, 0);
+    assert_eq!(asked.honest_unproven_united, 0);
     assert_eq!((asked.positions_wrong, asked.repeated_run_hidden), (0, 0));
     let moved = (asked.combine_unkept, asked.merge_bump_unkept);
     assert_eq!(
@@ -702,6 +780,7 @@ fn any_other_difference_at_an_offset_is_a_disagreement() {
             vec![own(1, 2), marker(3)],
             vec![own(1, 3)],
         ),
+        // the node above the pair is held, and is not the parent of these bytes with themselves
         ("no left node", 0, vec![marker(5)], vec![own(0, 5)]),
         ("no left node above", 1, vec![marker(3)], vec![own(1, 3)]),
         ("an even offset", 0, vec![marker(4)], vec![own(0, 4)]),
