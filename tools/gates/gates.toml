@@ -78,37 +78,9 @@ python3 -B tools/gates/gates.py judge-class --base "$GATES_BASE"
 # -- the Test Suite ----------------------------------------------------------------------------
 
 [[gate]]
-name = "lockfile"
-job = "test"
-step = "Resolve dependencies when no lock is committed"
-also = [
-  "test-integration/Resolve dependencies when no lock is committed",
-  "checks/Resolve dependencies when no lock is committed",
-  "checks-gates/Resolve dependencies when no lock is committed",
-  "lint/Resolve the lockfile",
-]
-cargo = true
-source = "ci"
-
-[[gate]]
-name = "reached-set"
-job = "test-integration"
-step = "Check the reached set within the whole"
-cargo = true
-source = "ci"
-
-[[gate]]
 name = "unit-tests"
 job = "test"
 step = "Run unit tests"
-cargo = true
-source = "ci"
-needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
-
-[[gate]]
-name = "unit-tests-shipped"
-job = "test"
-step = "Run unit tests on the shipped feature set"
 cargo = true
 source = "ci"
 needs = ["tool cargo-nextest 0.9.150 cargo-nextest --version"]
@@ -180,6 +152,8 @@ job = "lint"
 step = "deny"
 cargo = true
 source = "ci"
+# `cargo deny` reads the lock and writes none
+prepare = ["test -f Cargo.lock || cargo generate-lockfile"]
 needs = ["tool cargo-deny 0.20.2 cargo-deny --version"]
 
 # -- checks ------------------------------------------------------------------------------------
@@ -191,13 +165,6 @@ step = "vectors"
 cargo = true
 source = "ci"
 needs = ["env BSV_CONFORMANCE_DIR", "env BSV_NODE_DIR", "env BSV_SPEC_DIR", "corpus"]
-
-[[gate]]
-name = "fixtures"
-job = "checks"
-step = "fixtures"
-cargo = true
-source = "ci"
 
 [[gate]]
 name = "secrets"
@@ -277,7 +244,7 @@ reason = "builds and replays every fuzz target with the nightly's pinned toolcha
 check = "sibling-judge"
 reason = "another workflow's check, the node oracle judge's; its file-class rule runs here as the gate judge-class"
 
-# -- the steps no machine but a hosted runner can run ------------------------------------------
+# -- the steps left to a hosted run ------------------------------------------------------------
 
 [[not-local]]
 job = "test-integration"
@@ -287,7 +254,7 @@ reason = "gives each of the hosted job's cells its share of the binaries; the ga
 [[not-local]]
 job = "test-verdict"
 step = "Both parts passed"
-reason = "reads the results of `test` and `test-integration`, which a hosted run alone has; each part's steps are gates here"
+reason = "reads the results of `test` and `test-integration`, which a hosted run alone has; each part's steps are gates or rows here"
 
 [[not-local]]
 job = "semver"
@@ -367,7 +334,7 @@ reason = "writes the hosted runner's cargo configuration for build speed; no ver
 [[not-local]]
 job = "checks-verdict"
 step = "Both parts of checks passed"
-reason = "reads the results of `checks` and `checks-gates`, which a hosted run alone has; each one's steps are gates here"
+reason = "reads the results of `checks` and `checks-gates`, which a hosted run alone has; each one's steps are gates or rows here"
 
 [[not-local]]
 job = "checks-gates"
@@ -378,3 +345,43 @@ reason = "reads the outcomes of the job's steps on the hosted runner; the tool p
 job = "checks"
 step = "Every gate passed"
 reason = "reads the outcomes of the job's steps on the hosted runner; the tool prints its own line a gate"
+
+[[not-local]]
+job = "test"
+step = "Resolve dependencies when no lock is committed"
+reason = "resolves the lock where none is committed and judges nothing; every cargo gate here resolves its own"
+
+[[not-local]]
+job = "test-integration"
+step = "Resolve dependencies when no lock is committed"
+reason = "resolves the lock where none is committed and judges nothing; every cargo gate here resolves its own"
+
+[[not-local]]
+job = "checks"
+step = "Resolve dependencies when no lock is committed"
+reason = "resolves the lock where none is committed and judges nothing; every cargo gate here resolves its own"
+
+[[not-local]]
+job = "checks-gates"
+step = "Resolve dependencies when no lock is committed"
+reason = "resolves the lock where none is committed and judges nothing; every cargo gate here resolves its own"
+
+[[not-local]]
+job = "lint"
+step = "Resolve the lockfile"
+reason = "resolves the lock where none is committed and judges nothing; every cargo gate here resolves its own"
+
+[[not-local]]
+job = "test-integration"
+step = "Check the reached set within the whole"
+reason = "judges the hosted shards' plan, in the pull request's run; `integration-reached` fails on a name that is no test binary"
+
+[[not-local]]
+job = "test"
+step = "Run unit tests on the shipped feature set"
+reason = "runs in the pull request's run; `unit-tests` runs the tests with every feature and `clippy` builds them on the shipped set"
+
+[[not-local]]
+job = "checks"
+step = "fixtures"
+reason = "runs in the pull request's run; both its binaries are integration tests of `integration` and `integration-reached`"
