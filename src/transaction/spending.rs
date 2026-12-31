@@ -630,33 +630,54 @@ impl SpendingTransaction {
         source_satoshis: u64,
         rules: &InputRules,
     ) -> Result<InputVerified, InputRefusal> {
-        if let (Mode::Default(..), Some(refusal)) = (rules.mode, &self.reference_refusal) {
-            return Err(InputRefusal::Transaction(refusal.clone()));
-        }
-        let inputs = self.input_count();
-        let Some(input) = self.transaction.inputs().get(input_index) else {
-            return Err(InputRefusal::InputIndex {
-                index: input_index,
-                inputs,
-            });
-        };
-        // The work is counted whatever the rules carry: a budget of
-        // `u64::MAX` counts without bounding (the production paths call the
-        // core with their own rules, unchanged).
-        let counted = InputRules {
-            work_limit: Some(rules.work_limit.unwrap_or(u64::MAX)),
-            ..*rules
-        };
-        judge_input(
+        verify_one(
             &OwnedTxRef(self.transaction.as_ref()),
+            self.reference_refusal.as_ref(),
             input_index,
             locking_script,
-            &input.script,
             source_satoshis,
-            &counted,
+            rules,
         )
-        .result
     }
+}
+
+/// [`SpendingTransaction::verify_input`] of a transaction held owned or read in
+/// place, through the one interface the interpreter reads either through
+/// ([`SighashView`]): the unlocking script is `transaction`'s own, with
+/// `from_binary`'s refusal of an amount, the default mode's (#874).
+pub(super) fn verify_one(
+    transaction: &dyn SighashView,
+    reference_refusal: Option<&crate::Error>,
+    input_index: usize,
+    locking_script: &[u8],
+    source_satoshis: u64,
+    rules: &InputRules,
+) -> Result<InputVerified, InputRefusal> {
+    if let (Mode::Default(..), Some(refusal)) = (rules.mode, reference_refusal) {
+        return Err(InputRefusal::Transaction(refusal.clone()));
+    }
+    let Some(unlocking) = transaction.input_script(input_index) else {
+        return Err(InputRefusal::InputIndex {
+            index: input_index,
+            inputs: transaction.input_count(),
+        });
+    };
+    // The work is counted whatever the rules carry: a budget of
+    // `u64::MAX` counts without bounding (the production paths call the
+    // core with their own rules, unchanged).
+    let counted = InputRules {
+        work_limit: Some(rules.work_limit.unwrap_or(u64::MAX)),
+        ..*rules
+    };
+    judge_input(
+        transaction,
+        input_index,
+        locking_script,
+        unlocking,
+        source_satoshis,
+        &counted,
+    )
+    .result
 }
 
 /// Verifies input `input_index` of the transaction `spending_tx` against the output it spends.
@@ -893,6 +914,13 @@ impl SighashTx for BorrowedTx<'_> {
     }
     fn input_sequence(&self, i: usize) -> u32 {
         self.tx.inputs().get(i).map_or(0, |x| x.sequence)
+    }
+    fn input_script(&self, i: usize) -> &[u8] {
+        self.tx
+            .inputs()
+            .get(i)
+            .and_then(|x| x.unlocking_script.as_ref())
+            .map_or(&[][..], |u| u.as_script().serialized())
     }
     fn output_count(&self) -> usize {
         self.tx.outputs().len()

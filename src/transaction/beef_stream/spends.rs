@@ -394,6 +394,9 @@ impl<T: TxFields> SighashTx for StreamTx<'_, T> {
     fn input_sequence(&self, i: usize) -> u32 {
         self.0.input(i).sequence
     }
+    fn input_script(&self, i: usize) -> &[u8] {
+        self.0.unlocking(i)
+    }
     fn output_count(&self) -> usize {
         self.0.output_count()
     }

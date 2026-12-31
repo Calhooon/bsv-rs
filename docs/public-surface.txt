@@ -4053,10 +4053,12 @@ transaction/mod.rs			pub use merkle_path::{MerkleHash, MerkleNode, MerklePath, M
 transaction/mod.rs			pub use output::TransactionOutput
 transaction/mod.rs			pub use size::{transaction_input_size, transaction_output_size, transaction_size, var_uint_size}
 transaction/mod.rs			pub use spending::{ verify_input, DefaultMode, InputRefusal, InputRules, InputVerified, NodeFigures, SpendingTransaction}
+transaction/mod.rs			pub use spending_ref::SpendingTransactionRef
 transaction/mod.rs			pub use transaction::{ ChangeDistribution, ScriptOffset, ScriptOffsets, Transaction, TransactionParts, TransactionPartsMut}
 transaction/mod.rs			pub use tx_reader::{TxEvent, TxReadReason, TxReadRefusal, TxReader, TxStep}
 transaction/mod.rs			pub use txid::Txid
 transaction/mod.rs			pub use work_budget::WorkBudget
+transaction/mod.rs		#[cfg(feature = "internal-test-doors")]	pub use spending_ref::digest_in_place_for_test
 transaction/output.rs			impl Eq for TransactionOutput
 transaction/output.rs			impl PartialEq for TransactionOutput
 transaction/output.rs		#[derive(Debug, Clone, Default)]	pub struct TransactionOutput
@@ -4120,6 +4122,14 @@ transaction/spending.rs	impl SpendingTransaction		pub fn from_bytes(bytes: &[u8]
 transaction/spending.rs	impl SpendingTransaction		pub fn input_count(&self) -> usize
 transaction/spending.rs	impl SpendingTransaction		pub fn verify_input(&self, input_index: usize, locking_script: &[u8], source_satoshis: u64, rules: &InputRules) -> Result<InputVerified, InputRefusal>
 transaction/spending.rs	struct InputVerified		pub work_spent: u64
+transaction/spending_ref.rs			impl SighashTx for RefTx<'_>
+transaction/spending_ref.rs			impl fmt::Debug for SpendingTransactionRef<'_>
+transaction/spending_ref.rs			pub struct SpendingTransactionRef<'t>
+transaction/spending_ref.rs		#[cfg(feature = "internal-test-doors")]	pub fn digest_in_place_for_test(bytes: &[u8], input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Option<[u8; 32]>
+transaction/spending_ref.rs	impl<'t> SpendingTransactionRef<'t>		pub fn from_bytes(bytes: &'t [u8]) -> crate::Result<Self>
+transaction/spending_ref.rs	impl<'t> SpendingTransactionRef<'t>		pub fn input_count(&self) -> usize
+transaction/spending_ref.rs	impl<'t> SpendingTransactionRef<'t>		pub fn judge_against_coins(&self, coins: &[(CoinFacts, &[u8])], context: &SpendContext) -> Result<TransactionJudged, JudgeRefusal>
+transaction/spending_ref.rs	impl<'t> SpendingTransactionRef<'t>		pub fn verify_input(&self, input_index: usize, locking_script: &[u8], source_satoshis: u64, rules: &InputRules) -> Result<InputVerified, InputRefusal>
 transaction/transaction.rs			impl Default for Transaction
 transaction/transaction.rs			impl Drop for Transaction
 transaction/transaction.rs			impl Eq for Transaction
