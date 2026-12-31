@@ -118,13 +118,14 @@ pub struct ScriptOffset {
 
 /// The reference's words for bytes after a transaction
 /// (`ts-stack@edf6e03` `Transaction.ts:462`, `:535`; #840).
-const TRAILING_DATA: &str = "Serialized transaction contains trailing data";
+pub(in crate::transaction) const TRAILING_DATA: &str =
+    "Serialized transaction contains trailing data";
 
 /// The reference's words for bytes after an EF transaction (`Transaction.ts:419`).
 const EF_TRAILING_DATA: &str = "Serialized EF transaction contains trailing data";
 
 /// Refuses a reader that has not reached its end, in `words`.
-fn refuse_trailing(reader: &Reader<'_>, words: &str) -> Result<()> {
+pub(in crate::transaction) fn refuse_trailing(reader: &Reader<'_>, words: &str) -> Result<()> {
     if reader.is_empty() {
         Ok(())
     } else {

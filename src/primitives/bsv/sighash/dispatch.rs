@@ -711,6 +711,9 @@ pub(crate) trait SighashTx: Send + Sync {
     fn input_txid(&self, i: usize) -> [u8; 32];
     fn input_output_index(&self, i: usize) -> u32;
     fn input_sequence(&self, i: usize) -> u32;
+    /// The unlocking script (scriptSig) of input `i`. The digest never reads it;
+    /// the one-input and judging doors read it to run the input's script.
+    fn input_script(&self, i: usize) -> &[u8];
     fn output_count(&self) -> usize;
     fn output_satoshis(&self, i: usize) -> u64;
     fn output_script(&self, i: usize) -> &[u8];
@@ -1001,14 +1004,26 @@ impl<T: SighashTx> BorrowedSighashCache<T> {
 pub(crate) trait SighashView: Send + Sync {
     fn version(&self) -> i32;
     fn locktime(&self) -> u32;
-    // Read only by `SpendRun::lent` (the one-input/verify doors), so present
-    // only where that caller is; a `script`-only build reaches the view through
-    // the `Borrowed` arm's other methods alone.
+    // Read by `SpendRun::lent` and the judging doors (`verify_one`,
+    // `judge_coins`), so present only where those callers are; a `script`-only
+    // build reaches the view through the `Borrowed` arm's other methods alone.
     #[cfg(feature = "transaction")]
     fn input_count(&self) -> usize;
     /// The outpoint (txid, output index) of input `i`, or `None` past the inputs.
     #[cfg(feature = "transaction")]
     fn input_outpoint(&self, i: usize) -> Option<([u8; 32], u32)>;
+    /// The unlocking script of input `i`, or `None` past the inputs. Read by the
+    /// judging doors (`verify_one`, `judge_coins`) to run the input's script; the
+    /// digest reads no input script.
+    #[cfg(feature = "transaction")]
+    fn input_script(&self, i: usize) -> Option<&[u8]>;
+    /// The number of outputs.
+    #[cfg(feature = "transaction")]
+    fn output_count(&self) -> usize;
+    /// The satoshi value and locking script of output `i`, or `None` past the
+    /// outputs. Read by `judge_coins` for the money range and the coin facts.
+    #[cfg(feature = "transaction")]
+    fn output(&self, i: usize) -> Option<(u64, &[u8])>;
     /// The sequence of input `i`, or `None` past the inputs.
     fn input_sequence(&self, i: usize) -> Option<u32>;
     fn hashing_work(&self, input_index: usize, subscript: &[u8], scope: u32, owed: u8)
@@ -1035,6 +1050,15 @@ impl<T: SighashTx> SighashView for BorrowedSighashCache<T> {
     }
     fn input_outpoint(&self, i: usize) -> Option<([u8; 32], u32)> {
         (i < self.tx.input_count()).then(|| (self.tx.input_txid(i), self.tx.input_output_index(i)))
+    }
+    fn input_script(&self, i: usize) -> Option<&[u8]> {
+        (i < self.tx.input_count()).then(|| self.tx.input_script(i))
+    }
+    fn output_count(&self) -> usize {
+        self.tx.output_count()
+    }
+    fn output(&self, i: usize) -> Option<(u64, &[u8])> {
+        (i < self.tx.output_count()).then(|| (self.tx.output_satoshis(i), self.tx.output_script(i)))
     }
     fn input_sequence(&self, i: usize) -> Option<u32> {
         (i < self.tx.input_count()).then(|| self.tx.input_sequence(i))
@@ -1130,6 +1154,18 @@ impl SighashView for OwnedTxRef<'_> {
     }
     fn input_outpoint(&self, i: usize) -> Option<([u8; 32], u32)> {
         self.0.inputs().get(i).map(|x| (x.txid, x.output_index))
+    }
+    fn input_script(&self, i: usize) -> Option<&[u8]> {
+        self.0.inputs().get(i).map(|x| x.script.as_slice())
+    }
+    fn output_count(&self) -> usize {
+        self.0.outputs().len()
+    }
+    fn output(&self, i: usize) -> Option<(u64, &[u8])> {
+        self.0
+            .outputs()
+            .get(i)
+            .map(|o| (o.satoshis, o.script.as_slice()))
     }
     fn input_sequence(&self, i: usize) -> Option<u32> {
         self.0.inputs().get(i).map(|x| x.sequence)
