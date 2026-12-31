@@ -19,8 +19,8 @@ pub(super) const fn slot_bytes(count: usize) -> u64 {
 
 impl SpendRun<'_> {
     /// A refusal of this evaluation, with its state at the refusal but the two
-    /// stacks, which the door the refusal leaves by copies
-    /// ([`with_the_stacks`](Self::with_the_stacks)).
+    /// stacks and the condition snapshot, which the door the refusal leaves by
+    /// fills ([`with_the_stacks`](Self::with_the_stacks)).
     pub(super) fn error(&self, message: &str) -> ScriptEvaluationError {
         ScriptEvaluationError::new(
             message,
@@ -30,23 +30,26 @@ impl SpendRun<'_> {
             self.program_counter,
             Vec::new(),
             Vec::new(),
-            self.conditionals.condition_snapshot(),
+            Vec::new(),
             self.stack_mem,
             self.alt_stack_mem,
         )
     }
 
-    /// `error` with the two stacks as the refusal left them, at the doors a run
-    /// leaves by (`step`, `validate`): the refused step has released all it held
-    /// off the stacks by then, so the copy, an allocation as large as the stacks
-    /// are, joins the stacks alone. It is made where the memory budget holds it
-    /// beside them and left out where it does not (`stack_mem` and
-    /// `alt_stack_mem` say what they held).
+    /// `error` with the two stacks and the condition snapshot as the refusal
+    /// left them, at the doors a run leaves by (`step`, `validate`): the refused
+    /// step has released all it held off the stacks by then, so the copy, an
+    /// allocation as large as the stacks are, joins the stacks alone. The two
+    /// stacks are made where the memory budget holds them beside the stacks and
+    /// left out where it does not (`stack_mem` and `alt_stack_mem` say what they
+    /// held); the condition snapshot is always filled here, so the refusal
+    /// carried in the run holds no copy of it before it is surfaced.
     #[cold]
     pub(super) fn with_the_stacks(
         &self,
         mut error: ScriptEvaluationError,
     ) -> ScriptEvaluationError {
+        error.if_stack = self.conditionals.condition_snapshot();
         if self.holds_a_copy_of_the_stacks() {
             error.stack = snapshot(&self.stack);
             error.alt_stack = snapshot(&self.alt_stack);

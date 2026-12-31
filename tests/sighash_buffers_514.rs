@@ -202,9 +202,11 @@ const WIDENED: [&str; 8] = [
     "7c7ce6b0fa08cce15afc89bb1147db38cc4d3a0e6fa364596806a14542f011e5",
 ];
 
-/// One `compute_sighash` on the row's transaction, blocks and bytes (14 and
-/// 1,260 before the buffers were sized).
-const ROW_HEAP: (u64, u64) = (4, 560);
+/// One `compute_sighash` on the row's transaction, blocks and bytes. The
+/// midstates (`hashPrevouts`/`hashSequence`/`hashOutputs`) are hashed as they
+/// are written, so `compute_sighash` holds one buffer: the preimage it
+/// double-hashes.
+const ROW_HEAP: (u64, u64) = (1, 190);
 /// The other rows' paths and the original digest's preimage before the
 /// buffers were sized, blocks and bytes.
 const REUSED_BEFORE: (u64, u64) = (67, 14_194);

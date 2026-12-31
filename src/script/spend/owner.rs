@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use super::program::select_program;
 use super::{
-    ScriptEvaluationError, ScriptFlags, Spend, SpendParams, SpendRun, TxInput, TxSighashCache,
-    TxSpendParams,
+    ScriptEvaluationError, ScriptFlags, SighashSource, Spend, SpendParams, SpendRun, TxInput,
+    TxSighashCache, TxSpendParams,
 };
 
 // Where the run stands and how deep its stacks are, never a stack's bytes or a script:
@@ -37,7 +37,11 @@ impl Spend {
         let ours = TxInput {
             txid: params.source_txid,
             output_index: params.source_output_index,
-            script: params.unlocking_script.to_binary(),
+            // The signed input's own script is never read by the sighash (the
+            // scriptCode is the subscript the program builds, not this field),
+            // so hold no copy of the unlocking script here beside the program
+            // that owns it; the stream verifier builds its inputs the same way.
+            script: Vec::new(),
             sequence: params.input_sequence,
         };
         let mut inputs = params.other_inputs;
@@ -49,7 +53,7 @@ impl Spend {
             params.lock_time,
         ));
         let run = SpendRun::from_parts(
-            transaction,
+            SighashSource::Owned(transaction),
             params.input_index,
             (params.source_txid, params.source_output_index),
             params.source_satoshis,
@@ -74,7 +78,7 @@ impl Spend {
         let input = input_of(&params.transaction, params.input_index)?;
         let outpoint = (input.txid, input.output_index);
         let run = SpendRun::from_parts(
-            params.transaction,
+            SighashSource::Owned(params.transaction),
             params.input_index,
             outpoint,
             params.source_satoshis,

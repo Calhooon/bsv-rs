@@ -181,7 +181,25 @@ rustdoc of `StreamMemoryBudget` states it:
    handed to a check are parsed and written by the interpreter and the sighash
    writer, bounded by the interpreter's own budgets (`set_memory_limit`; with
    no limit set, 32,000,000 bytes, the chunk headers among them), and gone when
-   the step returns.
+   the step returns. While judging a spend under a memory budget of `B` bytes,
+   the interpreter and every transaction-verification door hold at most
+   `3 * B + 2 * S + 17 * T + 160 KiB` of heap on 64-bit targets (at most
+   `11 * T` on `wasm32`), where `S` is the bytes of script and `T` the bytes of
+   the transaction(s) handed in: at most three times the budget, two bytes of
+   heap per byte of script (0 per chunk beyond the budget), and a fixed 160 KiB
+   constant, with no refusal added for any input's size
+   ([tests/script_memory_peak_bound.rs](../tests/script_memory_peak_bound.rs)).
+   The bound is on what this crate allocates between a call that runs the
+   interpreter and its return, whichever public call that is; memory the caller
+   already holds when it calls is the caller's and is not counted.
+   On a script-dominated payload the script is the transaction, so the `2 * S`
+   term covers it; the `17 * T` term is reached only by a transaction that is
+   almost all structure — many minimal 9-byte empty outputs, where one parsed
+   `TransactionOutput` (120 bytes on 64-bit) is held per 9 wire bytes (13.33
+   bytes of heap per byte of transaction, within the 17 ceiling) — and never by
+   any script. No door rebuilds a sighash preimage as a second copy
+   of the outputs it hashes: the preimage is read from the transaction's fields by
+   reference.
    With them stand the two lists of the walk over an unproven coin's ancestors,
    made under chain parameters where the index keeps no floor (a cursor no
    straight reading writes): each at most one place for each parent the index's

@@ -77,7 +77,7 @@
 
 use crate::error::{Error, Result};
 use crate::primitives::encoding::{bounded_vec, var_int_len, Reader, Writer};
-use crate::primitives::hash::sha256d;
+use crate::primitives::hash::{sha256d, Sha256d};
 
 mod cache;
 mod dispatch;
@@ -85,10 +85,18 @@ mod dispatch;
 pub use cache::SighashCache;
 #[cfg(feature = "script")]
 pub(crate) use dispatch::after_last_code_separator;
+#[cfg(feature = "script")]
+pub(crate) use dispatch::SighashSource;
 pub use dispatch::{
     build_sighash_preimage_original, compute_sighash_dispatched_for_signing,
     compute_sighash_original_for_signing, TxSighashCache,
 };
+#[cfg(feature = "transaction")]
+pub(crate) use dispatch::{BorrowedSighashCache, OwnedTxRef, SighashTx};
+// `SighashView` is read only through the transaction doors (and their tests);
+// `script`-only names it solely inside `SighashSource::Borrowed`'s own module.
+#[cfg(feature = "transaction")]
+pub(crate) use dispatch::SighashView;
 
 // ============================================================================
 // SIGHASH Constants
@@ -322,10 +330,48 @@ fn compute_hash_prevouts(inputs: &[TxInput], scope: u32) -> [u8; 32] {
     if (scope & SIGHASH_ANYONECANPAY) != 0 {
         return [0u8; 32];
     }
-    sha256d(prevouts_bytes(inputs).as_bytes())
+    // Stream the double SHA-256 over the outpoints: the digest equals
+    // `sha256d(prevouts_bytes(inputs).as_bytes())` byte for byte (SHA-256 of
+    // the same bytes, fed whole or in pieces), with no contiguous copy of the
+    // outpoints held beside the transaction the cache already owns.
+    // `prevouts_bytes` stays for the midstate tests that pin its bytes.
+    let mut hasher = Sha256d::new();
+    for input in inputs {
+        hasher.update(&input.txid);
+        hasher.update(&input.output_index.to_le_bytes());
+    }
+    hasher.finalize()
 }
 
-/// The outpoints `hashPrevouts` hashes, 36 bytes an input, reserved once.
+/// Writes `val` into `hasher` exactly as [`Writer::write_var_int`] writes it,
+/// so a streamed digest equals one taken over the writer's bytes.
+fn hash_var_int(hasher: &mut Sha256d, val: u64) {
+    if val < 0xFD {
+        hasher.update(&[u8::try_from(val).unwrap_or(u8::MAX)]);
+    } else if val <= 0xFFFF {
+        hasher.update(&[0xFD]);
+        hasher.update(&u16::try_from(val).unwrap_or(u16::MAX).to_le_bytes());
+    } else if val <= 0xFFFF_FFFF {
+        hasher.update(&[0xFE]);
+        hasher.update(&u32::try_from(val).unwrap_or(u32::MAX).to_le_bytes());
+    } else {
+        hasher.update(&[0xFF]);
+        hasher.update(&val.to_le_bytes());
+    }
+}
+
+/// Streams one output into `hasher` as `outputs_bytes` writes it: value,
+/// script length prefix, script.
+fn hash_output(hasher: &mut Sha256d, output: &TxOutput) {
+    hasher.update(&output.satoshis.to_le_bytes());
+    hash_var_int(hasher, output.script.len() as u64);
+    hasher.update(&output.script);
+}
+
+/// The outpoints `hashPrevouts` hashes, 36 bytes an input, reserved once. Kept
+/// for the midstate tests that pin its bytes; the digest itself is streamed
+/// (`compute_hash_prevouts`), so this materialises no copy in a release build.
+#[cfg(test)]
 fn prevouts_bytes(inputs: &[TxInput]) -> Writer {
     let mut writer = sized_writer(inputs.len().checked_mul(36));
     for input in inputs {
@@ -352,10 +398,19 @@ fn compute_hash_sequence(inputs: &[TxInput], scope: u32) -> [u8; 32] {
     {
         return [0u8; 32];
     }
-    sha256d(sequence_bytes(inputs).as_bytes())
+    // Stream the double SHA-256 over the sequences (4 bytes an input), no
+    // contiguous copy held (as `compute_hash_prevouts`). `sequence_bytes`
+    // stays for the midstate tests that pin its bytes.
+    let mut hasher = Sha256d::new();
+    for input in inputs {
+        hasher.update(&input.sequence.to_le_bytes());
+    }
+    hasher.finalize()
 }
 
-/// The sequences `hashSequence` hashes, 4 bytes an input, reserved once.
+/// The sequences `hashSequence` hashes, 4 bytes an input, reserved once. Kept
+/// for the midstate tests; the digest is streamed (`compute_hash_sequence`).
+#[cfg(test)]
 fn sequence_bytes(inputs: &[TxInput]) -> Writer {
     let mut writer = sized_writer(inputs.len().checked_mul(4));
     for input in inputs {
@@ -372,7 +427,10 @@ pub(super) fn output_len(output: &TxOutput) -> Option<usize> {
 }
 
 /// The outputs `hashOutputs` hashes (every output under ALL, the signed
-/// input's alone under SINGLE), their bytes reserved once.
+/// input's alone under SINGLE), their bytes reserved once. Kept for the
+/// midstate tests; the digest is streamed (`compute_hash_outputs`), so no
+/// contiguous copy of the outputs is built in a release build.
+#[cfg(test)]
 fn outputs_bytes(outputs: &[TxOutput]) -> Writer {
     let len = outputs
         .iter()
@@ -395,11 +453,21 @@ fn compute_hash_outputs(outputs: &[TxOutput], input_index: usize, scope: u32) ->
     let base_type = scope & SIGHASH_BASE_MASK;
 
     if base_type != SIGHASH_SINGLE && base_type != SIGHASH_NONE {
-        // SIGHASH_ALL: hash all outputs
-        sha256d(outputs_bytes(outputs).as_bytes())
+        // SIGHASH_ALL: hash all outputs. Stream the double SHA-256 over them so
+        // no contiguous copy of every output is held beside the transaction the
+        // cache already owns. The
+        // digest equals `sha256d(outputs_bytes(outputs).as_bytes())`;
+        // `outputs_bytes` stays for the midstate tests that pin its bytes.
+        let mut hasher = Sha256d::new();
+        for output in outputs {
+            hash_output(&mut hasher, output);
+        }
+        hasher.finalize()
     } else if let (SIGHASH_SINGLE, Some(output)) = (base_type, outputs.get(input_index)) {
         // SIGHASH_SINGLE with valid index: hash only that output
-        sha256d(outputs_bytes(std::slice::from_ref(output)).as_bytes())
+        let mut hasher = Sha256d::new();
+        hash_output(&mut hasher, output);
+        hasher.finalize()
     } else {
         // SIGHASH_NONE or SIGHASH_SINGLE with out-of-range index
         [0u8; 32]

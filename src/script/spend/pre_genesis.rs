@@ -248,9 +248,8 @@ impl SpendRun<'_> {
         }
         let sequence = self
             .transaction
-            .inputs()
-            .get(self.input_index)
-            .map_or(SEQUENCE_FINAL, |input| input.sequence);
+            .input_sequence(self.input_index)
+            .unwrap_or(SEQUENCE_FINAL);
         let satisfied = if opcode == OP_NOP2 {
             let lock_time = i64::from(self.transaction.locktime());
             (lock_time < LOCKTIME_THRESHOLD) == (operand < LOCKTIME_THRESHOLD)
@@ -386,9 +385,7 @@ impl SpendRun<'_> {
 /// The second evaluation, at the doors that prove a coin's height.
 #[cfg(feature = "transaction")]
 mod driver {
-    use std::sync::Arc;
-
-    use crate::primitives::bsv::sighash::TxSighashCache;
+    use crate::primitives::bsv::sighash::SighashView;
     use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError};
     use crate::script::p2sh_redeem::judge;
 
@@ -407,7 +404,7 @@ mod driver {
         /// `resource_limit` is `Some`), never a verdict. `None` leaves it
         /// unbudgeted, as a run with no budget is.
         pub(crate) fn pre_genesis_refusal(
-            transaction: &Arc<TxSighashCache>,
+            transaction: &dyn SighashView,
             input_index: usize,
             locking: &[u8],
             unlocking: &[u8],

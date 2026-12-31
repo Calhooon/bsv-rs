@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::primitives::bsv::sighash::{compute_sighash_for_signing, SighashParams};
-use crate::primitives::bsv::sighash::{TxInput, TxSighashCache};
+use crate::primitives::bsv::sighash::{OwnedTxRef, TxInput, TxSighashCache};
 use crate::primitives::hash::hash160;
 use crate::primitives::PrivateKey;
 use crate::script::flags::{ProtocolEra, ScriptFlags};
@@ -254,7 +254,7 @@ fn der(r: &[u8; 32], s: &[u8; 32]) -> Vec<u8> {
 
 fn under_the_word(spend: &Generated, word: ScriptFlags) -> std::result::Result<(), String> {
     let input = LentInput {
-        transaction: &spend.transaction,
+        transaction: &OwnedTxRef(spend.transaction.as_ref()),
         input_index: 0,
         source_satoshis: COIN,
         locking: &spend.locking,
@@ -269,7 +269,7 @@ fn under_the_word(spend: &Generated, word: ScriptFlags) -> std::result::Result<(
 
 fn by_the_second_evaluation(spend: &Generated) -> std::result::Result<(), String> {
     let (refusal, _work) = Spend::pre_genesis_refusal(
-        &spend.transaction,
+        &OwnedTxRef(spend.transaction.as_ref()),
         0,
         &spend.locking,
         &spend.unlocking,

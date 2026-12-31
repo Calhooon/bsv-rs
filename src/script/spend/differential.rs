@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use crate::primitives::bsv::sighash::{TxInput, TxSighashCache};
+use crate::primitives::bsv::sighash::{SighashSource, TxInput, TxSighashCache};
 use crate::script::chunk_budget::WalkStop;
 use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError};
 use crate::script::flags::{ProtocolEra, ScriptFlags, DEFAULT_STACK_MEMORY_USAGE_POLICY};
@@ -116,7 +116,7 @@ fn spend_of<'a>(
     };
     let transaction = Arc::new(TxSighashCache::new(version, vec![ours], Vec::new(), 0));
     SpendRun::from_parts(
-        transaction,
+        SighashSource::Owned(transaction),
         0,
         (Default::default(), 0),
         1000,
@@ -174,13 +174,15 @@ impl Oracle {
             select_program_forced(Script::new(), false),
         );
         spend.unlocking_program = Program::Chunks {
-            script: unlocking_script,
+            script: Some(unlocking_script),
             chunks: Arc::clone(&self.unlocking.0),
+            raw: None,
             truncated: self.unlocking.1,
         };
         spend.locking_program = Program::Chunks {
-            script: locking_script,
+            script: Some(locking_script),
             chunks: Arc::clone(&self.locking.0),
+            raw: None,
             truncated: self.locking.1,
         };
         spend.construction_stop = self.stop;

@@ -19,6 +19,10 @@
 //! transform's twiddle tables) is in every reading only where each is taken on
 //! a new thread.
 
+// A shared test helper included by several test binaries; not every binary uses
+// every item, so an item unused in one of them is not dead code of the suite.
+#![allow(dead_code)]
+
 /// The readings taken at most of one peak.
 pub(crate) const READINGS: usize = 5;
 

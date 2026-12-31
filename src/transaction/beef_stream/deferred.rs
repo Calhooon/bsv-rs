@@ -236,7 +236,7 @@ pub(super) fn missing_of(
 /// The fields of an unproven transaction the fold reads after the inputs
 /// resolve: a transaction read in order ([`TxBody`]) or one released from
 /// the held set ([`HeldTx`]), so both run through one fold.
-pub(super) trait TxFields {
+pub(super) trait TxFields: Send + Sync {
     fn version(&self) -> u32;
     fn lock_time(&self) -> u32;
     fn wire_len(&self) -> u64;

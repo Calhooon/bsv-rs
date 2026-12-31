@@ -2,9 +2,7 @@
 //! retains only the requested outputs; one sighash cache serves all inputs.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use std::sync::Arc;
-
-use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
+use crate::primitives::bsv::sighash::{BorrowedSighashCache, SighashTx, SighashView};
 use crate::primitives::SeededHashSet;
 use crate::script::{NotJudgedCause, ScriptFlags, Spend};
 use crate::transaction::spending::{judge_input, InputRefusal, InputRules, InputVerified};
@@ -70,7 +68,7 @@ impl<T: TxFields> InputCheck<'_, T> {
         let output_total: u64 = (0..body.output_count()).map(|v| body.output(v).1).sum();
         // check_transaction bounded every output prefix before this check.
         debug_assert!(output_total <= MAX_MONEY);
-        let shared = shared_sighash(body);
+        let shared = BorrowedSighashCache::new(StreamTx(body));
         let from = work.start(
             *self.txid,
             from,
@@ -180,7 +178,7 @@ impl<T: TxFields> InputCheck<'_, T> {
         index: &BeefIndex,
         vin: usize,
         source: &Retained,
-        shared: &Arc<TxSighashCache>,
+        shared: &dyn SighashView,
         work: &mut WorkSpent,
     ) -> Result<(), Stop> {
         let prev = self.body.input(vin).prev;
@@ -286,7 +284,7 @@ impl<T: TxFields> InputCheck<'_, T> {
         vin: usize,
         input: u32,
         source: &Retained,
-        shared: &Arc<TxSighashCache>,
+        shared: &dyn SighashView,
         work: &mut WorkSpent,
         era: (ScriptFlags, CoinEraStraddle),
     ) -> Result<(), Stop> {
@@ -372,33 +370,39 @@ impl<T: TxFields> InputCheck<'_, T> {
     }
 }
 
-fn shared_sighash(body: &impl TxFields) -> Arc<TxSighashCache> {
-    let outputs = (0..body.output_count())
-        .map(|vout| {
-            let (_, satoshis, script) = body.output(vout);
-            TxOutput {
-                satoshis,
-                script: script.to_vec(),
-            }
-        })
-        .collect();
-    let inputs = (0..body.input_count())
-        .map(|i| {
-            let input = body.input(i);
-            TxInput {
-                txid: input.prev,
-                output_index: input.vout,
-                script: Vec::new(),
-                sequence: input.sequence,
-            }
-        })
-        .collect();
-    Arc::new(TxSighashCache::new(
-        body.version().cast_signed(),
-        inputs,
-        outputs,
-        body.lock_time(),
-    ))
+/// A streamed body's own fields read by reference for the sighash midstates,
+/// each output's locking script taken as borrowed bytes so no output script is
+/// cloned into the cache: the streaming reader holds each script about once.
+struct StreamTx<'a, T: TxFields>(&'a T);
+
+impl<T: TxFields> SighashTx for StreamTx<'_, T> {
+    fn version(&self) -> i32 {
+        self.0.version().cast_signed()
+    }
+    fn locktime(&self) -> u32 {
+        self.0.lock_time()
+    }
+    fn input_count(&self) -> usize {
+        self.0.input_count()
+    }
+    fn input_txid(&self, i: usize) -> [u8; 32] {
+        self.0.input(i).prev
+    }
+    fn input_output_index(&self, i: usize) -> u32 {
+        self.0.input(i).vout
+    }
+    fn input_sequence(&self, i: usize) -> u32 {
+        self.0.input(i).sequence
+    }
+    fn output_count(&self) -> usize {
+        self.0.output_count()
+    }
+    fn output_satoshis(&self, i: usize) -> u64 {
+        self.0.output(i).1
+    }
+    fn output_script(&self, i: usize) -> &[u8] {
+        self.0.output(i).2
+    }
 }
 
 /// The P2SH output rule of an unproven transaction: an output of the P2SH
