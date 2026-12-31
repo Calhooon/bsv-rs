@@ -102,17 +102,16 @@ fn cells() -> Vec<(&'static str, Unlock)> {
     ]
 }
 
-/// The figures of the code before the change, a template a row: its name, the
-/// blocks of `unlock(..)` alone, the bytes of those blocks, and the blocks of
-/// one whole signing. A signing's blocks are two fewer since the sighash's
-/// midstate writers reserve once at their length (#514): 18, 19, 18, 21 and
-/// 25 before that.
+/// The figures a template holds, a row: its name, the blocks of `unlock(..)`
+/// alone, the bytes of those blocks, and the blocks of one whole signing. The
+/// signing digest is hashed as it is written, and the midstate writers reserve
+/// once at their length (#514).
 const BEFORE: [(&str, u64, u64, u64); 5] = [
-    ("P2PK", 1, 40, 16),
-    ("P2PKH", 1, 40, 17),
-    ("PushDrop", 1, 40, 16),
-    ("RPuzzle", 2, 104, 19),
-    ("Multisig", 3, 104, 23),
+    ("P2PK", 1, 40, 13),
+    ("P2PKH", 1, 40, 14),
+    ("PushDrop", 1, 40, 13),
+    ("RPuzzle", 2, 104, 16),
+    ("Multisig", 3, 104, 20),
 ];
 
 /// `unlock(..)` and one signing through it ask the heap for what they asked

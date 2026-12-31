@@ -43,6 +43,17 @@ const _: fn() = || {
     assert::<bsv_rs::transaction::Utxo>();
 };
 
+// The public `Spend` keeps all five of the auto traits it carried in 0.12.2. An
+// internal `SighashSource::Borrowed` arm (a `&dyn SighashView` trait object)
+// stripped `UnwindSafe` and `RefUnwindSafe` from `Spend` (cargo-semver-checks
+// `auto_trait_impl_removed`); a public `Spend` never holds that arm, so both are
+// restored by hand on `Spend`. A missing trait stops this file compiling, as the
+// two did before the restore.
+const _: fn() = || {
+    fn all_auto<T: Send + Sync + Unpin + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    all_auto::<bsv_rs::script::Spend>();
+};
+
 #[test]
 fn the_three_types_are_send_and_sync_843d1() {
     fn shareable<T: Send + Sync>() {}

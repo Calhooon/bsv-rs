@@ -1810,6 +1810,8 @@ primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn sighash_for_si
 primitives/bsv/sighash/dispatch.rs			pub fn build_sighash_preimage_original(params: &SighashParams<'_>) -> Vec<u8>
 primitives/bsv/sighash/dispatch.rs			pub fn compute_sighash_dispatched_for_signing(params: &SighashParams<'_>) -> [u8; 32]
 primitives/bsv/sighash/dispatch.rs			pub fn compute_sighash_original_for_signing(params: &SighashParams<'_>) -> [u8; 32]
+primitives/bsv/sighash/dispatch.rs		#[cfg(feature = "transaction")]	impl SighashView for OwnedTxRef<'_>
+primitives/bsv/sighash/dispatch.rs		#[cfg(feature = "transaction")]	impl<T: SighashTx> SighashView for BorrowedSighashCache<T>
 primitives/bsv/sighash/dispatch.rs		#[derive(Debug, Clone)]	pub struct TxSighashCache
 primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn hash_outputs(&self, input_index: usize, scope: u32) -> [u8; 32]
 primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn hash_prevouts(&self, scope: u32) -> [u8; 32]
@@ -2839,6 +2841,8 @@ script/script_num.rs	impl ScriptNum		pub fn to_bytes(value: &BigNumber) -> Vec<u
 script/spend/limits.rs			pub const LEGACY_DEFAULT_MEMORY_LIMIT: usize
 script/spend/mod.rs			impl fmt::Debug for SpendParams
 script/spend/mod.rs			impl fmt::Debug for TxSpendParams
+script/spend/mod.rs			impl std::panic::RefUnwindSafe for Spend
+script/spend/mod.rs			impl std::panic::UnwindSafe for Spend
 script/spend/mod.rs			pub struct Spend
 script/spend/mod.rs			pub struct SpendParams
 script/spend/mod.rs			pub struct TxSpendParams
@@ -3523,6 +3527,7 @@ transaction/beef_stream/reason.rs	impl Kind		pub const ALL: &'static [Self]
 transaction/beef_stream/reason.rs	impl Reason		pub fn kind(&self) -> Kind
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold<H: Headers + ?Sized>(&mut self, element: &Element, headers: &H) -> Result<(), Stop>
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop>
+transaction/beef_stream/spends.rs			impl<T: TxFields> SighashTx for StreamTx<'_, T>
 transaction/beef_stream/stream.rs			impl Default for BeefDecoder
 transaction/beef_stream/stream.rs			impl fmt::Debug for BeefDecoder
 transaction/beef_stream/stream.rs			impl<R: Read> Iterator for BeefStream<R>
@@ -4071,6 +4076,7 @@ transaction/spending.rs			impl Default for InputRules
 transaction/spending.rs			impl Default for NodeFigures
 transaction/spending.rs			impl Eq for InputRefusal
 transaction/spending.rs			impl PartialEq for InputRefusal
+transaction/spending.rs			impl SighashTx for BorrowedTx<'_>
 transaction/spending.rs			impl fmt::Debug for SpendingTransaction
 transaction/spending.rs			pub fn verify_input(locking_script: &[u8], source_satoshis: u64, spending_tx: &[u8], input_index: usize, rules: &InputRules) -> Result<InputVerified, InputRefusal>
 transaction/spending.rs		#[derive(Clone)]	pub struct SpendingTransaction

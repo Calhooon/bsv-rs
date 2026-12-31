@@ -31,13 +31,14 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
+use crate::primitives::bsv::sighash::{
+    OwnedTxRef, SighashTx, SighashView, TxInput, TxOutput, TxSighashCache,
+};
 use crate::script::flags::{DEFAULT_SCRIPT_NUM_LENGTH_POLICY, DEFAULT_STACK_MEMORY_USAGE_POLICY};
 use crate::script::p2sh_redeem::judge;
 use crate::script::spend::{LentInput, SpendRun};
 use crate::script::{
     ExecutionContext, ScriptEvaluationError, ScriptFlags, ScriptFlagsError, ScriptResourceLimit,
-    UnlockingScript,
 };
 
 #[cfg(doc)]
@@ -571,6 +572,9 @@ pub struct SpendingTransaction {
 /// A coin extended bytes carry: its amount and its locking script; `None` is no caller's coin.
 pub(super) type CarriedCoin = Option<(u64, Vec<u8>)>;
 
+/// The carried coins of an extended transaction, one per input (`carried`).
+pub(super) type CarriedCoins = Arc<[CarriedCoin]>;
+
 impl fmt::Debug for SpendingTransaction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SpendingTransaction")
@@ -595,7 +599,7 @@ impl SpendingTransaction {
     pub fn from_bytes(bytes: &[u8]) -> crate::Result<Self> {
         let (transaction, reference_refusal) = Transaction::from_binary_as_node(bytes)?;
         Ok(Self {
-            transaction: sighash_of(&transaction)?,
+            transaction: sighash_into(transaction)?,
             reference_refusal,
             carried: None,
         })
@@ -644,7 +648,7 @@ impl SpendingTransaction {
             ..*rules
         };
         judge_input(
-            &self.transaction,
+            &OwnedTxRef(self.transaction.as_ref()),
             input_index,
             locking_script,
             &input.script,
@@ -700,7 +704,7 @@ pub(crate) struct Judged {
 /// `locking` and `unlocking` are lent by whoever holds them and read where
 /// they lie (#91): of a pushed element the stack's item is the one copy.
 pub(crate) fn judge_input(
-    transaction: &Arc<TxSighashCache>,
+    transaction: &dyn SighashView,
     input_index: usize,
     locking: &[u8],
     unlocking: &[u8],
@@ -721,7 +725,7 @@ pub(crate) fn judge_input(
         return Judged {
             result: Err(InputRefusal::InputIndex {
                 index: input_index,
-                inputs: transaction.inputs().len(),
+                inputs: transaction.input_count(),
             }),
             work_spent: 0,
         };
@@ -785,38 +789,125 @@ fn classify(
     }
 }
 
-/// The transaction and its midstates, shared by the spends of its inputs:
-/// each input's unlocking script kept (the door's unlocking script), the
-/// digest reading none of them.
-pub(crate) fn sighash_of(tx: &Transaction) -> crate::Result<Arc<TxSighashCache>> {
-    let outputs = tx
-        .outputs()
-        .iter()
+/// The transaction and its midstates, shared by the spends of its inputs,
+/// consuming the transaction: each script's bytes are MOVED into the cache,
+/// so a caller that owns the parsed transaction and keeps
+/// only the cache (the [`SpendingTransaction::from_bytes`] and
+/// `Transaction::from_plain_or_extended` intakes) holds one copy of the
+/// transaction's bytes.
+pub(crate) fn sighash_into(tx: Transaction) -> crate::Result<Arc<TxSighashCache>> {
+    Ok(sighash_and_carried_into(tx, false)?.0)
+}
+
+/// As [`sighash_into`], and in the same consuming pass extracts the Extended
+/// Format carried coins (each input's source amount and locking script) when
+/// `extended`, MOVING each carried locking script out of the transaction. One
+/// walk of the inputs builds both the cache and the carried coins, in index
+/// order, so an invalid source txid is reported at the same input `sighash_into`
+/// would report it.
+pub(crate) fn sighash_and_carried_into(
+    tx: Transaction,
+    extended: bool,
+) -> crate::Result<(Arc<TxSighashCache>, Option<CarriedCoins>)> {
+    let parts = tx.into_parts();
+    let version = parts.version.cast_signed();
+    let lock_time = parts.lock_time;
+    let outputs = parts
+        .outputs
+        .into_iter()
         .map(|o| TxOutput {
             satoshis: o.satoshis.unwrap_or(0),
-            script: o.locking_script.to_binary(),
+            script: o.locking_script.into_script().into_binary(),
         })
         .collect();
-    let inputs = tx
-        .inputs()
-        .iter()
-        .map(|i| {
-            Ok(TxInput {
-                txid: i.get_source_txid_bytes()?,
-                output_index: i.source_output_index,
-                script: i
-                    .unlocking_script
-                    .as_ref()
-                    .map(UnlockingScript::to_binary)
-                    .unwrap_or_default(),
-                sequence: i.sequence,
-            })
-        })
-        .collect::<crate::Result<_>>()?;
-    Ok(Arc::new(TxSighashCache::new(
-        tx.version().cast_signed(),
-        inputs,
-        outputs,
-        tx.lock_time(),
-    )))
+    let mut inputs = Vec::with_capacity(parts.inputs.len());
+    let mut carried: Vec<CarriedCoin> = if extended {
+        Vec::with_capacity(parts.inputs.len())
+    } else {
+        Vec::new()
+    };
+    for i in parts.inputs {
+        let txid = i.get_source_txid_bytes()?;
+        let output_index = i.source_output_index;
+        let sequence = i.sequence;
+        let source_output = i.source_output;
+        let unlocking_script = i.unlocking_script;
+        if extended {
+            // Move the carried source locking script out, not a clone of it.
+            carried.push(
+                source_output.and_then(|o| {
+                    Some((o.satoshis?, o.locking_script.into_script().into_binary()))
+                }),
+            );
+        }
+        inputs.push(TxInput {
+            txid,
+            output_index,
+            script: unlocking_script
+                .map(|u| u.into_script().into_binary())
+                .unwrap_or_default(),
+            sequence,
+        });
+    }
+    let cache = Arc::new(TxSighashCache::new(version, inputs, outputs, lock_time));
+    let carried = if extended { Some(carried.into()) } else { None };
+    Ok((cache, carried))
+}
+
+/// A transaction's own fields read by reference for the sighash midstates,
+/// taking each output's locking script as borrowed bytes so no output script
+/// is cloned into the cache: the whole-transaction verifier holds each script
+/// about once. The source
+/// txids are read once, upfront, so the digest's reads are infallible.
+pub(crate) struct BorrowedTx<'a> {
+    tx: &'a Transaction,
+    txids: Vec<[u8; 32]>,
+}
+
+impl<'a> BorrowedTx<'a> {
+    pub(crate) fn new(tx: &'a Transaction) -> crate::Result<Self> {
+        let txids = tx
+            .inputs()
+            .iter()
+            .map(|i| i.get_source_txid_bytes())
+            .collect::<crate::Result<_>>()?;
+        Ok(Self { tx, txids })
+    }
+}
+
+impl SighashTx for BorrowedTx<'_> {
+    fn version(&self) -> i32 {
+        self.tx.version().cast_signed()
+    }
+    fn locktime(&self) -> u32 {
+        self.tx.lock_time()
+    }
+    fn input_count(&self) -> usize {
+        self.tx.inputs().len()
+    }
+    fn input_txid(&self, i: usize) -> [u8; 32] {
+        self.txids.get(i).copied().unwrap_or([0u8; 32])
+    }
+    fn input_output_index(&self, i: usize) -> u32 {
+        self.tx.inputs().get(i).map_or(0, |x| x.source_output_index)
+    }
+    fn input_sequence(&self, i: usize) -> u32 {
+        self.tx.inputs().get(i).map_or(0, |x| x.sequence)
+    }
+    fn output_count(&self) -> usize {
+        self.tx.outputs().len()
+    }
+    fn output_satoshis(&self, i: usize) -> u64 {
+        self.tx
+            .outputs()
+            .get(i)
+            .and_then(|o| o.satoshis)
+            .unwrap_or(0)
+    }
+    fn output_script(&self, i: usize) -> &[u8] {
+        self.tx
+            .outputs()
+            .get(i)
+            .map_or(&[][..], |o| o.locking_script.as_script().serialized())
+    }
 }

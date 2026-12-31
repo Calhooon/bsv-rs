@@ -3,10 +3,9 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::sync::Arc;
 
 use crate::block::ChainParams;
-use crate::primitives::bsv::sighash::TxSighashCache;
+use crate::primitives::bsv::sighash::{BorrowedSighashCache, SighashView};
 use crate::script::{NotJudgedCause, ScriptFlags, Spend};
 use crate::{Error, Result};
 
@@ -14,7 +13,7 @@ use super::amount::{add_amount, require_satoshi_amount};
 use super::merkle_path_verify::ProofRead;
 use super::proof_ambiguity::is_ambiguous_merkle_leaf;
 use super::source_link::source_named_otherwise;
-use super::spending::{judge_input, sighash_of, InputRules};
+use super::spending::{judge_input, BorrowedTx, InputRules};
 use super::transaction::refuse_no_transaction;
 use super::verification_flags::{
     coin_era_straddle, judge_across_eras, AcrossEras, CoinEraStraddle,
@@ -203,7 +202,7 @@ struct InputCtx<'a, 'b> {
     tx: &'a Transaction,
     vin: usize,
     source: &'a Source<'b>,
-    shared: &'a Arc<TxSighashCache>,
+    shared: &'a dyn SighashView,
     lock: &'a [u8],
     unlock: &'a [u8],
 }
@@ -480,7 +479,7 @@ impl Evaluation<'_> {
                 return Err(Error::TransactionError("Fee is too low".to_string()));
             }
         }
-        let shared = sighash_of(tx)?;
+        let shared = BorrowedSighashCache::new(BorrowedTx::new(tx)?);
         let mut work_spent = 0;
         for (vin, source) in sources.into_iter().enumerate() {
             let work = self.input(tx, vin, &source, &shared, floors)?;
@@ -503,7 +502,7 @@ impl Evaluation<'_> {
         tx: &Transaction,
         vin: usize,
         source: &Source<'_>,
-        shared: &Arc<TxSighashCache>,
+        shared: &dyn SighashView,
         floors: &Floors<'_>,
     ) -> Result<u64> {
         let flags = self
@@ -524,16 +523,16 @@ impl Evaluation<'_> {
                 Error::TransactionError(format!("Input {vin} is missing unlocking script"))
             })?;
         let (lock, unlock) = (
-            source.output.locking_script.to_binary(),
-            unlocking.to_binary(),
+            source.output.locking_script.as_script().serialized(),
+            unlocking.as_script().serialized(),
         );
         let ctx = InputCtx {
             tx,
             vin,
             source,
             shared,
-            lock: &lock,
-            unlock: &unlock,
+            lock,
+            unlock,
         };
         // An unproven coin under chain parameters can sit in more than one
         // protocol era; judge it under each era its proven-floor interval
@@ -551,7 +550,7 @@ impl Evaluation<'_> {
                 .is_some_and(|height| u64::from(height) < self.genesis_height);
         let rules = InputRules::for_verifier(flags, self.memory_limit, self.work.input_limit())
             .with_coin_before_genesis(before_genesis);
-        let judged = judge_input(shared, vin, &lock, &unlock, source.satoshis, &rules);
+        let judged = judge_input(shared, vin, lock, unlock, source.satoshis, &rules);
         let verified = match judged.result {
             Ok(verified) => verified,
             Err(refusal) => {

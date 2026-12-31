@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-31
+
+### Tests: the setting for coins made before Genesis, compared across the two verifying paths (#1910)
+
+- `tests/pre_genesis_coins_not_judged_1910.rs` compares the streaming readers and the in-memory path over 3,000 generated bundles, with `ChainParams::with_pre_genesis_coins_not_judged` off and on, against what each path should run as read from the bundle's plan. No difference is met that `docs/CONTRACTS.md` does not state. Two more tests hold a parent written by its txid alone. No code of the library changes.
+- `docs/CONTRACTS.md` states one more difference, there with the setting off too: a parent a bundle writes both by its txid alone and in full can be refused by the path that reads the txid alone, where the other judges it.
+
+Migration: none.
+
+### Performance: a miss of `MerklePath::contains` allocates nothing (#1917)
+
+- `MerklePath::contains` compares the leaves of level 0 and returns its `bool`. It answered through a lookup that builds an error on a miss, so each `false` wrote the transaction id as text, two heap blocks, and dropped it. Its answers do not change, nor does any error text. `a_miss_of_contains_allocates_nothing_1917` (`tests/merkle_path_contains_miss_heap_1917.rs`) counts the blocks.
+
+Migration: none.
+
+### Fixed: the interpreter's heap is bounded by the budget (#1923)
+
+While judging a spend under a memory budget of `B` bytes, the interpreter and every transaction-verification door hold at most `3 * B + 2 * S + 17 * T + 160 KiB` of heap on 64-bit targets, where `S` is the bytes of script and `T` the bytes of the transaction(s) handed in, and no verdict, refusal or limit changes. The bound is on what this crate allocates between a call that runs the interpreter and its return, whichever public call that is; memory the caller already holds when it calls is the caller's and is not counted. A counting-allocator peak test keyed by the live opcode table pins the budget, script, chunk and transaction multipliers as ratchet constants that may only go down (`tests/script_memory_peak_bound.rs`).
+
+Migration: none.
+
 ## [0.12.2] - 2026-12-30
 
 ### Fixed: the height-proving default doors judge a coin before Genesis by its era for the conditional rule

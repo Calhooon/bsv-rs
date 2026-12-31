@@ -120,6 +120,15 @@ impl Script {
         truncated_push_index(self.cache.bytes())
     }
 
+    /// [`truncated_push`](Self::truncated_push), read from the held chunks when
+    /// the script keeps them and its bytes are not yet built, so a script held
+    /// as chunks alone is not serialized to find its truncated push beside its
+    /// chunks. Equal to [`truncated_push`](Self::truncated_push) for every
+    /// script (`script_bytes_tests.rs`).
+    pub(crate) fn truncated_push_held(&self) -> Option<usize> {
+        self.cache.truncated_push_held()
+    }
+
     /// The reference's `#parseChunks` (`ts-stack@edf6e03` `Script.ts:599-631`):
     /// the IF depth goes up on `OP_IF`/`OP_NOTIF`/`OP_VERIF`/`OP_VERNOTIF` and
     /// down on `OP_ENDIF` with no floor (`:613-617`), and an `OP_RETURN` at
@@ -221,6 +230,25 @@ impl Script {
             .map_err(|cache| Self { cache })
     }
 
+    /// The number of chunks the script already holds, parsing and allocating
+    /// nothing: `Some` when its chunk list is cached (built from chunks,
+    /// edited, or read once by an accessor), `None` when it holds its bytes
+    /// alone. The `Spend`'s materialisation reads it to move a held list rather
+    /// than copy it.
+    pub(crate) fn chunks_len_if_held(&self) -> Option<usize> {
+        self.cache.chunks_len_if_held()
+    }
+
+    /// The script's chunks and bytes, moved out with no copy: the held chunk
+    /// list and the held bytes (`None` when built from chunks and never
+    /// serialized). Consumes the script; the caller has read
+    /// [`chunks_len_if_held`](Self::chunks_len_if_held) and knows the chunks
+    /// are held. Moves the script's held chunk list into `Spend`'s program
+    /// without copying it.
+    pub(crate) fn into_chunks_and_raw(self) -> (Option<Vec<ScriptChunk>>, Option<Vec<u8>>) {
+        self.cache.into_chunks_and_raw()
+    }
+
     /// Serializes the script to a hexadecimal string.
     pub fn to_hex(&self) -> String {
         self.cache.hex().to_owned()
@@ -229,6 +257,31 @@ impl Script {
     /// Serializes the script to binary (byte array).
     pub fn to_binary(&self) -> Vec<u8> {
         self.cache.bytes().to_vec()
+    }
+
+    /// The script's bytes, moved out: the same bytes [`Script::to_binary`]
+    /// returns, without the copy, by consuming the script. Crate-private, used
+    /// where a caller owns a script and is about to drop it (the transaction
+    /// intake moving each script into the sighash cache).
+    #[cfg_attr(
+        not(feature = "transaction"),
+        allow(
+            dead_code,
+            reason = "used by the transaction intake's sighash move, with `transaction`"
+        )
+    )]
+    pub(crate) fn into_binary(self) -> Vec<u8> {
+        self.cache.into_bytes()
+    }
+
+    /// The serialization of `chunks`, exactly the bytes
+    /// `Script::from_chunks(chunks.to_vec()).to_binary()` would return, with no
+    /// `Script` built. The interpreter's `Chunks` program reads it for a
+    /// from-chunks script whose chunks it moved out and whose bytes were never
+    /// built; a script that kept its bytes reads them instead, so a truncated
+    /// push's exact bytes survive (#1823).
+    pub(crate) fn serialized_chunks(chunks: &[ScriptChunk]) -> Vec<u8> {
+        serialize_chunks(chunks)
     }
 
     /// Computes the serialized length of the chunks.

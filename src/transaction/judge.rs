@@ -14,20 +14,20 @@
 //! its coin stands, [`CoinOrigin`], and is settled for every input before any coin rule runs.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use std::sync::Arc;
-
 use thiserror::Error;
 
 use super::beef_stream::MAX_MONEY;
 use super::checks::{inputs_against_coins, is_confiscation_script};
 use super::spending::{
-    judge_input, sighash_of, CarriedCoin, InputRefusal, InputRules, SpendingTransaction,
+    judge_input, sighash_and_carried_into, CarriedCoin, InputRefusal, InputRules,
+    SpendingTransaction,
 };
 use super::transaction::write_plain;
 use super::{
     CoinFacts, CoinOrigin, CoinsRefusal, NodeFigures, Transaction, TransactionRefusal, Txid,
 };
 use crate::block::ChainParams;
+use crate::primitives::bsv::sighash::OwnedTxRef;
 use crate::primitives::sha256d;
 use crate::script::{NotJudgedCause, ScriptFlags, Word};
 
@@ -355,13 +355,16 @@ impl SpendingTransaction {
     pub fn from_plain_or_extended(bytes: &[u8]) -> crate::Result<(Self, TxFormat)> {
         let (transaction, extended, reference_refusal) =
             Transaction::from_plain_or_extended_as_node(bytes)?;
-        let (format, carried) = if extended {
-            (TxFormat::Extended, Some(carried_coins(&transaction)))
+        // One consuming pass builds the sighash cache and the carried coins
+        // together, moving each carried locking script out of the transaction.
+        let (cache, carried) = sighash_and_carried_into(transaction, extended)?;
+        let format = if extended {
+            TxFormat::Extended
         } else {
-            (TxFormat::Plain, None)
+            TxFormat::Plain
         };
         let prepared = Self {
-            transaction: sighash_of(&transaction)?,
+            transaction: cache,
             reference_refusal,
             carried,
         };
@@ -526,7 +529,7 @@ impl SpendingTransaction {
                 .map_or(u64::MAX, |limit| limit.saturating_sub(work_spent));
             let rules = InputRules::for_verifier(Some(word), context.memory_limit, Some(left));
             let judged = judge_input(
-                &self.transaction,
+                &OwnedTxRef(self.transaction.as_ref()),
                 input,
                 locking,
                 &spends.script,
@@ -588,16 +591,6 @@ fn word_of(
         .params
         .word_for_input(context.word, Some(spend), Some(coin_height))
         .map_err(|cause| JudgeRefusal::Word { input, cause })
-}
-
-/// The coin extended bytes carry for each input: its amount and its locking script's bytes. The
-/// extended reader holds one on every input; `None` is equal to no caller's coin.
-fn carried_coins(transaction: &Transaction) -> Arc<[CarriedCoin]> {
-    let coin_of = |input: &super::TransactionInput| {
-        let output = input.source_output.as_ref()?;
-        Some((output.satoshis?, output.locking_script.to_binary()))
-    };
-    transaction.inputs().iter().map(coin_of).collect()
 }
 
 #[cfg(test)]

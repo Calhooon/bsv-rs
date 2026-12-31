@@ -134,7 +134,10 @@ use super::flags::{
 };
 use super::op::*;
 use super::{script_num::ScriptNum, LockingScript, Script, UnlockingScript};
-use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
+use crate::primitives::bsv::sighash::{SighashSource, TxInput, TxOutput, TxSighashCache};
+// Named only by the transaction-gated `LentInput` below.
+#[cfg(feature = "transaction")]
+use crate::primitives::bsv::sighash::SighashView;
 use std::fmt;
 use std::sync::Arc;
 
@@ -389,7 +392,7 @@ impl fmt::Debug for TxSpendParams {
 #[cfg(feature = "transaction")]
 #[derive(Clone, Copy)]
 pub(crate) struct LentInput<'a> {
-    pub(crate) transaction: &'a Arc<TxSighashCache>,
+    pub(crate) transaction: &'a dyn SighashView,
     pub(crate) input_index: usize,
     pub(crate) source_satoshis: u64,
     pub(crate) locking: &'a [u8],
@@ -404,6 +407,18 @@ pub struct Spend {
     run: SpendRun<'static>,
 }
 
+// `UnwindSafe`/`RefUnwindSafe` were both derived in 0.12.2 and are restored
+// here (safe marker traits, impl'd by hand). A public `Spend` only ever holds
+// `SighashSource::Owned(Arc<TxSighashCache>)` (both constructors, `owner.rs`),
+// whose only interior mutability is `OnceLock<[u8; 32]>` midstates, themselves
+// `UnwindSafe + RefUnwindSafe`; the `Borrowed(&dyn SighashView)` arm that
+// strips the auto traits is built only by the transient `SpendRun::lent` and is
+// never wrapped in a `Spend`. Nothing here panics on input (crate rule 5) and a
+// `Spend` answers a stored verdict after a refusal rather than resuming, so no
+// broken state is observable across a `catch_unwind`.
+impl std::panic::UnwindSafe for Spend {}
+impl std::panic::RefUnwindSafe for Spend {}
+
 /// The state of one evaluation: the interpreter itself. Its scripts are its
 /// own (the public [`Spend`], for which `'a` is `'static`) or lent for the run
 /// (`SpendRun::lent`, #91); every opcode is a method of it.
@@ -415,8 +430,10 @@ pub(crate) struct SpendRun<'a> {
     source_satoshis: u64,
     transaction_version: i32,
     /// The spending transaction and its sighash midstates, shared by the
-    /// spends of its inputs (one input list per transaction, not per input).
-    transaction: Arc<TxSighashCache>,
+    /// spends of its inputs (one input list per transaction, not per input):
+    /// owned by a public [`Spend`] (an `Arc`), or borrowed for a run over a
+    /// transaction read in place (the one-input core and the verify doors).
+    transaction: SighashSource<'a>,
     input_index: usize,
 
     // Execution state
@@ -553,11 +570,20 @@ impl<'a> SpendRun<'a> {
     /// index names no input of the transaction.
     #[cfg(feature = "transaction")]
     pub(crate) fn lent(input: &LentInput<'a>) -> crate::Result<Self> {
-        let ours = owner::input_of(input.transaction, input.input_index)?;
+        let outpoint = input
+            .transaction
+            .input_outpoint(input.input_index)
+            .ok_or_else(|| {
+                crate::Error::ScriptExecutionError(format!(
+                    "input index {} out of range (transaction has {} inputs)",
+                    input.input_index,
+                    input.transaction.input_count()
+                ))
+            })?;
         Ok(Self::from_parts(
-            Arc::clone(input.transaction),
+            SighashSource::Borrowed(input.transaction),
             input.input_index,
-            (ours.txid, ours.output_index),
+            outpoint,
             input.source_satoshis,
             Program::lent(input.unlocking),
             Program::lent(input.locking),
@@ -586,7 +612,7 @@ impl<'a> SpendRun<'a> {
         reason = "each part of the spend is its own argument"
     )]
     fn from_parts(
-        transaction: Arc<TxSighashCache>,
+        transaction: SighashSource<'a>,
         input_index: usize,
         (source_txid, source_output_index): ([u8; 32], u32),
         source_satoshis: u64,

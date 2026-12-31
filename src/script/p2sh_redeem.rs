@@ -183,7 +183,7 @@ mod tests {
     fn the_redeem_step_judges_the_same_after_a_first_run_from_chunks_91() {
         use std::sync::Arc;
 
-        use crate::primitives::bsv::sighash::{TxInput, TxSighashCache};
+        use crate::primitives::bsv::sighash::{OwnedTxRef, TxInput, TxSighashCache};
         use crate::script::op::{OP_0, OP_1, OP_DROP, OP_IF, OP_VERIFY};
         use crate::script::{LockingScript, Script, Spend, TxSpendParams, UnlockingScript};
 
@@ -206,8 +206,9 @@ mod tests {
             Arc::new(TxSighashCache::new(2, vec![ours], Vec::new(), 0))
         };
         let lent = |unlocking: &[u8], locking: &[u8]| {
+            let cache = transaction(unlocking);
             let input = LentInput {
-                transaction: &transaction(unlocking),
+                transaction: &OwnedTxRef(cache.as_ref()),
                 input_index: 0,
                 source_satoshis: 1000,
                 locking,

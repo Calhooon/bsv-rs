@@ -8,6 +8,65 @@ use super::super::*;
 mod tests {
     use super::*;
 
+    /// The streaming original digest (`compute_sighash_original_for_signing`,
+    /// which hashes the preimage as it is written) equals the double SHA-256 of
+    /// the materialised preimage (`build_sighash_preimage_original`) byte for
+    /// byte, for every scope class, input and subscript. This guards the two
+    /// `PreimageSink` impls (the `Writer` and the `Sha256d`) against any
+    /// divergence between them.
+    #[test]
+    fn the_streamed_original_digest_equals_the_materialised_one() {
+        let tx = cache_test_tx(3, 3);
+        let subscripts: [&[u8]; 4] = [
+            &[0x51],
+            &[0xab, 0x51, 0xab, 0x52],       // code separators
+            &[0x51, 0x01, 0xaa, 0x52],       // a push
+            &[0x51, 0x4e, 1, 0, 0, 0, 0xaa], // a PUSHDATA4
+        ];
+        let scopes = [
+            SIGHASH_ALL,
+            SIGHASH_NONE,
+            SIGHASH_SINGLE,
+            SIGHASH_ALL | SIGHASH_ANYONECANPAY,
+            SIGHASH_NONE | SIGHASH_ANYONECANPAY,
+            SIGHASH_SINGLE | SIGHASH_ANYONECANPAY,
+            // The original digest is the dispatch target without FORKID, and
+            // with the CHRONICLE bit even when FORKID is present.
+            SIGHASH_ALL | SIGHASH_CHRONICLE,
+            SIGHASH_ALL | SIGHASH_FORKID | SIGHASH_CHRONICLE,
+        ];
+        for &scope in &scopes {
+            for subscript in subscripts {
+                for input_index in 0..tx.inputs.len() {
+                    let params = SighashParams {
+                        version: tx.version,
+                        inputs: &tx.inputs,
+                        outputs: &tx.outputs,
+                        locktime: tx.locktime,
+                        input_index,
+                        subscript,
+                        satoshis: 1,
+                        scope,
+                    };
+                    let streamed = compute_sighash_original_for_signing(&params);
+                    // The two `one` cases return the constant without a preimage.
+                    let base = scope & 0x1f;
+                    let is_one = input_index >= tx.inputs.len()
+                        || (base == SIGHASH_SINGLE && input_index >= tx.outputs.len());
+                    let expected = if is_one {
+                        SIGHASH_ONE
+                    } else {
+                        sha256d(&build_sighash_preimage_original(&params))
+                    };
+                    assert_eq!(
+                        streamed, expected,
+                        "scope {scope:#x} subscript {subscript:02x?} input {input_index}"
+                    );
+                }
+            }
+        }
+    }
+
     // ========================================================================
     // SighashCache byte-equality tests (mirrors the native-engine-poc spike's
     // scope-class tests): the cached path must be byte-identical to fresh

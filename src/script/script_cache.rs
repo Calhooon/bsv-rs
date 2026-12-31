@@ -20,6 +20,7 @@
 
 use std::sync::OnceLock;
 
+use super::bytes::{truncated_push_in_held_chunks, truncated_push_index, HeldTruncation};
 use super::{serialize_chunks, Script};
 use crate::primitives::to_hex;
 use crate::script::chunk_budget::{parse_chunks_within, WalkStop};
@@ -88,6 +89,25 @@ impl Cache {
         self.raw.get_or_init(|| serialize_chunks(self.chunks()))
     }
 
+    /// The bytes, moved out of the cache: the held bytes when set (one of
+    /// `raw`/`chunks` always is), else the serialization of the held chunks.
+    /// Consumes the cache so a caller that owns a script can read its bytes
+    /// without the copy [`Cache::bytes`] + `.to_vec()` makes: the transaction
+    /// intake moves each script's bytes into the sighash cache.
+    #[cfg_attr(
+        not(feature = "transaction"),
+        allow(
+            dead_code,
+            reason = "reached through `Script::into_binary`, with `transaction`"
+        )
+    )]
+    pub(super) fn into_bytes(self) -> Vec<u8> {
+        if let Some(raw) = self.raw.into_inner() {
+            return raw;
+        }
+        serialize_chunks(&self.chunks.into_inner().unwrap_or_default())
+    }
+
     /// What the script holds, measured by a length it already has: its
     /// bytes' when it holds them, else its chunks' count. Reads two fields
     /// and fills neither, so it serializes and parses nothing.
@@ -107,6 +127,46 @@ impl Cache {
     /// Reads one field and fills none, so it serializes and parses nothing.
     pub(super) fn held_bytes_len(&self) -> Option<usize> {
         self.raw.get().map(Vec::len)
+    }
+
+    /// The number of chunks already held, parsing and allocating nothing:
+    /// `Some` when the chunk list is cached (built from chunks, edited, or read
+    /// once by an accessor), `None` when the script holds its bytes alone and
+    /// its chunks are not yet parsed. Reads one field and fills none.
+    pub(super) fn chunks_len_if_held(&self) -> Option<usize> {
+        self.chunks.get().map(Vec::len)
+    }
+
+    /// The index of the earliest truncated push, read from the held chunks
+    /// when the script keeps them and its bytes are not yet built, so the
+    /// bytes are not serialized beside the chunks to find it. Equal to
+    /// `truncated_push_index(self.bytes())` for every script (the equivalence
+    /// `script_bytes_tests.rs` pins): the bytes already built are read as
+    /// before; a chunk-held script is scanned where its chunks name the index
+    /// without serializing, and the bytes are built only for the lists whose
+    /// serialization crosses a chunk boundary ([`HeldTruncation::NeedsBytes`]).
+    pub(super) fn truncated_push_held(&self) -> Option<usize> {
+        if self.raw.get().is_some() {
+            return truncated_push_index(self.bytes());
+        }
+        match self.chunks.get() {
+            Some(chunks) => match truncated_push_in_held_chunks(chunks) {
+                HeldTruncation::Complete => None,
+                HeldTruncation::NeedsBytes => truncated_push_index(self.bytes()),
+            },
+            None => truncated_push_index(self.bytes()),
+        }
+    }
+
+    /// The chunks and the bytes, moved out of the cache with no copy: the held
+    /// chunk list (`Some` whenever [`Cache::chunks_len_if_held`] was `Some`,
+    /// which the caller has checked) and the held bytes when the script kept
+    /// them (`from_bytes`/`from_hex`), `None` when it was built from chunks and
+    /// its bytes were never serialized. Consumes the cache so a caller that
+    /// owns the script moves its held chunk list directly into an `Arc`, with no
+    /// copy of the chunk data that [`Cache::chunks_within`] makes.
+    pub(super) fn into_chunks_and_raw(self) -> (Option<Vec<ScriptChunk>>, Option<Vec<u8>>) {
+        (self.chunks.into_inner(), self.raw.into_inner())
     }
 
     /// The hex of [`Cache::bytes`].
