@@ -111,8 +111,8 @@ impl MerklePath {
     /// padding of an odd level. Where no path holds or computes that left node,
     /// as after a [`trim`](Self::trim), the bytes are that node's where they
     /// climb to the paths' root. The marker is kept; on level 0 only where a path
-    /// flags the transaction on its left beside it, and a flag on those
-    /// bytes goes to that transaction. For true proofs of one block
+    /// flags the transaction on its left beside it, or flags those bytes, a flag
+    /// that goes to that transaction. For true proofs of one block
     /// these are the bytes of a fold of [`combine`](Self::combine) over them, in
     /// any order. One path given again and again is itself.
     ///
@@ -333,13 +333,7 @@ pub(super) fn united(paths: &[&MerklePath], root: MerkleHash) -> Result<MerklePa
     let Some(proved) = left_nodes_proved(&united.path, &padding, root) else {
         return Err(disagree());
     };
-    for (height, left) in proved {
-        if let Some(level) = united.path.get_mut(height) {
-            if let Err(at) = level.binary_search_by_key(&left.offset, |held| held.offset) {
-                level.insert(at, left);
-            }
-        }
-    }
+    put(&mut united.path, proved);
     if padding.iter().any(|(_, leaf)| leaf.offset % 2 == 0)
         || !reads_as_the_left_node(&united.path, &padding, false)
     {
@@ -440,14 +434,33 @@ fn trimmed_union(mut union: MerklePath, itself: bool) -> MerklePath {
     if read.is_empty() || !itself {
         let given = given(&union.path, read);
         union.trim();
-        for (height, leaf) in given {
-            if let Some(level) = union.path.get_mut(height) {
-                let at = level.partition_point(|held| held.offset < leaf.offset);
-                level.insert(at, leaf);
-            }
-        }
+        put(&mut union.path, given);
     }
     union
+}
+
+/// Puts each leaf of `leaves`, given with its level, into `path`, whose levels are sorted by offset
+/// and stay so; a leaf at an offset its level holds already is left out. Each level is written once
+/// however many leaves it takes: an insert a leaf would move the rest of the level each time.
+fn put(path: &mut [Vec<MerklePathLeaf>], mut leaves: Vec<(usize, MerklePathLeaf)>) {
+    leaves.sort_by_key(|(height, leaf)| (*height, leaf.offset));
+    for run in leaves.chunk_by(|(one, _), (next, _)| one == next) {
+        let level = run.first().and_then(|(height, _)| path.get_mut(*height));
+        let Some(level) = level else { continue };
+        level.extend(run.iter().map(|(_, leaf)| leaf.clone()));
+        #[cfg(test)]
+        LEAVES_WRITTEN.with(|n| n.set(n.get() + level.len() as u64));
+        // two sorted runs, which a stable sort merges, the held leaf ahead at one offset
+        level.sort_by_key(|leaf| leaf.offset);
+        level.dedup_by_key(|leaf| leaf.offset);
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The leaves [`put`] wrote on this thread, those of each level it wrote counted whole: a count
+    /// of work that is no clock, read by the tests that hold a merge linear.
+    pub(super) static LEAVES_WRITTEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether every path of `paths` is the first one again.

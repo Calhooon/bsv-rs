@@ -492,6 +492,47 @@ fn a_flagged_copy_beside_its_own_bytes_is_written_as_a_marker() {
     assert_eq!(size(&as_given) - size(&union), 32);
 }
 
+/// The form of a level-0 padding that one path writes as a marker and another as bytes, with no
+/// flag beside the marker in its own path, and the copy one path flags beside its flagged
+/// transaction: a marker where a path flags the copy, the bytes where only the other path flags the
+/// transaction, and neither leaf where no path flags either.
+#[test]
+fn the_form_of_a_level_0_padding_follows_the_flags_beside_it() {
+    let block: Vec<Bytes> = (1u8..=5).map(|i| [i; 32]).collect();
+    let last = block[4];
+    let first = |more: &[(usize, MerklePathLeaf)]| proof(&block, &[0], more);
+    let marked = first(&[(0, plain(4, last)), (0, padding(5))]);
+    let own = |four, five| proof(&block, &[4], &[(0, four), (0, five)]);
+    let union = |one: &MerklePath, other: MerklePath| {
+        answer_of_every_door(&[one.clone(), other]).path[0][2..].to_vec()
+    };
+    let as_marker = vec![flagged(4, last), padding(5)];
+    let copy = own(plain(4, last), flagged(5, last));
+    assert_eq!(union(&marked, copy), as_marker);
+    let bytes = own(flagged(4, last), plain(5, last));
+    let as_bytes = [flagged(4, last), plain(5, last)];
+    assert_eq!(union(&marked, bytes), as_bytes);
+    let unflagged = proof(&block, &[1], &[(0, plain(4, last)), (0, plain(5, last))]);
+    assert_eq!(union(&marked, unflagged), []);
+    let both = own(flagged(4, last), flagged(5, last));
+    assert_eq!(union(&first(&[]), both), as_marker);
+}
+
+/// Two paths of a block of six that agree wherever they meet, one with an unflagged pair on level 0
+/// under the node its marker copies: the union holds that node, one more than its proofs read.
+#[test]
+fn a_union_holds_the_node_a_kept_marker_copies() {
+    let block: Vec<Bytes> = (1u8..=6).map(|i| [i; 32]).collect();
+    let levels = tree(block.clone());
+    let pair = [(0, plain(4, block[4])), (0, plain(5, block[5]))];
+    let marker = [(1, padding(3))];
+    let first = proof(&block, &[0], &[&pair[..], &marker[..]].concat());
+    let union = answer_of_every_door(&[first, proof(&block, &[1], &[])]);
+    let beside = [plain(1, levels[1][1]), plain(2, levels[1][2]), padding(3)];
+    assert_eq!(union.path[1], beside);
+    assert_eq!(union.to_binary().unwrap().len(), 181);
+}
+
 /// Three true proofs of a block of 14, one with a marker whose bytes, in the second, only the third
 /// proves. The count of BUMPs a loop of `merge_bump` ends with follows the order, as the changelog
 /// says, and so does the verdict of a loop of `combine`; no proof is lost in any, and

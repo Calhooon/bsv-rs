@@ -495,8 +495,8 @@ impl MerklePath {
     /// duplicate marker at an odd offset and the bytes of the node on its left
     /// are one node, the padding of an odd level (where neither path has that left
     /// node, the bytes are its own where they climb to the root): the marker is kept (on level 0
-    /// where a path flags the transaction on its left beside it), and on
-    /// level 0 a flag on those bytes goes to the left node, where the
+    /// where a path flags the transaction on its left beside it, or flags those
+    /// bytes), and on level 0 a flag on those bytes goes to the left node, where the
     /// transaction stands. Any other difference is a disagreement. A union that
     /// flags no transaction proves none, and is answered as it is.
     ///
