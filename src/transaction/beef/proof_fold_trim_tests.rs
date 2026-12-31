@@ -422,3 +422,27 @@ fn a_node_one_path_never_reads_is_not_read_by_the_next_at_any_batch_door_1863() 
         2
     );
 }
+
+/// Three true proofs of one block of seven, the last with the padding's marker on level 0 and not
+/// the leaf beside it. No climb reads that marker: a merge keeps it where the one before it dropped
+/// the pair it closes, and the one pass dropped it always. Red on a `one_pass_is_exact` that takes
+/// a path holding one.
+#[test]
+fn a_marker_without_the_leaf_beside_it_is_merged_as_the_loop_at_every_batch_door_1863() {
+    let proved = [0, 1, 2].map(|n| tx(0x8e, n));
+    let mut leaves: Vec<String> = (0..7u8).map(|k| to_hex(&[0xd0 + k; 32])).collect();
+    for (at, parent) in [2, 4, 0].into_iter().zip(&proved) {
+        leaves[at] = parent.id();
+    }
+    let block = Block::new(800_000, leaves);
+    let last = MerklePathLeaf::new(6, block.levels[0][6]);
+    let marker = MerklePathLeaf::new_duplicate(7);
+    let mut paths = [2, 4, 0].map(|at| block.path(at, true, false));
+    paths[1].path[0].extend([last, marker.clone()]);
+    paths[2].path[0].push(marker);
+    for turn in 0..3 {
+        let mut proofs: Vec<_> = proved.iter().cloned().zip(paths.clone()).collect();
+        proofs.rotate_left(turn);
+        assert_eq!(every_batch_door_is_the_loop(&proofs), 1);
+    }
+}

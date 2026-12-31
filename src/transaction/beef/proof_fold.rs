@@ -28,11 +28,12 @@ impl Beef {
     /// index resolved from one map built over the merged BUMPs, linear in the
     /// leaves and entries, where the loop re-combines each proof into the
     /// growing compound (re-trimming it per proof) and scans a BUMP's level 0
-    /// per entry. Otherwise (a proof that is not whole, flags no txid or reads
-    /// a node its own trim drops, two proofs of a block the loop could keep
-    /// apart, a txid at level 0 of two blocks' proofs, an
-    /// entry's txid that no proof of its block flags, two proofs disagreeing
-    /// at a node, a target that holds anything) the sources are merged by the
+    /// per entry. Otherwise (a proof that is not whole, flags no txid, reads
+    /// a node its own trim drops or holds a level-0 marker without the leaf
+    /// beside it, two proofs of a block the loop could keep apart, a txid at
+    /// level 0 of two blocks' proofs, an entry's txid that no proof of its
+    /// block flags, two proofs disagreeing at a node, a target that holds
+    /// anything) the sources are merged by the
     /// loop itself, so the result is the loop's by construction there. An
     /// entry no merged BUMP holds still runs `try_to_validate_bump_index`'s
     /// scan, so many unproven entries against one large compound cost their
@@ -252,6 +253,10 @@ fn push_grouped(
 ///   per-proof fold then gives that node, which the one pass does not); a
 ///   whole path's root is its group's key in both groupings, so no two
 ///   groups' compounds are one block's;
+/// - no path holds a duplicate marker on level 0 without the leaf beside it
+///   (`holds_an_unpaired_marker`, #1863): the per-proof fold keeps or drops
+///   that marker by the proofs merged before it, and the one pass drops it
+///   wherever a path of the group holds the leaf beside it;
 /// - no per-proof `combine` of a group refuses: its paths hold one level
 ///   count and no climb takes a step that reads as a transaction
 ///   (`unites_in_any_order`, #1863);
@@ -317,6 +322,9 @@ fn exact(
             if trim_check && !nodes_read_from_below(&path.path).is_empty() {
                 return false;
             }
+            if holds_an_unpaired_marker(path) {
+                return false;
+            }
             for (h, level) in path.path.iter().enumerate() {
                 for leaf in level {
                     // A node's form is its hash, none for a duplicate; the
@@ -356,6 +364,20 @@ fn unites_in_any_order(group: &[MerklePath]) -> bool {
     let climbs = |path: &MerklePath| matches!(climbed_root(&path.path), Ok(Some(_)));
     rest.is_empty()
         || rest.iter().all(|path| path.path.len() == first.path.len()) && group.iter().all(climbs)
+}
+
+/// Whether `path` holds a duplicate marker on level 0 and not the leaf beside it, at `offset ^ 1`
+/// (#1863). No climb reads such a marker, so the path is whole with it. A trim drops an unflagged
+/// pair and leaves a marker that stands alone, so a fold keeps this one where the merge before it
+/// dropped the pair another path closes with it. A plain hash that stands alone climbs to no root,
+/// so its path is not whole. Linear in level 0.
+fn holds_an_unpaired_marker(path: &MerklePath) -> bool {
+    let markers = || path.level0().iter().filter(|leaf| leaf.is_duplicate());
+    if markers().next().is_none() {
+        return false;
+    }
+    let held: SeededHashSet<u64> = path.level0().iter().map(|leaf| leaf.offset).collect();
+    markers().any(|marker| !held.contains(&(marker.offset ^ 1)))
 }
 
 /// [`exact`]'s two readings of one path: the path as `MerklePath::new_unchecked`

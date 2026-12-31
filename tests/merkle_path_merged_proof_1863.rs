@@ -434,6 +434,63 @@ fn the_form_of_a_padding_does_not_follow_the_order_of_the_merges() {
     }
 }
 
+/// Three proofs of a block of seven, the last with a marker on level 0 and not the leaf beside it.
+/// No climb reads such a marker, and the loop of `merge_bump` keeps it where the merge before it
+/// dropped the pair it closes. One BEEF of the three is merged to the loop's BUMP in each of the
+/// six orders: the one pass dropped the marker in every one. The first group is the one the
+/// generator met (seed 13), its marker at the even offset; the second is three true proofs.
+#[test]
+fn a_marker_without_the_leaf_beside_it_is_merged_by_the_batch_as_by_the_loop() {
+    let block: Vec<Bytes> = (1u8..=7).map(|i| [i; 32]).collect();
+    let last = block[6];
+    let met = [
+        proof(&block, &[2], &[]),
+        proof(&block, &[4], &[(0, padding(6)), (0, plain(7, last))]),
+        proof(&block, &[2, 4, 5], &[(0, padding(6))]),
+    ];
+    let honest = [
+        proof(&block, &[2], &[]),
+        proof(&block, &[4], &[(0, plain(6, last)), (0, padding(7))]),
+        proof(&block, &[0], &[(0, padding(7))]),
+    ];
+    let root = met[0].compute_root(None).unwrap();
+    for (paths, marker) in [(met, 6), (honest, 7)] {
+        let mut kept = Vec::new();
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let mut looped = Beef::new();
+            let mut bytes = vec![0x02, 0x00, 0xbe, 0xef, 3];
+            for path in order.map(|i| &paths[i]) {
+                looped.merge_bump(path.clone());
+                bytes.extend(path.to_binary().unwrap());
+            }
+            bytes.push(0);
+            let mut batch = Beef::new();
+            batch
+                .merge_beef(&Beef::from_binary(&bytes).unwrap())
+                .unwrap();
+            let [one] = looped.bumps() else {
+                panic!("one BUMP of the loop, {order:?}");
+            };
+            assert_eq!(batch.bumps().len(), 1, "{order:?}");
+            assert_eq!(batch.bumps()[0].path, one.path, "{order:?}");
+            for txid in paths.iter().flat_map(MerklePath::txids) {
+                assert_eq!(one.compute_root(Some(txid)).unwrap(), root);
+            }
+            if one.path[0].iter().any(|leaf| leaf.offset == marker) {
+                kept.push(order);
+            }
+        }
+        assert!(kept.contains(&[0, 1, 2]), "the loop keeps it: {kept:?}");
+    }
+}
+
 /// Up to four true proofs of one block in any form (level 0 whole or not, a node above given or
 /// computed, a padding a marker or its bytes, the bytes at times flagged, a third of them as the
 /// public `trim` leaves them): every door gives one path in every order.
