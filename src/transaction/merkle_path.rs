@@ -501,7 +501,8 @@ impl MerklePath {
     /// flags no transaction proves none, and is answered as it is.
     ///
     /// The result is trimmed as [`trim`](Self::trim) trims, and holds each node
-    /// that a transaction's climb computes from a pair the trim drops: two true
+    /// above level 0 that a transaction's climb or a kept marker reads and that
+    /// neither path holds, where the paths give the nodes below it instead: two true
     /// proofs of one block combine, save where one holds a marker that no climb
     /// reads and nothing in either path proves the other's bytes there. A path
     /// combined with itself is itself.

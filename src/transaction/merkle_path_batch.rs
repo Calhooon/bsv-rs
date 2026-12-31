@@ -104,17 +104,28 @@ impl MerklePath {
     ///
     /// The result holds each node the paths hold, once, a transaction id
     /// flagged where any path flags it, and is trimmed as
-    /// [`trim`](Self::trim) trims. A node that a transaction's climb computes from
-    /// a pair the trim drops is held in the pair's place, so the proofs of one
+    /// [`trim`](Self::trim) trims. Each node above level 0 that a transaction's
+    /// climb or a kept marker reads and that no path holds, where the paths give
+    /// the nodes below it instead, is held too, so the proofs of one
     /// block unite. Two forms of one node agree: a duplicate
     /// marker at an odd offset and the bytes of the node on its left, the
     /// padding of an odd level. Where no path holds or computes that left node,
     /// as after a [`trim`](Self::trim), the bytes are that node's where they
     /// climb to the paths' root. The marker is kept; on level 0 only where a path
     /// flags the transaction on its left beside it, or flags those bytes, a flag
-    /// that goes to that transaction. For true proofs of one block
-    /// these are the bytes of a fold of [`combine`](Self::combine) over them, in
-    /// any order. One path given again and again is itself.
+    /// that goes to that transaction. One path given again and again is itself.
+    ///
+    /// For true proofs of one block these are the bytes of a fold of
+    /// [`combine`](Self::combine) over them, in any order, with two exceptions
+    /// among three proofs or more, for a fold trims at each step:
+    ///
+    /// - One proof holds a marker and another that node's bytes. A fold refuses
+    ///   where it meets the two before the proof that shows them one node, or
+    ///   after a step dropped the nodes that showed it; this call reads every
+    ///   proof at once.
+    /// - One proof holds a marker on level 0 without the leaf beside it, and
+    ///   another that leaf in a pair no proof flags. A fold keeps the marker where
+    ///   a step before it dropped the pair; this call drops it in every order.
     ///
     /// ```
     /// use bsv_rs::transaction::MerklePath;
