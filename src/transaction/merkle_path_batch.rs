@@ -109,8 +109,8 @@ impl MerklePath {
     /// block unite. Two forms of one node agree: a duplicate
     /// marker at an odd offset and the bytes of the node on its left, the
     /// padding of an odd level. Where no path holds or computes that left node,
-    /// as after a [`trim`](Self::trim), a node above that the bytes climb to
-    /// proves them. The marker is kept; on level 0 only where a path
+    /// as after a [`trim`](Self::trim), the bytes are that node's where they
+    /// climb to the paths' root. The marker is kept; on level 0 only where a path
     /// flags the transaction on its left beside it, and a flag on those
     /// bytes goes to that transaction. For true proofs of one block
     /// these are the bytes of a fold of [`combine`](Self::combine) over them, in
@@ -143,8 +143,8 @@ impl MerklePath {
     /// (all four before any path is hashed); for a path whose root does not
     /// compute; for paths of different roots; for paths that disagree at an
     /// offset of one level (unequal 32 bytes, or a duplicate marker against
-    /// bytes that are not its left node's, or that neither a left node nor a
-    /// node above proves, or at an even offset; a flag
+    /// bytes that are not its left node's, or that no left node gives and that
+    /// do not climb to the root, or at an even offset; a flag
     /// against the same bytes is no disagreement); and for a
     /// result that would not prove every transaction they flag: one in which
     /// a level-0 hash does not climb to the paths' root, and one that
@@ -177,7 +177,7 @@ impl MerklePath {
         }
         match roots.split_first() {
             Some((root, rest)) if rest.iter().all(|other| other == root) => {
-                let combined = united(&paths.iter().collect::<Vec<_>>())?;
+                let combined = united(&paths.iter().collect::<Vec<_>>(), *root)?;
                 climbs_to(&combined, *root)?;
                 Ok(combined)
             }
@@ -286,7 +286,7 @@ pub(in crate::transaction) fn climbed_root(
 }
 
 /// The one union behind [`combine`](MerklePath::combine), `Beef::merge_bump` and
-/// [`combine_many`](MerklePath::combine_many): the nodes of paths of one block and one root,
+/// [`combine_many`](MerklePath::combine_many): the nodes of paths of one block and one `root`,
 /// trimmed (#1863). The answer is one in every order of `paths`: each level is a set keyed by
 /// offset, and every rule reads the set.
 ///
@@ -294,15 +294,15 @@ pub(in crate::transaction) fn climbed_root(
 /// - A duplicate marker at an odd offset says its node equals the one on its left: the padding of
 ///   an odd level, where no transaction stands (SV Node v1.2.3 `src/consensus/merkle.cpp:122-130`,
 ///   `:269-270`). It is one node with bytes equal to that left node, as the union holds or
-///   computes it, or, where it does neither, as a node above proves it
-///   ([`left_nodes_proved_above`]), and as the trimmed result reads it. The marker is kept; on level 0 [`pad`] says
+///   computes it, or, where it does neither, as its climb to `root` proves it
+///   ([`left_nodes_proved`]), and as the trimmed result reads it. The marker is kept; on level 0 [`pad`] says
 ///   which form stands, and a transaction id flag goes to the left node, where the transaction is.
 /// - Anything else is a disagreement: one of the paths at least is wrong.
 ///
 /// The union is trimmed by [`trimmed_union`].
 ///
 /// Each door asks [`climbs_to`] of the answer.
-pub(super) fn united(paths: &[&MerklePath]) -> Result<MerklePath> {
+pub(super) fn united(paths: &[&MerklePath], root: MerkleHash) -> Result<MerklePath> {
     let disagree = || refused("Cannot combine paths that disagree at an offset");
     let tallest = paths.iter().map(|p| p.path.len()).max().unwrap_or(0);
     let mut levels = vec![BTreeMap::<u64, MerklePathLeaf>::new(); tallest];
@@ -330,7 +330,10 @@ pub(super) fn united(paths: &[&MerklePath]) -> Result<MerklePath> {
         block_height: paths.first().map_or(0, |p| p.block_height),
         path: path.collect(),
     };
-    for (height, left) in left_nodes_proved_above(&united.path, &padding) {
+    let Some(proved) = left_nodes_proved(&united.path, &padding, root) else {
+        return Err(disagree());
+    };
+    for (height, left) in proved {
         if let Some(level) = united.path.get_mut(height) {
             if let Err(at) = level.binary_search_by_key(&left.offset, |held| held.offset) {
                 level.insert(at, left);
@@ -407,7 +410,7 @@ pub(super) fn united_pair(
     other: &MerklePath,
     root: MerkleHash,
 ) -> Result<MerklePath> {
-    let union = united(&[one, other])?;
+    let union = united(&[one, other], root)?;
     let mut leaves = union.path.iter().take(1).flatten();
     if leaves.any(MerklePathLeaf::is_txid) {
         climbs_to(&union, root)?;
@@ -502,44 +505,64 @@ fn given(path: &[Vec<MerklePathLeaf>], read: Vec<(usize, u64)>) -> Vec<(usize, M
     read.into_iter().filter_map(leaf).collect()
 }
 
-/// The node on the left of each leaf of `padding` that `path` neither holds nor computes, and that
-/// a node above proves. A trim drops an unflagged pair, and with it the node a kept marker copies;
-/// the first node `path` gives above the marker commits to that node still. Where the leaf's bytes,
-/// paired with themselves, climb to it, they are the left node's; where they do not, or no node
-/// above is given that they climb to, nothing is said, and the marker and the bytes disagree.
+/// The node on the left of each leaf of `padding` that `path` neither holds nor computes: that
+/// leaf's bytes, where they climb to `root`. A trim drops an unflagged pair, and with it the node a
+/// kept marker copies; the root commits to that node still. A node above that `path` gives does not
+/// by itself: no climb need read it, so it can be false. None where a leaf's bytes do not climb: the
+/// marker and the bytes disagree.
 ///
-/// Linear in the leaves: a climb goes up past a node `path` does not give, beside one it does, so
-/// no two climbs pass one node.
-fn left_nodes_proved_above(
+/// Linear in the leaves and the nodes the climbs pass: each node is passed once.
+fn left_nodes_proved(
     path: &[Vec<MerklePathLeaf>],
     padding: &[(usize, MerklePathLeaf)],
-) -> Vec<(usize, MerklePathLeaf)> {
+    root: MerkleHash,
+) -> Option<Vec<(usize, MerklePathLeaf)>> {
+    let mut proved = Vec::new();
     if padding.is_empty() {
-        return Vec::new();
+        return Some(proved);
     }
     let mut walker = RootWalker::new(path);
-    let mut proved = Vec::new();
+    let mut passed = SeededHashMap::default();
     for (height, leaf) in padding.iter().filter(|(_, leaf)| leaf.offset % 2 == 1) {
         let Some(own) = leaf.hash() else { continue };
         let left = leaf.offset ^ 1;
-        let missing = walker.sibling(*height, (*height, leaf.offset)).is_err();
-        if missing && climbs_to_a_given_node(&mut walker, path.len(), (*height, left), own) {
+        if walker.sibling(*height, (*height, leaf.offset)).is_err() {
+            if !climbs_from(
+                &mut walker,
+                &mut passed,
+                path.len(),
+                (*height, left),
+                own,
+                root,
+            ) {
+                return None;
+            }
             proved.push((*height, MerklePathLeaf::new(left, own)));
         }
     }
-    proved
+    Some(proved)
 }
 
-/// Whether `node`, put at its level and offset `at`, climbs to the first node above it that the
-/// walker's path, of `levels` levels, holds or computes.
-fn climbs_to_a_given_node(
+/// Whether `node`, put at its level and offset `at`, climbs to `root` through the walker's path, of
+/// `levels` levels, and is each node the path holds or computes on the way. `passed` holds the nodes
+/// of the climbs before it, each of which reached the root: a climb that meets one ends there.
+fn climbs_from(
     walker: &mut RootWalker<'_>,
+    passed: &mut SeededHashMap<(usize, u64), MerkleHash>,
     levels: usize,
     at: (usize, u64),
     mut node: MerkleHash,
+    root: MerkleHash,
 ) -> bool {
     let (from, mut offset) = at;
-    for height in from..levels.saturating_sub(1) {
+    for height in from..levels {
+        let given = walker.sibling(height, (height, offset ^ 1));
+        if given.is_ok_and(|given| given != Some(node)) {
+            return false;
+        }
+        if let Some(met) = passed.insert((height, offset), node) {
+            return met == node;
+        }
         node = match (walker.sibling(height, (height, offset)), offset % 2) {
             (Ok(None), 0) => hash_pair(node, node),
             (Ok(Some(right)), 0) => hash_pair(node, right),
@@ -547,12 +570,8 @@ fn climbs_to_a_given_node(
             (Ok(None) | Err(_), _) => return false,
         };
         offset >>= 1;
-        let above = height + 1;
-        if let Ok(given) = walker.sibling(above, (above, offset ^ 1)) {
-            return given == Some(node);
-        }
     }
-    false
+    offset == 0 && node == root
 }
 
 /// Whether the node on the left of each leaf of `padding` (its level, a leaf at an odd offset),

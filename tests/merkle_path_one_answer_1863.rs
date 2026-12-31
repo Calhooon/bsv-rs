@@ -156,6 +156,8 @@ pub(crate) struct Survey {
     /// a `merge_bump` of each.
     batches: usize,
     batch_differs: usize,
+    /// Answers that hold a node neither path gives or computes and the block's tree does not have.
+    false_node_taken: usize,
     repeated_run_hidden: usize,
     /// Pairs refused in both orders for a root that does not compute, in the words of the path
     /// asked first: each names the node its own path lacks.
@@ -166,7 +168,10 @@ pub(crate) struct Survey {
     merge_bump_unkept: usize,
 }
 
-const KINDS: usize = 21;
+const KINDS: usize = 22;
+
+/// The kind of [`pair_under_an_unread_node`]; the last kind is the pair of different level counts.
+const UNREAD: usize = 20;
 
 /// Whether `kind` holds two proofs of one honest block, written with the node's own values.
 fn honest(kind: usize) -> bool {
@@ -175,6 +180,9 @@ fn honest(kind: usize) -> bool {
 
 /// A pair of paths of `block`, `kind` naming how they differ.
 fn pair(rng: &mut StdRng, block: &Block, kind: usize) -> (MerklePath, MerklePath) {
+    if kind == UNREAD {
+        return pair_under_an_unread_node(rng, block);
+    }
     if kind >= 18 {
         return pair_of_whole_level_0(rng, block, kind);
     }
@@ -392,6 +400,64 @@ fn pair_of_whole_level_0(rng: &mut StdRng, block: &Block, kind: usize) -> (Merkl
     }
 }
 
+/// The proofs of two transactions, a padding a marker in one and bytes in the other, its left node
+/// in neither, and in either the node above that no climb reads: the block's own two, or bytes no
+/// node has and the parent they make.
+fn pair_under_an_unread_node(rng: &mut StdRng, block: &Block) -> (MerklePath, MerklePath) {
+    let own = [0; 2].map(|_| rng.random_range(0..block.size()));
+    let mut two = own.map(|at| block.path(&[at], || true));
+    // the padding of a level under another odd or even one, where the block has such a level
+    let odd = |&h: &usize| block.0[h].len() % 2 == 1;
+    let odd: Vec<usize> = (0..block.height().saturating_sub(1)).filter(odd).collect();
+    if let Some(&h) = odd.get(rng.random_range(0..odd.len().max(1))) {
+        let pad = block.0[h].len() as u64;
+        let low = if rng.random() {
+            block.at(h, pad)
+        } else {
+            rng.random()
+        };
+        let up = node(pad >> 1, merkle_parent(&low, &low));
+        let pads = |level: usize| Some(block.0[level].len() as u64).filter(|len| len % 2 == 1);
+        for (path, leaf) in two.iter_mut().zip([marker(pad), node(pad, low)]) {
+            let above = (h + 1..block.height()).filter_map(|h| Some((h, marker(pads(h)?))));
+            let more = [(h, leaf), (h + 1, up.clone())].into_iter().chain(above);
+            for (level, leaf) in more {
+                if rng.random_range(0..8) != 0
+                    && path.path[level].iter().all(|l| l.offset != leaf.offset)
+                {
+                    path.path[level].push(leaf);
+                }
+            }
+        }
+    }
+    let [one, other] = two.map(|path| raw(path.path));
+    match rng.random() {
+        true => (one, other),
+        false => (other, one),
+    }
+}
+
+/// Whether `union` holds a node that neither path gives or computes and that is not the one the
+/// block's tree, filled out to its full width, has there.
+fn takes_a_false_node(block: &Block, given: [&MerklePath; 2], union: &MerklePath) -> bool {
+    let mut both = given[0].path.clone();
+    for (level, leaves) in both.iter_mut().zip(&given[1].path) {
+        level.extend(leaves.iter().cloned());
+    }
+    let has = |h: usize, at: u64| at >> (block.height() - h) == 0;
+    let taken = |(h, leaf): (usize, &MerklePathLeaf)| {
+        let given = both[h].iter().any(|held| held.offset == leaf.offset);
+        let false_node = |node: MerkleHash| {
+            read(&both, h, leaf.offset).is_none()
+                && !(has(h, leaf.offset) && hash(block.at(h, leaf.offset)) == node)
+        };
+        !given && leaf.hash().is_some_and(false_node)
+    };
+    let leaves = (0..).zip(&union.path);
+    let mut leaves = leaves.flat_map(|(h, level)| level.iter().map(move |leaf| (h, leaf)));
+    leaves.any(taken)
+}
+
 /// `one` combined with `other`: the nodes, or the refusal's words; and whether a refusal left the
 /// receiver as it was.
 fn combine(one: &MerklePath, other: &MerklePath) -> (Result<MerklePath, String>, bool) {
@@ -466,8 +532,8 @@ fn read(path: &[Vec<MerklePathLeaf>], level: usize, offset: u64) -> Option<Bytes
 }
 
 /// Whether the two paths of one honest block prove the bytes of each padding one writes as a marker
-/// and the other as bytes: by its left node, or by the first node given above it that they climb to.
-fn proves_every_padding(one: &MerklePath, other: &MerklePath) -> bool {
+/// and the other as bytes: by its left node, or, where neither gives it, by their climb to `root`.
+fn proves_every_padding(one: &MerklePath, other: &MerklePath, root: MerkleHash) -> bool {
     let mut both = one.path.clone();
     for (level, leaves) in both.iter_mut().zip(&other.path) {
         level.extend(leaves.iter().cloned());
@@ -480,9 +546,12 @@ fn proves_every_padding(one: &MerklePath, other: &MerklePath) -> bool {
             Some(hash) if marked => (*hash.as_wire_bytes(), leaf.offset ^ 1),
             _ => return true,
         };
+        if let Some(left) = read(&both, level, at) {
+            return left == node;
+        }
         for h in level..both.len() {
-            if let Some(given) = read(&both, h, at) {
-                return given == node;
+            if read(&both, h, at).is_some_and(|given| given != node) {
+                return false;
             }
             let marked = both[h]
                 .iter()
@@ -495,7 +564,7 @@ fn proves_every_padding(one: &MerklePath, other: &MerklePath) -> bool {
             };
             at >>= 1;
         }
-        false
+        at == 0 && hash(node) == root
     };
     let leaves = (0..).zip(&both);
     let mut leaves = leaves.flat_map(|(h, level)| level.iter().map(move |leaf| (h, leaf)));
@@ -565,7 +634,7 @@ impl Survey {
             let forms = |path: &MerklePath| path.path.iter().flatten().any(|l| l.is_duplicate());
             count(&mut self.honest_mixed, forms(one) != forms(other));
             let refused = ab.is_err() || many.is_err() || beef.bumps().len() != 1;
-            if proves_every_padding(one, other) {
+            if proves_every_padding(one, other, block.root()) {
                 count(&mut self.honest_refused, refused);
             } else {
                 self.honest_unproven += 1;
@@ -578,6 +647,8 @@ impl Survey {
         let merged = results.chain(beef.bumps()).chain(reversed.bumps());
         for path in merged.filter(placed) {
             self.ask_positions(block, path);
+            let taken = takes_a_false_node(block, [one, other], path);
+            count(&mut self.false_node_taken, taken);
         }
         let whole = |path: &MerklePath| MerklePath::from_binary(&path.to_binary().unwrap()).is_ok();
         let read = whole(one) && whole(other);
@@ -626,19 +697,19 @@ pub(crate) fn survey(seed: u64, pairs: usize) -> Survey {
     survey
 }
 
-/// 10,500 generated pairs, twenty-one kinds: both orders of a pair have one answer at each door, a
+/// 11,000 generated pairs, twenty-two kinds: both orders of a pair have one answer at each door, a
 /// refusal changes nothing, two honest proofs are never refused, and no merged path places a
 /// transaction where the block does not have it. The kinds are each met, and so is each answer.
 #[test]
 fn both_orders_of_a_pair_have_one_answer_at_the_three_doors() {
-    let asked = survey(0x1863_0000, 10_500);
+    let asked = survey(0x1863_0000, 11_000);
     println!("{asked:#?}");
     assert!(asked.by_kind.iter().all(|&pairs| pairs == 500));
     assert!(asked.combined >= 2_000 && asked.disagreed >= 2_000 && asked.appended >= 2_000);
     assert!(asked.trimmed_paths >= 500);
     assert!(asked.honest_mixed >= 500 && asked.positions_asked >= 50_000);
     let refused = asked.disagreed + asked.refused_otherwise;
-    assert_eq!((asked.pairs, asked.combined + refused), (10_500, 10_500));
+    assert_eq!((asked.pairs, asked.combined + refused), (11_000, 11_000));
     let orders = [
         asked.combine_orders_differ,
         asked.merge_bump_orders_differ,
@@ -654,6 +725,7 @@ fn both_orders_of_a_pair_have_one_answer_at_the_three_doors() {
     );
     assert_eq!(asked.batch_differs, 0, "the batch and the loop");
     assert_eq!(asked.refused_receiver_changed, 0);
+    assert_eq!(asked.false_node_taken, 0, "a node of no path and no block");
     assert_eq!(asked.honest_refused, 0);
     assert_eq!(asked.honest_unproven_united, 0);
     assert_eq!((asked.positions_wrong, asked.repeated_run_hidden), (0, 0));

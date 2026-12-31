@@ -494,7 +494,7 @@ impl MerklePath {
     /// offset is held once, a [`MerkleNode::Txid`] where either flags it. A
     /// duplicate marker at an odd offset and the bytes of the node on its left
     /// are one node, the padding of an odd level (where neither path has that left
-    /// node, a node above that the bytes climb to proves them): the marker is kept (on level 0
+    /// node, the bytes are its own where they climb to the root): the marker is kept (on level 0
     /// where a path flags the transaction on its left beside it), and on
     /// level 0 a flag on those bytes goes to the left node, where the
     /// transaction stands. Any other difference is a disagreement. A union that

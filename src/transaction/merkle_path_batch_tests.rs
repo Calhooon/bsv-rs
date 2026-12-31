@@ -287,7 +287,7 @@ fn combine_verified_is_linear_in_the_two_paths() {
     // a node's two children each climb through it, and a climb beside it computes it once more
     assert!(hashed <= 3 * 32_768, "{hashed} pairs of 32,768 leaves");
     assert_cheap_beside_a_copy("a union", &two, COPIES_BOUND, |(one, other)| {
-        drop(united(&[&one, &other]).unwrap());
+        drop(united(&[&one, &other], root).unwrap());
     });
 }
 
@@ -324,8 +324,36 @@ fn a_union_of_markers_and_their_bytes_is_linear_in_the_two_paths_1863() {
         "a union of two forms",
         &two,
         COPIES_BOUND,
-        |(one, other)| drop(united(&[&one, &other]).unwrap()),
+        |(one, other)| drop(united(&[&one, &other], root).unwrap()),
     );
+}
+
+/// The climbs that prove the bytes a marker met are linear together: 16,384 markers whose left
+/// nodes neither path gives, each climbing to the root through one level of given nodes, hash each
+/// node they pass once. Red where each climbs to the root alone (15 pairs a marker).
+#[test]
+fn the_climbs_of_bytes_no_left_node_gives_are_linear_1863() {
+    let leaf = random_hash(&mut StdRng::seed_from_u64(0x1863_0004));
+    let above = (0..16_384).map(|at| MerklePathLeaf::new(at, hash_pair(leaf, leaf)));
+    let mut levels = vec![Vec::new(); 15];
+    levels[1].extend(above);
+    let path = |odd: &dyn Fn(u64) -> MerklePathLeaf| {
+        let mut path = levels.clone();
+        path[0].push(MerklePathLeaf::new(0, leaf));
+        path[0].extend((0..16_384).map(|at| odd(2 * at + 1)));
+        MerklePath {
+            block_height: 900_004,
+            path,
+        }
+    };
+    let marked = path(&MerklePathLeaf::new_duplicate);
+    let written = path(&|at| MerklePathLeaf::new(at, leaf));
+    let root = marked.compute_root(None).unwrap();
+    let before = pairs_hashed();
+    united(&[&marked, &written], root).unwrap();
+    let hashed = pairs_hashed() - before;
+    // one for each marker, and each node above twice: computed beside a climb, and passed by one
+    assert!(hashed <= 4 * 16_384, "{hashed} pairs of 16,384 markers");
 }
 
 /// Every proof of one block, one path a transaction.
