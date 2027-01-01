@@ -706,8 +706,9 @@ fn reset_puts_every_position_of_the_in_place_program_back_601() {
         )
     };
 
-    // The cursor reads a top-level `OP_RETURN` and what follows it as one
-    // instruction, so the counter ends at 3 and the byte position at 4.
+    // A top-level `OP_RETURN` ends the script: the counter lands on it (3) and
+    // the byte position jumps to the script's end (4); the trailing OP_0 is not
+    // read.
     let mut returned = spend_of_bytes_601(&[], &[OP_1, OP_CODESEPARATOR, OP_RETURN, OP_0]);
     let opening = run_601(&mut returned);
     assert_eq!(opening, (Ok(true), 3, 4, 4));

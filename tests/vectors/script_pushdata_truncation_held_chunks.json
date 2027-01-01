@@ -1,0 +1,70 @@
+{
+  "_comment": "Truncated OP_PUSHDATA1/2/4 reached on the held-chunks construction path: a Script built from wire bytes whose chunk cache has been filled by any chunk accessor (from_hex + .chunks()/.is_p2pkh()/.len()/...), or one built by from_chunks carrying an OP_PUSHDATA1/2/4 chunk with data:None. The node (bsv-script-lean, bsvs eval, spec@387dab35, reference bitcoin-sv v1.2.3 6504a3af) refuses every row here; each verdict was judged through forge-oracle check_script on this host. Each row is judged under the block (consensus) word of both post-genesis and post-chronicle; the crate gives the judge's verdict (valid=false) on both. coin satoshis 1000.",
+  "spec": "spec@387dab35",
+  "reference": "bitcoin-sv v1.2.3 6504a3af",
+  "rows": [
+    {
+      "name": "pushdata1-truncated-after-conditional-preparsed-lock",
+      "construction": "preparsed_lock",
+      "locking": "51636a684c05aabb",
+      "unlocking": "51",
+      "valid": false,
+      "error": "SCRIPT_ERR_BAD_OPCODE",
+      "note": "OP_1 OP_IF OP_RETURN OP_ENDIF OP_PUSHDATA1(declares 5, 2 present). from_hex locking with .chunks() forced before Spend::new. Node: BAD_OPCODE."
+    },
+    {
+      "name": "pushdata1-bare-opcode-preparsed-lock",
+      "construction": "preparsed_lock",
+      "locking": "51636a684c",
+      "unlocking": "51",
+      "valid": false,
+      "error": "SCRIPT_ERR_BAD_OPCODE",
+      "note": "Trailing lone OP_PUSHDATA1 with no length byte. Node: BAD_OPCODE."
+    },
+    {
+      "name": "pushdata1-minimal-truncated-preparsed-lock",
+      "construction": "preparsed_lock",
+      "locking": "4c4d0101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
+      "unlocking": "",
+      "valid": false,
+      "error": "SCRIPT_ERR_BAD_OPCODE",
+      "note": "OP_PUSHDATA1 declares 77 (0x4d) bytes, 76 present. from_hex locking with .chunks() forced. Node: BAD_OPCODE."
+    },
+    {
+      "name": "pushdata1-small-truncated-preparsed-lock",
+      "construction": "preparsed_lock",
+      "locking": "4c05aabb",
+      "unlocking": "51",
+      "valid": false,
+      "error": "SCRIPT_ERR_BAD_OPCODE",
+      "note": "Top-level OP_PUSHDATA1 declares 5, 2 present. Node: BAD_OPCODE."
+    },
+    {
+      "name": "pushdata1-truncated-in-unlock-preparsed-unlock",
+      "construction": "preparsed_unlock",
+      "locking": "7551",
+      "unlocking": "4c4d0101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
+      "valid": false,
+      "error": "SCRIPT_ERR_SIG_PUSHONLY",
+      "note": "Truncated OP_PUSHDATA1 in the unlocking script (76 of 77 present), with .chunks() forced on the unlock. Node: SIG_PUSHONLY (a truncated push is not push-only)."
+    },
+    {
+      "name": "from-chunks-pushdata1-none-after-conditional",
+      "construction": "from_chunks_lock",
+      "locking_ops": [81, 99, 106, 104, 76],
+      "unlocking": "51",
+      "valid": false,
+      "error": "SCRIPT_ERR_BAD_OPCODE",
+      "note": "from_chunks [OP_1, OP_IF, OP_RETURN, OP_ENDIF, OP_PUSHDATA1{data:None}]; serializes to 51636a684c. Node: BAD_OPCODE."
+    },
+    {
+      "name": "from-chunks-pushdata1-none-in-skipped-branch",
+      "construction": "from_chunks_lock",
+      "locking_ops": [0, 99, 76, 104, 81],
+      "unlocking": "",
+      "valid": false,
+      "error": "SCRIPT_ERR_BAD_OPCODE",
+      "note": "from_chunks [OP_0, OP_IF, OP_PUSHDATA1{data:None}, OP_ENDIF, OP_1]; serializes to 00634c6851. Node: BAD_OPCODE."
+    }
+  ]
+}
