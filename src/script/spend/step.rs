@@ -319,10 +319,14 @@ impl SpendRun<'_> {
             }
         }
 
-        // Determine if we're currently executing (not in a false conditional
-        // branch): read from the conditional count, as the node reads it
-        // (`conditional_tracker::is_active`, interpreter.cpp:459).
-        let is_executing = !self.returning && self.conditionals.is_active();
+        // Whether this instruction executes, by the node's `fExec` rule
+        // (interpreter.cpp:459, :856-871): the conditional stack is active and
+        // either no non-top-level `OP_RETURN` has run (`!returning`) or this
+        // opcode is `OP_RETURN` (the `|| opcode == OP_RETURN` term, so a
+        // top-level `OP_RETURN` reached after one inside a conditional still
+        // ends the script).
+        let is_executing = self.conditionals.is_active()
+            && (!self.returning || current_opcode == crate::script::op::OP_RETURN);
 
         // Check for disabled opcodes when executing
         if is_executing && is_opcode_disabled(current_opcode, self.chronicle_opcodes) {

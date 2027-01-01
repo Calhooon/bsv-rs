@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.4] - 2027-01-01
+
+### Fixed: a top-level OP_RETURN always ends evaluation (#1927)
+
+A top-level `OP_RETURN` now ends script evaluation even when an earlier `OP_RETURN` ran inside a conditional branch, matching the node's instruction-execution rule for a coin created after Genesis. Scripts of this shape are judged valid or invalid exactly as the node judges them, on both the read-in-place and the chunk-list evaluation paths.
+
+Migration: none.
+
+### Added: a transaction judged from the bytes its caller holds (#1851)
+
+- `transaction::SpendingTransactionRef` judges a transaction where its bytes lie: `from_bytes`, `input_count`, `verify_input` and `judge_against_coins` give the answers, error texts and `work_spent` of `SpendingTransaction`'s, and no script is copied. Beside the caller's bytes it holds 24 bytes for each input and each output on a 64-bit target. The bytes stay lent for as long as inputs are judged.
+
+Migration: none.
+
 ## [0.12.3] - 2026-12-31
 
 ### Tests: the setting for coins made before Genesis, compared across the two verifying paths (#1910)
