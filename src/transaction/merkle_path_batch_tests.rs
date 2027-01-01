@@ -9,8 +9,9 @@ use rand::seq::SliceRandom;
 use rand::{RngExt, SeedableRng};
 
 use super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
+use super::merkle_path_batch::{united, LEAVES_WRITTEN};
 use super::merkle_path_walk::{hash_pair, pairs_hashed};
-use crate::util::growth_tests::least_time_ratio;
+use crate::util::growth_tests::{assert_count_grows_within, least_time_ratio};
 
 pub(super) fn random_hash(rng: &mut StdRng) -> MerkleHash {
     MerkleHash::from_wire_bytes(rng.random())
@@ -132,12 +133,11 @@ fn the_batch_folds_a_compound_first_path_as_the_fold_does() {
 }
 
 /// `combine_many_verified` extends a first path shorter than a later one to the later
-/// one's levels, as `combine_verified` extends its receiver: a group whose
-/// first path has fewer levels (built by hand; no two whole paths of one root
-/// differ in height) folds to the bytes of the per-path fold of
-/// `combine_verified`. Red on a `combine_many_verified` that does not add the levels.
+/// one's levels, and holds each node of both (`one_pass_is_exact` passes no
+/// two of one block that differ in height). Red on a `combine_many_verified` that does not add the
+/// levels. `combine_verified` refuses the pair: a leaf of the shorter path climbs past its root.
 #[test]
-fn combine_many_extends_a_shorter_first_path_as_combine_verified_does() {
+fn combine_many_verified_extends_a_shorter_first_path_and_combine_verified_refuses_it() {
     let hash = |b: u8| MerkleHash::from_wire_bytes([b; 32]);
     let short = MerklePath {
         block_height: 900_000,
@@ -156,11 +156,17 @@ fn combine_many_extends_a_shorter_first_path_as_combine_verified_does() {
             vec![MerklePathLeaf::new(0, hash(0xb0))],
         ],
     };
-    let mut folded = short.clone();
-    folded.combine_verified(&tall);
+    let level0 = [short.path[0].clone(), tall.path[0].clone()].concat();
+    let mut receiver = short.clone();
+    let root = short.compute_root(None).unwrap();
+    assert!(receiver.combine_verified(&tall, root).is_err());
+    assert_eq!(receiver.path, short.path, "refused, as it was");
     let batched = MerklePath::combine_many_verified(&[short, tall]);
-    assert_eq!(batched.path.len(), 2, "the later path's levels");
-    assert_eq!(batched.to_binary().unwrap(), folded.to_binary().unwrap());
+    assert_eq!(
+        batched.path,
+        [level0, Vec::new()],
+        "the later path's levels"
+    );
 }
 
 /// `trim` judges a level-0 leaf's peer by the first leaf at the peer's offset,
@@ -253,9 +259,11 @@ fn trim_is_linear_in_the_compound() {
 }
 
 /// `combine_verified` is linear in the leaves of the two paths it merges: on
-/// two compounds of 8,192 txids each it costs a few dozen copies of them,
-/// where the `find` over the receiver's level per leaf of the other it
-/// replaced cost about fifteen hundred. Red on the `find`.
+/// two compounds of 8,192 txids each their union costs a few dozen copies of
+/// them, where the `find` over the receiver's level per leaf of the other it
+/// replaced cost about fifteen hundred, and the climb of the result hashes each
+/// node above level 0 at most three times, by the count. Red on the `find`, and on a
+/// climb that walks each leaf to the root alone.
 #[test]
 fn combine_verified_is_linear_in_the_two_paths() {
     let mut rng = StdRng::seed_from_u64(0xC0B1);
@@ -272,12 +280,158 @@ fn combine_verified_is_linear_in_the_two_paths() {
         )
     };
     let two = pair(&mut rng, 8192);
+    let root = two.0.compute_root(None).unwrap();
+    let before = pairs_hashed();
+    two.0.clone().combine_verified(&two.1, root).unwrap();
+    let hashed = pairs_hashed() - before;
+    // a node's two children each climb through it, and a climb beside it computes it once more
+    assert!(hashed <= 3 * 32_768, "{hashed} pairs of 32,768 leaves");
+    assert_cheap_beside_a_copy("a union", &two, COPIES_BOUND, |(one, other)| {
+        drop(united(&[&one, &other], root).unwrap());
+    });
+}
+
+/// The union is linear where every node is written in two forms: 16,384 pairs
+/// of one node on one level (so every pair climbs to one root), each right one
+/// a marker in one path and its flagged bytes in the other. Each marker asks for its left node once and each
+/// flag moves by one search of its level. Red on a scan of the level for either.
+#[test]
+fn a_union_of_markers_and_their_bytes_is_linear_in_the_two_paths_1863() {
+    let mut rng = StdRng::seed_from_u64(0x1863);
+    let (mut marked, mut copied) = (Vec::new(), Vec::new());
+    let node = random_hash(&mut rng);
+    for left in (0..32_768u64).step_by(2) {
+        marked.extend([
+            MerklePathLeaf::new(left, node),
+            MerklePathLeaf::new_duplicate(left + 1),
+        ]);
+        copied.extend([
+            MerklePathLeaf::new(left, node),
+            MerklePathLeaf::new_txid(left + 1, node.as_txid()),
+        ]);
+    }
+    let path = |level: Vec<MerklePathLeaf>| MerklePath {
+        block_height: 900_003,
+        path: vec![level],
+    };
+    let two = (path(marked), path(copied));
+    let root = two.0.compute_root(None).unwrap();
+    let mut whole = two.0.clone();
+    whole.combine_verified(&two.1, root).unwrap();
+    assert_eq!(whole.txids().len(), 16_384);
+    assert_eq!(whole.path[0].len(), 32_768);
     assert_cheap_beside_a_copy(
-        "combine_verified",
+        "a union of two forms",
         &two,
         COPIES_BOUND,
-        |(mut receiver, other): (MerklePath, MerklePath)| receiver.combine_verified(&other),
+        |(one, other)| drop(united(&[&one, &other], root).unwrap()),
     );
+}
+
+/// The climbs that prove the bytes a marker met are linear together: 16,384 markers whose left
+/// nodes neither path gives, each climbing to the root through one level of given nodes, hash each
+/// node they pass once. Red where each climbs to the root alone (15 pairs a marker).
+#[test]
+fn the_climbs_of_bytes_no_left_node_gives_are_linear_1863() {
+    let leaf = random_hash(&mut StdRng::seed_from_u64(0x1863_0004));
+    let above = (0..16_384).map(|at| MerklePathLeaf::new(at, hash_pair(leaf, leaf)));
+    let mut levels = vec![Vec::new(); 15];
+    levels[1].extend(above);
+    let path = |odd: &dyn Fn(u64) -> MerklePathLeaf| {
+        let mut path = levels.clone();
+        path[0].push(MerklePathLeaf::new(0, leaf));
+        path[0].extend((0..16_384).map(|at| odd(2 * at + 1)));
+        MerklePath {
+            block_height: 900_004,
+            path,
+        }
+    };
+    let marked = path(&MerklePathLeaf::new_duplicate);
+    let written = path(&|at| MerklePathLeaf::new(at, leaf));
+    let root = marked.compute_root(None).unwrap();
+    let before = pairs_hashed();
+    united(&[&marked, &written], root).unwrap();
+    let hashed = pairs_hashed() - before;
+    // one for each marker, and each node above twice: computed beside a climb, and passed by one
+    assert!(hashed <= 4 * 16_384, "{hashed} pairs of 16,384 markers");
+}
+
+/// The leaves the union of `one` and `other` writes to put nodes into their levels, and the union.
+fn leaves_written(one: &MerklePath, other: &MerklePath) -> (u64, MerklePath) {
+    let root = one.compute_root(None).unwrap();
+    let before = LEAVES_WRITTEN.with(std::cell::Cell::get);
+    let union = united(&[one, other], root).unwrap();
+    (LEAVES_WRITTEN.with(std::cell::Cell::get) - before, union)
+}
+
+/// The left nodes that the climbs prove are put into their level in one write of it, not one
+/// each: `k` markers on level 1 of a path `from_binary` reads, against the bytes of the nodes on
+/// their left, which neither path gives. Red where each node is inserted by itself, which
+/// moves the leaves after it: `k * k / 2` moves.
+#[test]
+fn the_left_nodes_a_union_proves_are_put_in_one_write_of_their_level_1863() {
+    let leaf = random_hash(&mut StdRng::seed_from_u64(0x1863_0005));
+    let node = hash_pair(leaf, leaf);
+    let written = |k: u64| {
+        let path = |odd: &dyn Fn(u64) -> MerklePathLeaf| {
+            let mut path = vec![Vec::new(); k.ilog2() as usize + 2];
+            path[0].push(MerklePathLeaf::new_txid(0, leaf.as_txid()));
+            path[0].push(MerklePathLeaf::new(1, leaf));
+            path[1].extend((0..k).map(|at| odd(2 * at + 1)));
+            let mut above = hash_pair(node, node);
+            path[2].extend((1..k).map(|at| MerklePathLeaf::new(at, above)));
+            for level in &mut path[3..] {
+                above = hash_pair(above, above);
+                level.push(MerklePathLeaf::new(1, above));
+            }
+            let path = MerklePath::new_unchecked(900_005, path).unwrap();
+            MerklePath::from_binary(&path.to_binary().unwrap()).unwrap()
+        };
+        let marked = path(&MerklePathLeaf::new_duplicate);
+        let bytes = path(&|at| MerklePathLeaf::new(at, node));
+        let (count, union) = leaves_written(&marked, &bytes);
+        let offsets: Vec<u64> = union.path[1].iter().map(|leaf| leaf.offset).collect();
+        // all but offset 0, which level 0 computes and the trim drops
+        assert_eq!(offsets, (1..2 * k).collect::<Vec<_>>());
+        count
+    };
+    let counts = (written(4_096), written(16_384));
+    assert_count_grows_within("left nodes put", 4, 5, counts);
+    assert!(counts.1 <= 2 * 16_384, "{} leaves of 32,767", counts.1);
+}
+
+/// The nodes a union gives in place of the pairs its trim drops are put into their level in one
+/// write of it, not one each: true proofs of `k` transactions of a block of `8 * k`, each with a
+/// pair on level 0 in place of the node above it, beside the true proofs of `k` transactions of
+/// the block's other half. Red where each node is inserted by itself, ahead of the `k` nodes of
+/// the other half: over `k * k` moves.
+#[test]
+fn the_nodes_a_union_gives_are_put_in_one_write_of_their_level_1863() {
+    let mut rng = StdRng::seed_from_u64(0x1863_0006);
+    let mut written = |k: u64| {
+        let levels = block_tree(&mut rng, 8 * k as usize);
+        let half = |from: u64| {
+            let own = (0..k).map(|at| single_block_path(&levels, from + 4 * at));
+            MerklePath::combine_many_verified(&own.collect::<Vec<_>>())
+        };
+        let (mut paired, stored) = (half(0), half(4 * k));
+        let nodes = std::mem::take(&mut paired.path[1]);
+        for leaf in &nodes {
+            for at in [2 * leaf.offset, 2 * leaf.offset + 1] {
+                let hash = levels[0][at as usize];
+                paired.path[0].push(MerklePathLeaf::new(at, hash));
+            }
+        }
+        paired.path[0].sort_by_key(|leaf| leaf.offset);
+        let paired = MerklePath::new_unchecked(paired.block_height, paired.path).unwrap();
+        let (count, union) = leaves_written(&paired, &stored);
+        assert_eq!(union.path[1], [nodes, stored.path[1].clone()].concat());
+        assert_eq!(union.txids().len() as u64, 2 * k);
+        count
+    };
+    let counts = (written(1_024), written(4_096));
+    assert_count_grows_within("nodes given", 4, 5, counts);
+    assert!(counts.1 <= 2 * 4_096, "{} leaves of 8,192", counts.1);
 }
 
 /// Every proof of one block, one path a transaction.

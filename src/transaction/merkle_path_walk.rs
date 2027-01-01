@@ -261,7 +261,10 @@ impl<'a> RootWalker<'a> {
 
         // Compute from level below
         let h = height - 1;
-        let l = offset << 1;
+        // An offset whose double is past 64 bits is outside every tree: it has no node below.
+        let Some(l) = offset.checked_mul(2) else {
+            return Err(format!("Missing hash at height {height}, offset {offset}"));
+        };
 
         // A duplicate on the left (an even offset) has no hash to pair, as
         // the reference's walk gives up there (`ts-stack@edf6e03`

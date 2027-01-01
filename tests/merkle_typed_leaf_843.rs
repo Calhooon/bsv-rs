@@ -300,7 +300,9 @@ fn a_text_of_either_case_names_one_leaf_843() {
 /// `combine` flags a held hash the other path flags as a txid, and leaves a
 /// held duplicate a duplicate. Until #843 the second made a leaf flagged
 /// duplicate and txid, which the writer then refused; the combined path is
-/// written now, the duplicate as `01`.
+/// written now, the duplicate as `01`. Since #1863 the other order answers the
+/// same: a held txid with the bytes of the node on its left becomes the
+/// duplicate the other path holds, where it stayed a txid until then.
 #[test]
 fn combine_flags_a_held_hash_and_keeps_a_held_duplicate_843() {
     let (a, b) = (txid(0x01), txid(0x02));
@@ -365,8 +367,7 @@ fn combine_flags_a_held_hash_and_keeps_a_held_duplicate_843() {
     assert_eq!(written, format!("0501020002{}0101", "01".repeat(32)));
     assert_eq!(MerklePath::from_hex(&written).unwrap().path, held.path);
 
-    // The other order: a held txid stays a txid where the other path holds
-    // a duplicate at its offset, written `02` with its bytes.
+    // The other order: the same path, the duplicate written `01`.
     let mut held = other;
     let duplicate = MerklePath::new(
         5,
@@ -377,23 +378,15 @@ fn combine_flags_a_held_hash_and_keeps_a_held_duplicate_843() {
     )
     .unwrap();
     held.combine(&duplicate).unwrap();
-    assert_eq!(
-        held.path,
-        vec![vec![
-            MerklePathLeaf::new_txid(0, a),
-            MerklePathLeaf::new_txid(1, a)
-        ]]
-    );
-    assert_eq!(
-        held.to_hex().unwrap(),
-        format!("0501020002{}0102{}", "01".repeat(32), "01".repeat(32))
-    );
+    assert_eq!(held.path, duplicate.path);
+    assert_eq!(held.to_hex().unwrap(), written);
 }
 
 /// `Beef::merge_bump` combines a BUMP of a held one's height and root
 /// through the same rule: the held duplicate stays a duplicate where the
 /// merged path flags a txid at its offset, and the BEEF's BUMP is written
-/// `01` there.
+/// `01` there, whichever of the two is held first (#1863; a held txid stayed
+/// one until then).
 #[test]
 fn merge_bump_keeps_a_held_duplicate_where_the_other_flags_a_txid_843() {
     let a = txid(0x01);
@@ -414,14 +407,17 @@ fn merge_bump_keeps_a_held_duplicate_where_the_other_flags_a_txid_843() {
         ]],
     )
     .unwrap();
-    let mut beef = Beef::new();
-    assert_eq!(beef.merge_bump(duplicate), 0);
-    assert_eq!(beef.merge_bump(other), 0, "one height and root: combined");
-    assert_eq!(beef.bumps().len(), 1);
-    assert_eq!(
-        beef.bumps()[0].to_hex().unwrap(),
-        format!("0501020002{}0101", "01".repeat(32))
-    );
+    for (first, second) in [(&duplicate, &other), (&other, &duplicate)] {
+        let mut beef = Beef::new();
+        assert_eq!(beef.merge_bump(first.clone()), 0);
+        let index = beef.merge_bump(second.clone());
+        assert_eq!(index, 0, "one height and root: combined");
+        assert_eq!(beef.bumps().len(), 1);
+        assert_eq!(
+            beef.bumps()[0].to_hex().unwrap(),
+            format!("0501020002{}0101", "01".repeat(32))
+        );
+    }
 }
 
 /// The bytes the reference writes for `combine`'s duplicate-and-txid pair:

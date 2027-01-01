@@ -9,7 +9,8 @@
 use super::merge_entry::filed_txid;
 use super::Beef;
 use crate::primitives::{SeededHashMap, SeededHashSet};
-use crate::transaction::merkle_path::{MerkleHash, MerklePath};
+use crate::transaction::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
+use crate::transaction::merkle_path_batch::{climbed_root, nodes_read_from_below};
 use crate::transaction::{Transaction, Txid};
 use crate::Result;
 
@@ -27,10 +28,12 @@ impl Beef {
     /// index resolved from one map built over the merged BUMPs, linear in the
     /// leaves and entries, where the loop re-combines each proof into the
     /// growing compound (re-trimming it per proof) and scans a BUMP's level 0
-    /// per entry. Otherwise (a proof that is not whole, flags no txid or loses
-    /// its root to its own trim, a txid at level 0 of two blocks' proofs, an
-    /// entry's txid that no proof of its block flags, two proofs disagreeing
-    /// at a node, a target that holds anything) the sources are merged by the
+    /// per entry. Otherwise (a proof that is not whole, flags no txid, reads
+    /// a node its own trim drops or holds a level-0 marker without the leaf
+    /// beside it, two proofs of a block the loop could keep apart, a txid at
+    /// level 0 of two blocks' proofs, an entry's txid that no proof of its
+    /// block flags, two proofs disagreeing at a node, a target that holds
+    /// anything) the sources are merged by the
     /// loop itself, so the result is the loop's by construction there. An
     /// entry no merged BUMP holds still runs `try_to_validate_bump_index`'s
     /// scan, so many unproven entries against one large compound cost their
@@ -135,8 +138,8 @@ impl Beef {
     /// `try_to_validate_bump_index` gives them. Where [`one_pass_is_exact`]
     /// holds for the proofs grouped by block height and the root each computes
     /// for its own txid, each group is folded in one pass and the entries are
-    /// placed by one map, linear; otherwise the proofs are folded one at a
-    /// time as before #1165 ([`fold_one_at_a_time`]) and each entry's BUMP is
+    /// placed by one map, linear; otherwise the proofs are merged one at a
+    /// time by [`merge_bump`](Self::merge_bump) and each entry's BUMP is
     /// found by the scan, so the bytes are the per-proof fold's on every input.
     pub(in crate::transaction) fn merge_ancestry(
         &mut self,
@@ -166,8 +169,8 @@ impl Beef {
                 return;
             }
         }
-        for bump in fold_one_at_a_time(proofs) {
-            self.merge_bump(bump);
+        for (_, path) in proofs {
+            self.merge_bump(path.clone());
         }
         for ancestor in ancestors {
             self.push_transaction(ancestor.txid(), ancestor, None);
@@ -236,28 +239,6 @@ fn push_grouped(
     }
 }
 
-/// The BUMPs `to_beef` built before #1165: each proof combined into the BUMP
-/// of its block height and proven root as it is met (`MerklePath::combine`,
-/// which re-walks both roots and trims), a proof that does not combine
-/// starting a BUMP of its own that later proofs of the key combine into, a
-/// root that does not compute keyed as none.
-fn fold_one_at_a_time(proofs: &[(Txid, MerklePath)]) -> Vec<MerklePath> {
-    let mut bumps: Vec<MerklePath> = Vec::new();
-    let mut at: SeededHashMap<(u32, Option<MerkleHash>), usize> = SeededHashMap::default();
-    for (txid, path) in proofs {
-        let key = (path.block_height, path.compute_root(Some(*txid)).ok());
-        let combined = at
-            .get(&key)
-            .and_then(|&i| bumps.get_mut(i))
-            .is_some_and(|bump| bump.combine(path).is_ok());
-        if !combined {
-            at.insert(key, bumps.len());
-            bumps.push(path.clone());
-        }
-    }
-    bumps
-}
-
 /// Whether folding each group of `groups` in one pass
 /// (`MerklePath::combine_many_verified`) and placing every entry by one map gives the
 /// bytes the per-proof fold gives (each proof combined into the growing
@@ -266,14 +247,19 @@ fn fold_one_at_a_time(proofs: &[(Txid, MerklePath)]) -> Vec<MerklePath> {
 ///
 /// - every path is whole (`MerklePath::new_unchecked` accepts it: no repeated
 ///   offset, every level-0 hash climbing to one root), flags a txid at level 0
-///   (a trim keeps that leaf), and the path trimmed alone is still whole, so
-///   it keeps its root for each txid it flags (a trim drops a plain level-0
-///   pair even where the node above it is not carried, so a whole path can
-///   lose its root to its own trim, and the per-proof fold then keeps the
-///   block's later proofs apart; the check is one trim and one shared walk,
-///   linear in the path's leaves); a whole path's root is its group's key in both
-///   groupings, so no per-proof `combine` refuses and no two groups'
-///   compounds are one block's;
+///   (a trim keeps that leaf), and holds every node above level 0 that its
+///   climbs and its markers read (`nodes_read_from_below`: a trim drops a
+///   plain level-0 pair even where the node above it is not carried, and the
+///   per-proof fold then gives that node, which the one pass does not); a
+///   whole path's root is its group's key in both groupings, so no two
+///   groups' compounds are one block's;
+/// - no path holds a duplicate marker on level 0 without the leaf beside it
+///   (`holds_an_unpaired_marker`, #1863): the per-proof fold keeps or drops
+///   that marker by the proofs merged before it, and the one pass drops it
+///   wherever a path of the group holds the leaf beside it;
+/// - no per-proof `combine` of a group refuses: its paths hold one level
+///   count and no climb takes a step that reads as a transaction
+///   (`unites_in_any_order`, #1863);
 /// - the paths of a group agree at every node they share (its hash and its
 ///   duplicate flag; the txid flag is OR-ed by both folds), so a node the
 ///   per-proof fold drops and takes back from a later proof is the node the
@@ -330,19 +316,14 @@ fn exact(
             if !proves || whole.is_err() {
                 return false;
             }
-            // A trim drops a plain level-0 pair even where the node above it
-            // is not carried: a path that loses its root to its own trim is
-            // kept apart from its block's later proofs by the per-proof fold.
-            // One trim and one shared walk over what it keeps, linear in the
-            // path's leaves however many it flags: a trim only removes
-            // nodes, so every leaf it keeps climbing to one root is the
-            // path's root kept for each txid it flags.
-            if trim_check {
-                let mut trimmed = path.clone();
-                trimmed.trim();
-                if MerklePath::new_unchecked(trimmed.block_height, trimmed.path).is_err() {
-                    return false;
-                }
+            // A trim drops a plain level-0 pair even where the node above it is
+            // not carried. The per-proof fold gives that node in its place, or
+            // keeps a path beside itself as it is; the one pass does neither.
+            if trim_check && !nodes_read_from_below(&path.path).is_empty() {
+                return false;
+            }
+            if holds_an_unpaired_marker(path) {
+                return false;
             }
             for (h, level) in path.path.iter().enumerate() {
                 for leaf in level {
@@ -364,8 +345,39 @@ fn exact(
                 }
             }
         }
+        if !unites_in_any_order(group) {
+            return false;
+        }
     }
     entry_txids_flagged(&placed, entry_txids, &flagged)
+}
+
+/// Whether the per-proof fold refuses no pair of `group`, whole paths of one root that agree at
+/// every offset two of them hold and that each hold what they read (#1863): they hold one level
+/// count, and no transaction's climb takes a step that reads as a transaction. Two climbs of as
+/// many steps to one root then pass and read one value a node, so neither path's climb reads
+/// another node in the union than alone.
+fn unites_in_any_order(group: &[MerklePath]) -> bool {
+    let [first, rest @ ..] = group else {
+        return true;
+    };
+    let climbs = |path: &MerklePath| matches!(climbed_root(&path.path), Ok(Some(_)));
+    rest.is_empty()
+        || rest.iter().all(|path| path.path.len() == first.path.len()) && group.iter().all(climbs)
+}
+
+/// Whether `path` holds a duplicate marker on level 0 and not the leaf beside it, at `offset ^ 1`
+/// (#1863). No climb reads such a marker, so the path is whole with it. A trim drops an unflagged
+/// pair and leaves a marker that stands alone, so a fold keeps this one where the merge before it
+/// dropped the pair another path closes with it. A plain hash that stands alone climbs to no root,
+/// so its path is not whole. Linear in level 0.
+fn holds_an_unpaired_marker(path: &MerklePath) -> bool {
+    let markers = || path.level0().iter().filter(|leaf| leaf.is_duplicate());
+    if markers().next().is_none() {
+        return false;
+    }
+    let held: SeededHashSet<u64> = path.level0().iter().map(|leaf| leaf.offset).collect();
+    markers().any(|marker| !held.contains(&(marker.offset ^ 1)))
 }
 
 /// [`exact`]'s two readings of one path: the path as `MerklePath::new_unchecked`
@@ -377,10 +389,7 @@ fn whole_and_proving(path: &MerklePath) -> (Result<MerklePath>, bool) {
     // per-proof fold keeps its group's next proof apart. Defensive
     // beside `exact`'s trim check, which refuses such a path too: no
     // generated bundle or directed cell parts without this clause.
-    let proves = path
-        .level0()
-        .iter()
-        .any(crate::transaction::MerklePathLeaf::is_txid);
+    let proves = path.level0().iter().any(MerklePathLeaf::is_txid);
     (whole, proves)
 }
 

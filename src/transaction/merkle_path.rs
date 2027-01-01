@@ -489,11 +489,23 @@ impl MerklePath {
     ///
     /// Both paths must have the same block height and compute to the same root.
     ///
-    /// A leaf both paths hold at one offset keeps this path's node, a held
-    /// hash becoming [`MerkleNode::Txid`] where the other path flags it; a
-    /// held duplicate stays a duplicate where the other path flags a txid
-    /// there (#843; until then that leaf was flagged both, and the writer
-    /// refused it).
+    /// The answer is the same in both orders (#1863), by the rule of
+    /// [`combine_many`](Self::combine_many). A node both paths hold at one
+    /// offset is held once, a [`MerkleNode::Txid`] where either flags it. A
+    /// duplicate marker at an odd offset and the bytes of the node on its left
+    /// are one node, the padding of an odd level (where neither path has that left
+    /// node, the bytes are its own where they climb to the root): the marker is kept (on level 0
+    /// where a path flags the transaction on its left beside it, or flags those
+    /// bytes), and on level 0 a flag on those bytes goes to the left node, where the
+    /// transaction stands. Any other difference is a disagreement. A union that
+    /// flags no transaction proves none, and is answered as it is.
+    ///
+    /// The result is trimmed as [`trim`](Self::trim) trims, and holds each node
+    /// above level 0 that a transaction's climb or a kept marker reads and that
+    /// neither path holds, where the paths give the nodes below it instead: two true
+    /// proofs of one block combine, save where one holds a marker that no climb
+    /// reads and nothing in either path proves the other's bytes there. A path
+    /// combined with itself is itself.
     ///
     /// # Arguments
     ///
@@ -501,7 +513,14 @@ impl MerklePath {
     ///
     /// # Errors
     ///
-    /// Returns an error if the paths have different heights or roots.
+    /// `Error::MerklePathError` for paths of different block heights, for one
+    /// whose root does not compute, for different roots, for paths that
+    /// disagree at an offset of one level (`Cannot combine paths that disagree
+    /// at an offset`), and for a union that would not prove every transaction
+    /// it flags: one in which a level-0 hash does not climb to the paths' root
+    /// (`Cannot combine paths into one that does not climb to their root`), or
+    /// whose climb [`compute_root`](Self::compute_root) refuses, in that
+    /// refusal's words. A refused call leaves this path as it was.
     pub fn combine(&mut self, other: &Self) -> Result<()> {
         if self.block_height != other.block_height {
             return Err(crate::Error::MerklePathError(
@@ -516,39 +535,20 @@ impl MerklePath {
                 "Cannot combine paths with different roots".to_string(),
             ));
         }
-        self.combine_verified(other);
-        Ok(())
+        self.combine_verified(other, root1)
     }
 
-    /// The merge of [`combine`](Self::combine) once its checks hold (the
-    /// same block height, each root computed and equal), which cannot fail:
-    /// `Beef::merge_bump` computes both roots itself and calls this, so no
-    /// error is left to ignore there (#817; go-sdk@2ca481c's
-    /// `combineVerified`, `transaction/merklepath.go`, called from
-    /// `MergeBump`, `beef.go:767-768`).
-    pub(crate) fn combine_verified(&mut self, other: &Self) {
-        // Ensure path has enough levels
-        while self.path.len() < other.path.len() {
-            self.path.push(Vec::new());
-        }
-
-        // Merge leaves from other, each level indexed by offset once so the
-        // lookup is O(1), where it was a linear `find` per leaf. The slots are
-        // stable through the union (leaves are only pushed, sorted after), and
-        // the first leaf at an offset wins its hash with the txid flag OR-ed,
-        // as the `find` did, so the written bytes do not change.
-        for (level, other_level) in self.path.iter_mut().zip(&other.path) {
-            let mut at = super::merkle_path_batch::slots(level, other_level.len());
-            super::merkle_path_batch::unite(level, &mut at, other_level);
-        }
-
-        // Sort all levels
-        for level in &mut self.path {
-            level.sort_by_key(|l| l.offset);
-        }
-
-        // Trim unnecessary nodes
-        self.trim();
+    /// The merge of [`combine`](Self::combine) once its other checks hold (the
+    /// same block height, each path computing `root`): `Beef::merge_bump`
+    /// computes both roots itself and calls this.
+    ///
+    /// # Errors
+    ///
+    /// Paths that disagree at an offset, or whose union flags a transaction
+    /// and does not climb to `root`; this path is then as it was.
+    pub(crate) fn combine_verified(&mut self, other: &Self, root: MerkleHash) -> Result<()> {
+        *self = super::merkle_path_batch::united_pair(self, other, root)?;
+        Ok(())
     }
 
     /// Removes all internal nodes that are not required by level zero txid nodes.
